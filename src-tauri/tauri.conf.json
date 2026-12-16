@@ -7,13 +7,28 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "Forager" }
+      { "label": "main", "title": "Forager", "width": 800, "height": 600, "minWidth": 600, "minHeight": 500 },
+      { "label": "permissions", "title": "Forager — Permissions", "width": 700, "height": 600, "visible": false },
+      { "label": "settings", "title": "Forager — Settings", "width": 600, "height": 500, "visible": false }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; connect-src 'self' https://github.com https://api.github.com https://claude.ai; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
     "icon": ["icons/icon.png"]
+  },
+  "plugins": {
+    "shell": {
+      "open": true,
+      "scope": {
+        "allow": [
+          "https://github.com/**",
+          "https://api.github.com/**",
+          "https://claude.ai/**",
+          "https://github.com/login/device*"
+        ]
+      }
+    }
   }
 }

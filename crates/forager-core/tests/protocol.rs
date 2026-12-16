@@ -1,6 +1,6 @@
 //! Tests for the local protocol.
 
-use forager_core::protocol::{Command, Event, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, versions_compatible};
+use forager_core::protocol::{Command, CommandExt, Event, EventExt, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, versions_compatible};
 use forager_core::state::{Capabilities, CheckResult, Mode, SetupChecks, ForagerState};
 
 fn minimal_state() -> ForagerState {

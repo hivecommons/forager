@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Forager — Welcome</title>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./first-run.css">
+  </head>
+  <body>
+    <main class="first-run">
+      <header>
+        <h1>Welcome to Forager</h1>
+        <p class="subtitle">Let's make sure everything is ready before you start contributing.</p>
+      </header>
+
+      <section class="checks" aria-label="Setup checks">
+        <div class="check" id="check-container-runtime" data-check="container_runtime">
+          <div class="check-icon" aria-hidden="true"></div>
+          <div class="check-content">
+            <h2>Container Runtime</h2>
+            <p class="check-desc">Forager runs tasks in containers for isolation.</p>
+            <p class="check-fix" hidden>Install Podman (recommended) or Docker, then restart Forager.</p>
+          </div>
+          <div class="check-status" aria-live="polite"></div>
+        </div>
+
+        <div class="check" id="check-hivectl" data-check="hivectl">
+          <div class="check-icon" aria-hidden="true"></div>
+          <div class="check-content">
+            <h2>hivectl</h2>
+            <p class="check-desc">The hive command-line tool for profiles and relays.</p>
+            <p class="check-fix" hidden>Install hivectl from GitHub releases, then restart Forager.</p>
+          </div>
+          <div class="check-status" aria-live="polite"></div>
+        </div>
+
+        <div class="check" id="check-github" data-check="github_signin">
+          <div class="check-icon" aria-hidden="true"></div>
+          <div class="check-content">
+            <h2>GitHub Sign-In</h2>
+            <p class="check-desc">Required to open pull requests and comments on your behalf.</p>
+            <button class="btn btn-primary check-action" id="btn-github-signin" hidden>Sign in to GitHub</button>
+            <p class="check-fix" hidden>Click "Sign in to GitHub" to authenticate in your browser.</p>
+          </div>
+          <div class="check-status" aria-live="polite"></div>
+        </div>
+
+        <div class="check" id="check-claude-code" data-check="claude_code_signin">
+          <div class="check-icon" aria-hidden="true"></div>
+          <div class="check-content">
+            <h2>Claude Code Sign-In</h2>
+            <p class="check-desc">Required to run AI tasks.</p>
+            <button class="btn btn-primary check-action" id="btn-claude-signin" hidden>Sign in to Claude Code</button>
+            <p class="check-fix" hidden>Run 'claude auth login' or click "Sign in to Claude Code".</p>
+          </div>
+          <div class="check-status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="permissions-link">
+        <button class="btn btn-secondary" id="btn-permissions">View Permissions</button>
+        <p class="hint">See what Forager can access and why.</p>
+      </section>
+
+      <footer>
+        <button class="btn btn-primary" id="btn-continue" disabled>Continue</button>
+        <p class="hint" id="continue-hint">Fix the items above to continue.</p>
+      </footer>
+    </main>
+    <script type="module" src="./first-run.js"></script>
+  </body>
+</html>

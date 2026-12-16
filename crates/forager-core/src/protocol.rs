@@ -6,6 +6,36 @@ use serde::{Deserialize, Serialize};
 /// Current protocol version. Increment on breaking changes.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// Authentication token for the local socket connection.
+/// Generated once per service start and stored in a 0600 file.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuthToken(pub String);
+
+impl AuthToken {
+    pub fn new() -> Self {
+        use rand::RngCore;
+        let mut bytes = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        Self(hex::encode(bytes))
+    }
+
+    pub fn verify(&self, provided: &str) -> bool {
+        self.0 == provided
+    }
+}
+
+impl Default for AuthToken {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Display for AuthToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 /// Minimum compatible protocol version.
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
 
@@ -55,26 +85,38 @@ pub enum Event {
     VersionMismatch { min_version: u32, max_version: u32 },
 }
 
-impl Command {
-    /// Serialize to a JSON line.
-    pub fn to_line(&self) -> Result<String, serde_json::Error> {
+/// Extension trait for Command serialization.
+pub trait CommandExt {
+    fn to_line(&self) -> Result<String, serde_json::Error>;
+    fn from_line(line: &str) -> Result<Self, serde_json::Error>
+    where
+        Self: Sized;
+}
+
+impl CommandExt for Command {
+    fn to_line(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string(self).map(|s| s + "\n")
     }
 
-    /// Deserialize from a JSON line.
-    pub fn from_line(line: &str) -> Result<Self, serde_json::Error> {
+    fn from_line(line: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(line.trim())
     }
 }
 
-impl Event {
-    /// Serialize to a JSON line.
-    pub fn to_line(&self) -> Result<String, serde_json::Error> {
+/// Extension trait for Event serialization.
+pub trait EventExt {
+    fn to_line(&self) -> Result<String, serde_json::Error>;
+    fn from_line(line: &str) -> Result<Self, serde_json::Error>
+    where
+        Self: Sized;
+}
+
+impl EventExt for Event {
+    fn to_line(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string(self).map(|s| s + "\n")
     }
 
-    /// Deserialize from a JSON line.
-    pub fn from_line(line: &str) -> Result<Self, serde_json::Error> {
+    fn from_line(line: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(line.trim())
     }
 }

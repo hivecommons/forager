@@ -1,9 +1,17 @@
 //! Platform-independent types and logic for Forager.
 
+pub mod error;
 pub mod protocol;
 pub mod reason;
+pub mod settings;
 pub mod state;
 pub mod hive;
+
+pub use error::{Error, Result};
+pub use protocol::{Command, Event, PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, CommandExt, EventExt, versions_compatible, version_mismatch_event};
+pub use reason::{Reason, LoginType};
+pub use settings::{Settings, load_settings, save_settings, settings_path, CachedCapabilities, WindowSettings};
+pub use state::{ForagerState, Mode, HiveRef, RelayView, RelayStatus, TaskView, QuotaView, SetupChecks, CheckResult, Capabilities, Capability, CapabilityCheck};
 
 #[cfg(test)]
 mod tests {

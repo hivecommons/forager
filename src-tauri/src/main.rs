@@ -1,3 +1,51 @@
+//! Forager Tauri application entry point.
+
+mod core;
+mod setup;
+mod service;
+mod autostart;
+mod commands;
+
+use tauri::Manager;
+
 fn main() -> tauri::Result<()> {
-    tauri::Builder::default().run(tauri::generate_context!())
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let args: Vec<String> = std::env::args().collect();
+            if args.contains(&"--service".to_string()) {
+                return service::run_service(app.handle().clone());
+            }
+
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = service::ensure_service_running(&handle).await {
+                    eprintln!("Failed to start service: {}", e);
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::run_setup_checks_cmd,
+            commands::sign_in_github,
+            commands::sign_in_claude_code,
+            commands::open_permissions,
+            commands::proceed_to_consent,
+            commands::get_state,
+            commands::start_contributing,
+            commands::pause,
+            commands::resume,
+            commands::set_no_new_tasks,
+            commands::quit,
+            commands::update_settings,
+            commands::join_hive,
+            commands::give_consent,
+            commands::show_settings,
+            commands::close_permissions_window,
+        ])
+        .run(tauri::generate_context!())
 }

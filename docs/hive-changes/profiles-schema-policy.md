@@ -1,6 +1,6 @@
 # hivectl: a profiles schema policy so older tools never drop newer fields
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24540](https://github.com/hivecommons/hive/issues/24540)
 
 **Design-table row:** "A profiles schema policy so older tools never drop newer
 fields".

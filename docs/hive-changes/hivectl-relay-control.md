@@ -1,6 +1,6 @@
 # hivectl: control a contributor relay without a hive checkout
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535)
 
 **Design-table row:** "hivectl relay start, stop, status and drain without a
 hive checkout, with versioned machine-readable output", widened to include

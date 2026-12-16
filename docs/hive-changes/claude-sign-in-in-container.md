@@ -1,6 +1,6 @@
 # Claude Code sign-in with a browser link, without a terminal
 
-**Hive issue:** not filed yet (to verify first; see below)
+**Hive issue:** [hivecommons/hive#24542](https://github.com/hivecommons/hive/issues/24542) (to verify first; see below)
 
 **Design-table row:** "AI tool sign-in from inside the contributor container
 with a browser link, if not already possible" (Forager core needs it for

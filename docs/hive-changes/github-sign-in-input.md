@@ -1,6 +1,6 @@
 # hivectl: accept a GitHub sign-in made by another client
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24539](https://github.com/hivecommons/hive/issues/24539)
 
 **Design-table row:** "A hivectl input for a GitHub sign-in made by Forager".
 

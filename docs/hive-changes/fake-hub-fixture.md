@@ -1,6 +1,6 @@
 # Hive's fake hub and a fake AI tool as a supported, versioned test fixture
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24541](https://github.com/hivecommons/hive/issues/24541)
 
 **Design-table row:** "Hive's fake hub and a fake AI tool as a supported,
 versioned test fixture".

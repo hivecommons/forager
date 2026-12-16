@@ -1,6 +1,6 @@
 # hivectl: JSON output for commands that change things, relays in listings, and a capabilities command
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24536](https://github.com/hivecommons/hive/issues/24536)
 
 **Design-table row:** "Machine-readable output from hivectl commands that
 change things; relays in its listings; a version and capabilities command".

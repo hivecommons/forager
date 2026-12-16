@@ -1,6 +1,6 @@
 # Relay holds: report an expired login to the hub, and hold when no quota reading is available
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24538](https://github.com/hivecommons/hive/issues/24538)
 
 **Design-table rows:** "The relay telling the hive about an expired login" and
 "Holding work by default when no quota reading is available". Both extend the

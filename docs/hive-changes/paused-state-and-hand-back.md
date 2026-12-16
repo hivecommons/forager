@@ -1,6 +1,6 @@
 # A "paused" task state with a hive-set maximum hold, and an explicit hand-back
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24537](https://github.com/hivecommons/hive/issues/24537)
 
 **Design-table rows:** "A 'paused' task state that keeps the lease up to a
 hive-set maximum hold" and "An explicit message to hand a running task back".

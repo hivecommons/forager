@@ -1,6 +1,6 @@
 # Hub listing: a short description and open work for each hive
 
-**Hive issue:** not filed yet
+**Hive issue:** [hivecommons/hive#24543](https://github.com/hivecommons/hive/issues/24543)
 
 **Design-table row:** "A short description of each hive, and how much open
 work it has, in the hub's listing".

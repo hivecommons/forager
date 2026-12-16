@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "data": {
+    "allowed": false,
+    "reason": "Model not in accepted list",
+    "accepted_models": ["claude-3-5-sonnet", "claude-3-opus"],
+    "min_effort": "medium"
+  },
+  "error": null,
+  "version": "1"
+}

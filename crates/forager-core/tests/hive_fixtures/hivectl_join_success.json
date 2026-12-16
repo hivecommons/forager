@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "data": {
+    "description": "A test hive for development",
+    "open_work": 5
+  },
+  "error": null,
+  "version": "1"
+}

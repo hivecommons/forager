@@ -47,6 +47,12 @@ pub async fn sign_in_claude_code(app: AppHandle) -> Result<SignInResult, String>
 /// Open the permissions screen in a new window.
 #[tauri::command]
 pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("permissions") {
+        return window
+            .set_focus()
+            .map_err(|e| format!("Failed to focus permissions window: {}", e));
+    }
+
     let _window = WebviewWindowBuilder::new(
         &app,
         "permissions",
@@ -61,12 +67,17 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Proceed from first-run to consent/hive selection.
+/// Leave the first-run screen. Choosing a hive and giving consent is a later
+/// screen; until it exists this goes to the main page.
 #[tauri::command]
 pub async fn proceed_to_consent(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
+        let url = window
+            .url()
+            .and_then(|url| url.join("index.html").map_err(tauri::Error::InvalidUrl))
+            .map_err(|e| format!("Navigation failed: {}", e))?;
         window
-            .navigate(tauri::Url::parse("app://choose-hive.html").unwrap())
+            .navigate(url)
             .map_err(|e| format!("Navigation failed: {}", e))?;
     }
     Ok(())

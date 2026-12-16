@@ -6,7 +6,7 @@ mod service;
 mod autostart;
 mod commands;
 
-use tauri::Manager;
+use tauri::WebviewWindowBuilder;
 
 fn main() -> tauri::Result<()> {
     tauri::Builder::default()
@@ -18,6 +18,12 @@ fn main() -> tauri::Result<()> {
             let args: Vec<String> = std::env::args().collect();
             if args.contains(&"--service".to_string()) {
                 return service::run_service(app.handle().clone());
+            }
+
+            // The config marks the window `create: false` so that the
+            // background service started above never opens one.
+            for window in &app.config().app.windows {
+                WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }
 
             let handle = app.handle().clone();

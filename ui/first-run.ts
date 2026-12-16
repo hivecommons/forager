@@ -1,64 +1,25 @@
 // First-run screen logic
 
-interface CheckResult {
-  Ok?: true;
-  Missing?: { fix: string };
+import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
+import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
+import { invoke } from "./tauri.js";
+
+interface SignInResult {
+  success: boolean;
+  error?: string;
 }
 
-interface SetupChecks {
-  container_runtime: CheckResult;
-  hivectl: CheckResult;
-  github_signin: CheckResult;
-  claude_signin: CheckResult;
-  consent: CheckResult;
-}
-
-interface TauriInvoke {
-  (cmd: "run_setup_checks_cmd"): Promise<SetupChecks>;
-  (cmd: "sign_in_github"): Promise<{ success: boolean; error?: string }>;
-  (cmd: "sign_in_claude_code"): Promise<{ success: boolean; error?: string }>;
-  (cmd: "open_permissions"): Promise<void>;
-  (cmd: "proceed_to_consent"): Promise<void>;
-}
-
-declare const invoke: TauriInvoke;
-
-const CHECK_ORDER: Array<keyof SetupChecks> = [
-  "container_runtime",
-  "hivectl",
-  "github_signin",
-  "claude_code_signin",
-];
-
-const CHECK_LABELS: Record<string, string> = {
-  container_runtime: "Container Runtime",
-  hivectl: "hivectl",
-  github_signin: "GitHub Sign-In",
-  claude_code_signin: "Claude Code Sign-In",
-};
-
-function getCheckElement(name: string): HTMLElement {
-  const el = document.getElementById(`check-${name.replace("_", "-")}`);
+function getCheckElement(name: CheckName): HTMLElement {
+  const el = document.querySelector<HTMLElement>(`[data-check="${name}"]`);
   if (!el) throw new Error(`Check element not found: ${name}`);
   return el;
 }
 
-function isCheckOk(result: CheckResult): boolean {
-  return "Ok" in result;
-}
-
-function getFixHint(result: CheckResult): string | undefined {
-  if ("Missing" in result) {
-    return result.Missing.fix;
-  }
-  return undefined;
-}
-
-function updateCheckDisplay(name: string, result: CheckResult): void {
+function updateCheckDisplay(name: CheckName, result: CheckResult): void {
   const el = getCheckElement(name);
   const icon = el.querySelector(".check-icon") as HTMLElement;
   const fix = el.querySelector(".check-fix") as HTMLElement;
-  const action = el.querySelector(".check-action") as HTMLButtonElement;
+  const action = el.querySelector(".check-action") as HTMLButtonElement | null;
   const status = el.querySelector(".check-status") as HTMLElement;
 
   icon.classList.remove("pass", "fail", "checking");
@@ -67,7 +28,8 @@ function updateCheckDisplay(name: string, result: CheckResult): void {
   status.textContent = "";
   status.classList.remove("pass", "fail", "checking");
 
-  if (isCheckOk(result)) {
+  const hint = fixHint(result);
+  if (hint === undefined) {
     icon.classList.add("pass");
     status.textContent = "Ready";
     status.classList.add("pass");
@@ -76,10 +38,8 @@ function updateCheckDisplay(name: string, result: CheckResult): void {
     status.textContent = "Missing";
     status.classList.add("fail");
     fix.hidden = false;
-    fix.textContent = getFixHint(result) || "See details";
-    if (action && (name === "github_signin" || name === "claude_code_signin")) {
-      action.hidden = false;
-    }
+    fix.textContent = hint;
+    if (action) action.hidden = false;
   }
 }
 
@@ -87,11 +47,9 @@ function updateContinueButton(checks: SetupChecks): void {
   const btn = document.getElementById("btn-continue") as HTMLButtonElement;
   const hint = document.getElementById("continue-hint") as HTMLElement;
 
-  // Check the four main setup items (consent is handled separately)
-  const mainChecks = ["container_runtime", "hivectl", "github_signin", "claude_code_signin"];
-  const allPass = mainChecks.every((name) => isCheckOk(checks[name as keyof SetupChecks]));
+  const failing = failingChecks(checks);
 
-  if (allPass) {
+  if (failing.length === 0) {
     btn.disabled = false;
     btn.textContent = "Continue";
     hint.textContent = "All checks passed. Click Continue to proceed.";
@@ -99,10 +57,7 @@ function updateContinueButton(checks: SetupChecks): void {
   } else {
     btn.disabled = true;
     btn.textContent = "Continue";
-    const failing = mainChecks
-      .filter((name) => !isCheckOk(checks[name as keyof SetupChecks]))
-      .map((n) => CHECK_LABELS[n]);
-    hint.textContent = `Fix the following to continue: ${failing.join(", ")}`;
+    hint.textContent = `Fix the following to continue: ${failing.map((name) => CHECK_LABELS[name]).join(", ")}`;
     hint.style.color = "var(--error-color, #ef4444)";
   }
 }
@@ -118,9 +73,9 @@ async function runChecks(): Promise<void> {
   }
 
   try {
-    const checks = await invoke("run_setup_checks_cmd");
+    const checks = await invoke<SetupChecks>("run_setup_checks_cmd");
     for (const name of CHECK_ORDER) {
-      updateCheckDisplay(name, checks[name as keyof SetupChecks]);
+      updateCheckDisplay(name, checks[name]);
     }
     updateContinueButton(checks);
   } catch (err) {
@@ -138,7 +93,7 @@ async function handleGitHubSignIn(): Promise<void> {
   btn.textContent = "Opening browser…";
 
   try {
-    const result = await invoke("sign_in_github");
+    const result = await invoke<SignInResult>("sign_in_github");
     if (result.success) {
       await runChecks();
     } else {
@@ -160,7 +115,7 @@ async function handleClaudeSignIn(): Promise<void> {
   btn.textContent = "Starting sign-in…";
 
   try {
-    const result = await invoke("sign_in_claude_code");
+    const result = await invoke<SignInResult>("sign_in_claude_code");
     if (result.success) {
       await runChecks();
     } else {
@@ -205,5 +160,3 @@ document.addEventListener("DOMContentLoaded", () => {
 
   runChecks();
 });
-
-export { updateCheckDisplay, updateContinueButton, CHECK_ORDER, CHECK_LABELS };

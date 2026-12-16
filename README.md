@@ -20,8 +20,8 @@ development headers on the host. The unbundled Linux binary is written to
 The script prefers Podman when available. Set `CONTAINER_ENGINE=docker` to
 select Docker explicitly. Add `--test` to build and run the Rust workspace
 and frontend test suites, as CI does on every pull request. The Rust
-workspace tests live in `crates/forager-core/tests/`; the frontend suite
-(`npm test`) has no test files yet.
+workspace tests live in `crates/forager-core/tests/`; the frontend
+tests are the `*.test.ts` files in `ui/`, run by `npm test` after a build.
 
 ## More documentation
 

@@ -6,13 +6,12 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
-      { "label": "main", "title": "Forager", "width": 800, "height": 600, "minWidth": 600, "minHeight": 500 },
-      { "label": "permissions", "title": "Forager — Permissions", "width": 700, "height": 600, "visible": false },
-      { "label": "settings", "title": "Forager — Settings", "width": 600, "height": 500, "visible": false }
+      { "label": "main", "create": false, "url": "first-run.html", "title": "Forager", "width": 800, "height": 600, "minWidth": 600, "minHeight": 500 }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' https://github.com https://api.github.com https://claude.ai; object-src 'none'; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://github.com https://api.github.com https://claude.ai; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
@@ -20,15 +19,7 @@
   },
   "plugins": {
     "shell": {
-      "open": true,
-      "scope": {
-        "allow": [
-          "https://github.com/**",
-          "https://api.github.com/**",
-          "https://claude.ai/**",
-          "https://github.com/login/device*"
-        ]
-      }
+      "open": true
     }
   }
 }

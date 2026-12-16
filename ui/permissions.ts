@@ -1,5 +1,7 @@
 // Permissions screen logic
 
+import { invoke } from "./tauri.js";
+
 interface Permission {
   name: string;
   type: "filesystem" | "process" | "network" | "ipc";
@@ -129,18 +131,10 @@ function escapeHtml(text: string): string {
 
 function setupCloseButton(): void {
   const btn = document.getElementById("btn-close-permissions");
-  btn?.addEventListener("click", () => {
-    if (typeof window.__TAURI__ !== "undefined") {
-      window.__TAURI__.core.invoke("close_permissions_window");
-    } else {
-      window.close();
-    }
-  });
+  btn?.addEventListener("click", () => void invoke("close_permissions_window"));
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   renderPermissions();
   setupCloseButton();
 });
-
-export { PERMISSIONS, renderPermissions, escapeHtml };

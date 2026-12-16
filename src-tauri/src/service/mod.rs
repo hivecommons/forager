@@ -228,8 +228,10 @@ pub async fn ensure_service_running(_app_handle: &tauri::AppHandle) -> Result<()
     let mut cmd = tokio::process::Command::new(exe);
     cmd.arg("--service")
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        // Not piped: nothing reads the pipes, and the service would die on its
+        // first log line once they close.
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()?;
 
     for _ in 0..50 {

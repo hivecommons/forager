@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.hivecommons.Forager</id>
+  <name>Forager</name>
+  <summary>Contribute to AI-assisted development hives</summary>
+  <description>
+    <p>Forager lets you contribute your AI subscription quota to shared development hives. It runs a background relay that takes tasks from a hive, executes them in containers, and opens pull requests under your GitHub identity — all without a terminal.</p>
+    <p>Forager works alongside hive's command-line tools and respects your limits: quota reserve, pause, and safe quitting are built in.</p>
+  </description>
+  <launchable type="desktop-id">io.github.hivecommons.Forager.desktop</launchable>
+  <url type="homepage">https://hivecommons.dev/forager</url>
+  <url type="bugtracker">https://github.com/hivecommons/forager/issues</url>
+  <url type="help">https://hivecommons.dev/forager/docs</url>
+  <url type="donate">https://hivecommons.dev/donate</url>
+  <developer_name>Hive Commons</developer_name>
+  <project_license>Apache-2.0</project_license>
+  <provides>
+    <binary>forager</binary>
+  </provides>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://hivecommons.dev/forager/screenshot.png</image>
+      <caption>Forager Simple View showing a running task</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-12-16">
+      <description>Initial spike release demonstrating Flatpak host access and accessibility gate.</description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-cartoon">none</content_attribute>
+    <content_attribute id="violence-fantasy">none</content_attribute>
+    <content_attribute id="violence-realistic">none</content_attribute>
+    <content_attribute id="violence-bloodshed">none</content_attribute>
+    <content_attribute id="sex-nudity">none</content_attribute>
+    <content_attribute id="sex-themes">none</content_attribute>
+    <content_attribute id="substances-alcohol">none</content_attribute>
+    <content_attribute id="substances-drugs">none</content_attribute>
+    <content_attribute id="substances-tobacco">none</content_attribute>
+    <content_attribute id="language-profanity">none</content_attribute>
+    <content_attribute id="language-humor">none</content_attribute>
+    <content_attribute id="language-discrimination">none</content_attribute>
+    <content_attribute id="social-info-sharing">mild</content_attribute>
+    <content_attribute id="social-audio-video-chat">none</content_attribute>
+    <content_attribute id="social-location-sharing">none</content_attribute>
+    <content_attribute id="money-purchasing">none</content_attribute>
+    <content_attribute id="money-gambling">none</content_attribute>
+  </content_rating>
+</component>

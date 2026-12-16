@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Forager
+GenericName=Hive Contributor
+Comment=Contribute to AI-assisted development hives
+Exec=forager
+Icon=io.github.hivecommons.Forager
+Terminal=false
+Categories=Development;
+StartupNotify=true
+Keywords=hive;ai;contributor;relay;claude;

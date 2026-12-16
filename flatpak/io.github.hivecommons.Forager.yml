@@ -1,0 +1,57 @@
+app-id: io.github.hivecommons.Forager
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: forager
+finish-args:
+  # Allow talking to the Flatpak portal to spawn host commands
+  - --talk-name=org.freedesktop.Flatpak
+  # Access to the host's XDG_RUNTIME_DIR for podman/docker socket detection
+  - --filesystem=xdg-run/podman:ro
+  - --filesystem=xdg-run/docker:ro
+  # Read-only access to hive configuration directory
+  - --filesystem=~/.config/hive:ro
+  # Network access for hive API calls
+  - --share=network
+  # Wayland and X11 for GUI
+  - --socket=wayland
+  - --socket=fallback-x11
+  # Desktop notifications
+  - --talk-name=org.freedesktop.Notifications
+  # D-Bus for system integration
+  - --talk-name=org.freedesktop.secrets
+  # Access to the host's D-Bus for systemd/user services
+  - --system-talk-name=org.freedesktop.systemd1
+  # Allow the app to be started at login via the Background portal
+  - --talk-name=org.freedesktop.portal.Background
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /man
+  - /share/doc
+  - /share/man
+  - '*.la'
+  - '*.a'
+
+modules:
+  - name: forager
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 forager /app/bin/forager
+      - install -Dm644 io.github.hivecommons.Forager.desktop /app/share/applications/io.github.hivecommons.Forager.desktop
+      - install -Dm644 io.github.hivecommons.Forager.metainfo.xml /app/share/metainfo/io.github.hivecommons.Forager.metainfo.xml
+      - install -Dm644 icons/icon.png /app/share/icons/hicolor/256x256/apps/io.github.hivecommons.Forager.png
+      - for size in 16 32 48 64 128 256; do
+          install -Dm644 icons/icon.png /app/share/icons/hicolor/${size}x${size}/apps/io.github.hivecommons.Forager.png;
+        done
+    sources:
+      - type: file
+        path: ../src-tauri/target/release/forager
+        dest-filename: forager
+      - type: file
+        path: io.github.hivecommons.Forager.desktop
+      - type: file
+        path: io.github.hivecommons.Forager.metainfo.xml
+      - type: dir
+        path: icons

@@ -291,12 +291,15 @@ mod tests {
 
     #[tokio::test]
     async fn socket_dir_permissions() {
-        let token = AuthToken::new();
+        // Built by hand so the test does not change XDG_RUNTIME_DIR for the
+        // tests running beside it.
         let dir = tempdir().unwrap();
-        let runtime_dir = dir.path().join("runtime");
-        std::env::set_var("XDG_RUNTIME_DIR", &runtime_dir);
-
-        let config = SocketConfig::new(token).unwrap();
+        let forager_dir = dir.path().join("forager");
+        let config = SocketConfig {
+            socket_path: forager_dir.join("socket"),
+            token_path: forager_dir.join("token"),
+            auth_token: AuthToken::new(),
+        };
         config.ensure_dir().await.unwrap();
 
         let metadata = fs::metadata(config.socket_path().parent().unwrap()).await.unwrap();

@@ -5,10 +5,15 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsc && cp ui/index.html ui/styles.css dist/",
-    "test": "cd ui && node --test"
+    "build": "tsc && cp ui/index.html ui/styles.css dist/ && cp -r ui/prototype dist/",
+    "test": "cd ui && node --test",
+    "test:a11y": "playwright test tests/ui/a11y.spec.ts",
+    "test:a11y:ui": "playwright test tests/ui/a11y.spec.ts --headed"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@playwright/test": "1.50.0",
+    "@axe-core/playwright": "4.10.0",
+    "axe-core": "4.10.0"
   }
 }

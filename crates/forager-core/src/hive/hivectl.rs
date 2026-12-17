@@ -1,10 +1,12 @@
 //! hivectl runner with machine-readable output and capability checks.
 
 use crate::hive::{
-    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, HivectlResult, RelayStatus,
-    RelayTask, MIN_HIVECTL_VERSION,
+    http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, HivectlResult, JoinedHive,
+    RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
 use std::process::{Command, Stdio};
+
+pub mod auth;
 
 /// Real hivectl implementation.
 pub struct HivectlClient {
@@ -102,47 +104,39 @@ impl HivectlClient {
         Ok(result)
     }
 
-    /// Run a hivectl command that takes stdin (for secrets).
-    fn run_with_stdin<T: serde::de::DeserializeOwned>(
-        &self,
-        args: &[&str],
-        stdin_data: &str,
-    ) -> Result<HivectlResult<T>, HiveError> {
-        let mut cmd = Command::new(&self.hivectl_path);
-        cmd.args(args);
-        cmd.arg("-o");
-        cmd.arg("json");
-        cmd.stdin(Stdio::piped());
-        cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::piped());
+    /// Run a hivectl command and return its stdout, failing on a non-zero
+    /// exit. stderr is returned in the error for the contributor to read.
+    fn run_raw(&self, args: &[&str]) -> Result<String, HiveError> {
+        let output = Command::new(&self.hivectl_path)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| HiveError::Io(e.to_string()))?;
 
-        let mut child = cmd.spawn().map_err(|e| HiveError::Io(e.to_string()))?;
-
-        // Write stdin (token) - never logged
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            stdin.write_all(stdin_data.as_bytes()).map_err(|e| HiveError::Io(e.to_string()))?;
-        }
-
-        let output = child.wait_with_output().map_err(|e| HiveError::Io(e.to_string()))?;
-
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        if [&stdout, &stderr]
+            .iter()
+            .any(|text| text.contains("ghp_") || text.contains("github_pat_"))
+        {
+            return Err(HiveError::TokenLeaked);
+        }
 
         if !output.status.success() {
             return Err(HiveError::HivectlFailed {
                 command: format!("hivectl {}", args.join(" ")),
                 code: output.status.code().unwrap_or(-1),
-                stderr: stderr.clone(),
+                stderr,
             });
         }
+        Ok(stdout)
+    }
 
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-
-        let result: HivectlResult<T> = serde_json::from_str(&stdout).map_err(|e| {
-            HiveError::JsonParseFailed(format!("{}: {}", e, stdout))
-        })?;
-
-        Ok(result)
+    /// Run a hivectl command that changes state, where only success matters.
+    fn run_checked(&self, args: &[&str]) -> Result<(), HiveError> {
+        self.run_raw(args).map(|_| ())
     }
 
     /// Parse version string and compare.
@@ -249,38 +243,17 @@ impl Hive for HivectlClient {
     }
 
     fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["hives", "list", "--hub", hub])?;
-
-        let hives = output
-            .data
-            .as_ref()
-            .and_then(|v| v.get("hives"))
-            .and_then(|v| v.as_array())
-            .ok_or_else(|| HiveError::JsonParseFailed("no hives array in response".to_string()))?;
-
-        let mut listings = Vec::new();
-        for hive in hives {
-            let name = hive
-                .get("name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| HiveError::JsonParseFailed("hive missing name".to_string()))?
-                .to_string();
-
-            let description = hive.get("description").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-            let open_work = hive
-                .get("open_work")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32;
-
-            listings.push(HiveListing {
-                name,
-                description,
-                open_work,
-            });
-        }
-
-        Ok(listings)
+        // hivectl has no command that prints a hub's hives; it reads the
+        // hub's public registry itself (`DiscoverHubHives`), so Forager does
+        // the same: no credentials, no redirects.
+        http::block_on_http(hub, |client| async move { client.hubs_hives().await }).map_err(|e| {
+            match e {
+                HiveError::HttpFailed(text) if text.starts_with("HTTP 404") => HiveError::HttpFailed(format!(
+                    "{hub} does not list hives (GET /api/hives answered 404); enter the address of a hub that does"
+                )),
+                other => other,
+            }
+        })
     }
 
     fn check_model(
@@ -290,57 +263,42 @@ impl Hive for HivectlClient {
         model: &str,
         effort: &str,
     ) -> Result<Admission, HiveError> {
-        let output = self.run_json::<serde_json::Value>(&[
-            "contribute",
-            "check",
-            "--hive",
-            hive,
-            "--tool",
-            tool,
-            "--model",
-            model,
-            "--effort",
-            effort,
-        ])?;
-
-        let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
-
-        let allowed = data.get("allowed").and_then(|v| v.as_bool()).unwrap_or(false);
-        let reason = data.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
-        let accepted_models = data
-            .get("accepted_models")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let min_effort = data.get("min_effort").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-        Ok(Admission {
-            allowed,
-            reason,
-            accepted_models,
-            min_effort,
+        // hivectl has no command for this either: ask the joined hive's own
+        // `GET /api/contribute/check`, as hivectl's `CheckAdmission` does.
+        let profile = self
+            .joined_hives()?
+            .into_iter()
+            .find(|j| j.name == hive)
+            .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
+        let (tool, model, effort) = (tool.to_string(), model.to_string(), effort.to_string());
+        http::block_on_http(&profile.hub, move |client| async move {
+            client.check_model(&tool, &model, &effort).await
         })
     }
 
     fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["hives", "join", "--hub", hub, hive])?;
-
-        let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
-
-        let description = data.get("description").and_then(|v| v.as_str()).map(|s| s.to_string());
-        let open_work = data.get("open_work").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        // `hives add` registers with the hive and saves the profile in
+        // hivectl's own store. Until it prints a JSON result
+        // (docs/hive-changes/hivectl-json-and-capabilities.md), exit code 0
+        // is success; the caller reads `hives list` back to confirm.
+        self.run_checked(&["hives", "add", hive, "--hub", hub])?;
 
         Ok(HiveRef {
             hub_url: hub.to_string(),
             hive_name: hive.to_string(),
-            description,
-            open_work_count: open_work,
+            description: None,
+            open_work_count: 0,
         })
+    }
+
+    fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError> {
+        match self.run_raw(&["hives", "list", "-o", "json"]) {
+            Ok(stdout) => parse_joined_hives(&stdout),
+            // With no profiles yet, hivectl says so and exits 1 rather than
+            // printing an empty list.
+            Err(HiveError::HivectlFailed { stderr, .. }) if no_hives_yet(&stderr) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
     }
 
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError> {
@@ -486,23 +444,81 @@ impl Hive for HivectlClient {
     }
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
-        // Pass token via stdin, never on command line
-        let output = self.run_with_stdin::<serde_json::Value>(&["auth", "github-signin"], token)?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "github sign-in failed".to_string()),
-            ));
-        }
-
-        Ok(())
+        auth::store_github_sign_in(Command::new(&self.hivectl_path), token)
     }
+}
+
+/// Whether hivectl's error says it has no hive profiles yet.
+pub fn no_hives_yet(stderr: &str) -> bool {
+    stderr.contains("no hives configured yet")
+}
+
+/// Parse `hivectl hives list -o json`: an array of profile rows, either bare
+/// (as hivectl prints it today) or in a result object's `data`.
+pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
+    let value: serde_json::Value = serde_json::from_str(stdout.trim())
+        .map_err(|e| HiveError::JsonParseFailed(format!("hives list: {}", e)))?;
+    let rows = match &value {
+        serde_json::Value::Array(_) => &value,
+        other => other
+            .get("data")
+            .map(|data| data.get("hives").unwrap_or(data))
+            .ok_or_else(|| HiveError::JsonParseFailed("hives list: no rows".to_string()))?,
+    };
+    let rows = rows
+        .as_array()
+        .ok_or_else(|| HiveError::JsonParseFailed("hives list: rows are not a list".to_string()))?;
+
+    rows.iter()
+        .map(|row| {
+            let name = row
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| HiveError::JsonParseFailed("hives list: row without name".to_string()))?;
+            let text = |key: &str| row.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let flag = |key: &str| row.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+            Ok(JoinedHive {
+                name: name.to_string(),
+                hub: text("hub"),
+                active: flag("active"),
+                disabled: flag("disabled"),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hive::HiveError;
+
+    #[test]
+    fn joined_hives_parse_from_hivectl_rows() {
+        let rows = r#"[
+          {"scope":"all","disabled":false,"name":"bees","hub":"wss://bees.example/contribute","contributor_id":"c1","active":true},
+          {"scope":"all","disabled":true,"name":"wasps","hub":"wss://wasps.example/contribute","active":false}
+        ]"#;
+        let hives = parse_joined_hives(rows).unwrap();
+        assert_eq!(hives.len(), 2);
+        assert_eq!(hives[0].name, "bees");
+        assert!(hives[0].active);
+        assert!(hives[1].disabled);
+        assert_eq!(hives[1].hub, "wss://wasps.example/contribute");
+    }
+
+    #[test]
+    fn joined_hives_parse_from_a_result_object() {
+        let wrapped = r#"{"success":true,"data":[{"name":"bees","hub":"h"}]}"#;
+        assert_eq!(parse_joined_hives(wrapped).unwrap()[0].name, "bees");
+        assert!(parse_joined_hives("[]").unwrap().is_empty());
+        assert!(parse_joined_hives("not json").is_err());
+    }
+
+    #[test]
+    fn no_profiles_yet_is_recognised() {
+        assert!(no_hives_yet("Error: no hives configured yet — run 'hivectl hives add <name> --hub <url>'"));
+        assert!(!no_hives_yet("Error: unknown flag: --hub"));
+    }
 
     #[test]
     fn hivectl_client_creation_fails_on_missing_binary() {

@@ -41,7 +41,10 @@
             <h2>GitHub Sign-In</h2>
             <p class="check-desc">Required to open pull requests and comments on your behalf.</p>
             <button class="btn btn-primary check-action" id="btn-github-signin" hidden>Sign in to GitHub</button>
-            <p class="check-fix" hidden>Click "Sign in to GitHub" to authenticate in your browser.</p>
+            <p class="check-fix" hidden></p>
+            <p id="github-device-instructions" aria-live="polite" hidden>
+              Enter this code at github.com/login/device: <strong id="github-device-code"></strong>
+            </p>
           </div>
           <div class="check-status" aria-live="polite"></div>
         </div>
@@ -52,13 +55,15 @@
             <h2>Claude Code Sign-In</h2>
             <p class="check-desc">Required to run AI tasks.</p>
             <button class="btn btn-primary check-action" id="btn-claude-signin" hidden>Sign in to Claude Code</button>
-            <p class="check-fix" hidden>Run 'claude auth login' or click "Sign in to Claude Code".</p>
+            <p class="check-fix" hidden></p>
           </div>
           <div class="check-status" aria-live="polite"></div>
         </div>
       </section>
 
+      <p id="signin-progress" role="status"></p>
       <section class="permissions-link">
+        <button class="btn btn-secondary" id="btn-recheck">Recheck setup</button>
         <button class="btn btn-secondary" id="btn-permissions">View Permissions</button>
         <p class="hint">See what Forager can access and why.</p>
       </section>
@@ -68,6 +73,15 @@
         <p class="hint" id="continue-hint">Fix the items above to continue.</p>
       </footer>
     </main>
+    <dialog id="claude-code-dialog" aria-labelledby="claude-code-title">
+      <form>
+        <h2 id="claude-code-title">Finish Claude Code sign-in</h2>
+        <label for="claude-code-input">Paste the sign-in code from Claude in your browser.</label>
+        <input id="claude-code-input" type="password" autocomplete="off" maxlength="4096" required autofocus>
+        <button class="btn btn-primary" type="submit">Submit code</button>
+        <button class="btn btn-secondary" id="btn-cancel-claude" type="button">Cancel</button>
+      </form>
+    </dialog>
     <script type="module" src="./first-run.js"></script>
   </body>
 </html>

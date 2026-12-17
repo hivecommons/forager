@@ -1,0 +1,81 @@
+// Consent screen: the statement, confirmed by an explicit action, recorded
+// by the service for the joined hive and the AI tool.
+
+import type { CheckResult } from "./hive-choice.js";
+import { invoke } from "./tauri.js";
+
+interface ConsentStatement {
+  points: string[];
+  confirmation: string;
+  tool: string;
+}
+
+interface ForagerState {
+  hive: { hive_name: string } | null;
+  setup: { consent: CheckResult };
+}
+
+const byId = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element: ${id}`);
+  return el as T;
+};
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const status = byId("status");
+  const agree = byId<HTMLInputElement>("agree");
+  const button = byId<HTMLButtonElement>("btn-agree");
+  byId("btn-back").addEventListener("click", () => {
+    window.location.href = "choose-hive.html";
+  });
+
+  let statement: ConsentStatement;
+  let state: ForagerState;
+  try {
+    [statement, state] = await Promise.all([
+      invoke<ConsentStatement>("consent_statement"),
+      invoke<ForagerState>("get_state"),
+    ]);
+  } catch (err) {
+    status.textContent = `Could not load the statement: ${err}`;
+    return;
+  }
+
+  byId("points").replaceChildren(
+    ...statement.points.map((point) => Object.assign(document.createElement("li"), { textContent: point })),
+  );
+  byId("agree-label").textContent = statement.confirmation;
+
+  const hive = state.hive?.hive_name;
+  if (!hive) {
+    status.textContent = "Join a hive first.";
+    agree.disabled = true;
+    return;
+  }
+  byId("for-hive").textContent = `Read this before any task for ${hive} runs.`;
+  if (state.setup.consent === "Ok") {
+    status.textContent = `You have already agreed for ${hive}.`;
+  }
+
+  // Agreeing takes an explicit action: the box is never ticked for you.
+  agree.addEventListener("change", () => {
+    button.disabled = !agree.checked;
+  });
+
+  byId("consent-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!agree.checked) return;
+    button.disabled = true;
+    try {
+      const after = await invoke<ForagerState>("give_consent", { hive, tool: statement.tool });
+      if (after.setup.consent === "Ok") {
+        window.location.href = "choose-hive.html";
+        return;
+      }
+      status.textContent = "Forager did not record your agreement. Try again.";
+    } catch (err) {
+      status.textContent = `Could not record your agreement: ${err}`;
+    }
+    button.disabled = !agree.checked;
+  });
+});

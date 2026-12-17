@@ -1,0 +1,46 @@
+# Contributing to Forager
+
+Thanks for helping improve Forager, a Linux desktop application built with
+Rust (Tauri) and a TypeScript frontend.
+
+## Getting started
+
+1. Fork the repository and clone your fork.
+2. Create a branch from `main`.
+3. Make your change, keeping it focused on one topic.
+
+## Building and testing
+
+With Podman or Docker installed, run:
+
+```sh
+./scripts/build-linux.sh          # build
+./scripts/build-linux.sh --test   # build and run the Rust and frontend tests
+```
+
+Set `CONTAINER_ENGINE=docker` to select Docker. CI runs the same script on
+every pull request.
+
+## Code style
+
+Formatting defaults live in `.editorconfig`; please use an editor that
+honours it. Run `cargo fmt` on Rust changes before committing.
+
+## Commits and pull requests
+
+- Use conventional commit prefixes such as `feat:`, `fix:`, `docs:` and
+  `chore:`.
+- Sign off every commit (`git commit -s`) to certify the Developer
+  Certificate of Origin.
+- Reference the issue your change addresses, for example `Fixes #123`.
+- Fill in the pull request template and keep pull requests small.
+
+## Reporting issues
+
+Use the issue templates to report bugs or propose features. Include steps to
+reproduce, what you expected, and your distribution and desktop environment.
+
+## License
+
+By contributing you agree that your contributions are licensed under the
+Apache-2.0 license.

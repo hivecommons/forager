@@ -149,7 +149,7 @@ fn no_token_in_command_line_for_github_signin() {
 
 #[test]
 fn no_token_in_command_line_for_hivectl_operations() {
-    // The HivectlClient.run_with_stdin passes token via stdin
+    // HivectlClient passes the sign-in token via stdin
     // This is tested by the API design - token never on command line
     let client = FakeHiveClient::new();
 
@@ -300,12 +300,12 @@ fn hub_hives_listing_includes_descriptions_and_open_work() {
     let test_hive = &hives[0];
     assert_eq!(test_hive.name, "test-hive");
     assert_eq!(test_hive.description, Some("A test hive".to_string()));
-    assert_eq!(test_hive.open_work, 5);
+    assert_eq!(test_hive.open_work, Some(5));
 
     let empty_hive = &hives[1];
     assert_eq!(empty_hive.name, "empty-hive");
     assert_eq!(empty_hive.description, Some("No work here".to_string()));
-    assert_eq!(empty_hive.open_work, 0);
+    assert_eq!(empty_hive.open_work, Some(0));
 }
 
 #[test]

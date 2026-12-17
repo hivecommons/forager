@@ -4,7 +4,7 @@ use crate::state::ForagerState;
 use serde::{Deserialize, Serialize};
 
 /// Current protocol version. Increment on breaking changes.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Authentication token for the local socket connection.
 /// Generated once per service start and stored in a 0600 file.
@@ -37,7 +37,7 @@ impl std::fmt::Display for AuthToken {
 }
 
 /// Minimum compatible protocol version.
-pub const MIN_PROTOCOL_VERSION: u32 = 1;
+pub const MIN_PROTOCOL_VERSION: u32 = 2;
 
 /// Commands from window to service.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -45,12 +45,16 @@ pub const MIN_PROTOCOL_VERSION: u32 = 1;
 pub enum Command {
     /// First message: hello with version and auth token.
     Hello { version: u32, token: String },
+    /// Start contributing to the joined hive.
+    Start,
     /// Pause the current task.
     Pause,
     /// Resume a paused task.
     Resume,
     /// No new tasks: finish current, take nothing new.
     NoNewTasks,
+    /// Turn "no new tasks" off again.
+    AllowNewTasks,
     /// Quit the service.
     Quit { finish_first: bool },
     /// Join a hive on a hub.
@@ -75,11 +79,13 @@ pub enum SignInType {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "PascalCase")]
 pub enum Event {
-    /// Full state snapshot (sent on connect and on changes).
+    /// Unsolicited state update for connected observers.
     State(ForagerState),
+    /// Terminal success for Hello or a command, sent only to its requester.
+    Reply(ForagerState),
     /// Human-readable notice (e.g., task handed back).
     Notice { reason: String },
-    /// Error that the window should show.
+    /// Terminal failure for Hello or a command, sent only to its requester.
     Error { code: String, text: String },
     /// Protocol version mismatch.
     VersionMismatch { min_version: u32, max_version: u32 },
@@ -182,6 +188,14 @@ mod tests {
     }
 
     #[test]
+    fn command_start_and_allow_new_tasks_roundtrip() {
+        for cmd in [Command::Start, Command::AllowNewTasks] {
+            let line = cmd.to_line().unwrap();
+            assert_eq!(Command::from_line(&line).unwrap(), cmd);
+        }
+    }
+
+    #[test]
     fn command_quit_roundtrip() {
         let cmd = Command::Quit { finish_first: true };
         let line = cmd.to_line().unwrap();
@@ -220,27 +234,27 @@ mod tests {
 
     #[test]
     fn versions_compatible_same() {
-        assert!(versions_compatible(1, 1));
+        assert!(versions_compatible(2, 2));
     }
 
     #[test]
     fn versions_compatible_client_older() {
-        assert!(versions_compatible(1, 2));
+        assert!(versions_compatible(2, 3));
     }
 
     #[test]
     fn versions_incompatible_client_newer() {
-        assert!(!versions_compatible(2, 1));
+        assert!(!versions_compatible(3, 2));
     }
 
     #[test]
     fn versions_incompatible_below_min() {
-        assert!(!versions_compatible(0, 1));
+        assert!(!versions_compatible(1, 2));
     }
 
     #[test]
     fn protocol_version_constant() {
-        assert_eq!(PROTOCOL_VERSION, 1);
-        assert_eq!(MIN_PROTOCOL_VERSION, 1);
+        assert_eq!(PROTOCOL_VERSION, 2);
+        assert_eq!(MIN_PROTOCOL_VERSION, 2);
     }
 }

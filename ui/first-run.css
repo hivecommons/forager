@@ -205,3 +205,22 @@
     animation: none;
   }
 }
+
+#claude-code-dialog {
+  max-inline-size: 28rem;
+  padding: 1.5rem;
+  color: inherit;
+  background: var(--surface-color, Canvas);
+  border: 1px solid var(--border-color, GrayText);
+  border-radius: 0.5rem;
+}
+
+#claude-code-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+#claude-code-input {
+  display: block;
+  inline-size: 100%;
+  margin-block: 0.5rem 1rem;
+}

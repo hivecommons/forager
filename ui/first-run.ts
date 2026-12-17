@@ -2,12 +2,18 @@
 
 import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
-import { invoke } from "./tauri.js";
+import { channel, invoke } from "./tauri.js";
 
-interface SignInResult {
-  success: boolean;
-  error?: string;
+interface SetupView extends SetupChecks {
+  github_browser_signin: boolean;
+  claude_browser_signin: boolean;
 }
+
+type SignInEvent =
+  | { event: "device_code"; code: string }
+  | { event: "need_code"; prompt_id: number };
+
+let signingIn = false;
 
 function getCheckElement(name: CheckName): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-check="${name}"]`);
@@ -15,7 +21,7 @@ function getCheckElement(name: CheckName): HTMLElement {
   return el;
 }
 
-function updateCheckDisplay(name: CheckName, result: CheckResult): void {
+function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boolean): void {
   const el = getCheckElement(name);
   const icon = el.querySelector(".check-icon") as HTMLElement;
   const fix = el.querySelector(".check-fix") as HTMLElement;
@@ -31,15 +37,15 @@ function updateCheckDisplay(name: CheckName, result: CheckResult): void {
   const hint = fixHint(result);
   if (hint === undefined) {
     icon.classList.add("pass");
-    status.textContent = "Ready";
+    status.textContent = name.endsWith("_signin") ? "Signed in" : "Ready";
     status.classList.add("pass");
   } else {
     icon.classList.add("fail");
-    status.textContent = "Missing";
+    status.textContent = name.endsWith("_signin") ? "Signed out" : "Missing";
     status.classList.add("fail");
     fix.hidden = false;
     fix.textContent = hint;
-    if (action) action.hidden = false;
+    if (action) action.hidden = !canSignIn;
   }
 }
 
@@ -73,9 +79,12 @@ async function runChecks(): Promise<void> {
   }
 
   try {
-    const checks = await invoke<SetupChecks>("run_setup_checks_cmd");
+    const checks = await invoke<SetupView>("run_setup_checks_cmd");
     for (const name of CHECK_ORDER) {
-      updateCheckDisplay(name, checks[name]);
+      const canSignIn =
+        (name === "github_signin" && checks.github_browser_signin) ||
+        (name === "claude_signin" && checks.claude_browser_signin);
+      updateCheckDisplay(name, checks[name], canSignIn);
     }
     updateContinueButton(checks);
   } catch (err) {
@@ -86,47 +95,62 @@ async function runChecks(): Promise<void> {
   }
 }
 
-async function handleGitHubSignIn(): Promise<void> {
-  const btn = document.getElementById("btn-github-signin") as HTMLButtonElement;
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "Opening browser…";
+const signInStatus = document.querySelector<HTMLElement>("#signin-progress")!;
+const claudeDialog = document.querySelector<HTMLDialogElement>("#claude-code-dialog")!;
+const claudeInput = document.querySelector<HTMLInputElement>("#claude-code-input")!;
+let claudePromptId: number | undefined;
 
-  try {
-    const result = await invoke<SignInResult>("sign_in_github");
-    if (result.success) {
-      await runChecks();
-    } else {
-      alert(`GitHub sign-in failed: ${result.error || "Unknown error"}`);
-    }
-  } catch (err) {
-    console.error("GitHub sign-in error:", err);
-    alert("GitHub sign-in failed. See console for details.");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+function submitClaudeCode(code: string | null): void {
+  const promptId = claudePromptId;
+  claudePromptId = undefined;
+  claudeInput.value = "";
+  if (promptId !== undefined) {
+    void invoke("submit_claude_code", { promptId, code }).catch((error: unknown) => {
+      signInStatus.textContent = typeof error === "string" ? error : "Could not submit the code.";
+    });
   }
 }
 
-async function handleClaudeSignIn(): Promise<void> {
-  const btn = document.getElementById("btn-claude-signin") as HTMLButtonElement;
-  const originalText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "Starting sign-in…";
+claudeDialog.addEventListener("close", () => submitClaudeCode(null));
+claudeDialog.querySelector("form")!.addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitClaudeCode(claudeInput.value.trim());
+  claudeDialog.close();
+});
+document.querySelector("#btn-cancel-claude")?.addEventListener("click", () => claudeDialog.close());
+
+async function handleSignIn(provider: "github" | "claude"): Promise<void> {
+  if (signingIn) return;
+  signingIn = true;
+  const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".check-action, #btn-recheck");
+  for (const button of buttons) button.disabled = true;
+  signInStatus.textContent = "Starting sign-in…";
 
   try {
-    const result = await invoke<SignInResult>("sign_in_claude_code");
-    if (result.success) {
-      await runChecks();
-    } else {
-      alert(`Claude Code sign-in failed: ${result.error || "Unknown error"}`);
-    }
-  } catch (err) {
-    console.error("Claude Code sign-in error:", err);
-    alert("Claude Code sign-in failed. See console for details.");
+    const progress = channel<SignInEvent>((message) => {
+      if (message.event === "device_code") {
+        deviceCode.textContent = message.code;
+        document.querySelector("#github-device-instructions")?.removeAttribute("hidden");
+        signInStatus.textContent = "Enter the code in your browser to complete GitHub sign-in.";
+      } else {
+        claudePromptId = message.prompt_id;
+        claudeDialog.showModal();
+      }
+    });
+    await invoke(provider === "github" ? "sign_in_github" : "sign_in_claude_code", { progress });
+    signInStatus.textContent = "";
+    await runChecks();
+  } catch (error) {
+    signInStatus.textContent = typeof error === "string" ? error : "Sign-in failed. Try again.";
   } finally {
-    btn.disabled = false;
-    btn.textContent = originalText;
+    claudePromptId = undefined;
+    claudeInput.value = "";
+    claudeDialog.close();
+    document.querySelector("#github-device-instructions")?.setAttribute("hidden", "");
+    deviceCode.textContent = "";
+    for (const button of buttons) button.disabled = false;
+    signingIn = false;
   }
 }
 
@@ -153,8 +177,17 @@ async function handleContinue(): Promise<void> {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("btn-github-signin")?.addEventListener("click", handleGitHubSignIn);
-  document.getElementById("btn-claude-signin")?.addEventListener("click", handleClaudeSignIn);
+  document.getElementById("btn-github-signin")?.addEventListener("click", () => handleSignIn("github"));
+  document.getElementById("btn-claude-signin")?.addEventListener("click", () => handleSignIn("claude"));
+  document.getElementById("btn-recheck")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      await runChecks();
+    } finally {
+      button.disabled = signingIn;
+    }
+  });
   document.getElementById("btn-permissions")?.addEventListener("click", handlePermissions);
   document.getElementById("btn-continue")?.addEventListener("click", handleContinue);
 

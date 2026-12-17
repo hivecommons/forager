@@ -2,10 +2,19 @@
 
 declare global {
   interface Window {
-    __TAURI__: { core: { invoke<T>(command: string): Promise<T> } };
+    __TAURI__: {
+      core: {
+        invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+        Channel: new <T>(onmessage: (message: T) => void) => object;
+      };
+    };
   }
 }
 
-export function invoke<T = void>(command: string): Promise<T> {
-  return window.__TAURI__.core.invoke<T>(command);
+export function invoke<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return window.__TAURI__.core.invoke<T>(command, args);
+}
+
+export function channel<T>(onmessage: (message: T) => void): object {
+  return new window.__TAURI__.core.Channel(onmessage);
 }

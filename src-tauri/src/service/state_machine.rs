@@ -5,19 +5,31 @@ use crate::core::{
     reason::{Reason, LoginType},
     state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView, SetupChecks, TaskView},
 };
+use crate::core::hive::{Hive, HiveError};
+use crate::core::join::{self, DEFAULT_TOOL};
+use crate::core::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
+use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
-use tracing::{debug, info, warn};
-
-/// Connected window clients.
-type ClientTx = mpsc::UnboundedSender<Event>;
+use tracing::{debug, warn};
 
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
+    /// Mode and reason from before "no new tasks" started a drain, restored
+    /// when it is turned off. `None` when the drain did not come from it.
+    before_no_new_tasks: Option<(Mode, Option<Reason>)>,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
+    /// Events produced by the command being handled. `handle_command` hands
+    /// them to the caller, which separates replies from observer updates.
+    outbox: Vec<Event>,
+    /// The way to hivectl. Without one, joining is recorded only here.
+    hive_client: Option<Arc<dyn Hive>>,
+    /// Forager's own settings, where consent is recorded.
+    settings: Settings,
+    /// Where `settings` is saved. Without one, settings live in memory only.
+    settings_file: Option<PathBuf>,
 }
 
 impl ServiceStateMachine {
@@ -27,8 +39,42 @@ impl ServiceStateMachine {
     ) -> Self {
         Self {
             state: Self::initial_state(),
+            before_no_new_tasks: None,
             shutdown_tx,
+            outbox: Vec::new(),
+            hive_client: None,
+            settings: Settings::new(),
+            settings_file: None,
         }
+    }
+
+    /// Join hives through `client`, so they are hivectl's profiles.
+    pub fn with_hive(mut self, client: Arc<dyn Hive>) -> Self {
+        self.hive_client = Some(client);
+        self
+    }
+
+    /// Load and save settings, consent records among them, at `path`.
+    pub fn with_settings_file(mut self, path: PathBuf) -> Self {
+        self.settings = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                warn!("Ignoring unreadable settings {}: {}", path.display(), e);
+                Settings::new()
+            }),
+            Err(_) => Settings::new(),
+        };
+        self.settings_file = Some(path);
+        self
+    }
+
+    fn save_settings(&self) -> Result<()> {
+        if let Some(path) = &self.settings_file {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, serde_json::to_string_pretty(&self.settings)?)?;
+        }
+        Ok(())
     }
 
     pub fn initial_state() -> ForagerState {
@@ -57,9 +103,11 @@ impl ServiceStateMachine {
         &self.state
     }
 
-    /// Handle a command from a client.
-    pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<()> {
+    /// Handle a command from a client. Returns the events the command
+    /// produced, in order.
+    pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<Vec<Event>> {
         debug!("Handling command: {:?}", cmd);
+        self.outbox.clear();
 
         match cmd {
             ServiceCommand::Hello { version, token: _ } => {
@@ -100,7 +148,7 @@ impl ServiceStateMachine {
             }
         }
 
-        Ok(())
+        Ok(std::mem::take(&mut self.outbox))
     }
 
     async fn handle_hello(&mut self, version: u32) -> Result<()> {
@@ -120,36 +168,36 @@ impl ServiceStateMachine {
     }
 
     async fn handle_start(&mut self) -> Result<()> {
-        // Check setup
-        if self.state.setup.container_runtime != CheckResult::Ok
-            || self.state.setup.hivectl != CheckResult::Ok
-            || self.state.setup.github_signin != CheckResult::Ok
-            || self.state.setup.claude_signin != CheckResult::Ok
+        self.enter_working().await;
+        Ok(())
+    }
+
+    async fn enter_working(&mut self) {
+        let setup = &self.state.setup;
+        let failure = if setup.container_runtime != CheckResult::Ok
+            || setup.hivectl != CheckResult::Ok
+            || setup.github_signin != CheckResult::Ok
+            || setup.claude_signin != CheckResult::Ok
         {
-            let evt = Event::Error {
-                code: "SETUP_INCOMPLETE".to_string(),
-                text: "Setup checks not passed".to_string(),
-            };
-            self.broadcast_event(&evt).await;
-            return Ok(());
+            Some(("SETUP_INCOMPLETE", "Setup checks not passed"))
+        } else if self.state.hive.is_none() {
+            Some(("NO_HIVE", "No hive joined"))
+        } else if setup.consent != CheckResult::Ok {
+            Some(("CONSENT_NEEDED", "Consent required before starting work"))
+        } else {
+            None
+        };
+        if let Some((code, text)) = failure {
+            self.outbox.push(Event::Error {
+                code: code.into(),
+                text: text.into(),
+            });
+            return;
         }
-
-        if self.state.hive.is_none() {
-            let evt = Event::Error {
-                code: "NO_HIVE".to_string(),
-                text: "No hive joined".to_string(),
-            };
-            self.broadcast_event(&evt).await;
-            return Ok(());
-        }
-
-        // Transition to working
+        self.before_no_new_tasks = None;
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.broadcast_state().await;
-
-        // In real implementation: hivectl relay start
-        Ok(())
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
@@ -170,28 +218,38 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
-        self.state.mode = Mode::Working;
-        self.state.reason = None;
-        self.broadcast_state().await;
-
-        // In real implementation: hivectl relay resume
+        self.enter_working().await;
         Ok(())
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
-        if enabled {
+        if enabled && self.state.mode != Mode::Draining {
+            self.before_no_new_tasks = Some((self.state.mode, self.state.reason.take()));
             self.state.mode = Mode::Draining;
             self.state.reason = Some(Reason::no_work());
-        } else {
-            self.state.mode = Mode::Working;
-            self.state.reason = None;
+            self.broadcast_state().await;
+        } else if !enabled {
+            match self.before_no_new_tasks.take() {
+                // Go back to work only if Forager was working before; the
+                // setup, hive and consent checks still apply.
+                Some((Mode::Working, reason)) => {
+                    self.before_no_new_tasks = Some((Mode::Working, reason));
+                    self.enter_working().await;
+                }
+                Some((mode, reason)) => {
+                    self.state.mode = mode;
+                    self.state.reason = reason;
+                    self.broadcast_state().await;
+                }
+                None => {}
+            }
         }
-        self.broadcast_state().await;
         Ok(())
     }
 
     async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
-        if self.state.mode == Mode::Working || self.state.mode == Mode::Paused {
+        if matches!(self.state.mode, Mode::Working | Mode::Paused | Mode::Draining) {
+            self.before_no_new_tasks = None;
             if finish_first {
                 self.state.mode = Mode::Draining;
                 // In real implementation: hivectl relay drain
@@ -220,23 +278,113 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
-        self.state.hive = Some(HiveRef {
-            hub_url: hub,
-            hive_name: hive,
-            description: None,
-            open_work_count: 0,
-        });
-        self.state.setup.consent = CheckResult::Missing {
-            fix: "Review and confirm the consent statement".to_string(),
+    /// Why joining `hive` must wait, if it must: switching hives while a
+    /// task may be running would carry work on without the new hive's
+    /// consent.
+    pub fn join_refusal(&self, hive: &str) -> Option<Event> {
+        // A drain that "no new tasks" started from an idle service has no
+        // task to carry on.
+        let idle_drain = matches!(self.before_no_new_tasks, Some((Mode::Idle | Mode::NeedsAttention, _)));
+        let busy = match self.state.mode {
+            Mode::Working | Mode::Paused => true,
+            Mode::Draining => !idle_drain,
+            Mode::Idle | Mode::NeedsAttention => false,
         };
+        let current = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        if busy && current.is_some_and(|name| !name.eq_ignore_ascii_case(hive)) {
+            return Some(Event::Error {
+                code: "SWITCH_WHILE_WORKING".to_string(),
+                text: format!(
+                    "Forager is working for {}. Stop it, or let it finish, before choosing {hive}.",
+                    current.unwrap_or_default()
+                ),
+            });
+        }
+        None
+    }
+
+    /// The way to hivectl, for running a join outside the state lock.
+    pub fn hive_client(&self) -> Option<Arc<dyn Hive>> {
+        self.hive_client.clone()
+    }
+
+    /// Record the outcome of joining `hive` on `hub`, made with
+    /// [`join::join_hive`] or, without a hivectl client, taken as given.
+    /// Re-checks [`Self::join_refusal`], since the state may have changed
+    /// while hivectl ran.
+    pub async fn finish_join(
+        &mut self,
+        hub: String,
+        hive: String,
+        result: Option<Result<HiveRef, HiveError>>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        if let Some(refusal) = self.join_refusal(&hive) {
+            self.outbox.push(refusal);
+            return std::mem::take(&mut self.outbox);
+        }
+        let joined = match result {
+            Some(Ok(joined)) => joined,
+            Some(Err(e)) => {
+                self.outbox.push(Event::Error {
+                    code: "JOIN_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return std::mem::take(&mut self.outbox);
+            }
+            None => HiveRef {
+                hub_url: hub,
+                hive_name: hive,
+                description: None,
+                open_work_count: 0,
+            },
+        };
+
+        // Consent is per hive and tool: joining another hive needs it again.
+        self.state.setup.consent = if self.settings.has_consent(&joined.hive_name, DEFAULT_TOOL) {
+            CheckResult::Ok
+        } else {
+            CheckResult::Missing {
+                fix: "Review and confirm the consent statement".to_string(),
+            }
+        };
+        self.state.hive = Some(joined);
         self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
+    async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
+        if let Some(refusal) = self.join_refusal(&hive) {
+            self.outbox.push(refusal);
+            return Ok(());
+        }
+        let result = match self.hive_client.clone() {
+            Some(client) => {
+                let (hub, hive) = (hub.clone(), hive.clone());
+                Some(tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive)).await?)
+            }
+            None => None,
+        };
+        let events = self.finish_join(hub, hive, result).await;
+        self.outbox = events;
         Ok(())
     }
 
     async fn handle_give_consent(&mut self, hive: String, tool: String) -> Result<()> {
-        self.state.setup.consent = CheckResult::Ok;
-        // In real implementation: save to settings
+        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        if joined != Some(hive.as_str()) {
+            self.outbox.push(Event::Error {
+                code: "CONSENT_NOT_JOINED".to_string(),
+                text: format!("Join {hive} before agreeing to work for it"),
+            });
+            return Ok(());
+        }
+
+        self.settings.set_consent(&hive, &tool, true);
+        self.save_settings()?;
+        if tool == DEFAULT_TOOL {
+            self.state.setup.consent = CheckResult::Ok;
+        }
         self.broadcast_state().await;
         Ok(())
     }
@@ -248,22 +396,13 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    /// Register a connected client.
-    pub fn register_client(&mut self, tx: ClientTx) {
-        // In a real implementation, we'd track connected clients
-        // For now, we just broadcast to all via the channel in service::mod.rs
-        let _ = tx;
+    /// Queue an event produced by the current command.
+    pub async fn broadcast_event(&mut self, event: &Event) {
+        self.outbox.push(event.clone());
     }
 
-    /// Broadcast an event to all connected clients.
-    pub async fn broadcast_event(&self, event: &Event) {
-        // In a real implementation, this would send to connected clients
-        // For now, the service module handles broadcasting via channels
-        let _ = event;
-    }
-
-    /// Broadcast current state to all clients.
-    pub async fn broadcast_state(&self) {
+    /// Queue the current state for all connected clients.
+    pub async fn broadcast_state(&mut self) {
         let event = Event::State(self.state.clone());
         self.broadcast_event(&event).await;
     }
@@ -288,24 +427,261 @@ mod tests {
 
     #[tokio::test]
     async fn state_machine_pause_resume() {
-        let (tx, _rx) = broadcast::channel(16);
-        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
-
-        // Simulate a running task
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
         sm.state.mode = Mode::Working;
-        sm.state.hive = Some(crate::core::state::HiveRef {
-            hub_url: "https://hub.example.com".into(),
-            hive_name: "test-hive".into(),
-            description: None,
-            open_work_count: 1,
-        });
 
-        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
         assert!(sm.state.reason.is_some());
 
         sm.handle_command(ServiceCommand::Resume).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Working);
         assert!(sm.state.reason.is_none());
+    }
+
+    fn ready_machine() -> ServiceStateMachine {
+        let (tx, _rx) = broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
+        sm.state.setup.container_runtime = CheckResult::Ok;
+        sm.state.setup.hivectl = CheckResult::Ok;
+        sm.state.setup.github_signin = CheckResult::Ok;
+        sm.state.setup.claude_signin = CheckResult::Ok;
+        sm
+    }
+
+    fn machine_with_setup() -> ServiceStateMachine {
+        let mut sm = ready_machine();
+        sm.state.hive = Some(HiveRef {
+            hub_url: "https://hub.example.com".into(),
+            hive_name: "test-hive".into(),
+            description: None,
+            open_work_count: 1,
+        });
+        sm
+    }
+
+    #[tokio::test]
+    async fn allow_new_tasks_leaves_idle_service_idle() {
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+    }
+
+    #[tokio::test]
+    async fn every_work_entry_requires_consent() {
+        for (mode, command) in [
+            (Mode::Idle, ServiceCommand::Start),
+            (Mode::Paused, ServiceCommand::Resume),
+            (Mode::Draining, ServiceCommand::SetNoNewTasks { enabled: false }),
+        ] {
+            let mut sm = machine_with_setup();
+            if mode == Mode::Draining {
+                sm.state.mode = Mode::Working;
+                sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+            } else {
+                sm.state.mode = mode;
+            }
+            let events = sm.handle_command(command.clone()).await.unwrap();
+            assert!(events.iter().any(|e| matches!(e, Event::Error { code, .. } if code == "CONSENT_NEEDED")), "{mode:?}: {events:?}");
+            assert_eq!(sm.state.mode, mode);
+            sm.state.setup.consent = CheckResult::Ok;
+            sm.handle_command(command).await.unwrap();
+            assert_eq!(sm.state.mode, Mode::Working);
+        }
+    }
+
+    #[tokio::test]
+    async fn allow_new_tasks_does_not_cancel_finish_first_quit() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.state.mode = Mode::Working;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::Quit { finish_first: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+    }
+
+    async fn toggle_no_new_tasks(sm: &mut ServiceStateMachine) {
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_round_trip_leaves_idle_service_idle() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.reason, None);
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_round_trip_leaves_paused_service_paused() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.state.mode = Mode::Working;
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let paused_reason = sm.state.reason.clone();
+        assert_eq!(paused_reason, Some(Reason::paused()));
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, paused_reason);
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_round_trip_leaves_working_service_working() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.state.mode = Mode::Working;
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_eq!(sm.state.reason, None);
+    }
+
+    fn join(hive: &str) -> ServiceCommand {
+        ServiceCommand::JoinHive {
+            hub: "https://hub.example.com".into(),
+            hive: hive.into(),
+        }
+    }
+
+    fn consent(hive: &str) -> ServiceCommand {
+        ServiceCommand::GiveConsent {
+            hive: hive.into(),
+            tool: DEFAULT_TOOL.into(),
+        }
+    }
+
+    fn has_error(events: &[Event], code: &str) -> bool {
+        events.iter().any(|e| matches!(e, Event::Error { code: c, .. } if c == code))
+    }
+
+    #[tokio::test]
+    async fn start_is_refused_until_consent_is_given() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NEEDED"));
+        assert_ne!(sm.state.mode, Mode::Working);
+
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn consent_is_only_for_the_joined_hive() {
+        let mut sm = ready_machine();
+        let events = sm.handle_command(consent("test-hive")).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NOT_JOINED"));
+
+        sm.handle_command(join("test-hive")).await.unwrap();
+        let events = sm.handle_command(consent("other-hive")).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NOT_JOINED"));
+        assert_ne!(sm.state.setup.consent, CheckResult::Ok);
+    }
+
+    #[tokio::test]
+    async fn joining_goes_through_hivectl() {
+        use crate::core::hive::fake::FakeHiveClient;
+
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+
+        assert_eq!(fake.join_calls(), 1);
+        assert!(fake.joined_hives().unwrap().iter().any(|j| j.name == "test-hive"));
+        let joined = sm.state.hive.clone().unwrap();
+        assert_eq!(joined.description.as_deref(), Some("A test hive"));
+    }
+
+    #[tokio::test]
+    async fn failed_join_is_reported_and_changes_nothing() {
+        use crate::core::hive::{fake::FakeHiveClient, HiveError};
+
+        let fake = Arc::new(FakeHiveClient::new());
+        fake.set_fail("join", HiveError::Other("hub refused".into()));
+        let mut sm = ready_machine().with_hive(fake);
+        let events = sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(has_error(&events, "JOIN_FAILED"));
+        assert!(sm.state.hive.is_none());
+    }
+
+    #[tokio::test]
+    async fn consent_is_remembered_per_hive_across_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        let mut sm = ready_machine().with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        assert!(path.exists());
+
+        let mut restarted = ready_machine().with_settings_file(path.clone());
+        restarted.handle_command(join("test-hive")).await.unwrap();
+        assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
+
+        restarted.handle_command(join("other-hive")).await.unwrap();
+        assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+    }
+
+    #[tokio::test]
+    async fn switching_hives_while_working_is_refused() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+        assert_eq!(sm.state.setup.consent, CheckResult::Ok);
+
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
+
+        // Joining the hive it is already working for changes nothing.
+        let events = sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(!has_error(&events, "SWITCH_WHILE_WORKING"));
+    }
+
+    #[tokio::test]
+    async fn a_join_finishing_after_work_started_is_refused() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+
+        let joined = HiveRef {
+            hub_url: "https://hub.example.com".into(),
+            hive_name: "other-hive".into(),
+            description: None,
+            open_work_count: 0,
+        };
+        let events = sm.finish_join("https://hub.example.com".into(), "other-hive".into(), Some(Ok(joined))).await;
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+    }
+
+    #[tokio::test]
+    async fn an_idle_no_new_tasks_drain_does_not_hold_the_hive() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(!has_error(&events, "SWITCH_WHILE_WORKING"));
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "other-hive");
+        assert_ne!(sm.state.setup.consent, CheckResult::Ok);
     }
 }

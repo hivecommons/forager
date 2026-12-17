@@ -1,0 +1,404 @@
+//! Choosing and joining a hive, the hive's model rules, and consent.
+//!
+//! Joining goes through hivectl, so the hives a contributor has joined are
+//! hivectl's profiles: Forager never keeps its own list. A hive joined here
+//! shows in `hivectl hives list`, and one added or removed there shows here
+//! the next time Forager reads the list.
+//!
+//! No task may be taken for a hive until the contributor has confirmed
+//! [`CONSENT_STATEMENT`] for that hive and AI tool, and the tool, model and
+//! effort they chose meet the hive's rules.
+
+use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
+use crate::settings::Settings;
+use crate::state::HiveRef;
+use serde::{Deserialize, Serialize};
+
+/// The AI tool Forager lends in its first version.
+pub const DEFAULT_TOOL: &str = "claude";
+
+/// The statement a contributor confirms, by an explicit action, before the
+/// first task for a hive runs. Each paragraph is one point of the spec's
+/// "Consent before work starts" requirement.
+pub const CONSENT_STATEMENT: [&str; 4] = [
+    "An AI agent will run commands on this computer, inside a container that Forager starts for each task. It can read and change only what is in that container.",
+    "It opens public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.",
+    "Your GitHub and AI tool sign-ins stay on this computer. Forager and hivectl pass them to the task's container and never send them to the hive.",
+    "You can stop at any time: Pause holds the current task, \"No new tasks\" finishes it and takes nothing more, and Quit lets you finish it or hand it back now.",
+];
+
+/// The confirmation the contributor gives, worded as the action they take.
+pub const CONSENT_CONFIRMATION: &str =
+    "I understand, and I agree to let an AI agent work for this hive on this computer.";
+
+/// Reasoning-effort levels, lowest first.
+pub const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// Position of an effort level in [`EFFORT_LEVELS`], ignoring case.
+pub fn effort_rank(effort: &str) -> Option<usize> {
+    EFFORT_LEVELS
+        .iter()
+        .position(|level| level.eq_ignore_ascii_case(effort.trim()))
+}
+
+/// The tool, model and effort a contributor chose to lend.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModelChoice {
+    pub tool: String,
+    pub model: String,
+    pub effort: String,
+}
+
+/// A hive's rules set against the contributor's choice.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RulesCheck {
+    /// Whether this choice may be started for the hive.
+    pub can_start: bool,
+    /// Why it cannot, in words for the contributor. `None` when it can.
+    pub why: Option<String>,
+    /// The models the hive accepts. Empty when the hive names none.
+    pub accepted_models: Vec<String>,
+    /// The lowest effort the hive accepts, if it sets one.
+    pub min_effort: Option<String>,
+}
+
+/// Set a hive's answer for `choice` against the choice itself.
+///
+/// The hive's answer is authoritative when it refuses. When it accepts,
+/// Forager still refuses a model outside the accepted list or an effort
+/// below the minimum it reports, so a hive whose check answers loosely
+/// cannot start a setup its own rules would refuse.
+pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+    let refuse = |why: String| RulesCheck {
+        can_start: false,
+        why: Some(why),
+        accepted_models: admission.accepted_models.clone(),
+        min_effort: admission.min_effort.clone(),
+    };
+
+    if !admission.allowed {
+        let why = admission
+            .reason
+            .clone()
+            .filter(|r| !r.trim().is_empty())
+            .unwrap_or_else(|| "This hive does not accept this setup.".to_string());
+        return refuse(why);
+    }
+
+    // Patterns are the hive's to match; its answer already applied them.
+    if !admission.accepted_models.is_empty()
+        && !admission.accepted_models_are_patterns
+        && !admission.accepted_models.iter().any(|m| m == &choice.model)
+    {
+        return refuse(format!(
+            "This hive does not accept the model {}. It accepts: {}.",
+            choice.model,
+            admission.accepted_models.join(", ")
+        ));
+    }
+
+    if let Some(min) = &admission.min_effort {
+        match (effort_rank(&choice.effort), effort_rank(min)) {
+            (Some(chosen), Some(minimum)) if chosen < minimum => {
+                return refuse(format!(
+                    "This hive needs effort {} or higher; {} is lower.",
+                    min, choice.effort
+                ));
+            }
+            (None, _) => {
+                return refuse(format!(
+                    "Effort {} is not one Forager knows ({}).",
+                    choice.effort,
+                    EFFORT_LEVELS.join(", ")
+                ));
+            }
+            _ => {}
+        }
+    }
+
+    RulesCheck {
+        can_start: true,
+        why: None,
+        accepted_models: admission.accepted_models.clone(),
+        min_effort: admission.min_effort.clone(),
+    }
+}
+
+/// Ask the hive about `choice` and set its answer against it.
+pub fn check_hive_rules(
+    client: &dyn Hive,
+    hive: &str,
+    choice: &ModelChoice,
+) -> Result<RulesCheck, HiveError> {
+    let admission = client.check_model(hive, &choice.tool, &choice.model, &choice.effort)?;
+    Ok(check_rules(choice, &admission))
+}
+
+/// Fails with [`HiveError::ConsentRequired`] until the contributor has
+/// confirmed the consent statement for this hive and tool.
+pub fn require_consent(settings: &Settings, hive: &str, tool: &str) -> Result<(), HiveError> {
+    if settings.has_consent(hive, tool) {
+        Ok(())
+    } else {
+        Err(HiveError::ConsentRequired {
+            hive: hive.to_string(),
+            tool: tool.to_string(),
+        })
+    }
+}
+
+/// Whether a task may be taken for `hive` with `choice`: consent confirmed
+/// and the hive's rules met. Consent is checked first, so a contributor who
+/// has not agreed is never sent to the hive's check at all.
+pub fn may_take_task(
+    settings: &Settings,
+    client: &dyn Hive,
+    hive: &str,
+    choice: &ModelChoice,
+) -> Result<(), HiveError> {
+    require_consent(settings, hive, &choice.tool)?;
+    let check = check_hive_rules(client, hive, choice)?;
+    if check.can_start {
+        Ok(())
+    } else {
+        Err(HiveError::ModelNotAccepted {
+            model: check.why.unwrap_or_else(|| choice.model.clone()),
+        })
+    }
+}
+
+/// A hive on a hub, with whether hivectl already has it as a profile.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HubHive {
+    #[serde(flatten)]
+    pub listing: HiveListing,
+    pub joined: bool,
+}
+
+/// The hub's hives, each marked joined when hivectl has a profile for it
+/// with the same name on the same hive.
+pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError> {
+    let listings = client.hubs_hives(hub)?;
+    let joined = client.joined_hives()?;
+    Ok(listings
+        .into_iter()
+        .map(|listing| {
+            let address = listing.hub_url.as_deref().unwrap_or(hub);
+            let is_joined = joined.iter().any(|j| is_profile_for(j, &listing.name, address));
+            HubHive {
+                listing,
+                joined: is_joined,
+            }
+        })
+        .collect())
+}
+
+/// Refuse a hive name hivectl would not take as a profile name, or would
+/// read as an option.
+pub fn validate_hive_name(hive: &str) -> Result<(), HiveError> {
+    let ok = !hive.is_empty()
+        && hive.len() <= 64
+        && !hive.starts_with('-')
+        && hive.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(HiveError::Other(format!(
+            "{hive:?} cannot be a hive name: use letters, digits, '-', '_' and '.', not starting with '-'"
+        )))
+    }
+}
+
+/// Whether two hub addresses name the same hive (`wss://x/contribute` and
+/// `https://x` do).
+pub fn same_hub(a: &str, b: &str) -> bool {
+    match (http::http_base(a), http::http_base(b)) {
+        (Ok(a), Ok(b)) => a.eq_ignore_ascii_case(&b),
+        _ => a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/')),
+    }
+}
+
+fn is_profile_for(profile: &JoinedHive, hive: &str, hub: &str) -> bool {
+    profile.name.eq_ignore_ascii_case(hive) && (profile.hub.is_empty() || same_hub(&profile.hub, hub))
+}
+
+/// Join `hive` on `hub` through hivectl, then read hivectl's list back to
+/// confirm the profile is there. Joining a hive hivectl already has is not
+/// an error: the existing profile is used, unchanged. A profile of the same
+/// name on a different hub is refused rather than used in its place.
+pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
+    validate_hive_name(hive)?;
+    if let Some(existing) = find_joined(client, hub, hive)? {
+        return Ok(hive_ref(hub, hive, &existing, client));
+    }
+
+    let joined = client.join(hub, hive)?;
+
+    match find_joined(client, hub, hive)? {
+        Some(existing) => Ok(HiveRef {
+            hub_url: if existing.hub.is_empty() { joined.hub_url } else { existing.hub },
+            ..joined
+        }),
+        None => Err(HiveError::Other(format!(
+            "hivectl reported joining {hive}, but its hive list does not show it"
+        ))),
+    }
+}
+
+fn find_joined(client: &dyn Hive, hub: &str, hive: &str) -> Result<Option<JoinedHive>, HiveError> {
+    let Some(profile) = client
+        .joined_hives()?
+        .into_iter()
+        .find(|j| j.name.eq_ignore_ascii_case(hive))
+    else {
+        return Ok(None);
+    };
+    if is_profile_for(&profile, hive, hub) {
+        Ok(Some(profile))
+    } else {
+        Err(HiveError::Other(format!(
+            "You already have a hive named {} in hivectl, on {}, not {hub}. Remove or rename it with hivectl first.",
+            profile.name, profile.hub
+        )))
+    }
+}
+
+fn hive_ref(hub: &str, hive: &str, existing: &JoinedHive, client: &dyn Hive) -> HiveRef {
+    let listing = client
+        .hubs_hives(hub)
+        .ok()
+        .and_then(|hives| hives.into_iter().find(|h| h.name.eq_ignore_ascii_case(hive)));
+    HiveRef {
+        hub_url: if existing.hub.is_empty() { hub.to_string() } else { existing.hub.clone() },
+        hive_name: existing.name.clone(),
+        description: listing.as_ref().and_then(|l| l.description.clone()),
+        open_work_count: listing.and_then(|l| l.open_work).unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choice(model: &str, effort: &str) -> ModelChoice {
+        ModelChoice {
+            tool: DEFAULT_TOOL.into(),
+            model: model.into(),
+            effort: effort.into(),
+        }
+    }
+
+    fn accepting(models: &[&str], min_effort: Option<&str>) -> Admission {
+        Admission {
+            allowed: true,
+            accepted_models: models.iter().map(|m| m.to_string()).collect(),
+            min_effort: min_effort.map(str::to_string),
+            ..Admission::default()
+        }
+    }
+
+    #[test]
+    fn effort_levels_are_ordered() {
+        assert!(effort_rank("low") < effort_rank("medium"));
+        assert!(effort_rank("high") < effort_rank("max"));
+        assert_eq!(effort_rank("HIGH"), effort_rank("high"));
+        assert_eq!(effort_rank("extreme"), None);
+    }
+
+    #[test]
+    fn accepted_choice_can_start() {
+        let check = check_rules(&choice("opus", "high"), &accepting(&["opus"], Some("medium")));
+        assert!(check.can_start);
+        assert_eq!(check.why, None);
+    }
+
+    #[test]
+    fn hive_refusal_shows_its_reason() {
+        let admission = Admission {
+            allowed: false,
+            reason: Some("Haiku is not accepted here".into()),
+            accepted_models: vec!["opus".into()],
+            ..Admission::default()
+        };
+        let check = check_rules(&choice("haiku", "high"), &admission);
+        assert!(!check.can_start);
+        assert_eq!(check.why.as_deref(), Some("Haiku is not accepted here"));
+    }
+
+    #[test]
+    fn refusal_without_reason_still_says_why() {
+        let admission = Admission::default();
+        let check = check_rules(&choice("opus", "high"), &admission);
+        assert!(!check.can_start);
+        assert!(check.why.is_some());
+    }
+
+    #[test]
+    fn model_outside_the_list_is_refused_even_if_allowed() {
+        let check = check_rules(&choice("haiku", "high"), &accepting(&["opus", "sonnet"], None));
+        assert!(!check.can_start);
+        assert!(check.why.unwrap().contains("opus, sonnet"));
+    }
+
+    #[test]
+    fn model_patterns_are_left_to_the_hive() {
+        let admission = Admission {
+            allowed: true,
+            accepted_models: vec!["claude-opus-*".into()],
+            accepted_models_are_patterns: true,
+            ..Admission::default()
+        };
+        assert!(check_rules(&choice("claude-opus-5-5", "high"), &admission).can_start);
+    }
+
+    #[test]
+    fn hive_names_that_hivectl_would_misread_are_refused() {
+        assert!(validate_hive_name("bees").is_ok());
+        assert!(validate_hive_name("my.hive_2").is_ok());
+        assert!(validate_hive_name("--hub").is_err());
+        assert!(validate_hive_name("-x").is_err());
+        assert!(validate_hive_name("two words").is_err());
+        assert!(validate_hive_name("").is_err());
+    }
+
+    #[test]
+    fn hub_addresses_compare_by_origin() {
+        assert!(same_hub("wss://bees.example/contribute", "https://bees.example"));
+        assert!(same_hub("https://bees.example/", "https://BEES.example"));
+        assert!(!same_hub("wss://bees.example/contribute", "https://wasps.example"));
+    }
+
+    #[test]
+    fn effort_below_minimum_is_refused() {
+        let check = check_rules(&choice("opus", "low"), &accepting(&["opus"], Some("medium")));
+        assert!(!check.can_start);
+        assert!(check.why.unwrap().contains("medium"));
+    }
+
+    #[test]
+    fn unknown_effort_is_refused_when_the_hive_sets_a_minimum() {
+        let check = check_rules(&choice("opus", "turbo"), &accepting(&["opus"], Some("medium")));
+        assert!(!check.can_start);
+    }
+
+    #[test]
+    fn consent_is_required_per_hive_and_tool() {
+        let mut settings = Settings::new();
+        assert!(matches!(
+            require_consent(&settings, "bees", DEFAULT_TOOL),
+            Err(HiveError::ConsentRequired { .. })
+        ));
+        settings.set_consent("bees", DEFAULT_TOOL, true);
+        assert!(require_consent(&settings, "bees", DEFAULT_TOOL).is_ok());
+        assert!(require_consent(&settings, "wasps", DEFAULT_TOOL).is_err());
+        assert!(require_consent(&settings, "bees", "other-tool").is_err());
+    }
+
+    #[test]
+    fn consent_statement_covers_every_point() {
+        let text = CONSENT_STATEMENT.join(" ").to_lowercase();
+        for needle in ["container", "public pull requests", "github name", "stay on this computer", "stop"] {
+            assert!(text.contains(needle), "consent statement does not mention {needle:?}");
+        }
+    }
+}

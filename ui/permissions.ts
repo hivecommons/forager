@@ -58,6 +58,7 @@ const PERMISSIONS: Permission[] = [
     details: [
       "Socket directory created with 0700 permissions (user-only)",
       "Auth token file created with 0600 permissions",
+      "Lock file, so a second service leaves a running one's socket alone",
       "Newline-delimited JSON protocol with versioned commands/events",
       "No network exposure — local user only",
     ],
@@ -85,9 +86,9 @@ const PERMISSIONS: Permission[] = [
     ],
   },
   {
-    name: "Browser integration (OAuth device flow)",
+    name: "Browser integration (GitHub and Claude Code sign-in)",
     type: "network",
-    reason: "For GitHub sign-in, Forager uses the device authorization flow: it shows you a code and opens github.com/device in your browser. No local web server, no callback URL, no tokens in the window process.",
+    reason: "Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays a device code and hands the access token to hivectl on standard input. For Claude Code it passes the code you paste to hivectl on standard input. GitHub access tokens stay out of the webview and Forager saves no credentials.",
     details: [
       "Opens system browser to github.com/device",
       "Polls GitHub for token completion",

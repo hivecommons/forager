@@ -82,48 +82,23 @@ impl HttpClient {
             .await
             .map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
 
-        let hives = value
-            .get("hives")
-            .and_then(|v| v.as_array())
-            .ok_or_else(|| HiveError::JsonParseFailed("no hives array".to_string()))?;
-
-        let mut listings = Vec::new();
-        for hive in hives {
-            let name = hive
-                .get("name")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| HiveError::JsonParseFailed("hive missing name".to_string()))?
-                .to_string();
-
-            let description = hive.get("description").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-            let open_work = hive
-                .get("open_work")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32;
-
-            listings.push(HiveListing {
-                name,
-                description,
-                open_work,
-            });
-        }
-
-        Ok(listings)
+        parse_hub_listing(&value)
     }
 
-    /// Check model admission for a hive.
+    /// Ask the hive this client points at whether it would admit a relay
+    /// with this backend, model and effort: `GET /api/contribute/check`, the
+    /// endpoint `hivectl` and the relay's `--check-admission` ask. It needs
+    /// no login.
     pub async fn check_model(
         &self,
-        hive: &str,
         tool: &str,
         model: &str,
         effort: &str,
     ) -> Result<Admission, HiveError> {
         let response = self
-            .request(reqwest::Method::GET, &format!("/api/hives/{}/contribute/check", hive))
+            .request(reqwest::Method::GET, "/api/contribute/check")
             .query(&[
-                ("tool", tool),
+                ("backend", tool),
                 ("model", model),
                 ("effort", effort),
             ])
@@ -146,26 +121,7 @@ impl HttpClient {
             .await
             .map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
 
-        let allowed = data.get("allowed").and_then(|v| v.as_bool()).unwrap_or(false);
-        let reason = data.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
-        let accepted_models = data
-            .get("accepted_models")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let min_effort = data.get("min_effort").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-        Ok(Admission {
-            allowed,
-            reason,
-            accepted_models,
-            min_effort,
-        })
+        Ok(parse_admission(&data))
     }
 
     /// Get contribute status for a hive.
@@ -232,6 +188,148 @@ impl HttpClient {
     }
 }
 
+/// The HTTP origin of a hub or hive address, as hivectl's `HubHTTPBase`
+/// derives it: `wss://` becomes `https://`, a trailing `/contribute` is
+/// dropped. Only HTTPS is accepted, since Forager never follows redirects
+/// or talks to a hive in clear text.
+pub fn http_base(address: &str) -> Result<String, HiveError> {
+    let address = address.trim();
+    let rest = if let Some(rest) = address.strip_prefix("wss://") {
+        rest
+    } else if let Some(rest) = address.strip_prefix("https://") {
+        rest
+    } else {
+        return Err(HiveError::HttpFailed(format!(
+            "{address} is not an HTTPS or WSS address"
+        )));
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    let rest = rest.trim_end_matches('/');
+    let rest = rest.strip_suffix("/contribute").unwrap_or(rest);
+    if rest.is_empty() || rest.starts_with('/') {
+        return Err(HiveError::HttpFailed(format!("{address} has no host")));
+    }
+    Ok(format!("https://{rest}"))
+}
+
+/// Run `call` against an [`HttpClient`] for `address` and wait for it.
+///
+/// The [`crate::hive::Hive`] interface is synchronous and is called from
+/// blocking threads, some of which belong to an async runtime; a runtime
+/// cannot be started inside one, so the request runs on a thread of its own.
+pub fn block_on_http<T, F, Fut>(address: &str, call: F) -> Result<T, HiveError>
+where
+    T: Send + 'static,
+    F: FnOnce(HttpClient) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<T, HiveError>>,
+{
+    let client = HttpClient::new(http_base(address)?, None)?;
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| HiveError::Io(e.to_string()))?;
+        runtime.block_on(call(client))
+    })
+    .join()
+    .map_err(|_| HiveError::Other("the HTTP request thread failed".to_string()))?
+}
+
+/// Parse a hub's `GET /api/hives` registry.
+///
+/// Entries carry `project_name`, `org` and `hub_url` (hivectl's
+/// `DiscoverHubHives`), and, once docs/hive-changes/hub-descriptions.md
+/// lands, `description` and `open_work: {count, as_of}`. The name an entry
+/// is joined under is a hivectl profile name made from its project name.
+/// Entries without a usable `hub_url` are skipped, as hivectl skips them.
+pub fn parse_hub_listing(value: &serde_json::Value) -> Result<Vec<HiveListing>, HiveError> {
+    let hives = value
+        .get("hives")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| HiveError::JsonParseFailed("the hub's registry has no hives list".to_string()))?;
+
+    let text = |entry: &serde_json::Value, key: &str| {
+        entry
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+
+    let mut listings: Vec<HiveListing> = Vec::new();
+    for entry in hives {
+        let Some(hub_url) = text(entry, "hub_url") else { continue };
+        if http_base(&hub_url).is_err() {
+            continue;
+        }
+        let title = text(entry, "project_name")
+            .or_else(|| text(entry, "name"))
+            .or_else(|| text(entry, "id"));
+        let Some(name) = title.as_deref().and_then(profile_name) else { continue };
+        if listings.iter().any(|l| l.hub_url.as_deref() == Some(hub_url.as_str())) {
+            continue;
+        }
+        let open_work = match entry.get("open_work") {
+            Some(serde_json::Value::Object(obj)) => obj.get("count").and_then(|v| v.as_u64()),
+            Some(other) => other.as_u64(),
+            None => None,
+        }
+        .map(|n| n.min(u32::MAX as u64) as u32);
+
+        listings.push(HiveListing {
+            name,
+            description: text(entry, "description"),
+            open_work,
+            hub_url: Some(hub_url),
+            org: text(entry, "org"),
+        });
+    }
+    Ok(listings)
+}
+
+/// A hivectl profile name for a hive titled `title`: letters, digits, `-`,
+/// `_` and `.`, at most 64 characters, never starting with `-` (so it cannot
+/// be read as an option). `None` when nothing usable is left.
+pub fn profile_name(title: &str) -> Option<String> {
+    let mut name = String::new();
+    for c in title.trim().chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '.' {
+            name.push(c.to_ascii_lowercase());
+        } else if !name.ends_with('-') {
+            name.push('-');
+        }
+    }
+    let name: String = name.trim_matches('-').chars().take(64).collect();
+    let name = name.trim_end_matches('-').to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Parse a hive's `GET /api/contribute/check` answer.
+pub fn parse_admission(data: &serde_json::Value) -> Admission {
+    let text = |key: &str| {
+        data.get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    Admission {
+        allowed: data.get("allowed").and_then(|v| v.as_bool()).unwrap_or(false),
+        reason: text("reason"),
+        accepted_models: data
+            .get("accepted_models")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(|v| v.as_str()).map(str::to_string).collect())
+            .unwrap_or_default(),
+        accepted_models_are_patterns: data
+            .get("accepted_models_are_patterns")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        min_effort: text("min_reasoning_effort").or_else(|| text("min_effort")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,5 +349,64 @@ mod tests {
     fn http_client_accepts_https() {
         let result = HttpClient::new("https://example.com".to_string(), None);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn http_base_follows_hivectl() {
+        assert_eq!(http_base("wss://bees.example/contribute").unwrap(), "https://bees.example");
+        assert_eq!(http_base("https://bees.example/").unwrap(), "https://bees.example");
+        assert_eq!(http_base("https://hub.example/x/contribute/").unwrap(), "https://hub.example/x");
+        assert!(http_base("http://bees.example").is_err());
+        assert!(http_base("ws://bees.example/contribute").is_err());
+        assert!(http_base("https://").is_err());
+    }
+
+    #[test]
+    fn hub_registry_entries_become_listings() {
+        let registry = serde_json::json!({"hives": [
+            {"id": "r1", "project_name": "Forager", "org": "hivecommons", "hub_url": "https://forager.example",
+             "description": "Desktop app", "open_work": {"count": 14, "as_of": "2026-12-16T19:40:00Z"}},
+            {"id": "r2", "project_name": "My Big Project", "org": "acme", "hub_url": "wss://big.example/contribute"},
+            {"id": "r3", "project_name": "dup", "hub_url": "https://forager.example"},
+            {"id": "r4", "project_name": "no-hub"},
+            {"id": "r5", "project_name": "--hub", "hub_url": "https://flag.example"},
+            {"id": "r6", "project_name": "insecure", "hub_url": "http://insecure.example"}
+        ]});
+        let hives = parse_hub_listing(&registry).unwrap();
+        let names: Vec<&str> = hives.iter().map(|h| h.name.as_str()).collect();
+        assert_eq!(names, vec!["forager", "my-big-project", "hub"]);
+        assert_eq!(hives[0].open_work, Some(14));
+        assert_eq!(hives[0].org.as_deref(), Some("hivecommons"));
+        assert_eq!(hives[0].description.as_deref(), Some("Desktop app"));
+        assert_eq!(hives[1].open_work, None);
+        assert_eq!(hives[1].hub_url.as_deref(), Some("wss://big.example/contribute"));
+        assert!(parse_hub_listing(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn profile_names_are_safe_for_hivectl() {
+        assert_eq!(profile_name("Forager").as_deref(), Some("forager"));
+        assert_eq!(profile_name("-rf").as_deref(), Some("rf"));
+        assert_eq!(profile_name("a b/c").as_deref(), Some("a-b-c"));
+        assert_eq!(profile_name("---"), None);
+        assert_eq!(profile_name(&"x".repeat(80)).unwrap().len(), 64);
+    }
+
+    #[test]
+    fn admission_reads_the_hives_field_names() {
+        let refused = parse_admission(&serde_json::json!({
+            "allowed": false, "reason": "Reasoning effort \"low\" is below this hive's floor (high)",
+            "accepted_models": ["claude-opus-*"], "accepted_models_are_patterns": true,
+            "min_reasoning_effort": "high"
+        }));
+        assert!(!refused.allowed);
+        assert!(refused.reason.unwrap().contains("floor"));
+        assert!(refused.accepted_models_are_patterns);
+        assert_eq!(refused.min_effort.as_deref(), Some("high"));
+
+        let allowed = parse_admission(&serde_json::json!({"allowed": true}));
+        assert!(allowed.allowed);
+        assert!(allowed.accepted_models.is_empty());
+        assert_eq!(allowed.min_effort, None);
     }
 }

@@ -32,7 +32,7 @@ fn command_hello_serialization() {
     };
     let line = cmd.to_line().unwrap();
     assert!(line.starts_with("{\"type\":\"Hello\""));
-    assert!(line.contains("\"version\":1"));
+    assert!(line.contains("\"version\":2"));
     assert!(line.contains("\"token\":\"test-token-123\""));
     assert!(line.ends_with("\n"));
 
@@ -130,7 +130,7 @@ fn event_state_serialization() {
     let evt = Event::State(minimal_state());
     let line = evt.to_line().unwrap();
     assert!(line.starts_with("{\"type\":\"State\""));
-    assert!(line.contains("\"protocol\":1"));
+    assert!(line.contains("\"protocol\":2"));
     assert!(line.contains("\"mode\":\"Idle\""));
     assert!(line.ends_with("\n"));
 
@@ -175,41 +175,40 @@ fn event_version_mismatch_serialization() {
 
 #[test]
 fn version_compatibility_same_version() {
-    assert!(versions_compatible(1, 1));
     assert!(versions_compatible(2, 2));
 }
 
 #[test]
 fn version_compatibility_client_older() {
-    assert!(versions_compatible(1, 2));
-    assert!(versions_compatible(1, 3));
+    assert!(versions_compatible(2, 3));
+    assert!(versions_compatible(2, 4));
 }
 
 #[test]
 fn version_compatibility_client_newer_fails() {
-    assert!(!versions_compatible(2, 1));
+    assert!(!versions_compatible(4, 3));
     assert!(!versions_compatible(3, 2));
 }
 
 #[test]
 fn version_compatibility_below_minimum_fails() {
-    assert!(!versions_compatible(0, 1));
+    assert!(!versions_compatible(1, 2));
     assert!(!versions_compatible(0, 2));
 }
 
 #[test]
 fn protocol_constants() {
-    assert_eq!(PROTOCOL_VERSION, 1);
-    assert_eq!(MIN_PROTOCOL_VERSION, 1);
+    assert_eq!(PROTOCOL_VERSION, 2);
+    assert_eq!(MIN_PROTOCOL_VERSION, 2);
 }
 
 #[test]
 fn version_mismatch_event_creation() {
-    let evt = forager_core::protocol::version_mismatch_event(2);
+    let evt = forager_core::protocol::version_mismatch_event(1);
     match evt {
         Event::VersionMismatch { min_version, max_version } => {
-            assert_eq!(min_version, 1);
-            assert_eq!(max_version, 1);
+            assert_eq!(min_version, 2);
+            assert_eq!(max_version, 2);
         }
         _ => panic!("Expected VersionMismatch event"),
     }
@@ -242,6 +241,7 @@ fn roundtrip_all_commands() {
 fn roundtrip_all_events() {
     let events = vec![
         Event::State(minimal_state()),
+        Event::Reply(minimal_state()),
         Event::Notice { reason: "notice".to_string() },
         Event::Error { code: "CODE".to_string(), text: "text".to_string() },
         Event::VersionMismatch { min_version: 1, max_version: 2 },

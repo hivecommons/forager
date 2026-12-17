@@ -11,17 +11,45 @@ use std::collections::HashMap;
 /// Hive listing from hub API.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct HiveListing {
+    /// The hivectl profile name the hive is joined under.
     pub name: String,
     pub description: Option<String>,
-    pub open_work: u32,
+    /// Open contributor work, when the hub reports it. `None` is unknown,
+    /// not zero.
+    #[serde(default)]
+    pub open_work: Option<u32>,
+    /// The hive's own contributor hub, which joining registers with, when
+    /// the listing gives one.
+    #[serde(default)]
+    pub hub_url: Option<String>,
+    /// The organisation the hive works for, when the listing gives one.
+    #[serde(default)]
+    pub org: Option<String>,
+}
+
+/// A hive hivectl has a profile for: one the contributor has joined.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct JoinedHive {
+    pub name: String,
+    #[serde(default)]
+    pub hub: String,
+    /// The hive the relay asks for work first.
+    #[serde(default)]
+    pub active: bool,
+    /// Kept, but taking no new work.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// Model admission check result.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct Admission {
     pub allowed: bool,
     pub reason: Option<String>,
     pub accepted_models: Vec<String>,
+    /// `accepted_models` are glob patterns, not exact model names.
+    #[serde(default)]
+    pub accepted_models_are_patterns: bool,
     pub min_effort: Option<String>,
 }
 
@@ -74,10 +102,12 @@ pub trait Hive: Send + Sync {
     /// Get combined capabilities of hivectl and the joined hive.
     fn capabilities(&self) -> Result<Capabilities, HiveError>;
 
-    /// List hives on a hub with descriptions and open work counts.
+    /// List hives on a hub with descriptions and open work counts, from the
+    /// hub's `GET /api/hives` registry.
     fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError>;
 
-    /// Check if a model and effort are accepted by a hive.
+    /// Check if a model and effort are accepted by a joined hive, through
+    /// the hive's `GET /api/contribute/check`.
     fn check_model(
         &self,
         hive: &str,
@@ -86,8 +116,12 @@ pub trait Hive: Send + Sync {
         effort: &str,
     ) -> Result<Admission, HiveError>;
 
-    /// Join a hive on a hub.
+    /// Join a hive on a hub, adding it to hivectl's profiles.
     fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError>;
+
+    /// The hives joined so far, read from hivectl's profiles each time, so a
+    /// change made with hivectl shows here.
+    fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError>;
 
     /// Start a relay for a profile with quota reserve.
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;

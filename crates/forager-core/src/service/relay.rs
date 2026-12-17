@@ -39,6 +39,11 @@ pub struct Relay {
     /// Forager drained the relay itself because the quota allows no new
     /// task, and resumes it once the quota allows one again.
     held_for_quota: bool,
+    /// The contributor drained the relay ("no new tasks", or a quit that
+    /// finishes first). Forager's poll releases neither this hold nor its
+    /// own quota hold while it lasts; only the contributor's choice does,
+    /// through [`Relay::release`].
+    contributor_held: bool,
 }
 
 impl Relay {
@@ -65,6 +70,7 @@ impl Relay {
             profile: profile.to_string(),
             reserve_percent,
             held_for_quota: false,
+            contributor_held: false,
         };
         let status = match hive.relay_status(profile) {
             Ok(status) => status,
@@ -77,7 +83,7 @@ impl Relay {
         {
             return Err(relay.stop_reason(hive, Reason::quota_unmeasurable()));
         }
-        match relay.supervise(hive, status, true) {
+        match relay.supervise(hive, status) {
             Poll::Running(observation) => Ok((relay, observation)),
             Poll::Stopped { reason, .. } => Err(reason),
         }
@@ -99,16 +105,57 @@ impl Relay {
         self.reserve_percent = percent.min(100);
     }
 
-    /// Read the relay's status and act on it: hold new work while the quota
-    /// allows none (stopping the relay when it cannot be held), release the
-    /// hold once it does (only when `may_release`, so a contributor's own
-    /// "no new tasks" stays), and stop a relay that left its container.
-    pub fn poll(&mut self, hive: &dyn Hive, may_release: bool) -> Result<Poll, HiveError> {
-        let status = hive.relay_status(&self.profile)?;
-        Ok(self.supervise(hive, status, may_release))
+    /// Drain the relay for a contributor's choice — "no new tasks", or a
+    /// quit that finishes first: the task running finishes, no new one
+    /// starts, and `hivectl relay resume` undoes it. Draining is
+    /// idempotent, so a relay Forager already holds for the quota simply
+    /// stays held. The hold is remembered, so Forager's own poll releases
+    /// neither it nor its quota hold after a reset; only the contributor's
+    /// choice does, through [`Relay::release`].
+    pub fn hold(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        hive.relay_drain(&self.profile)?;
+        self.contributor_held = true;
+        Ok(())
     }
 
-    fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus, may_release: bool) -> Poll {
+    /// Take new work again, the way turning "no new tasks" off or going
+    /// back to work does. A relay Forager itself holds for the quota stays
+    /// held: the poll releases that hold once the quota allows a task
+    /// again. Without a contributor's drain to undo, there is nothing to
+    /// do.
+    pub fn release(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        if !self.contributor_held {
+            return Ok(());
+        }
+        self.contributor_held = false;
+        if self.held_for_quota {
+            return Ok(());
+        }
+        hive.relay_resume(&self.profile)
+    }
+
+    /// Stop the relay, as a quit does: hivectl hands the task it holds
+    /// back first. Says whether the relay stopped: one whose stop failed
+    /// may still take work, so it must not be shown as stopped.
+    pub fn stop(&mut self, hive: &dyn Hive) -> bool {
+        let stopped = hive.relay_stop(&self.profile).is_ok();
+        if !stopped {
+            log_warning("could not stop the relay: it may still take work");
+        }
+        stopped
+    }
+
+    /// Read the relay's status and act on it: hold new work while the quota
+    /// allows none (stopping the relay when it cannot be held), release
+    /// Forager's own hold once it does (a contributor's drain, recorded by
+    /// [`Relay::hold`], always stays), and stop a relay that left its
+    /// container.
+    pub fn poll(&mut self, hive: &dyn Hive) -> Result<Poll, HiveError> {
+        let status = hive.relay_status(&self.profile)?;
+        Ok(self.supervise(hive, status))
+    }
+
+    fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus) -> Poll {
         if policy::isolation(&status).is_none() {
             return self.stop_for(hive, Reason::runtime_missing());
         }
@@ -123,7 +170,7 @@ impl Relay {
                 return self.stop_for(hive, reason);
             }
             self.held_for_quota = true;
-        } else if verdict.allows_new_task() && self.held_for_quota && may_release {
+        } else if verdict.allows_new_task() && self.held_for_quota && !self.contributor_held {
             match hive.relay_resume(&self.profile) {
                 Ok(()) => self.held_for_quota = false,
                 Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
@@ -348,6 +395,7 @@ pub fn rfc3339_unix(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hive::fake::FakeHiveClient;
 
     #[test]
     fn rfc3339_times_parse() {
@@ -363,5 +411,83 @@ mod tests {
         );
         assert_eq!(rfc3339_unix("not a time"), None);
         assert_eq!(rfc3339_unix("2026-13-01T00:00:00Z"), None);
+    }
+
+    fn started(hive: &FakeHiveClient) -> Relay {
+        let caps = hive.capabilities().unwrap();
+        Relay::start(hive, &caps, "test-hive", 20).unwrap().0
+    }
+
+    fn with_quota_left(hive: &FakeHiveClient, left_percent: u8) {
+        let mut status = hive.get_relay_status();
+        status.quota = Some(crate::hive::RelayQuota {
+            source: "automatic".into(),
+            left_percent: Some(left_percent),
+            reserve_percent: Some(20),
+            ..Default::default()
+        });
+        hive.set_relay_status(status);
+    }
+
+    #[test]
+    fn a_contributors_hold_is_not_released_by_the_poll_but_by_the_contributor() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+
+        relay.hold(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "draining");
+
+        // A quota reset does not resume a relay the contributor drained.
+        with_quota_left(&hive, 90);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "draining");
+
+        // Turning "no new tasks" off does.
+        relay.release(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "working");
+    }
+
+    #[test]
+    fn a_quota_hold_outlives_a_contributors_round_trip() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+
+        // Forager holds the relay for the quota, then the contributor adds
+        // their own "no new tasks" on top (draining is idempotent).
+        with_quota_left(&hive, 10);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "draining");
+        relay.hold(&hive).unwrap();
+
+        // Turning "no new tasks" off does not resume: the quota still
+        // allows no task.
+        relay.release(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "draining");
+
+        // After the reset, the poll releases Forager's own hold.
+        with_quota_left(&hive, 90);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "working");
+    }
+
+    #[test]
+    fn release_without_a_hold_touches_nothing() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        assert_eq!(hive.get_relay_status().status, "ready");
+
+        relay.release(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "ready");
+    }
+
+    #[test]
+    fn stop_says_whether_the_relay_stopped() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        assert!(relay.stop(&hive));
+        assert_eq!(hive.get_relay_status().status, "stopped");
+
+        hive.set_fail("relay_stop", crate::hive::HiveError::Other("boom".into()));
+        assert!(!relay.stop(&hive));
     }
 }

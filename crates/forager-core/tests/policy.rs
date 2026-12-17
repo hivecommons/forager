@@ -81,7 +81,7 @@ fn at_the_reserve_no_new_task_starts_and_work_resumes_after_the_reset() {
     );
 
     // Still at the reserve: the hold stays.
-    let seen = running(relay.poll(&fake, true).unwrap());
+    let seen = running(relay.poll(&fake).unwrap());
     assert_eq!(fake.get_relay_status().status, "draining");
     assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
 
@@ -89,9 +89,9 @@ fn at_the_reserve_no_new_task_starts_and_work_resumes_after_the_reset() {
     let mut reset = fake.get_relay_status();
     reset.quota = quota(Some(95));
     fake.set_relay_status(reset);
-    relay.poll(&fake, true).unwrap();
+    relay.poll(&fake).unwrap();
     assert_eq!(fake.get_relay_status().status, "working");
-    let seen = running(relay.poll(&fake, true).unwrap());
+    let seen = running(relay.poll(&fake).unwrap());
     assert_ne!(seen.reason, Some(Reason::quota_reserve_reached()));
 }
 
@@ -107,7 +107,7 @@ fn a_task_in_flight_at_the_reserve_finishes_but_no_new_one_starts() {
     let fake = fake_with(working);
     let caps = fake.capabilities().unwrap();
     let mut relay = Relay::start(&fake, &caps, "test-hive", RESERVE).unwrap().0;
-    let seen = running(relay.poll(&fake, true).unwrap());
+    let seen = running(relay.poll(&fake).unwrap());
     assert_eq!(fake.get_relay_status().status, "draining");
     assert_eq!(seen.mode, Mode::Working);
     assert_eq!(seen.task.map(|t| t.issue_or_pr), Some("#7".to_string()));
@@ -134,12 +134,19 @@ fn the_relays_own_quota_hold_reads_as_reserve_reached() {
 fn a_contributors_no_new_tasks_is_not_released_by_a_reset() {
     let fake = fake_with(status("ready", quota(Some(5))));
     let (mut relay, _) = start(&fake).unwrap();
+    relay.hold(&fake).unwrap();
+    assert_eq!(fake.get_relay_status().status, "draining");
+
+    // The window resets: the contributor's hold stays.
     let mut reset = fake.get_relay_status();
     reset.quota = quota(Some(90));
     fake.set_relay_status(reset);
-    relay.poll(&fake, false).unwrap();
+    relay.poll(&fake).unwrap();
     assert_eq!(fake.get_relay_status().status, "draining");
-    relay.poll(&fake, true).unwrap();
+
+    // Allowing tasks again releases it.
+    relay.release(&fake).unwrap();
+    relay.poll(&fake).unwrap();
     assert_eq!(fake.get_relay_status().status, "working");
 }
 
@@ -218,7 +225,7 @@ fn a_relay_that_cannot_be_held_for_quota_is_stopped() {
     spent.quota = quota(Some(RESERVE));
     fake.set_relay_status(spent);
     assert_eq!(
-        relay.poll(&fake, true).unwrap(),
+        relay.poll(&fake).unwrap(),
         Poll::Stopped {
             reason: Reason::quota_reserve_reached(),
             relay_stopped: true,
@@ -257,7 +264,7 @@ fn a_quota_that_becomes_unreadable_holds_new_work() {
         ..quota(Some(80)).unwrap()
     });
     fake.set_relay_status(lost);
-    let seen = running(relay.poll(&fake, true).unwrap());
+    let seen = running(relay.poll(&fake).unwrap());
     assert_eq!(fake.get_relay_status().status, "draining");
     assert_eq!(seen.reason, Some(Reason::quota_unmeasurable()));
     assert_eq!(seen.mode, Mode::NeedsAttention);
@@ -290,7 +297,7 @@ fn a_relay_that_leaves_its_container_is_stopped() {
     outside.isolation = Some("native".into());
     fake.set_relay_status(outside);
     assert_eq!(
-        relay.poll(&fake, true).unwrap(),
+        relay.poll(&fake).unwrap(),
         Poll::Stopped {
             reason: Reason::runtime_missing(),
             relay_stopped: true,
@@ -305,15 +312,15 @@ fn every_relay_command_names_the_relay_it_means() {
     // profile or relay name; without one hivectl answers a usage error.
     let fake = fake_with(status("ready", quota(Some(80))));
     let (mut relay, _) = start(&fake).unwrap();
-    relay.poll(&fake, true).unwrap();
+    relay.poll(&fake).unwrap();
     let mut reset = fake.get_relay_status();
     reset.quota = quota(Some(RESERVE));
     fake.set_relay_status(reset);
-    relay.poll(&fake, true).unwrap();
+    relay.poll(&fake).unwrap();
     let mut above = fake.get_relay_status();
     above.quota = quota(Some(90));
     fake.set_relay_status(above);
-    relay.poll(&fake, true).unwrap();
+    relay.poll(&fake).unwrap();
 
     let names = fake.relay_status_names();
     assert!(!names.is_empty());
@@ -335,7 +342,7 @@ fn a_relay_whose_stop_fails_is_not_shown_as_stopped() {
     outside.isolation = Some("native".into());
     fake.set_relay_status(outside);
     assert_eq!(
-        relay.poll(&fake, true).unwrap(),
+        relay.poll(&fake).unwrap(),
         Poll::Stopped {
             reason: Reason::runtime_missing(),
             relay_stopped: false,

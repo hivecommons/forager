@@ -10,6 +10,7 @@ use crate::service::{get_service_state, send_command};
 use crate::setup::{self, SetupView};
 use forager_core::{
     hive::{
+        descriptions,
         hivectl::{auth, HivectlClient},
         http, Hive,
     },
@@ -407,7 +408,7 @@ pub async fn default_hub() -> Result<String, String> {
 pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
     with_hivectl(move |client| {
         let mut hives = join::hub_hives(client, &hub)?;
-        http::fill_descriptions(hives.iter_mut().map(|hive| &mut hive.listing));
+        descriptions::fill_descriptions(hives.iter_mut().map(|hive| &mut hive.listing));
         Ok(hives)
     })
     .await

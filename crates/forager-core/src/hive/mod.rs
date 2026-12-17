@@ -1,5 +1,6 @@
 //! Hive client interface — the single boundary to hive.
 
+pub mod descriptions;
 pub mod fake;
 pub mod hivectl;
 pub mod http;

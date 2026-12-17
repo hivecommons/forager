@@ -644,6 +644,13 @@ mod tests {
     }
 
     /// A stand-in hivectl: a shell script in a fresh temp directory.
+    ///
+    /// Tests run in parallel threads, so a child forked by another test
+    /// while `fs::write` held the script open inherits the write descriptor
+    /// until it execs. Executing the script in that window fails with
+    /// ETXTBSY ("Text file busy"). The helper therefore runs the script with
+    /// `--probe` until an exec succeeds: after that, no process can still
+    /// hold the write descriptor, because ours is already closed.
     #[cfg(unix)]
     fn fake_hivectl(name: &str, body: &str) -> String {
         use std::os::unix::fs::PermissionsExt;
@@ -651,8 +658,22 @@ mod tests {
             std::env::temp_dir().join(format!("forager-hivectl-{}-{}", name, std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("hivectl");
-        std::fs::write(&path, format!("#!/bin/sh\n{}\n", body)).unwrap();
+        let script = format!("#!/bin/sh\n[ \"$1\" = --probe ] && exit 0\n{}\n", body);
+        std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match Command::new(&path).arg("--probe").status() {
+                Ok(_) => break,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("fake hivectl {} cannot run: {}", path.display(), e),
+            }
+        }
         path.to_string_lossy().into_owned()
     }
 

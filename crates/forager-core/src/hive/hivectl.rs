@@ -7,7 +7,7 @@ use crate::hive::{
 use serde_json::Value;
 use std::io::Read;
 use std::process::{Command, ExitStatus, Stdio};
-use std::thread::JoinHandle;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub mod auth;
@@ -21,6 +21,12 @@ pub struct HivectlClient {
 /// blocking worker (`with_hivectl` in the Tauri app), so a hung hivectl must
 /// not hold it forever.
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long, after hivectl exits, its pipes may stay open before the output
+/// read so far is taken as the whole. A process hivectl started (such as a
+/// detached `hivectl relay supervise`) can inherit the pipes and hold them
+/// open for as long as it lives; the call must not wait on it.
+const PIPE_GRACE: Duration = Duration::from_millis(250);
 
 /// Prefixes of GitHub tokens. hivectl output carrying one followed by a
 /// token body is a leak; a plain mention of the word "token" (as in "token
@@ -71,7 +77,10 @@ enum RunError {
 }
 
 /// The one way Forager runs hivectl synchronously: stdin closed, output
-/// captured, killed once `limit` passes. Output is not scanned here; see
+/// captured, killed once `limit` passes. The call returns within `limit`
+/// even when a process hivectl started keeps its output pipes open: once
+/// hivectl has exited, the pipes are read for at most `PIPE_GRACE` more,
+/// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
     let mut child = Command::new(program)
@@ -107,9 +116,11 @@ fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutpu
         }
     };
 
-    let text = |reader: JoinHandle<Vec<u8>>| {
-        String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned()
-    };
+    // hivectl has exited. Its pipes normally close with it, but a process
+    // it started may hold them open; stop reading at the grace period or
+    // the deadline, whichever comes first.
+    let until = deadline.min(Instant::now() + PIPE_GRACE);
+    let text = |reader: Drain| String::from_utf8_lossy(&reader.collect(until)).into_owned();
     Ok(RunOutput {
         status,
         stdout: text(stdout),
@@ -117,15 +128,48 @@ fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutpu
     })
 }
 
+/// A child's pipe being read on a thread of its own. The bytes are shared
+/// as they arrive, so what was read can be taken without waiting for the
+/// pipe to close.
+struct Drain {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    done: mpsc::Receiver<()>,
+}
+
+impl Drain {
+    /// The bytes read once the pipe closes, or by `until` if it is still
+    /// open then. A reader still running is left to end on its own when
+    /// the last holder closes the pipe.
+    fn collect(self, until: Instant) -> Vec<u8> {
+        let _ = self.done.recv_timeout(until.saturating_duration_since(Instant::now()));
+        let mut bytes = self.bytes.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut *bytes)
+    }
+}
+
 /// Read a child's pipe to the end on a thread of its own.
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Drain {
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    let (done_tx, done) = mpsc::channel();
+    let sink = Arc::clone(&bytes);
     std::thread::spawn(move || {
-        let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
+            let mut buf = [0u8; 8192];
+            loop {
+                match pipe.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => sink
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .extend_from_slice(&buf[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
         }
-        bytes
-    })
+        let _ = done_tx.send(());
+    });
+    Drain { bytes, done }
 }
 
 impl HivectlClient {
@@ -796,6 +840,26 @@ mod tests {
         let result = run_hivectl(&path, &["relay", "status"], Duration::from_millis(200));
         assert!(matches!(result, Err(RunError::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// hivectl exits but leaves a process holding its stdout and stderr
+    /// open, as a detached `hivectl relay supervise` would. The call must
+    /// still return within the limit, with what hivectl printed.
+    #[cfg(unix)]
+    #[test]
+    fn hivectl_leaving_its_pipes_open_returns_within_the_limit() {
+        let path = fake_hivectl("pipes-held", "echo started; echo note >&2; sleep 5 & exit 0");
+        let limit = Duration::from_millis(500);
+        let started = Instant::now();
+        let output = match run_hivectl(&path, &["relay", "start"], limit) {
+            Ok(output) => output,
+            Err(_) => panic!("expected hivectl's output"),
+        };
+        let elapsed = started.elapsed();
+        assert!(elapsed < limit + Duration::from_millis(500), "took {elapsed:?}");
+        assert!(output.status.success());
+        assert_eq!(output.stdout, "started\n");
+        assert_eq!(output.stderr, "note\n");
     }
 
     /// The objects hivectl v6.260.3 prints for `version -o json` and

@@ -14,7 +14,7 @@ export default defineConfig({
   projects: [
     {
       name: 'webkit',
-      use: { ...devices['Desktop WebKit'] },
+      use: { ...devices['Desktop Safari'] },
     },
   ],
   webServer: {

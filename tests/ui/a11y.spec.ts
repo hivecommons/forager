@@ -29,6 +29,10 @@ test.describe('Accessibility Gate Prototype', () => {
   test('has no accessibility violations with dialog open', async ({ page }) => {
     await page.click('#open-dialog-btn');
     await expect(page.locator('.dialog-overlay')).toBeVisible();
+    // Wait for the open transition to finish: while the overlay is still
+    // fading in, axe blends the dialog text with the page behind it and
+    // reports bogus color-contrast ratios.
+    await expect(page.locator('.dialog-overlay')).toHaveCSS('opacity', '1');
     const accessibilityScanResults = await new AxeBuilder({ page }).analyze();
     expect(accessibilityScanResults.violations).toEqual([]);
   });

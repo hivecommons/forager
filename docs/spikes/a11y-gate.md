@@ -65,8 +65,8 @@
 **Job**: `a11y` in `.github/workflows/ci.yml`
 - Installs WebKitGTK dependencies
 - Builds UI
-- Starts static server on port 5173
 - Installs Playwright WebKit with system deps
+- Serves `dist/` on port 5173 via the `webServer` in `playwright.config.ts` (started and torn down by Playwright itself)
 - Runs `npm run test:a11y`
 
 **Gate Behavior**: The `fails on unlabelled control` test injects an unlabelled button and expects axe-core to report a `button-name` or `label` violation. This proves the CI gate catches unlabelled controls.

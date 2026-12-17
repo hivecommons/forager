@@ -1,0 +1,5661 @@
+{
+ "hives": [
+  {
+   "id": "hosted-available-lke648397-260827-9eks",
+   "name": "docling-project/docling-pipelines",
+   "org": "docling-project",
+   "repos": [
+    "docling-pipelines"
+   ],
+   "projectName": "IBM docling",
+   "startedAt": "2026-12-16T18:10:29Z",
+   "auditChainSeq": 31036,
+   "auditChainHead": "2492bd30afe171d8d734f12e20129541737d08cd50c8134994b72ce55b85ff94",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "bob",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 4 enabled agents"
+    },
+    {
+     "provider": "copilot",
+     "auth_state": "needs-login",
+     "availability_state": "available",
+     "evidence": "1 of 3 enabled agents: login-prompt\u00d71",
+     "next_action": "Log in to the provider once with a licensed identity; see the backend-auth recovery runbook.",
+     "affected_agents": [
+      "reviewer"
+     ]
+    }
+   ],
+   "primaryRepo": "docling-pipelines",
+   "dashboardUrl": "https://availableslotlke648397260827-9eks-wc4j.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125247Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125247Z",
+    "host": "availableslotlke648397260827-9eks-wc4j.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 3,
+   "agentCount": 1,
+   "governorMode": "SURGE",
+   "totalTokens24h": 0,
+   "actionableIssues": 30,
+   "actionablePRs": 32,
+   "openIssues": 50,
+   "openPRs": 37,
+   "lastWriteCapableKickAt": "2026-09-02T04:14:53Z",
+   "lastKickDisposition": "kick-capable",
+   "lastKickSkipReason": "write-capable agents are eligible to kick",
+   "notWritableQueued": 4,
+   "contributorCount": 3,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-9eks",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T17:59:56Z",
+   "lastHeartbeat": "2026-12-17T12:52:47Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "detail": "GitHub App not installed \u2014 no installation for this org",
+      "guideStep": "github-app",
+      "name": "github_auth",
+      "onboarding": true,
+      "status": "fail"
+     },
+     {
+      "detail": "0 running, 6 paused, 1 needs login: reviewer",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "30 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 2,
+    "status": "degraded",
+    "warns": 1
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppState": "not-installed",
+   "githubAppTokenStatus": "missing",
+   "githubAppTokenError": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppErrorClass": "not-installed",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 4,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-10-14T17:02:42Z",
+   "repoActivityCollectedAt": "2026-12-17T12:50:31Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-10-12T13:16:02Z",
+   "budgetWindowEndsAt": "2026-10-19T13:16:02Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 4,
+   "slaViolations": 30,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 90278199296,
+    "files": 23552,
+    "capacity_bytes": 210241585152,
+    "percent": 42.94022004768032,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:11:26Z",
+    "measured_at": "2026-12-17T12:41:21Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 8,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:10:41Z",
+      "last_seen": "2026-12-16T18:10:43Z",
+      "window_1h": {
+       "start": "2026-12-16T18:10:41Z",
+       "spans_total": 8,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 225,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:10:49Z",
+      "last_seen": "2026-12-17T12:50:39Z",
+      "window_1h": {
+       "start": "2026-12-17T12:35:39Z",
+       "spans_total": 4,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 7
+  },
+  {
+   "id": "hosted-available-lke648397-260827-5yn5",
+   "name": "iamwoz/BP-Initiative-Editor",
+   "org": "iamwoz",
+   "repos": [
+    "BP-Initiative-Editor"
+   ],
+   "projectName": "BP-initiative-editor",
+   "startedAt": "2026-12-16T18:33:50Z",
+   "auditChainSeq": 31460,
+   "auditChainHead": "858b720e80cafe4efff2d7ba599d11551944d447f72cc38cff4c03dedc4e98c8",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "needs-login",
+     "availability_state": "available",
+     "evidence": "6 of 7 enabled agents: login-prompt\u00d76",
+     "next_action": "Log in to the provider once with a licensed identity; see the backend-auth recovery runbook.",
+     "affected_agents": [
+      "ci-maintainer",
+      "guide",
+      "quality",
+      "reviewer",
+      "scanner",
+      "supervisor"
+     ]
+    }
+   ],
+   "primaryRepo": "BP-Initiative-Editor",
+   "dashboardUrl": "https://availableslotlke648397260827-5yn5-xc9k.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125208Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125208Z",
+    "host": "availableslotlke648397260827-5yn5-xc9k.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 3,
+   "agentCount": 6,
+   "governorMode": "IDLE",
+   "totalTokens24h": 0,
+   "actionableIssues": 0,
+   "actionablePRs": 0,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "idle",
+   "lastKickSkipReason": "no actionable work queued",
+   "contributorCount": 1,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-5yn5",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:00:34Z",
+   "lastHeartbeat": "2026-12-17T12:52:08Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "detail": "GitHub App not installed \u2014 no installation for this org",
+      "guideStep": "github-app",
+      "name": "github_auth",
+      "onboarding": true,
+      "status": "fail"
+     },
+     {
+      "detail": "0 running, 1 paused, 6 need login: ci-maintainer, guide, quality, reviewer, scanner, supervisor",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 2,
+    "status": "degraded",
+    "warns": 1
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppState": "not-installed",
+   "githubAppTokenStatus": "missing",
+   "githubAppTokenError": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppErrorClass": "not-installed",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "fleetStatsCollectedAt": "0001-01-01T00:00:00Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:52Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "0001-01-01T00:00:00Z",
+   "budgetWindowEndsAt": "0001-01-01T00:00:00Z",
+   "budgetIgnored": false,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 90283442176,
+    "files": 7168,
+    "capacity_bytes": 210241585152,
+    "percent": 42.94271378839114,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:35:20Z",
+    "measured_at": "2026-12-17T12:50:07Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 13,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:34:01Z",
+      "last_seen": "2026-12-16T18:34:04Z",
+      "window_1h": {
+       "start": "2026-12-16T18:34:01Z",
+       "spans_total": 13,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 220,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:34:10Z",
+      "last_seen": "2026-12-17T12:49:22Z",
+      "window_1h": {
+       "start": "2026-12-17T12:49:22Z",
+       "spans_total": 1,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 7
+  },
+  {
+   "id": "hosted-available-oke-260812-jlem-available-ok-nnpj",
+   "name": "kubestellar/multi-tenancy",
+   "org": "kubestellar",
+   "repos": [
+    "multi-tenancy"
+   ],
+   "projectName": "kubestellar multi-tenancy",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T18:20:59Z",
+   "auditChainSeq": 10608,
+   "auditChainHead": "ad84fd0dada5f5d3ef0dcfe5f95044fba9ab2d1164336741df149ced35eab03e",
+   "advisoryLastPostedAt": "2026-12-17T12:50:10Z",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 6 enabled agents"
+    }
+   ],
+   "primaryRepo": "multi-tenancy",
+   "dashboardUrl": "https://hosted-available-oke-260812-jlem-available-ok-gu0u.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125132Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125132Z",
+    "host": "hosted-available-oke-260812-jlem-available-ok-gu0u.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 5,
+   "governorMode": "IDLE",
+   "totalTokens24h": 0,
+   "actionableIssues": 0,
+   "actionablePRs": 1,
+   "openIssues": 1,
+   "openPRs": 1,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 2,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-260812-jlem-available-ok-nnpj",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:00:35Z",
+   "lastHeartbeat": "2026-12-17T12:51:32Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "5 running, 1 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/ 43% used (58.7 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "warning",
+    "warns": 1
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:21:01Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 128685788,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 2576,
+   "prsRejected90d": 52,
+   "cvesClosed": 46,
+   "fleetStatsCollectedAt": "2026-12-17T12:23:21Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:02Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-10T15:14:37Z",
+   "budgetWindowEndsAt": "2026-12-17T15:14:37Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "slaViolations": 0,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 3270508544,
+    "files": 8192,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 3.545892468537204e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:24:26Z",
+    "measured_at": "2026-12-17T12:38:15Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "178b80a",
+      "spans_total": 162,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:21:46Z",
+      "last_seen": "2026-12-17T12:50:09Z",
+      "window_1h": {
+       "start": "2026-12-17T12:33:30Z",
+       "spans_total": 6,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 12106,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:21:00Z",
+      "last_seen": "2026-12-17T12:51:31Z",
+      "window_1h": {
+       "start": "2026-12-17T12:21:01Z",
+       "spans_total": 334,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 1381,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:21:35Z",
+      "last_seen": "2026-12-17T12:50:36Z",
+      "window_1h": {
+       "start": "2026-12-17T12:21:36Z",
+       "spans_total": 38,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-oke-11-placeholder-r05x",
+   "name": "hivecommons/hive",
+   "org": "hivecommons",
+   "repos": [
+    "crux",
+    "dibs",
+    "docs",
+    "hive",
+    "hivecommons.github.io",
+    "homebrew-hive",
+    "hotshot",
+    "pluk",
+    "promptargs",
+    "rationguard",
+    "quorum",
+    "vexa",
+    "quorum-companion",
+    "benchmarks",
+    "forager",
+    "buzzsaw"
+   ],
+   "projectName": "hivecommons hive",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-17T12:41:21Z",
+   "auditChainSeq": 761768,
+   "auditChainHead": "d01edacb0265f597c74cc4335aefdcfafb387ffd1762fa01271682d6c7a6d0f7",
+   "advisoryLastPostedAt": "2026-12-17T12:36:13Z",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "claude",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 16 enabled agents"
+    }
+   ],
+   "primaryRepo": "hive",
+   "dashboardUrl": "https://hosted-kubestellar-hive-ojv6.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124758Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124758Z",
+    "host": "hosted-kubestellar-hive-ojv6.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 6,
+   "agentCount": 15,
+   "governorMode": "SURGE",
+   "totalTokens24h": 25116064428,
+   "actionableIssues": 24,
+   "actionablePRs": 17,
+   "openIssues": 65,
+   "openPRs": 20,
+   "lastWriteCapableKickAt": "2026-12-17T12:29:44Z",
+   "lastKickDisposition": "no-due-agents",
+   "lastKickSkipReason": "no write-capable agents due in the current governor mode",
+   "notWritableQueued": 10,
+   "contributorCount": 17,
+   "activeContributors": 4,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-11-placeholder-r05x",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:00:42Z",
+   "lastHeartbeat": "2026-12-17T12:51:58Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "15 running, 1 paused, 2 disabled",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "4 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "25116064428 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/ 32% used (124.0 GB free of 182.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling via relay (hub-signed) \u2014 verified deliveries arriving; webhook mode engages at the next eval cycle",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "25 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.261.0-2-g5c43ffade",
+   "gitHash": "5c43ffa",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "prGateDependsOn": true,
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:41:22Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 158510457,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 4669,
+   "prsRejected90d": 137,
+   "cvesClosed": 23,
+   "fleetStatsCollectedAt": "2026-12-17T12:42:19Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:24Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 4260325287,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-11T17:52:09Z",
+   "budgetWindowEndsAt": "2026-12-18T17:52:09Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 10,
+   "awaitingReview": 0,
+   "slaViolations": 24,
+   "tasksCompleted7d": 437,
+   "dataVolume": {
+    "bytes": 77928071168,
+    "files": 103424,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 8.44897840579506e-07,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:51:19Z",
+    "measured_at": "2026-12-17T12:51:19Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "5c43ffa",
+      "spans_total": 25,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T12:48:44Z",
+      "last_seen": "2026-12-17T12:51:28Z",
+      "window_1h": {
+       "start": "2026-12-17T12:48:44Z",
+       "spans_total": 25,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "5c43ffa",
+      "spans_total": 6721,
+      "spans_error": 1,
+      "first_seen": "2026-12-17T12:41:22Z",
+      "last_seen": "2026-12-17T12:51:58Z",
+      "window_1h": {
+       "start": "2026-12-17T12:41:22Z",
+       "spans_total": 6721,
+       "spans_error": 1
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "5c43ffa",
+      "spans_total": 34,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T12:41:49Z",
+      "last_seen": "2026-12-17T12:50:50Z",
+      "window_1h": {
+       "start": "2026-12-17T12:41:49Z",
+       "spans_total": 34,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 18
+  },
+  {
+   "id": "hosted-llm-d-llm-d-worklo-wva1",
+   "name": "llm-d/llm-d-workload-variant-autoscaler",
+   "org": "llm-d",
+   "repos": [
+    "llm-d-workload-variant-autoscaler"
+   ],
+   "projectName": "llm-d wva",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T20:01:25Z",
+   "auditChainSeq": 105503,
+   "auditChainHead": "82c67d3dfb17d7ee6dc8dd3d87d355d593d0fb45422a516c543548a252ec72a8",
+   "advisoryLastPostedAt": "2026-12-17T12:42:35Z",
+   "advisoryError": "litellm inference backend auth failed (401): invalid proxy token",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 357,
+   "inferenceAuthError": "litellm inference backend auth failed (401): invalid proxy token",
+   "authHealth": "degraded",
+   "authHealthReason": "1 of 6 enabled agent is failing backend auth: reviewer (unreachable)",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "litellm",
+     "auth_state": "usable",
+     "availability_state": "unavailable",
+     "since": "2026-12-16T20:04:15Z",
+     "evidence": "1 of 6 enabled agents: unreachable\u00d71",
+     "next_action": "Provider or gateway unreachable: check its status and network path; re-login will not help.",
+     "affected_agents": [
+      "reviewer"
+     ]
+    }
+   ],
+   "primaryRepo": "llm-d-workload-variant-autoscaler",
+   "dashboardUrl": "https://hosted-llm-d-llm-d-worklo-wva1.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124943Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124943Z",
+    "host": "hosted-llm-d-llm-d-worklo-wva1.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+    "kind": "Route"
+   },
+   "acmmLevel": 2,
+   "agentCount": 1,
+   "governorMode": "SURGE",
+   "totalTokens24h": 1353119291,
+   "actionableIssues": 25,
+   "actionablePRs": 19,
+   "openIssues": 29,
+   "openPRs": 23,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "notWritableQueued": 1,
+   "contributorCount": 0,
+   "activeContributors": 0,
+   "clusterId": "vllm-d",
+   "clusterName": "vLLM-d (GPU)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-llm-d-llm-d-worklo-wva1",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:00:44Z",
+   "lastHeartbeat": "2026-12-17T12:51:43Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "1 running, 5 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "1353119291 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 1% used (49.4 GB free of 50.0 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "25 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.245.0-3-g4b7b64a5c",
+   "gitHash": "4b7b64a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:41:28Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 150138825,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:35:35Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:30Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 10,
+   "budgetWindowStartsAt": "2026-12-12T02:55:46Z",
+   "budgetWindowEndsAt": "2026-12-19T02:55:46Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 1,
+   "slaViolations": 25,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 597142905,
+    "files": 45673,
+    "capacity_bytes": 53687091200,
+    "percent": 1.1122653353959322,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T08:01:30Z",
+    "measured_at": "2026-12-17T12:46:30Z",
+    "source": "cephfs",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "4b7b64a",
+      "spans_total": 3,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:03:28Z",
+      "last_seen": "2026-12-16T20:06:31Z",
+      "window_1h": {
+       "start": "2026-12-16T20:03:28Z",
+       "spans_total": 3,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "4b7b64a",
+      "spans_total": 37509,
+      "spans_error": 1,
+      "first_seen": "2026-12-16T20:01:26Z",
+      "last_seen": "2026-12-17T12:51:41Z",
+      "window_1h": {
+       "start": "2026-12-17T12:01:28Z",
+       "spans_total": 1952,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "4b7b64a",
+      "spans_total": 3841,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:01:49Z",
+      "last_seen": "2026-12-17T12:51:40Z",
+      "window_1h": {
+       "start": "2026-12-17T12:01:50Z",
+       "spans_total": 190,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-lke648397-260827-5q9t",
+   "name": "cncf/prow-github-actions",
+   "org": "cncf",
+   "repos": [
+    "prow-github-actions"
+   ],
+   "projectName": "CNCF Prow",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T18:18:28Z",
+   "auditChainSeq": 33085,
+   "auditChainHead": "651c441647a892ee4498c662f0366d6a581f0e61a50842a7067f080cac1714ee",
+   "advisoryLastPostedAt": "2026-12-17T12:49:12Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 550,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 5 enabled agents"
+    }
+   ],
+   "primaryRepo": "prow-github-actions",
+   "dashboardUrl": "https://availableslotlke648397260827-5q9t-i8gn.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124850Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124850Z",
+    "host": "availableslotlke648397260827-5q9t-i8gn.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 2,
+   "governorMode": "QUIET",
+   "totalTokens24h": 2082825526,
+   "actionableIssues": 2,
+   "actionablePRs": 8,
+   "openIssues": 8,
+   "openPRs": 8,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 3,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-5q9t",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:00:45Z",
+   "lastHeartbeat": "2026-12-17T12:52:50Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "2 running, 3 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "QUIET",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "2082825526 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 21 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "2 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:18:40Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 161741801,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 839,
+   "prsRejected90d": 152,
+   "cvesClosed": 1,
+   "fleetStatsCollectedAt": "2026-12-17T12:48:53Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:32Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 2046084,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-10T16:48:47Z",
+   "budgetWindowEndsAt": "2026-12-17T16:48:47Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "slaViolations": 2,
+   "tasksCompleted7d": 2,
+   "dataVolume": {
+    "bytes": 90629472256,
+    "files": 14336,
+    "capacity_bytes": 210241585152,
+    "percent": 43.107300675304984,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:22:41Z",
+    "measured_at": "2026-12-17T12:51:01Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "178b80a",
+      "spans_total": 87,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:20:06Z",
+      "last_seen": "2026-12-17T12:49:12Z",
+      "window_1h": {
+       "start": "2026-12-17T12:02:34Z",
+       "spans_total": 6,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 21196,
+      "spans_error": 1,
+      "first_seen": "2026-12-16T18:18:29Z",
+      "last_seen": "2026-12-17T12:52:41Z",
+      "window_1h": {
+       "start": "2026-12-17T12:18:30Z",
+       "spans_total": 579,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 1579,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:18:52Z",
+      "last_seen": "2026-12-17T12:51:54Z",
+      "window_1h": {
+       "start": "2026-12-17T12:18:54Z",
+       "spans_total": 45,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 5
+  },
+  {
+   "id": "hosted-available-lke648397-260827-60q5",
+   "name": "spiculedata/saiku",
+   "org": "spiculedata",
+   "repos": [
+    "saiku"
+   ],
+   "projectName": "saiku",
+   "startedAt": "2026-12-16T20:03:10Z",
+   "auditChainSeq": 31383,
+   "auditChainHead": "36f4acf40f1d3d1a44bc9ca4aeedb3f77588e404b9ecf553ea029553fddc02e3",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "needs-login",
+     "availability_state": "available",
+     "evidence": "6 of 7 enabled agents: login-prompt\u00d76",
+     "next_action": "Log in to the provider once with a licensed identity; see the backend-auth recovery runbook.",
+     "affected_agents": [
+      "ci-maintainer",
+      "guide",
+      "quality",
+      "reviewer",
+      "scanner",
+      "supervisor"
+     ]
+    }
+   ],
+   "primaryRepo": "saiku",
+   "dashboardUrl": "https://availableslotlke648397260827-60q5-rd09.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125125Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125125Z",
+    "host": "availableslotlke648397260827-60q5-rd09.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 3,
+   "agentCount": 6,
+   "governorMode": "IDLE",
+   "totalTokens24h": 0,
+   "actionableIssues": 0,
+   "actionablePRs": 0,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "idle",
+   "lastKickSkipReason": "no actionable work queued",
+   "contributorCount": 2,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-60q5",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:00:52Z",
+   "lastHeartbeat": "2026-12-17T12:51:25Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "detail": "GitHub App not installed \u2014 no installation for this org",
+      "guideStep": "github-app",
+      "name": "github_auth",
+      "onboarding": true,
+      "status": "fail"
+     },
+     {
+      "detail": "0 running, 1 paused, 6 need login: ci-maintainer, guide, quality, reviewer, scanner, supervisor",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 2,
+    "status": "degraded",
+    "warns": 1
+   },
+   "version": "6.245.0-3-g4b7b64a5c",
+   "gitHash": "4b7b64a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppState": "not-installed",
+   "githubAppTokenStatus": "missing",
+   "githubAppTokenError": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppErrorClass": "not-installed",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "fleetStatsCollectedAt": "0001-01-01T00:00:00Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:12Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "0001-01-01T00:00:00Z",
+   "budgetWindowEndsAt": "0001-01-01T00:00:00Z",
+   "budgetIgnored": false,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 90282393600,
+    "files": 17408,
+    "capacity_bytes": 210241585152,
+    "percent": 42.942215040248975,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T08:04:24Z",
+    "measured_at": "2026-12-17T12:49:05Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "4b7b64a",
+      "spans_total": 20,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:01:52Z",
+      "last_seen": "2026-12-16T20:03:26Z",
+      "window_1h": {
+       "start": "2026-12-16T20:01:52Z",
+       "spans_total": 20,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "4b7b64a",
+      "spans_total": 203,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:02:01Z",
+      "last_seen": "2026-12-17T12:48:19Z",
+      "window_1h": {
+       "start": "2026-12-17T12:18:19Z",
+       "spans_total": 7,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 7
+  },
+  {
+   "id": "hosted-available-oke-04-placeholder-dlyb",
+   "name": "hashicorp/dev-portal",
+   "org": "hashicorp",
+   "repos": [
+    "dev-portal"
+   ],
+   "projectName": "hashicorp",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T18:29:29Z",
+   "auditChainSeq": 17255,
+   "auditChainHead": "420a28077ab4afb6a6faf4f383b0092816642b59e4c49fb6a1bdb65f92c4142b",
+   "advisoryLastPostedAt": "2026-12-17T12:40:53Z",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "bob",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 4 enabled agents"
+    },
+    {
+     "provider": "codex",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 1 enabled agent"
+    },
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 1 enabled agent"
+    }
+   ],
+   "primaryRepo": "dev-portal",
+   "dashboardUrl": "https://hosted-hashicorp-hashicorpde-wob7.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124746Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124746Z",
+    "host": "hosted-hashicorp-hashicorpde-wob7.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 0,
+   "governorMode": "SURGE",
+   "totalTokens24h": 0,
+   "actionableIssues": 0,
+   "actionablePRs": 26,
+   "openIssues": 1,
+   "openPRs": 32,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "notWritableQueued": 1,
+   "contributorCount": 3,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-04-placeholder-dlyb",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:00Z",
+   "lastHeartbeat": "2026-12-17T12:51:47Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "0 running, 6 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 all agents paused",
+      "name": "tokens",
+      "status": "skip"
+     },
+     {
+      "detail": "/ 43% used (58.7 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:29:31Z",
+   "githubAppId": 3568013,
+   "githubInstallationId": 149667393,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 11,
+   "prsRejected90d": 0,
+   "cvesClosed": 3,
+   "fleetStatsCollectedAt": "2026-12-17T12:29:58Z",
+   "repoActivityCollectedAt": "2026-12-17T12:49:31Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-15T20:41:29Z",
+   "budgetWindowEndsAt": "2026-12-22T20:41:29Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 1,
+   "slaViolations": 0,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 1027604480,
+    "files": 9216,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 1.1141310096718371e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:30:15Z",
+    "measured_at": "2026-12-17T12:45:15Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 25044,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:29:30Z",
+      "last_seen": "2026-12-17T12:51:41Z",
+      "window_1h": {
+       "start": "2026-12-17T12:29:31Z",
+       "spans_total": 459,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 1370,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:29:49Z",
+      "last_seen": "2026-12-17T12:50:51Z",
+      "window_1h": {
+       "start": "2026-12-17T12:29:50Z",
+       "spans_total": 25,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-lke648397-260827-69hx",
+   "name": "AN0099/toothpaste-kit",
+   "org": "AN0099",
+   "repos": [
+    "blog",
+    "chocolate-factory",
+    "toothpaste-kit"
+   ],
+   "projectName": "toothpaste",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T18:18:09Z",
+   "auditChainSeq": 45286,
+   "auditChainHead": "0e43c3b6f18ab47da8d153577d5d323072b7ed2a0e4253af927112b9f9403ac9",
+   "advisoryLastPostedAt": "2026-12-17T12:39:42Z",
+   "advisoryFindingCount": 50,
+   "advisoryOverflowCount": 59,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "claude",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 8 enabled agents"
+    }
+   ],
+   "primaryRepo": "toothpaste-kit",
+   "dashboardUrl": "https://availableslotlke648397260827-69hx-qtpx.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124842Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124842Z",
+    "host": "availableslotlke648397260827-69hx-qtpx.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 4,
+   "agentCount": 6,
+   "governorMode": "IDLE",
+   "totalTokens24h": 181400070,
+   "actionableIssues": 1,
+   "actionablePRs": 3,
+   "openIssues": 5,
+   "openPRs": 5,
+   "lastWriteCapableKickAt": "2026-12-16T16:12:53Z",
+   "lastKickDisposition": "no-due-agents",
+   "lastKickSkipReason": "no write-capable agents due in the current governor mode",
+   "notWritableQueued": 2,
+   "contributorCount": 1,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-69hx",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:01Z",
+   "lastHeartbeat": "2026-12-17T12:52:42Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "6 running, 2 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "181400070 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 5 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "1 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:18:12Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 172928053,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 6,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:52:32Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:13Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 160000000,
+   "budgetWindowStartsAt": "2026-12-12T02:34:42Z",
+   "budgetWindowEndsAt": "2026-12-19T02:34:42Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 2,
+   "slaViolations": 1,
+   "tasksCompleted7d": 4,
+   "dataVolume": {
+    "bytes": 90282393600,
+    "files": 25600,
+    "capacity_bytes": 210241585152,
+    "percent": 42.942215040248975,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:19:03Z",
+    "measured_at": "2026-12-17T12:49:03Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "178b80a",
+      "spans_total": 9,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:19:32Z",
+      "last_seen": "2026-12-17T06:40:35Z",
+      "window_1h": {
+       "start": "2026-12-17T06:40:06Z",
+       "spans_total": 3,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 39472,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:18:11Z",
+      "last_seen": "2026-12-17T12:52:42Z",
+      "window_1h": {
+       "start": "2026-12-17T12:18:22Z",
+       "spans_total": 1194,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 1417,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:18:44Z",
+      "last_seen": "2026-12-17T12:51:48Z",
+      "window_1h": {
+       "start": "2026-12-17T12:18:48Z",
+       "spans_total": 42,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 8
+  },
+  {
+   "id": "hosted-available-lke648397-260827-zwr1",
+   "name": "rothgar/awesome-tuis",
+   "org": "rothgar",
+   "repos": [
+    "awesome-tuis"
+   ],
+   "projectName": "awesome-tuis",
+   "startedAt": "2026-12-16T19:40:03Z",
+   "auditChainSeq": 31419,
+   "auditChainHead": "6a5697c9a315c81d73325c089771f20b624a5fde19986fd754eb73a1fa3a7094",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "needs-login",
+     "availability_state": "available",
+     "evidence": "6 of 7 enabled agents: login-prompt\u00d76",
+     "next_action": "Log in to the provider once with a licensed identity; see the backend-auth recovery runbook.",
+     "affected_agents": [
+      "ci-maintainer",
+      "guide",
+      "quality",
+      "reviewer",
+      "scanner",
+      "supervisor"
+     ]
+    }
+   ],
+   "primaryRepo": "awesome-tuis",
+   "dashboardUrl": "https://availableslotlke648397260827-zwr1-67k5.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125213Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125213Z",
+    "host": "availableslotlke648397260827-zwr1-67k5.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 3,
+   "agentCount": 6,
+   "governorMode": "IDLE",
+   "totalTokens24h": 0,
+   "actionableIssues": 0,
+   "actionablePRs": 0,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "idle",
+   "lastKickSkipReason": "no actionable work queued",
+   "contributorCount": 1,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-zwr1",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:02Z",
+   "lastHeartbeat": "2026-12-17T12:52:13Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "detail": "GitHub App not installed \u2014 no installation for this org",
+      "guideStep": "github-app",
+      "name": "github_auth",
+      "onboarding": true,
+      "status": "fail"
+     },
+     {
+      "detail": "0 running, 1 paused, 6 need login: ci-maintainer, guide, quality, reviewer, scanner, supervisor",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 2,
+    "status": "degraded",
+    "warns": 1
+   },
+   "version": "6.244.0-3-gb04b04291",
+   "gitHash": "b04b042",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppState": "not-installed",
+   "githubAppTokenStatus": "missing",
+   "githubAppTokenError": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppErrorClass": "not-installed",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "fleetStatsCollectedAt": "0001-01-01T00:00:00Z",
+   "repoActivityCollectedAt": "2026-12-17T12:50:05Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "0001-01-01T00:00:00Z",
+   "budgetWindowEndsAt": "0001-01-01T00:00:00Z",
+   "budgetIgnored": false,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 90277150720,
+    "files": 6144,
+    "capacity_bytes": 210241585152,
+    "percent": 42.93972129953816,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T07:41:05Z",
+    "measured_at": "2026-12-17T12:40:55Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "b04b042",
+      "spans_total": 8,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:40:12Z",
+      "last_seen": "2026-12-16T19:40:21Z",
+      "window_1h": {
+       "start": "2026-12-16T19:40:12Z",
+       "spans_total": 8,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "b04b042",
+      "spans_total": 207,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:40:21Z",
+      "last_seen": "2026-12-17T12:50:11Z",
+      "window_1h": {
+       "start": "2026-12-17T12:15:11Z",
+       "spans_total": 8,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 7
+  },
+  {
+   "id": "hosted-projectbluefin-knuckle-gjvq",
+   "name": "projectbluefin/common",
+   "org": "projectbluefin",
+   "repos": [
+    "actions",
+    "bluefin-bling",
+    "bluefin-report",
+    "bonedigger",
+    "chairlift",
+    "common",
+    "dakota-iso",
+    "documentation",
+    "finpilot",
+    "fsdk-containers",
+    "ghostscript-printer-app",
+    "gutenprint-printer-app",
+    "homebrew-tap",
+    "hplip-printer-app",
+    "ps-printer-app",
+    "server",
+    "testsuite",
+    "utah",
+    "utah-packages",
+    "website",
+    "media-writer"
+   ],
+   "projectName": "bluefin",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-17T11:32:07Z",
+   "auditChainSeq": 391670,
+   "auditChainHead": "4d5be39ea132347c27cc057171f6d32fed4e883609a1bbfe98b6a91f34093b7c",
+   "advisoryLastPostedAt": "2026-12-17T12:43:44Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 3083,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "claude",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 10 enabled agents"
+    }
+   ],
+   "primaryRepo": "common",
+   "dashboardUrl": "https://hosted-projectbluefin-common-nmq5.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125057Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125057Z",
+    "host": "hosted-projectbluefin-common-nmq5.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 6,
+   "agentCount": 10,
+   "governorMode": "QUIET",
+   "totalTokens24h": 12197142899,
+   "actionableIssues": 7,
+   "actionablePRs": 81,
+   "openIssues": 151,
+   "openPRs": 105,
+   "lastWriteCapableKickAt": "2026-12-17T12:30:59Z",
+   "lastKickDisposition": "no-due-agents",
+   "lastKickSkipReason": "no write-capable agents due in the current governor mode",
+   "notWritableQueued": 21,
+   "contributorCount": 38,
+   "activeContributors": 5,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-projectbluefin-knuckle-gjvq",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:09Z",
+   "lastHeartbeat": "2026-12-17T12:52:57Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "10 running",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "QUIET",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "5 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "12197142899 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/ 43% used (58.7 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 2180 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "7 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.260.3",
+   "gitHash": "d8e645d",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:52:09Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 135058248,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 759,
+   "prsRejected90d": 93,
+   "cvesClosed": 12,
+   "fleetStatsCollectedAt": "2026-12-17T12:33:50Z",
+   "repoActivityCollectedAt": "2026-12-17T12:52:11Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 37882152,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-16T18:59:12Z",
+   "budgetWindowEndsAt": "2026-12-23T18:59:12Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 21,
+   "awaitingReview": 2,
+   "slaViolations": 7,
+   "tasksCompleted7d": 233,
+   "dataVolume": {
+    "bytes": 29444014080,
+    "files": 50176,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 3.192326403222978e-07,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T11:40:01Z",
+    "measured_at": "2026-12-17T12:40:21Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "d8e645d",
+      "spans_total": 33,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T11:48:54Z",
+      "last_seen": "2026-12-17T12:50:32Z",
+      "window_1h": {
+       "start": "2026-12-17T12:50:32Z",
+       "spans_total": 4,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "d8e645d",
+      "spans_total": 45659,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T11:32:09Z",
+      "last_seen": "2026-12-17T12:52:57Z",
+      "window_1h": {
+       "start": "2026-12-17T12:32:09Z",
+       "spans_total": 11841,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "d8e645d",
+      "spans_total": 89,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T11:33:05Z",
+      "last_seen": "2026-12-17T12:51:45Z",
+      "window_1h": {
+       "start": "2026-12-17T12:36:22Z",
+       "spans_total": 21,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "pr",
+      "commit": "d8e645d",
+      "spans_total": 2,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T12:32:56Z",
+      "last_seen": "2026-12-17T12:32:56Z",
+      "window_1h": {
+       "start": "2026-12-17T12:32:56Z",
+       "spans_total": 2,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 10
+  },
+  {
+   "id": "hosted-available-lke648397-260828-4xzw",
+   "name": "Gasterboi2012/fivek",
+   "org": "Gasterboi2012",
+   "repos": [
+    "fivek"
+   ],
+   "projectName": "fivek - fedora",
+   "startedAt": "2026-12-16T19:34:44Z",
+   "auditChainSeq": 30835,
+   "auditChainHead": "51312a03752456ab04954e75a29bb98ca33e7e40a317bdd3f490375a0d54249a",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "needs-login",
+     "availability_state": "available",
+     "evidence": "1 of 5 enabled agents: login-prompt\u00d71",
+     "next_action": "Log in to the provider once with a licensed identity; see the backend-auth recovery runbook.",
+     "affected_agents": [
+      "guide"
+     ]
+    }
+   ],
+   "primaryRepo": "fivek",
+   "dashboardUrl": "https://availableslotlke648397260828-4xzw-ssjc.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125305Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125305Z",
+    "host": "availableslotlke648397260828-4xzw-ssjc.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 1,
+   "agentCount": 1,
+   "governorMode": "IDLE",
+   "totalTokens24h": 0,
+   "actionableIssues": 0,
+   "actionablePRs": 0,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 1,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260828-4xzw",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:10Z",
+   "lastHeartbeat": "2026-12-17T12:53:05Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "detail": "GitHub App not installed \u2014 no installation for this org",
+      "guideStep": "github-app",
+      "name": "github_auth",
+      "onboarding": true,
+      "status": "fail"
+     },
+     {
+      "detail": "0 running, 4 paused, 1 needs login: guide",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 2,
+    "status": "degraded",
+    "warns": 1
+   },
+   "version": "6.243.2-7-g4c8bc5c41",
+   "gitHash": "4c8bc5c",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppState": "not-installed",
+   "githubAppTokenStatus": "missing",
+   "githubAppTokenError": "GitHub App 3568013 has no installation for this org \u2014 install it (the spoke adopts the installation automatically)",
+   "githubAppErrorClass": "not-installed",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "fleetStatsCollectedAt": "0001-01-01T00:00:00Z",
+   "repoActivityCollectedAt": "2026-12-17T12:49:49Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "0001-01-01T00:00:00Z",
+   "budgetWindowEndsAt": "0001-01-01T00:00:00Z",
+   "budgetIgnored": false,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 90284490752,
+    "files": 6144,
+    "capacity_bytes": 210241585152,
+    "percent": 42.9432125365333,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T07:35:38Z",
+    "measured_at": "2026-12-17T12:50:36Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "4c8bc5c",
+      "spans_total": 14,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:34:59Z",
+      "last_seen": "2026-12-16T19:35:02Z",
+      "window_1h": {
+       "start": "2026-12-16T19:34:59Z",
+       "spans_total": 14,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "4c8bc5c",
+      "spans_total": 104,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:35:07Z",
+      "last_seen": "2026-12-17T12:44:57Z",
+      "window_1h": {
+       "start": "2026-12-17T12:04:58Z",
+       "spans_total": 5,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 5
+  },
+  {
+   "id": "hosted-available-oke-02-placeholder-7zus",
+   "name": "open-horizon/open-horizon.github.io",
+   "org": "open-horizon",
+   "repos": [
+    "open-horizon.github.io",
+    ".github"
+   ],
+   "projectName": "open-horizon-lf-j",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-14T04:22:57Z",
+   "auditChainSeq": 14449,
+   "auditChainHead": "6bdc55f06f48be27687234e6687cddcd7e8a46de69f425db195880dc852d2a25",
+   "advisoryLastPostedAt": "2026-12-17T12:51:23Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 163,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "bob",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 5 enabled agents"
+    },
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 1 enabled agent"
+    }
+   ],
+   "primaryRepo": "open-horizon.github.io",
+   "dashboardUrl": "https://hosted-open-horizon-open-horizon-569h.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124731Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124731Z",
+    "host": "hosted-open-horizon-open-horizon-569h.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 5,
+   "governorMode": "BUSY",
+   "totalTokens24h": 1963885,
+   "actionableIssues": 10,
+   "actionablePRs": 4,
+   "openIssues": 17,
+   "openPRs": 4,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 2,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-02-placeholder-7zus",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:12Z",
+   "lastHeartbeat": "2026-12-17T12:51:31Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "5 running, 1 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "BUSY",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "1963885 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/ 43% used (58.7 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 11 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "10 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.198.0-11-g74bb01a02",
+   "gitHash": "74bb01a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:22:58Z",
+   "githubAppId": 3568013,
+   "githubInstallationId": 149832026,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:32:34Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:00Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-16T15:03:59Z",
+   "budgetWindowEndsAt": "2026-12-23T15:03:59Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "slaViolations": 10,
+   "tasksCompleted7d": 12,
+   "dataVolume": {
+    "bytes": 3171942400,
+    "files": 13312,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 3.439026841078885e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T10:24:10Z",
+    "measured_at": "2026-12-17T12:39:05Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "74bb01a",
+      "spans_total": 850,
+      "spans_error": 0,
+      "first_seen": "2026-12-14T04:32:48Z",
+      "last_seen": "2026-12-17T12:51:22Z",
+      "window_1h": {
+       "start": "2026-12-17T12:04:10Z",
+       "spans_total": 18,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "74bb01a",
+      "spans_total": 110912,
+      "spans_error": 97,
+      "first_seen": "2026-12-14T04:22:57Z",
+      "last_seen": "2026-12-17T12:51:28Z",
+      "window_1h": {
+       "start": "2026-12-17T12:22:58Z",
+       "spans_total": 652,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "74bb01a",
+      "spans_total": 9882,
+      "spans_error": 0,
+      "first_seen": "2026-12-14T04:23:46Z",
+      "last_seen": "2026-12-17T12:50:51Z",
+      "window_1h": {
+       "start": "2026-12-17T12:23:51Z",
+       "spans_total": 55,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-llm-d-incubation-llm-d-fast-m-yfzz",
+   "name": "llm-d-incubation/llm-d-fast-model-actuation",
+   "org": "llm-d-incubation",
+   "repos": [
+    "llm-d-fast-model-actuation"
+   ],
+   "projectName": "llm-d fma",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T18:28:40Z",
+   "auditChainSeq": 48947,
+   "auditChainHead": "613b3a02f74e2941b9b9c9bcaa5bc27e3794c175d3b7c2dfc634e621f5b64018",
+   "advisoryLastPostedAt": "2026-12-17T12:49:40Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 557,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "litellm",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 6 enabled agents"
+    }
+   ],
+   "primaryRepo": "llm-d-fast-model-actuation",
+   "dashboardUrl": "https://hosted-llm-d-incubation-llm-d-fast-m-yfzz.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125256Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125256Z",
+    "host": "hosted-llm-d-incubation-llm-d-fast-m-yfzz.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+    "kind": "Route"
+   },
+   "acmmLevel": 2,
+   "agentCount": 2,
+   "governorMode": "SURGE",
+   "totalTokens24h": 6046012618,
+   "actionableIssues": 39,
+   "actionablePRs": 6,
+   "openIssues": 43,
+   "openPRs": 7,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 0,
+   "activeContributors": 0,
+   "clusterId": "vllm-d",
+   "clusterName": "vLLM-d (GPU)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-llm-d-incubation-llm-d-fast-m-yfzz",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:32Z",
+   "lastHeartbeat": "2026-12-17T12:52:56Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "2 running, 4 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "6046012618 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 4% used (47.9 GB free of 50.0 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "39 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:28:42Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 151025055,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:29:37Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:43Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 649253680,
+   "budgetLimit": 1002003004,
+   "budgetWindowStartsAt": "2026-12-12T08:54:23Z",
+   "budgetWindowEndsAt": "2026-12-19T08:54:23Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "slaViolations": 39,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 2309137244,
+    "files": 53964,
+    "capacity_bytes": 53687091200,
+    "percent": 4.301103286445141,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:28:43Z",
+    "measured_at": "2026-12-17T12:43:43Z",
+    "source": "cephfs",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "178b80a",
+      "spans_total": 173,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:49:46Z",
+      "last_seen": "2026-12-17T09:50:36Z",
+      "window_1h": {
+       "start": "2026-12-17T09:49:35Z",
+       "spans_total": 41,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 23332,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:28:41Z",
+      "last_seen": "2026-12-17T12:52:52Z",
+      "window_1h": {
+       "start": "2026-12-17T12:28:42Z",
+       "spans_total": 582,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 5773,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:29:01Z",
+      "last_seen": "2026-12-17T12:52:03Z",
+      "window_1h": {
+       "start": "2026-12-17T12:29:02Z",
+       "spans_total": 148,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-ai-native-systems-research-ai-native-st-iubg",
+   "name": "ai-native-systems-research/ai-native-storage-certus",
+   "org": "ai-native-systems-research",
+   "repos": [
+    "ai-native-storage-certus"
+   ],
+   "projectName": "certus",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T18:17:46Z",
+   "auditChainSeq": 20640,
+   "auditChainHead": "5939b97dde5d381d17c43d483e1aee3d7e9e6b2763072c3d1e202bddf513588b",
+   "advisoryLastPostedAt": "2026-12-14T19:27:43Z",
+   "advisoryError": "posting advisory digest to ai-native-storage-certus#105: POST https://api.github.com/repos/ai-native-systems-research/ai-native-storage-certus/issues/105/comments: 403 Resource not accessible by integration []",
+   "authHealth": "degraded",
+   "authHealthReason": "3 of 6 enabled agents are failing backend auth: guide (unreachable), quality (unreachable), scanner (unreachable)",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "litellm",
+     "auth_state": "usable",
+     "availability_state": "unavailable",
+     "since": "2026-12-16T18:22:56Z",
+     "evidence": "3 of 6 enabled agents: unreachable\u00d73",
+     "next_action": "Provider or gateway unreachable: check its status and network path; re-login will not help.",
+     "affected_agents": [
+      "guide",
+      "quality",
+      "scanner"
+     ]
+    }
+   ],
+   "primaryRepo": "ai-native-storage-certus",
+   "dashboardUrl": "https://hosted-ai-native-systems-research-ai-native-st-iubg.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124800Z",
+    "http_status": 401
+   },
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124800Z",
+    "host": "hosted-ai-native-systems-research-ai-native-st-iubg.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+    "kind": "Route"
+   },
+   "acmmLevel": 2,
+   "agentCount": 3,
+   "governorMode": "BUSY",
+   "totalTokens24h": 1593194687,
+   "actionableIssues": 15,
+   "actionablePRs": 1,
+   "openIssues": 16,
+   "openPRs": 1,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 0,
+   "activeContributors": 0,
+   "clusterId": "vllm-d",
+   "clusterName": "vLLM-d (GPU)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-ai-native-systems-research-ai-native-st-iubg",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:33Z",
+   "lastHeartbeat": "2026-12-17T12:52:00Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "3 running, 3 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "BUSY",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "1593194687 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 2% used (49.2 GB free of 50.0 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "15 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.243.1",
+   "gitHash": "178b80a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "The GitHub App is installed and authenticated for 'ai-native-systems-research', but its installation does not include: ai-native-systems-research/ai-native-storage-certus. Nothing is wrong with the App, the organization, or the private key \u2014 these repositories are simply not ticked in the installation's repository access, so every call against them returns 404. Add them under the org's App configuration (Settings \u2192 Applications \u2192 Configure \u2192 Repository access). https://github.com/organizations/a",
+   "githubAppState": "repo-not-covered",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:17:48Z",
+   "githubAppErrorClass": "repo-not-covered",
+   "githubAppHttpStatus": 404,
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 140943481,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 9,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:49:31Z",
+   "repoActivityCollectedAt": "2026-12-17T12:47:48Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-15T02:53:05Z",
+   "budgetWindowEndsAt": "2026-12-22T02:53:05Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "slaViolations": 15,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 850778722,
+    "files": 48598,
+    "capacity_bytes": 53687091200,
+    "percent": 1.584698859602213,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T12:17:48Z",
+    "measured_at": "2026-12-17T12:47:48Z",
+    "source": "cephfs",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "178b80a",
+      "spans_total": 142,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:28:30Z",
+      "last_seen": "2026-12-17T11:09:08Z",
+      "window_1h": {
+       "start": "2026-12-17T11:08:23Z",
+       "spans_total": 17,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "178b80a",
+      "spans_total": 37324,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:17:47Z",
+      "last_seen": "2026-12-17T12:51:58Z",
+      "window_1h": {
+       "start": "2026-12-17T12:17:48Z",
+       "spans_total": 1187,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "178b80a",
+      "spans_total": 5140,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T18:18:06Z",
+      "last_seen": "2026-12-17T12:51:07Z",
+      "window_1h": {
+       "start": "2026-12-17T12:18:07Z",
+       "spans_total": 142,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-oke-01-placeholder-bb95",
+   "name": "TradingAsBuddies/falcon-core",
+   "org": "TradingAsBuddies",
+   "repos": [
+    "falcon-core",
+    "falcon-gateway",
+    "falcon-messenger",
+    "falcon-operator",
+    "falcon-signal-web",
+    "falcon-stats"
+   ],
+   "projectName": "Trading As Buddies",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T19:36:50Z",
+   "auditChainSeq": 26299,
+   "auditChainHead": "25a605486e2b645dc1b37f32ec5a6f2cb346394915a75b0619b97461f1a2fd72",
+   "advisoryLastPostedAt": "2026-12-17T12:38:47Z",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 6 enabled agents"
+    }
+   ],
+   "primaryRepo": "falcon-core",
+   "dashboardUrl": "https://hosted-tradingasbuddies-falcon-core-k2zn.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124925Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124925Z",
+    "host": "hosted-tradingasbuddies-falcon-core-k2zn.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 0,
+   "governorMode": "BUSY",
+   "totalTokens24h": 0,
+   "actionableIssues": 2,
+   "actionablePRs": 9,
+   "openIssues": 15,
+   "openPRs": 9,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "contributorCount": 2,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-01-placeholder-bb95",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:38Z",
+   "lastHeartbeat": "2026-12-17T12:51:25Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "0 running, 6 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "BUSY",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 all agents paused",
+      "name": "tokens",
+      "status": "skip"
+     },
+     {
+      "detail": "/ 40% used (61.5 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "2 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.243.2-7-g4c8bc5c41",
+   "gitHash": "4c8bc5c",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "The GitHub App is installed and authenticated for 'TradingAsBuddies', but its installation does not include: tradingasbuddies/falcon-stats. Nothing is wrong with the App, the organization, or the private key \u2014 these repositories are simply not ticked in the installation's repository access, so every call against them returns 404. Add them under the org's App configuration (Settings \u2192 Applications \u2192 Configure \u2192 Repository access). https://github.com/organizations/TradingAsBuddies/settings/install",
+   "githubAppState": "repo-not-covered",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:16:59Z",
+   "githubAppErrorClass": "repo-not-covered",
+   "githubAppHttpStatus": 404,
+   "githubAppId": 3568013,
+   "githubInstallationId": 148688359,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:40:16Z",
+   "repoActivityCollectedAt": "2026-12-17T12:46:53Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-11T21:12:35Z",
+   "budgetWindowEndsAt": "2026-12-18T21:12:35Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "slaViolations": 2,
+   "tasksCompleted7d": 14,
+   "dataVolume": {
+    "bytes": 956301312,
+    "files": 10240,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 1.0368239600211382e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T07:37:46Z",
+    "measured_at": "2026-12-17T12:37:39Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "4c8bc5c",
+      "spans_total": 31102,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:36:51Z",
+      "last_seen": "2026-12-17T12:51:00Z",
+      "window_1h": {
+       "start": "2026-12-17T12:36:59Z",
+       "spans_total": 440,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "4c8bc5c",
+      "spans_total": 1408,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:37:39Z",
+      "last_seen": "2026-12-17T12:50:40Z",
+      "window_1h": {
+       "start": "2026-12-17T12:37:40Z",
+       "spans_total": 19,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-oke-260812-0nzc-available-ok-ba44",
+   "name": "kubestellar/kubestellar",
+   "org": "kubestellar",
+   "repos": [
+    "kubestellar"
+   ],
+   "projectName": "kubestellar/kubestellar",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T19:56:29Z",
+   "auditChainSeq": 371954,
+   "auditChainHead": "9e5fe71a2fadeb0e194c1624d85d282bb575a1f3487e003da324366fe7371ec7",
+   "advisoryLastPostedAt": "2026-12-17T12:49:26Z",
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 6 enabled agents"
+    }
+   ],
+   "primaryRepo": "kubestellar",
+   "dashboardUrl": "https://hosted-available-oke-260812-0nzc-available-ok-w71o.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125118Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125118Z",
+    "host": "hosted-available-oke-260812-0nzc-available-ok-w71o.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 4,
+   "governorMode": "SURGE",
+   "totalTokens24h": 0,
+   "actionableIssues": 23,
+   "actionablePRs": 141,
+   "openIssues": 111,
+   "openPRs": 146,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "notWritableQueued": 5,
+   "contributorCount": 2,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-260812-0nzc-available-ok-ba44",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:38Z",
+   "lastHeartbeat": "2026-12-17T12:53:18Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "4 running, 2 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "zero consumed \u2014 no model calls recorded",
+      "name": "tokens",
+      "status": "warn"
+     },
+     {
+      "detail": "/ 40% used (61.5 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 1 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "23 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "warning",
+    "warns": 1
+   },
+   "version": "6.244.0-4-g174bef3a0",
+   "gitHash": "174bef3",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:36:32Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 128685788,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 2576,
+   "prsRejected90d": 52,
+   "cvesClosed": 46,
+   "fleetStatsCollectedAt": "2026-12-17T12:26:53Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:33Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-16T16:04:51Z",
+   "budgetWindowEndsAt": "2026-12-23T16:04:51Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 5,
+   "slaViolations": 23,
+   "tasksCompleted7d": 17,
+   "dataVolume": {
+    "bytes": 2644508672,
+    "files": 50176,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 2.8671820473391563e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T07:57:54Z",
+    "measured_at": "2026-12-17T12:42:37Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "174bef3",
+      "spans_total": 216,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:20:42Z",
+      "last_seen": "2026-12-17T12:49:25Z",
+      "window_1h": {
+       "start": "2026-12-17T12:47:22Z",
+       "spans_total": 3,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "174bef3",
+      "spans_total": 75762,
+      "spans_error": 2,
+      "first_seen": "2026-12-16T19:56:31Z",
+      "last_seen": "2026-12-17T12:53:13Z",
+      "window_1h": {
+       "start": "2026-12-17T11:56:32Z",
+       "spans_total": 4035,
+       "spans_error": 1
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "174bef3",
+      "spans_total": 3057,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:57:18Z",
+      "last_seen": "2026-12-17T12:52:21Z",
+      "window_1h": {
+       "start": "2026-12-17T11:57:21Z",
+       "spans_total": 160,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-oke-05-placeholder-6q84",
+   "name": "open-horizon-services/Getting-Started",
+   "org": "open-horizon-services",
+   "repos": [
+    "Getting-Started",
+    "service-contextforge",
+    "web-helloworld-python"
+   ],
+   "projectName": "open-horizon-lf",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T19:30:11Z",
+   "auditChainSeq": 31773,
+   "auditChainHead": "3c6af90b65beca973212087c5da3e9aedb5ab5bfde60ca6cd73c9e8b315b96de",
+   "advisoryLastPostedAt": "2026-12-17T12:44:54Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 379,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "bob",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 5 enabled agents"
+    },
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 1 enabled agent"
+    }
+   ],
+   "primaryRepo": "Getting-Started",
+   "dashboardUrl": "https://hosted-open-horizon-services-getting-star-bz63.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124830Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124830Z",
+    "host": "hosted-open-horizon-services-getting-star-bz63.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 4,
+   "governorMode": "QUIET",
+   "totalTokens24h": 7669844,
+   "actionableIssues": 0,
+   "actionablePRs": 9,
+   "openIssues": 13,
+   "openPRs": 10,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "notWritableQueued": 1,
+   "contributorCount": 3,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-05-placeholder-6q84",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:40Z",
+   "lastHeartbeat": "2026-12-17T12:52:30Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "1 running, 2 paused, 3 down: guide (71 consecutive kick delivery failures: failed to restart crashed agent guide: agent guide kick recovery suppressed by restart-storm breaker; retry in 11s), quality (52 consecutive kick delivery failures: failed to restart crashed agent quality: agent quality kick recovery suppressed by restart-storm breaker; retry in 14s), scanner (71 consecutive kick delivery failures: failed to restart crashed agent scanner: agent scanner kick recovery suppressed by restart-storm breaker; retry in 1m9s)",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "QUIET",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "7669844 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/ 40% used (61.5 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 1,
+    "status": "degraded",
+    "warns": 0
+   },
+   "version": "6.243.2-6-gc85dcab23",
+   "gitHash": "c85dcab",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppRequired": true,
+   "githubAppPermIssue": "The GitHub App is installed and authenticated for 'open-horizon-services', but its installation does not include: open-horizon-services/service-contextforge. Nothing is wrong with the App, the organization, or the private key \u2014 these repositories are simply not ticked in the installation's repository access, so every call against them returns 404. Add them under the org's App configuration (Settings \u2192 Applications \u2192 Configure \u2192 Repository access). https://github.com/organizations/open-horizon-se",
+   "githubAppState": "repo-not-covered",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:50:13Z",
+   "githubAppErrorClass": "repo-not-covered",
+   "githubAppHttpStatus": 404,
+   "githubAppId": 3568013,
+   "githubInstallationId": 149832219,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:31:32Z",
+   "repoActivityCollectedAt": "2026-12-17T12:50:14Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-16T14:45:51Z",
+   "budgetWindowEndsAt": "2026-12-23T14:45:51Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 1,
+   "slaViolations": 0,
+   "tasksCompleted7d": 7,
+   "dataVolume": {
+    "bytes": 2058354688,
+    "files": 45056,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 2.2316726244753227e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T07:31:09Z",
+    "measured_at": "2026-12-17T12:46:02Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "c85dcab",
+      "spans_total": 454,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:31:29Z",
+      "last_seen": "2026-12-17T12:44:54Z",
+      "window_1h": {
+       "start": "2026-12-17T12:28:04Z",
+       "spans_total": 15,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "c85dcab",
+      "spans_total": 35673,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:30:12Z",
+      "last_seen": "2026-12-17T12:52:24Z",
+      "window_1h": {
+       "start": "2026-12-17T12:30:13Z",
+       "spans_total": 734,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "c85dcab",
+      "spans_total": 1326,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:30:38Z",
+      "last_seen": "2026-12-17T12:51:41Z",
+      "window_1h": {
+       "start": "2026-12-17T12:30:41Z",
+       "spans_total": 26,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-oke-08-placeholder-xf07",
+   "name": "hivecommons/spektacular",
+   "org": "hivecommons",
+   "repos": [
+    "spektacular"
+   ],
+   "projectName": "spektacular",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T20:31:23Z",
+   "auditChainSeq": 104665,
+   "auditChainHead": "10770162281089948b47e6cbbc330041e59f316f018ef3c3f0174f9daa746428",
+   "advisoryLastPostedAt": "2026-12-17T12:38:05Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 222,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "codex",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 6 enabled agents"
+    }
+   ],
+   "primaryRepo": "spektacular",
+   "dashboardUrl": "https://hosted-jumpad-labs-spektacular-40tx.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124942Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124942Z",
+    "host": "hosted-jumpad-labs-spektacular-40tx.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 2,
+   "agentCount": 3,
+   "governorMode": "BUSY",
+   "totalTokens24h": 81708663,
+   "actionableIssues": 1,
+   "actionablePRs": 16,
+   "openIssues": 19,
+   "openPRs": 19,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "advisory-only",
+   "lastKickSkipReason": "ACMM advisory band produces advisory output, not writes",
+   "notWritableQueued": 8,
+   "contributorCount": 5,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-08-placeholder-xf07",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:40Z",
+   "lastHeartbeat": "2026-12-17T12:51:41Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "3 running, 3 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "BUSY",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "81708663 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/ 43% used (58.7 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "1 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.246.0-9-gea4ef0f24",
+   "gitHash": "ea4ef0f",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:31:24Z",
+   "githubAppId": 3568013,
+   "githubInstallationId": 158510457,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 4669,
+   "prsRejected90d": 137,
+   "cvesClosed": 23,
+   "fleetStatsCollectedAt": "2026-12-17T12:35:54Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:25Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 27078937,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-11T19:00:24Z",
+   "budgetWindowEndsAt": "2026-12-18T19:00:24Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 8,
+   "slaViolations": 1,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 5356126208,
+    "files": 16384,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 5.807123670820147e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T08:32:22Z",
+    "measured_at": "2026-12-17T12:47:15Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "ea4ef0f",
+      "spans_total": 24,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T00:08:06Z",
+      "last_seen": "2026-12-17T08:39:13Z",
+      "window_1h": {
+       "start": "2026-12-17T08:38:06Z",
+       "spans_total": 6,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "ea4ef0f",
+      "spans_total": 22296,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:31:23Z",
+      "last_seen": "2026-12-17T12:51:38Z",
+      "window_1h": {
+       "start": "2026-12-17T12:31:24Z",
+       "spans_total": 393,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "ea4ef0f",
+      "spans_total": 1253,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:31:45Z",
+      "last_seen": "2026-12-17T12:50:46Z",
+      "window_1h": {
+       "start": "2026-12-17T12:31:46Z",
+       "spans_total": 24,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 6
+  },
+  {
+   "id": "hosted-available-oke-260812-ixya-available-ok-3do3",
+   "name": "weavster-dev/weavster",
+   "org": "weavster-dev",
+   "repos": [
+    "weavster"
+   ],
+   "projectName": "weavster",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T20:31:25Z",
+   "auditChainSeq": 19183,
+   "auditChainHead": "35d5e06de2625014eb16b4231c3e702299ffa5547be97a661d58a523518328ba",
+   "advisoryLastPostedAt": "2026-12-17T12:45:09Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 102,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "primaryRepo": "weavster",
+   "dashboardUrl": "https://hosted-available-oke-260812-ixya-available-ok-za5a.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124959Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T124959Z",
+    "host": "hosted-available-oke-260812-ixya-available-ok-za5a.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 4,
+   "agentCount": 0,
+   "governorMode": "SURGE",
+   "totalTokens24h": 225655060,
+   "actionableIssues": 4,
+   "actionablePRs": 21,
+   "openIssues": 28,
+   "openPRs": 21,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "no-due-agents",
+   "lastKickSkipReason": "no agents due in the current governor mode",
+   "notWritableQueued": 1,
+   "contributorCount": 2,
+   "activeContributors": 1,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-oke-260812-ixya-available-ok-3do3",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:42Z",
+   "lastHeartbeat": "2026-12-17T12:51:58Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "0 running",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "225655060 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/ 43% used (58.7 GB free of 102.8 GB) \u2014 shared node root (not the hive's /data volume); informational, node-level pressure is for the operator",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "4 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.246.0-9-gea4ef0f24",
+   "gitHash": "ea4ef0f",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:31:27Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 155549829,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 5,
+   "prsRejected90d": 38,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:39:17Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:28Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-11T21:43:40Z",
+   "budgetWindowEndsAt": "2026-12-18T21:43:40Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 1,
+   "slaViolations": 4,
+   "tasksCompleted7d": 18,
+   "dataVolume": {
+    "bytes": 7869562880,
+    "files": 13312,
+    "capacity_bytes": 9223372036854775807,
+    "percent": 8.532197171007283e-08,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T08:32:30Z",
+    "measured_at": "2026-12-17T12:47:21Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "ea4ef0f",
+      "spans_total": 30046,
+      "spans_error": 119,
+      "first_seen": "2026-12-16T20:31:25Z",
+      "last_seen": "2026-12-17T12:51:57Z",
+      "window_1h": {
+       "start": "2026-12-17T12:31:27Z",
+       "spans_total": 501,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "ea4ef0f",
+      "spans_total": 1450,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:32:02Z",
+      "last_seen": "2026-12-17T12:51:03Z",
+      "window_1h": {
+       "start": "2026-12-17T12:32:03Z",
+       "spans_total": 27,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 0
+  },
+  {
+   "id": "hosted-available-lke648397-260827-d1ph",
+   "name": "jubanleo/MyHiveRepo",
+   "org": "jubanleo",
+   "repos": [
+    "MyHiveRepo"
+   ],
+   "projectName": "jubanleo",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T19:44:21Z",
+   "auditChainSeq": 18990,
+   "auditChainHead": "42661bf3ba73a12a53cb680b6856d62218e690a23aa27c53666e78afe1835c8c",
+   "advisoryLastPostedAt": "2026-12-17T12:50:11Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 1,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 7 enabled agents"
+    }
+   ],
+   "primaryRepo": "MyHiveRepo",
+   "dashboardUrl": "https://availableslotlke648397260827-d1ph-l2r9.lke.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125039Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125039Z",
+    "host": "availableslotlke648397260827-d1ph-l2r9.lke.hive.hivecommons.dev",
+    "kind": "Ingress"
+   },
+   "acmmLevel": 3,
+   "agentCount": 6,
+   "governorMode": "IDLE",
+   "totalTokens24h": 4630800,
+   "actionableIssues": 0,
+   "actionablePRs": 0,
+   "openIssues": 3,
+   "openPRs": 2,
+   "lastWriteCapableKickAt": "2026-12-17T12:37:12Z",
+   "lastKickDisposition": "agent-decided-not-writable",
+   "lastKickSkipReason": "queued items are held or otherwise not writable",
+   "notWritableQueued": 2,
+   "contributorCount": 1,
+   "activeContributors": 1,
+   "clusterId": "lke648397",
+   "clusterName": "LKE (Linode)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-lke648397-260827-d1ph",
+   "provStatus": "assigned",
+   "isPublic": true,
+   "registeredAt": "2026-11-18T18:01:54Z",
+   "lastHeartbeat": "2026-12-17T12:52:39Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "6 running, 1 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "1 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "4630800 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 43% used (111.4 GB free of 195.8 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode via relay (hub-signed) \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.244.0-4-g174bef3a0",
+   "gitHash": "174bef3",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:24:23Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 166693364,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 0,
+   "fleetStatsCollectedAt": "2026-12-17T12:46:51Z",
+   "repoActivityCollectedAt": "2026-12-17T12:49:25Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-17T00:49:54Z",
+   "budgetWindowEndsAt": "2026-12-24T00:49:54Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 2,
+   "slaViolations": 0,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 90280296448,
+    "files": 19456,
+    "capacity_bytes": 210241585152,
+    "percent": 42.94121754396465,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T07:46:31Z",
+    "measured_at": "2026-12-17T12:45:47Z",
+    "source": "statfs+walk",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "174bef3",
+      "spans_total": 141,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:45:01Z",
+      "last_seen": "2026-12-17T12:37:15Z",
+      "window_1h": {
+       "start": "2026-12-17T12:35:01Z",
+       "spans_total": 9,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "174bef3",
+      "spans_total": 12680,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:44:22Z",
+      "last_seen": "2026-12-17T12:52:33Z",
+      "window_1h": {
+       "start": "2026-12-17T12:44:32Z",
+       "spans_total": 140,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "174bef3",
+      "spans_total": 1267,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T19:44:43Z",
+      "last_seen": "2026-12-17T12:51:45Z",
+      "window_1h": {
+       "start": "2026-12-17T12:44:45Z",
+       "spans_total": 11,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 7
+  },
+  {
+   "id": "hosted-available-vllmd-10",
+   "name": "inference-sim/sim2real",
+   "org": "inference-sim",
+   "repos": [
+    "sim2real"
+   ],
+   "projectName": "inf-sim",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-16T20:08:18Z",
+   "auditChainSeq": 274710,
+   "auditChainHead": "170196ba4ce9a57a03d3a95faeb1697570950c45fabfa9d97b1c34cd87769acb",
+   "advisoryLastPostedAt": "2026-12-17T12:49:08Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 26,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "copilot",
+     "auth_state": "needs-login",
+     "availability_state": "available",
+     "evidence": "5 of 14 enabled agents: login-prompt\u00d75",
+     "next_action": "Log in to the provider once with a licensed identity; see the backend-auth recovery runbook.",
+     "affected_agents": [
+      "adjudicator",
+      "dedupe",
+      "operations",
+      "redteam",
+      "telemetry"
+     ]
+    },
+    {
+     "provider": "litellm",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 1 enabled agent"
+    }
+   ],
+   "primaryRepo": "sim2real",
+   "dashboardUrl": "https://hosted-inference-sim-sim2real-0uop.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125034Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125034Z",
+    "host": "hosted-inference-sim-sim2real-0uop.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+    "kind": "Route"
+   },
+   "acmmLevel": 5,
+   "agentCount": 5,
+   "governorMode": "SURGE",
+   "totalTokens24h": 606417316,
+   "actionableIssues": 37,
+   "actionablePRs": 9,
+   "openIssues": 66,
+   "openPRs": 9,
+   "lastWriteCapableKickAt": "0001-01-01T00:00:00Z",
+   "lastKickDisposition": "kick-capable",
+   "lastKickSkipReason": "write-capable agents are eligible to kick",
+   "notWritableQueued": 19,
+   "contributorCount": 0,
+   "activeContributors": 0,
+   "clusterId": "vllm-d",
+   "clusterName": "vLLM-d (GPU)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-available-vllmd-10",
+   "isPublic": true,
+   "registeredAt": "2026-12-02T16:12:37Z",
+   "lastHeartbeat": "2026-12-17T12:52:34Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "0 running, 10 paused, 5 need login: adjudicator, dedupe, operations, redteam, telemetry",
+      "name": "agents",
+      "status": "fail"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "SURGE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "606417316 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 2% used (49.2 GB free of 50.0 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "37 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 1,
+    "status": "degraded",
+    "warns": 0
+   },
+   "version": "6.245.0-3-g4b7b64a5c",
+   "gitHash": "4b7b64a",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:48:21Z",
+   "githubAppId": 3568013,
+   "githubInstallationId": 149933127,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 0,
+   "prsRejected90d": 0,
+   "cvesClosed": 2,
+   "fleetStatsCollectedAt": "2026-12-17T12:40:08Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:22Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 0,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-16T16:19:57Z",
+   "budgetWindowEndsAt": "2026-12-23T16:19:57Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 19,
+   "awaitingReview": 0,
+   "slaViolations": 37,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 907440023,
+    "files": 47709,
+    "capacity_bytes": 53687091200,
+    "percent": 1.690238757058978,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T08:08:22Z",
+    "measured_at": "2026-12-17T12:38:22Z",
+    "source": "cephfs",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "4b7b64a",
+      "spans_total": 26229,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:06:18Z",
+      "last_seen": "2026-12-17T12:52:31Z",
+      "window_1h": {
+       "start": "2026-12-17T12:06:21Z",
+       "spans_total": 1183,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "4b7b64a",
+      "spans_total": 9085,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T20:06:41Z",
+      "last_seen": "2026-12-17T12:51:41Z",
+      "window_1h": {
+       "start": "2026-12-17T12:07:41Z",
+       "spans_total": 405,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 15
+  },
+  {
+   "id": "hosted-kubestellar-console-4vkt",
+   "name": "kubestellar/console",
+   "org": "kubestellar",
+   "repos": [
+    "console",
+    "console-kb",
+    "docs",
+    "console-marketplace",
+    "kubestellar-mcp",
+    "homebrew-tap"
+   ],
+   "projectName": "kubestellar console",
+   "aiAuthorEffective": "hivecommons-hive[bot]",
+   "startedAt": "2026-12-17T11:51:11Z",
+   "auditChainSeq": 521178,
+   "auditChainHead": "429b9f88cb1cc7557b90ac1f3a82dc494807f968d46542200e262cf54de0955c",
+   "advisoryLastPostedAt": "2026-12-17T12:48:19Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 8229,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "litellm",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 15 enabled agents"
+    }
+   ],
+   "primaryRepo": "console",
+   "dashboardUrl": "https://hosted-kubestellar-console-4vkt.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125121Z",
+    "http_status": 401
+   },
+   "routeExists": {
+    "status": "found",
+    "checked_at": "2026-12-17T125121Z",
+    "host": "hosted-kubestellar-console-4vkt.apps.fmaas-vllm-d.fmaas.res.ibm.com",
+    "kind": "Route"
+   },
+   "snapshotUrl": "https://hosted-kubestellar-console-4vkt.apps.fmaas-vllm-d.fmaas.res.ibm.com/snapshot",
+   "acmmLevel": 6,
+   "agentCount": 14,
+   "governorMode": "QUIET",
+   "totalTokens24h": 41059944592,
+   "actionableIssues": 7,
+   "actionablePRs": 4,
+   "openIssues": 33,
+   "openPRs": 7,
+   "lastWriteCapableKickAt": "2026-12-17T12:00:42Z",
+   "lastKickDisposition": "no-due-agents",
+   "lastKickSkipReason": "no write-capable agents due in the current governor mode",
+   "notWritableQueued": 7,
+   "contributorCount": 5,
+   "activeContributors": 0,
+   "clusterId": "vllm-d",
+   "clusterName": "vLLM-d (GPU)",
+   "hiveType": "hosted",
+   "namespace": "hive-hosted-hosted-kubestellar-console-4vkt",
+   "isPublic": true,
+   "registeredAt": "2026-12-04T02:22:53Z",
+   "lastHeartbeat": "2026-12-17T12:53:21Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "14 running, 1 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "QUIET",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "41059944592 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 20% used (40.1 GB free of 50.0 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode \u2014 2543 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "7 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.260.3-1-g45c4dca40",
+   "gitHash": "45c4dca",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:31:12Z",
+   "githubAppId": 3568013,
+   "githubAppSlug": "hivecommons-hive",
+   "githubInstallationId": 128685788,
+   "githubApiUrl": "https://api.github.com",
+   "githubBaseUrl": "https://github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 2576,
+   "prsRejected90d": 52,
+   "cvesClosed": 46,
+   "fleetStatsCollectedAt": "2026-12-17T12:24:19Z",
+   "repoActivityCollectedAt": "2026-12-17T12:51:14Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 1,
+    "waiting_on_human": 1,
+    "oldest_wait_seconds": 6812679
+   },
+   "budgetCurrentSpend": 1619141382,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-16T23:14:24Z",
+   "budgetWindowEndsAt": "2026-12-23T23:14:24Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 7,
+   "awaitingReview": 0,
+   "slaViolations": 2,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 10737678549,
+    "files": 415096,
+    "capacity_bytes": 53687091200,
+    "percent": 20.00048486329615,
+    "guard_percent": 80,
+    "guard_tripped": true,
+    "guard_files": 150000,
+    "guard_reason": "files",
+    "guard_stuck": true,
+    "guard_top_dirs": [
+     {
+      "path": "agents",
+      "files": 292649,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "agents/scanner",
+      "files": 196028,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "agents/scanner/.worktmp",
+      "files": 153489,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "home",
+      "files": 60219,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "agents/scanner-3",
+      "files": 58319,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "agents/scanner-3/.worktmp",
+      "files": 58041,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "evidence",
+      "files": 55044,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "evidence/kubestellar",
+      "files": 55043,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "evidence/kubestellar/console",
+      "files": 28526,
+      "rule": "",
+      "partial": false
+     },
+     {
+      "path": "home/.gemini",
+      "files": 24493,
+      "rule": "",
+      "partial": false
+     }
+    ],
+    "last_run_at": "2026-12-17T12:51:16Z",
+    "measured_at": "2026-12-17T12:51:16Z",
+    "source": "cephfs",
+    "relabel_applies": true
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "45c4dca",
+      "spans_total": 57,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T11:57:27Z",
+      "last_seen": "2026-12-17T12:51:29Z",
+      "window_1h": {
+       "start": "2026-12-17T11:57:27Z",
+       "spans_total": 57,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "45c4dca",
+      "spans_total": 13882,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T11:51:12Z",
+      "last_seen": "2026-12-17T12:53:21Z",
+      "window_1h": {
+       "start": "2026-12-17T12:51:14Z",
+       "spans_total": 438,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "45c4dca",
+      "spans_total": 114,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T11:51:29Z",
+      "last_seen": "2026-12-17T12:52:59Z",
+      "window_1h": {
+       "start": "2026-12-17T12:51:29Z",
+       "spans_total": 3,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "hive",
+      "commit": "45c4dca",
+      "spans_total": 4,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T12:11:34Z",
+      "last_seen": "2026-12-17T12:48:54Z",
+      "window_1h": {
+       "start": "2026-12-17T12:11:34Z",
+       "spans_total": 4,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "pr",
+      "commit": "45c4dca",
+      "spans_total": 9,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T12:11:43Z",
+      "last_seen": "2026-12-17T12:49:03Z",
+      "window_1h": {
+       "start": "2026-12-17T12:11:43Z",
+       "spans_total": 9,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 15
+  },
+  {
+   "id": "byo-theoutdoorprogrammer--nerdswhofish",
+   "name": "NerdsWhoFish/services",
+   "org": "NerdsWhoFish",
+   "repos": [
+    ".github",
+    "configurations",
+    "feedback",
+    "fishfinder",
+    "flux",
+    "helm-charts",
+    "homebrew-tap",
+    "livewell",
+    "NerdsTelemetry",
+    "NWF-Branding",
+    "outrigger",
+    "philosophies",
+    "platform",
+    "pressroom",
+    "services",
+    "websites",
+    "quill"
+   ],
+   "aiAuthorEffective": "nerdswhofish-hive[bot]",
+   "startedAt": "2026-12-16T15:23:17Z",
+   "auditChainSeq": 607174,
+   "auditChainHead": "de44a779dd626e43150689b365554b88107fd0d9ede0b055799bfc8419a1e950",
+   "advisoryLastPostedAt": "2026-12-17T12:45:17Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 1596,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "codex",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 4 enabled agents"
+    }
+   ],
+   "primaryRepo": "services",
+   "dashboardUrl": "https://hive.stout.zone",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T124723Z",
+    "http_status": 401
+   },
+   "routeExists": {
+    "status": "unknown",
+    "checked_at": "2026-12-17T124723Z",
+    "host": "hive.stout.zone",
+    "error": "serviceaccount token unavailable"
+   },
+   "acmmLevel": 6,
+   "agentCount": 4,
+   "governorMode": "BUSY",
+   "totalTokens24h": 3746950111,
+   "actionableIssues": 106,
+   "actionablePRs": 5,
+   "openIssues": 120,
+   "openPRs": 23,
+   "lastWriteCapableKickAt": "2026-12-13T19:36:34Z",
+   "lastKickDisposition": "budget-suppressed",
+   "lastKickSkipReason": "governor budget exhausted",
+   "notWritableQueued": 2,
+   "contributorCount": 0,
+   "activeContributors": 0,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "self-hosted",
+   "isPublic": true,
+   "registeredAt": "2026-12-05T03:24:32Z",
+   "lastHeartbeat": "2026-12-17T12:51:23Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "4 running",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "BUSY",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "3746950111 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 82% used (172.6 GB free of 951.3 GB) \u2014 filling; plan cleanup or expansion",
+      "name": "data_disk",
+      "status": "warn"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "webhook mode \u2014 0 deliveries in the last hour",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "106 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "warning",
+    "warns": 1
+   },
+   "version": "6.241.0-4-g330ea9c12",
+   "gitHash": "330ea9c",
+   "gitBranch": "v6",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:43:22Z",
+   "githubAppId": 6034590,
+   "githubAppSlug": "nerdswhofish-hive",
+   "githubInstallationId": 188458258,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 309,
+   "prsRejected90d": 17,
+   "cvesClosed": 1,
+   "fleetStatsCollectedAt": "2026-12-17T12:24:48Z",
+   "repoActivityCollectedAt": "2026-12-17T12:48:20Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 114443964,
+   "budgetLimit": 5000000,
+   "budgetWindowStartsAt": "2026-12-13T06:21:45Z",
+   "budgetWindowEndsAt": "2026-12-20T06:21:45Z",
+   "budgetExhausted": true,
+   "budgetIgnored": false,
+   "holdTotal": 2,
+   "awaitingReview": 0,
+   "slaViolations": 106,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 6398631936,
+    "files": 59243,
+    "guard_percent": 80,
+    "guard_files": 150000,
+    "last_run_at": "2026-12-17T09:23:21Z",
+    "measured_at": "2026-12-17T12:38:21Z",
+    "source": "statfs+walk",
+    "relabel_applies": false
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "github",
+      "commit": "330ea9c",
+      "spans_total": 237936,
+      "spans_error": 3,
+      "first_seen": "2026-12-16T15:23:18Z",
+      "last_seen": "2026-12-17T12:51:23Z",
+      "window_1h": {
+       "start": "2026-12-17T12:23:20Z",
+       "spans_total": 5147,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "330ea9c",
+      "spans_total": 14461,
+      "spans_error": 0,
+      "first_seen": "2026-12-16T15:23:32Z",
+      "last_seen": "2026-12-17T12:51:22Z",
+      "window_1h": {
+       "start": "2026-12-17T12:30:08Z",
+       "spans_total": 238,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 4
+  },
+  {
+   "id": "byo-danathar--myhive",
+   "name": "Danathar/atomic-image-builder",
+   "org": "Danathar",
+   "repos": [
+    "akmods",
+    "arch-bootc",
+    "atomic-image-builder",
+    "aurora-zfs-simple",
+    "dns-failover",
+    "exult",
+    "goodreads-mcp",
+    "openaudible-autoupdate",
+    "sensi",
+    "tududi",
+    "zfs-aurora-complex",
+    "zfs-kinoite-complex",
+    "appbox"
+   ],
+   "aiAuthorEffective": "danathar-atomic-hive[bot]",
+   "startedAt": "2026-12-17T05:14:31Z",
+   "auditChainSeq": 290420,
+   "auditChainHead": "bc24854a90d937bf283f4a3fcf0dd144bdf3a60d144d96ff89c051643eb9ffdd",
+   "advisoryLastPostedAt": "2026-12-17T12:50:45Z",
+   "advisoryFindingCount": 10,
+   "advisoryOverflowCount": 3031,
+   "authHealth": "ok",
+   "authHealthSince": "0001-01-01T00:00:00Z",
+   "providers": [
+    {
+     "provider": "claude",
+     "auth_state": "usable",
+     "availability_state": "available",
+     "evidence": "no auth or availability failure on 12 enabled agents"
+    }
+   ],
+   "primaryRepo": "atomic-image-builder",
+   "dashboardUrl": "https://byo-danathar--myhive.hive.hivecommons.dev",
+   "publicUrlSelfCheck": {
+    "status": "ok",
+    "checked_at": "2026-12-17T125035Z",
+    "http_status": 401
+   },
+   "publicReachable": true,
+   "routeExists": {
+    "status": "unknown",
+    "checked_at": "2026-12-17T125035Z",
+    "host": "byo-danathar--myhive.hive.hivecommons.dev",
+    "error": "not running in a Kubernetes cluster"
+   },
+   "acmmLevel": 6,
+   "agentCount": 11,
+   "governorMode": "IDLE",
+   "totalTokens24h": 12245404651,
+   "actionableIssues": 0,
+   "actionablePRs": 3,
+   "openIssues": 20,
+   "openPRs": 3,
+   "lastWriteCapableKickAt": "2026-12-17T12:33:27Z",
+   "lastKickDisposition": "no-due-agents",
+   "lastKickSkipReason": "no write-capable agents due in the current governor mode",
+   "contributorCount": 1,
+   "activeContributors": 0,
+   "clusterId": "hive-oke",
+   "clusterName": "OKE (ARM)",
+   "hiveType": "self-hosted",
+   "isPublic": true,
+   "registeredAt": "2026-12-16T16:16:59Z",
+   "lastHeartbeat": "2026-12-17T12:52:35Z",
+   "health": {
+    "checks": [
+     {
+      "name": "ready",
+      "status": "pass"
+     },
+     {
+      "name": "github_auth",
+      "status": "pass"
+     },
+     {
+      "detail": "11 running, 1 paused",
+      "name": "agents",
+      "status": "pass"
+     },
+     {
+      "name": "agent_auth",
+      "status": "pass"
+     },
+     {
+      "name": "stall_detection",
+      "status": "pass"
+     },
+     {
+      "detail": "IDLE",
+      "name": "governor",
+      "status": "pass"
+     },
+     {
+      "detail": "0 active",
+      "name": "contribute",
+      "status": "pass"
+     },
+     {
+      "detail": "12245404651 total",
+      "name": "tokens",
+      "status": "pass"
+     },
+     {
+      "detail": "/data 64% used (124.4 GB free of 348.0 GB)",
+      "name": "data_disk",
+      "status": "pass"
+     },
+     {
+      "detail": "agents run on per-agent UIDs",
+      "name": "uid_isolation",
+      "status": "pass"
+     },
+     {
+      "detail": "polling \u2014 no verified delivery yet",
+      "name": "webhooks",
+      "status": "pass"
+     },
+     {
+      "detail": "0 actionable",
+      "name": "queue",
+      "status": "pass"
+     }
+    ],
+    "fails": 0,
+    "status": "ok",
+    "warns": 0
+   },
+   "version": "6.254.0-4-g10c28276a",
+   "gitHash": "10c2827",
+   "gitBranch": "v6",
+   "imageRef": "ghcr.io/hivecommons/hive:candidate",
+   "githubHost": "github.com",
+   "online": true,
+   "forgeKind": "github",
+   "upgradeStartedAt": "0001-01-01T00:00:00Z",
+   "upgradeDrainUntil": "0001-01-01T00:00:00Z",
+   "upgradeFailedAt": "0001-01-01T00:00:00Z",
+   "githubAppTokenStatus": "ok",
+   "githubAppTokenLastMintAt": "2026-12-17T12:34:34Z",
+   "githubAppId": 4701837,
+   "githubAppSlug": "danathar-atomic-hive",
+   "githubInstallationId": 156191969,
+   "githubApiUrl": "https://api.github.com",
+   "pendingGitHubAppInstallAt": "0001-01-01T00:00:00Z",
+   "prsMerged90d": 2090,
+   "prsRejected90d": 50,
+   "cvesClosed": 1,
+   "fleetStatsCollectedAt": "2026-12-17T12:48:04Z",
+   "repoActivityCollectedAt": "2026-12-17T12:49:33Z",
+   "repoActivityWindowHours": 12,
+   "repoActivityCountWindowHours": 336,
+   "runs": {
+    "active": 0,
+    "waiting_on_human": 0
+   },
+   "budgetCurrentSpend": 652190415,
+   "budgetLimit": 0,
+   "budgetWindowStartsAt": "2026-12-12T17:41:57Z",
+   "budgetWindowEndsAt": "2026-12-19T17:41:57Z",
+   "budgetExhausted": false,
+   "budgetIgnored": false,
+   "holdTotal": 0,
+   "awaitingReview": 0,
+   "slaViolations": 0,
+   "tasksCompleted7d": 0,
+   "dataVolume": {
+    "bytes": 5903114240,
+    "files": 330959,
+    "guard_percent": 80,
+    "guard_tripped": true,
+    "guard_files": 150000,
+    "guard_reason": "files",
+    "guard_stuck": true,
+    "guard_top_dirs": [
+     {
+      "path": "home",
+      "files": 312360,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/agents",
+      "files": 173196,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/.cache",
+      "files": 56102,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/.codex",
+      "files": 40508,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/.codex/.tmp",
+      "files": 40399,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/agents/architect",
+      "files": 29606,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/.gemini",
+      "files": 25012,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/.gemini/antigravity-cli",
+      "files": 25005,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/agents/quality",
+      "files": 22654,
+      "rule": "",
+      "partial": true
+     },
+     {
+      "path": "home/.cache/uv",
+      "files": 21773,
+      "rule": "",
+      "partial": true
+     }
+    ],
+    "last_run_freed_bytes": 1135996,
+    "last_run_freed_files": 180,
+    "last_run_at": "2026-12-17T12:14:42Z",
+    "measured_at": "2026-12-17T12:44:39Z",
+    "source": "statfs+walk",
+    "relabel_applies": false
+   },
+   "component_reach": {
+    "entries": [
+     {
+      "component": "agent",
+      "commit": "10c2827",
+      "spans_total": 167,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T05:29:17Z",
+      "last_seen": "2026-12-17T12:51:34Z",
+      "window_1h": {
+       "start": "2026-12-17T12:30:38Z",
+       "spans_total": 30,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "github",
+      "commit": "10c2827",
+      "spans_total": 100287,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T05:14:31Z",
+      "last_seen": "2026-12-17T12:52:34Z",
+      "window_1h": {
+       "start": "2026-12-17T12:14:34Z",
+       "spans_total": 9342,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "governor",
+      "commit": "10c2827",
+      "spans_total": 1812,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T05:14:45Z",
+      "last_seen": "2026-12-17T12:51:53Z",
+      "window_1h": {
+       "start": "2026-12-17T12:16:35Z",
+       "spans_total": 102,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "hive",
+      "commit": "10c2827",
+      "spans_total": 13,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T05:34:21Z",
+      "last_seen": "2026-12-17T12:29:04Z",
+      "window_1h": {
+       "start": "2026-12-17T12:19:58Z",
+       "spans_total": 11,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "issue",
+      "commit": "10c2827",
+      "spans_total": 2,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T07:35:04Z",
+      "last_seen": "2026-12-17T11:49:50Z",
+      "window_1h": {
+       "start": "2026-12-17T11:49:50Z",
+       "spans_total": 1,
+       "spans_error": 0
+      }
+     },
+     {
+      "component": "pr",
+      "commit": "10c2827",
+      "spans_total": 11,
+      "spans_error": 0,
+      "first_seen": "2026-12-17T05:38:08Z",
+      "last_seen": "2026-12-17T12:29:12Z",
+      "window_1h": {
+       "start": "2026-12-17T12:22:02Z",
+       "spans_total": 6,
+       "spans_error": 0
+      }
+     }
+    ]
+   },
+   "agentsWithModel": 12
+  }
+ ],
+ "updatedAt": "2026-12-17T12:53:22Z"
+}

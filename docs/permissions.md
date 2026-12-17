@@ -47,10 +47,11 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** network
 
-**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. All traffic is HTTPS to hivecommons domains.
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. All traffic is HTTPS.
 
 **Details:**
-- GET /api/hives — list available hives with descriptions and open work
+- GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)
+- `GET https://api.github.com/repos/<owner>/<repo>`: a hive's repository description, without sign-in
 - GET /api/contribute/check — verify model and effort against hive requirements
 - GET /api/contribute/status — check relay status
 - HTTPS only, no custom ports, no inbound connections

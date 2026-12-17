@@ -3,8 +3,12 @@
 
 import {
   EFFORT_LEVELS,
+  accessNote,
+  canJoin,
   describeHive,
+  hiveTitle,
   joinAddress,
+  joinFailureText,
   markJoined,
   openWorkText,
   rulesSummary,
@@ -41,21 +45,42 @@ function renderHives(): void {
   const hub = byId<HTMLInputElement>("hub-url").value;
   for (const hive of markJoined(hubHives, joined, hub)) {
     const item = document.createElement("li");
+    const title = hiveTitle(hive);
     const name = document.createElement("h3");
-    name.textContent = hive.name;
+    name.textContent = title;
     const description = document.createElement("p");
+    description.className = "description";
     description.textContent = describeHive(hive);
     const work = document.createElement("p");
     work.className = "open-work";
-    work.textContent = openWorkText(hive.open_work);
+    work.textContent = canJoin(hive) ? openWorkText(hive.open_work) : `Offline. ${openWorkText(hive.open_work)}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
     const chosen = state?.hive?.hive_name === hive.name;
-    button.textContent = chosen ? "Chosen" : hive.joined ? `Work for ${hive.name}` : `Join ${hive.name}`;
-    button.disabled = chosen;
+    button.textContent = chosen
+      ? "Chosen"
+      : !canJoin(hive)
+        ? `${title} is offline`
+        : hive.joined
+          ? `Work for ${title}`
+          : `Join ${title}`;
+    button.disabled = chosen || !canJoin(hive);
     button.addEventListener("click", () => join(joinAddress(hive, hub), hive.name));
-    item.append(name, description, work, button);
+    item.append(name, description, work);
+    const note = accessNote(hive);
+    if (note !== null) {
+      const access = document.createElement("p");
+      access.className = "hint";
+      access.textContent = note;
+      const request = document.createElement("button");
+      request.type = "button";
+      request.className = "btn";
+      request.textContent = "Request access in the browser";
+      request.addEventListener("click", () => openHiveList(hub));
+      item.append(access, request);
+    }
+    item.append(button);
     list.append(item);
   }
   if (hubHives.length === 0) {
@@ -143,7 +168,16 @@ async function join(hub: string, hive: string): Promise<void> {
     render();
     if (state.setup.consent !== "Ok") window.location.href = "consent.html";
   } catch (err) {
-    say(`Could not join ${hive}: ${err}`);
+    say(joinFailureText(hive, err));
+  }
+}
+
+async function openHiveList(hub: string): Promise<void> {
+  try {
+    await invoke("open_hive_list", { hub });
+    say("Request access on the hub's page, then come back to join once it is approved.");
+  } catch (err) {
+    say(`Could not open the hub's hive list: ${err}`);
   }
 }
 

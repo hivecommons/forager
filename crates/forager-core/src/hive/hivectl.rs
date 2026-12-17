@@ -249,7 +249,7 @@ impl Hive for HivectlClient {
         http::block_on_http(hub, |client| async move { client.hubs_hives().await }).map_err(|e| {
             match e {
                 HiveError::HttpFailed(text) if text.starts_with("HTTP 404") => HiveError::HttpFailed(format!(
-                    "{hub} does not list hives (GET /api/hives answered 404); enter the address of a hub that does"
+                    "{hub} does not list hives (GET /api/registry and GET /api/hives answered 404); enter the address of a hub that does"
                 )),
                 other => other,
             }
@@ -281,7 +281,14 @@ impl Hive for HivectlClient {
         // hivectl's own store. Until it prints a JSON result
         // (docs/hive-changes/hivectl-json-and-capabilities.md), exit code 0
         // is success; the caller reads `hives list` back to confirm.
-        self.run_checked(&["hives", "add", hive, "--hub", hub])?;
+        // A hive that refuses the registration because access has not been
+        // granted yet is waiting for its owner, not failing.
+        self.run_checked(&["hives", "add", hive, "--hub", hub]).map_err(|e| match e {
+            HiveError::HivectlFailed { stderr, .. } if access_not_granted(&stderr) => HiveError::AccessPending {
+                hive: hive.to_string(),
+            },
+            other => other,
+        })?;
 
         Ok(HiveRef {
             hub_url: hub.to_string(),
@@ -453,6 +460,16 @@ pub fn no_hives_yet(stderr: &str) -> bool {
     stderr.contains("no hives configured yet")
 }
 
+/// Whether `hivectl hives add` failed because the hive refused to register
+/// a contributor it has not granted access to. hivectl reports a refused
+/// registration as `register with <hub> returned HTTP <status>: <body>`;
+/// 401 and 403 mean no access yet, except for a revoked account, which is a
+/// refusal the contributor cannot wait out.
+pub fn access_not_granted(stderr: &str) -> bool {
+    let refused = stderr.contains("returned HTTP 401") || stderr.contains("returned HTTP 403");
+    refused && !stderr.to_ascii_lowercase().contains("revoked")
+}
+
 /// Parse `hivectl hives list -o json`: an array of profile rows, either bare
 /// (as hivectl prints it today) or in a result object's `data`.
 pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
@@ -518,6 +535,18 @@ mod tests {
     fn no_profiles_yet_is_recognised() {
         assert!(no_hives_yet("Error: no hives configured yet — run 'hivectl hives add <name> --hub <url>'"));
         assert!(!no_hives_yet("Error: unknown flag: --hub"));
+    }
+
+    #[test]
+    fn a_registration_refused_for_access_is_recognised() {
+        assert!(access_not_granted(
+            "Error: register with https://bees.example returned HTTP 403: {\"error\":\"access not approved\"}"
+        ));
+        assert!(access_not_granted("Error: register with https://bees.example returned HTTP 401: {}"));
+        assert!(!access_not_granted(
+            "Error: register with https://bees.example returned HTTP 403: {\"error\":\"Account revoked\"}"
+        ));
+        assert!(!access_not_granted("Error: register with https://bees.example returned HTTP 503: full"));
     }
 
     #[test]

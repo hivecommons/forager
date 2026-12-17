@@ -11,7 +11,7 @@ use crate::setup::{self, SetupView};
 use forager_core::{
     hive::{
         hivectl::{auth, HivectlClient},
-        Hive,
+        http, Hive,
     },
     signin::github,
 };
@@ -301,10 +301,27 @@ pub async fn default_hub() -> Result<String, String> {
 }
 
 /// The hub's hives with description and open work, each marked joined when
-/// hivectl already has it.
+/// hivectl already has it. A hive the hub gives no description for gets its
+/// owner's, or else its repository's, when either can be read.
 #[tauri::command]
 pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
-    with_hivectl(move |client| join::hub_hives(client, &hub)).await
+    with_hivectl(move |client| {
+        let mut hives = join::hub_hives(client, &hub)?;
+        http::fill_descriptions(hives.iter_mut().map(|hive| &mut hive.listing));
+        Ok(hives)
+    })
+    .await
+}
+
+/// Open the hub's hive list in the browser, where a contributor asks a
+/// hive for access. Forager cannot ask itself: the request needs a
+/// browser session on the hub.
+#[tauri::command]
+pub async fn open_hive_list(app: AppHandle, hub: String) -> Result<(), String> {
+    let base = http::http_base(&hub).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_url(format!("{base}/#hives"), None::<&str>)
+        .map_err(|_| "Could not open the browser.".to_string())
 }
 
 /// The hives joined so far, read from hivectl each time.

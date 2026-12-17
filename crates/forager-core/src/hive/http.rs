@@ -59,16 +59,20 @@ impl HttpClient {
         Ok(())
     }
 
-    /// List hives on the hub.
-    pub async fn hubs_hives(&self) -> Result<Vec<HiveListing>, HiveError> {
+    /// GET `path` and read its JSON body. `Ok(None)` when the hub answers
+    /// 404, so a caller can try an endpoint an older hub serves instead.
+    async fn get_json(&self, path: &str) -> Result<Option<serde_json::Value>, HiveError> {
         let response = self
-            .request(reqwest::Method::GET, "/api/hives")
+            .request(reqwest::Method::GET, path)
             .send()
             .await
             .map_err(|e| HiveError::HttpFailed(e.to_string()))?;
 
         self.check_redirect(&response)?;
 
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
         if !response.status().is_success() {
             return Err(HiveError::HttpFailed(format!(
                 "HTTP {}: {}",
@@ -77,12 +81,26 @@ impl HttpClient {
             )));
         }
 
-        let value: serde_json::Value = response
+        response
             .json()
             .await
-            .map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
+            .map(Some)
+            .map_err(|e| HiveError::JsonParseFailed(e.to_string()))
+    }
 
-        parse_hub_listing(&value)
+    /// List hives on the hub: the public `GET /api/registry` the hub's own
+    /// hive list page reads, or `GET /api/hives` on a hub that does not
+    /// serve the registry.
+    pub async fn hubs_hives(&self) -> Result<Vec<HiveListing>, HiveError> {
+        if let Some(registry) = self.get_json("/api/registry").await? {
+            return parse_registry(&registry);
+        }
+        match self.get_json("/api/hives").await? {
+            Some(value) => parse_hub_listing(&value),
+            None => Err(HiveError::HttpFailed(
+                "HTTP 404: neither GET /api/registry nor GET /api/hives is served".to_string(),
+            )),
+        }
     }
 
     /// Ask the hive this client points at whether it would admit a relay
@@ -283,9 +301,230 @@ pub fn parse_hub_listing(value: &serde_json::Value) -> Result<Vec<HiveListing>, 
             open_work,
             hub_url: Some(hub_url),
             org: text(entry, "org"),
+            ..HiveListing::default()
         });
     }
     Ok(listings)
+}
+
+/// Parse a hub's public `GET /api/registry`, the list its hive page shows
+/// (`handleRegistry` in hivecommons/hive `src/pkg/hub/server.go`).
+///
+/// Entries where `isPublic` is `false` are left out, as the page leaves
+/// them out. A hive's contributor hub is its `dashboardUrl` with
+/// `/contribute`, as a `wss://` address for `hivectl hives add --hub`.
+/// Entries without an HTTPS `dashboardUrl` are skipped. Open work is
+/// `actionableIssues` plus `actionablePRs`. Hosted hives ask for access on
+/// the hub's page first, so they are marked `needs_access`.
+pub fn parse_registry(value: &serde_json::Value) -> Result<Vec<HiveListing>, HiveError> {
+    let hives = value
+        .get("hives")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| HiveError::JsonParseFailed("the hub's registry has no hives list".to_string()))?;
+
+    let text = |entry: &serde_json::Value, key: &str| {
+        entry
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+
+    let mut listings: Vec<HiveListing> = Vec::new();
+    for entry in hives {
+        if entry.get("isPublic").and_then(|v| v.as_bool()) == Some(false) {
+            continue;
+        }
+        let Some(base) = text(entry, "dashboardUrl").and_then(|url| http_base(&url).ok()) else {
+            continue;
+        };
+        let hub_url = format!("wss://{}/contribute", base.trim_start_matches("https://"));
+        if listings.iter().any(|l| l.hub_url.as_deref() == Some(hub_url.as_str())) {
+            continue;
+        }
+
+        let title = text(entry, "projectName");
+        let repository = text(entry, "name");
+        // The profile name comes from the project name; a second hive with
+        // the same project name is named after its repository instead.
+        let candidates = [title.as_deref(), repository.as_deref(), text(entry, "id").as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(profile_name)
+            .collect::<Vec<_>>();
+        let Some(name) = candidates
+            .into_iter()
+            .find(|name| !listings.iter().any(|l| l.name.eq_ignore_ascii_case(name)))
+        else {
+            continue;
+        };
+
+        let count = |key: &str| entry.get(key).and_then(|v| v.as_u64());
+        let open_work = match (count("actionableIssues"), count("actionablePRs")) {
+            (None, None) => None,
+            (issues, prs) => Some(issues.unwrap_or(0).saturating_add(prs.unwrap_or(0))),
+        }
+        .map(|n| n.min(u32::MAX as u64) as u32);
+
+        listings.push(HiveListing {
+            name,
+            description: text(entry, "description").and_then(|d| one_line(&d)),
+            open_work,
+            hub_url: Some(hub_url),
+            org: text(entry, "org"),
+            title,
+            repository,
+            online: entry.get("online").and_then(|v| v.as_bool()),
+            needs_access: text(entry, "hiveType").as_deref() == Some("hosted"),
+        });
+    }
+    Ok(listings)
+}
+
+/// The longest description Forager shows, in characters.
+const MAX_DESCRIPTION_CHARS: usize = 200;
+
+/// A description as one line of plain text: control characters and runs of
+/// whitespace become one space, and a long one is cut short with "...".
+/// `None` when nothing is left.
+pub fn one_line(text: &str) -> Option<String> {
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let line = words.join(" ");
+    if line.is_empty() {
+        return None;
+    }
+    if line.chars().count() <= MAX_DESCRIPTION_CHARS {
+        return Some(line);
+    }
+    let cut: String = line.chars().take(MAX_DESCRIPTION_CHARS - 3).collect();
+    Some(format!("{}...", cut.trim_end()))
+}
+
+/// Whether `name` is a GitHub `owner/repo` that is safe to put in an API path.
+pub fn is_repository_name(name: &str) -> bool {
+    let mut parts = name.split('/');
+    let part_ok = |p: Option<&str>| {
+        p.is_some_and(|p| {
+            !p.is_empty()
+                && p != "."
+                && p != ".."
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        })
+    };
+    part_ok(parts.next()) && part_ok(parts.next()) && parts.next().is_none()
+}
+
+/// The GitHub API Forager reads repository descriptions from.
+const GITHUB_API: &str = "https://api.github.com";
+
+/// How long one description lookup may take before it counts as none.
+const DESCRIPTION_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Fill in a description for each listing that has none, in this order:
+///
+/// 1. the description the hive's owner set, from the hive's own
+///    `GET /api/contribute/status`;
+/// 2. the primary repository's GitHub description, from
+///    `GET https://api.github.com/repos/<owner>/<repo>` without sign-in.
+///
+/// A failed, refused or empty answer counts as no description, and the
+/// listing is left without one; the window then shows the project name and
+/// repository. The lookups run at the same time, each with a short timeout.
+pub fn fill_descriptions<'a>(listings: impl IntoIterator<Item = &'a mut HiveListing>) {
+    let mut wanted: Vec<&'a mut HiveListing> =
+        listings.into_iter().filter(|l| l.description.is_none()).collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let lookups: Vec<(Option<String>, Option<String>)> = wanted
+        .iter()
+        .map(|l| {
+            (
+                l.hub_url.as_deref().and_then(|h| http_base(h).ok()),
+                l.repository.clone().filter(|r| is_repository_name(r)),
+            )
+        })
+        .collect();
+
+    let found = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()?;
+        runtime.block_on(async move {
+            let client = reqwest::Client::builder()
+                .timeout(DESCRIPTION_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent("forager")
+                .build()
+                .ok()?;
+            let mut tasks = tokio::task::JoinSet::new();
+            for (index, (base, repository)) in lookups.into_iter().enumerate() {
+                let client = client.clone();
+                tasks.spawn(async move {
+                    (index, describe(&client, base.as_deref(), repository.as_deref()).await)
+                });
+            }
+            let mut found = Vec::new();
+            while let Some(result) = tasks.join_next().await {
+                if let Ok(answer) = result {
+                    found.push(answer);
+                }
+            }
+            Some(found)
+        })
+    })
+    .join()
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+
+    for (index, description) in found {
+        if let Some(listing) = wanted.get_mut(index) {
+            listing.description = description;
+        }
+    }
+}
+
+/// One hive's description: the owner's, then the repository's.
+async fn describe(
+    client: &reqwest::Client,
+    base: Option<&str>,
+    repository: Option<&str>,
+) -> Option<String> {
+    if let Some(base) = base {
+        let owner = fetch_description(client, &format!("{base}/api/contribute/status"), &[]).await;
+        if owner.is_some() {
+            return owner;
+        }
+    }
+    let repository = repository?;
+    fetch_description(
+        client,
+        &format!("{GITHUB_API}/repos/{repository}"),
+        &[("Accept", "application/vnd.github+json")],
+    )
+    .await
+}
+
+/// The `description` field of the JSON at `url`, as one line, or `None`
+/// for any failure, a non-success status (a private repository answers
+/// 404) or an empty value.
+async fn fetch_description(client: &reqwest::Client, url: &str, headers: &[(&str, &str)]) -> Option<String> {
+    let mut request = client.get(url);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let value: serde_json::Value = response.json().await.ok()?;
+    value.get("description").and_then(|v| v.as_str()).and_then(one_line)
 }
 
 /// A hivectl profile name for a hive titled `title`: letters, digits, `-`,
@@ -381,6 +620,29 @@ mod tests {
         assert_eq!(hives[1].open_work, None);
         assert_eq!(hives[1].hub_url.as_deref(), Some("wss://big.example/contribute"));
         assert!(parse_hub_listing(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn only_plain_repository_names_reach_the_github_api() {
+        assert!(is_repository_name("hivecommons/forager"));
+        assert!(is_repository_name("open-horizon/open-horizon.github.io"));
+        assert!(!is_repository_name("hivecommons"));
+        assert!(!is_repository_name("a/b/c"));
+        assert!(!is_repository_name("../x"));
+        assert!(!is_repository_name("a/b?c"));
+        assert!(!is_repository_name("/b"));
+    }
+
+    #[test]
+    fn listings_with_a_description_are_not_looked_up() {
+        // Nothing to look up, so no request is made.
+        let mut listings = vec![HiveListing {
+            name: "bees".into(),
+            description: Some("Bees".into()),
+            ..HiveListing::default()
+        }];
+        fill_descriptions(listings.iter_mut());
+        assert_eq!(listings[0].description.as_deref(), Some("Bees"));
     }
 
     #[test]

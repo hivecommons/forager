@@ -55,6 +55,7 @@ fn main() -> tauri::Result<()> {
             commands::give_consent,
             commands::default_hub,
             commands::list_hub_hives,
+            commands::open_hive_list,
             commands::joined_hives,
             commands::check_hive_rules,
             commands::consent_statement,

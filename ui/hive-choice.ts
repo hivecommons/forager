@@ -9,6 +9,13 @@ export interface HubHive {
   open_work: number | null;
   hub_url: string | null;
   org?: string | null;
+  // The project's display name and its primary repository (owner/name).
+  title?: string | null;
+  repository?: string | null;
+  // null or missing when the hub does not say; only false means offline.
+  online?: boolean | null;
+  // The hive asks contributors to request access on the hub's page first.
+  needs_access?: boolean;
   joined: boolean;
 }
 
@@ -34,11 +41,42 @@ export type CheckResult = "Ok" | { Missing: { fix: string } };
 
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
+// The name a hive is shown under: its project name when the hub gives one.
+export function hiveTitle(hive: HubHive): string {
+  return hive.title?.trim() || hive.name;
+}
+
+// One line of plain text about what the hive works on: the description the
+// service found (the owner's, or else the repository's), otherwise the
+// project name and repository.
 export function describeHive(hive: HubHive): string {
-  const description = hive.description?.trim();
+  const description = hive.description?.replace(/\s+/g, " ").trim();
   if (description) return description;
+  const repository = hive.repository?.trim();
+  if (repository) return `${hiveTitle(hive)}, ${repository}`;
   const org = hive.org?.trim();
   return org ? `A hive of ${org}. No description given.` : "No description given.";
+}
+
+// Whether a hive can be joined now: an offline one cannot.
+export function canJoin(hive: HubHive): boolean {
+  return hive.online !== false;
+}
+
+// What to say about access, or null when the hive needs none or is joined.
+export function accessNote(hive: HubHive): string | null {
+  if (!hive.needs_access || hive.joined) return null;
+  return "This hive asks contributors to request access on the hub's hive list first. Joining works once the request is approved.";
+}
+
+// What to say when joining failed. A hive that has not approved the request
+// yet is waiting, not failing.
+export function joinFailureText(hive: string, error: unknown): string {
+  const text = String(error);
+  if (text.includes("to approve your request")) {
+    return `Waiting for ${hive} to approve your request. Joining works once it is approved.`;
+  }
+  return `Could not join ${hive}: ${text}`;
 }
 
 export function openWorkText(count: number | null): string {

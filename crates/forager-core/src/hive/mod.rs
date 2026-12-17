@@ -9,7 +9,7 @@ use crate::reason::Reason;
 use std::collections::HashMap;
 
 /// Hive listing from hub API.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct HiveListing {
     /// The hivectl profile name the hive is joined under.
     pub name: String,
@@ -25,6 +25,20 @@ pub struct HiveListing {
     /// The organisation the hive works for, when the listing gives one.
     #[serde(default)]
     pub org: Option<String>,
+    /// The project's display name, when the listing gives one.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// The primary repository, `owner/name`, when the listing gives one.
+    #[serde(default)]
+    pub repository: Option<String>,
+    /// Whether the hive is online. `None` is unknown; only `Some(false)`
+    /// means it cannot be joined now.
+    #[serde(default)]
+    pub online: Option<bool>,
+    /// The hive asks contributors to request access on the hub's hive list
+    /// page before they join (hosted hives on the public registry).
+    #[serde(default)]
+    pub needs_access: bool,
 }
 
 /// A hive hivectl has a profile for: one the contributor has joined.
@@ -103,7 +117,8 @@ pub trait Hive: Send + Sync {
     fn capabilities(&self) -> Result<Capabilities, HiveError>;
 
     /// List hives on a hub with descriptions and open work counts, from the
-    /// hub's `GET /api/hives` registry.
+    /// hub's public `GET /api/registry`, or `GET /api/hives` on a hub that
+    /// does not serve the registry.
     fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError>;
 
     /// Check if a model and effort are accepted by a joined hive, through
@@ -181,6 +196,9 @@ pub enum HiveError {
 
     #[error("token leaked in command line or output")]
     TokenLeaked,
+
+    #[error("waiting for {hive} to approve your request to contribute")]
+    AccessPending { hive: String },
 
     #[error("consent required for hive {hive} and tool {tool}")]
     ConsentRequired { hive: String, tool: String },

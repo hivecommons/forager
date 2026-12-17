@@ -53,15 +53,13 @@ impl Default for FakeState {
                     name: "test-hive".to_string(),
                     description: Some("A test hive".to_string()),
                     open_work: Some(5),
-                    hub_url: None,
-                    org: None,
+                    ..HiveListing::default()
                 },
                 HiveListing {
                     name: "empty-hive".to_string(),
                     description: Some("No work here".to_string()),
                     open_work: Some(0),
-                    hub_url: None,
-                    org: None,
+                    ..HiveListing::default()
                 },
             ],
             admissions: HashMap::new(),

@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeHive, hubOrigin, joinAddress, markJoined, openWorkText, rulesSummary, startBlockedReason } from "./hive-choice.ts";
+import {
+  accessNote,
+  canJoin,
+  describeHive,
+  hiveTitle,
+  hubOrigin,
+  joinAddress,
+  joinFailureText,
+  markJoined,
+  openWorkText,
+  rulesSummary,
+  startBlockedReason,
+} from "./hive-choice.ts";
 import type { HubHive, RulesCheck } from "./hive-choice.ts";
 
 const hive = (name: string, extra: Partial<HubHive> = {}): HubHive => ({
@@ -30,6 +42,39 @@ test("open work reads as a count", () => {
 test("a hive without a description is described by its organisation", () => {
   assert.equal(describeHive(hive("forager", { org: "hivecommons" })), "A hive of hivecommons. No description given.");
   assert.equal(describeHive(hive("forager")), "No description given.");
+});
+
+test("a hive without a description shows its project name and repository", () => {
+  const docling = hive("ibm-docling", { title: "IBM docling", repository: "docling-project/docling-pipelines" });
+  assert.equal(describeHive(docling), "IBM docling, docling-project/docling-pipelines");
+  assert.equal(describeHive(hive("services", { repository: "NerdsWhoFish/services" })), "services, NerdsWhoFish/services");
+});
+
+test("a description is shown on one line", () => {
+  assert.equal(describeHive(hive("bees", { description: "Makes\nhoney  daily" })), "Makes honey daily");
+});
+
+test("a hive is shown under its project name when it has one", () => {
+  assert.equal(hiveTitle(hive("ibm-docling", { title: "IBM docling" })), "IBM docling");
+  assert.equal(hiveTitle(hive("bees")), "bees");
+});
+
+test("an offline hive cannot be joined", () => {
+  assert.equal(canJoin(hive("bees", { online: false })), false);
+  assert.equal(canJoin(hive("bees", { online: true })), true);
+  assert.equal(canJoin(hive("bees")), true);
+});
+
+test("a hive that needs access says how to ask for it until it is joined", () => {
+  assert.ok(accessNote(hive("bees", { needs_access: true }))?.includes("request access"));
+  assert.equal(accessNote(hive("bees", { needs_access: true, joined: true })), null);
+  assert.equal(accessNote(hive("bees")), null);
+});
+
+test("a join refused for access reads as waiting, not as a failure", () => {
+  const waiting = joinFailureText("bees", "waiting for bees to approve your request to contribute (JOIN_FAILED)");
+  assert.ok(waiting.startsWith("Waiting for bees to approve"));
+  assert.equal(joinFailureText("bees", "hub refused (JOIN_FAILED)"), "Could not join bees: hub refused (JOIN_FAILED)");
 });
 
 test("hub addresses compare by origin", () => {

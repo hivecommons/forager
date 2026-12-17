@@ -291,9 +291,20 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        let capabilities = AuthCapabilities::detect_with(script.to_str()).await;
+        // Another test forking while the script was still open for writing
+        // can make the first exec fail with ETXTBSY ("text file busy"), so
+        // give it a few tries before judging the path lookup.
+        let mut supported = false;
+        for _ in 0..20 {
+            let capabilities = AuthCapabilities::detect_with(script.to_str()).await;
+            if capabilities.supports("ai_login.claude") {
+                supported = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(capabilities.supports("ai_login.claude"));
+        assert!(supported);
     }
 
     #[test]

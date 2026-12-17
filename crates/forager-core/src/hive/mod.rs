@@ -271,7 +271,13 @@ impl HiveError {
             HiveError::ModelNotAccepted { .. } => Reason::model_not_accepted(),
             HiveError::SetupIncomplete(_) => Reason::setup_incomplete(),
             HiveError::HivectlNotFound(_) => Reason::runtime_missing(),
-            _ => Reason::setup_incomplete(),
+            HiveError::HttpFailed(_) | HiveError::JsonParseFailed(_) => Reason::hive_unreachable(),
+            HiveError::RedirectRefused { .. }
+            | HiveError::HivectlFailed { .. }
+            | HiveError::TokenLeaked
+            | HiveError::AccessPending { .. }
+            | HiveError::Io(_)
+            | HiveError::Other(_) => Reason::setup_incomplete(),
         }
     }
 }

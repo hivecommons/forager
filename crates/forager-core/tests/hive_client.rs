@@ -128,6 +128,16 @@ fn hive_error_converts_to_appropriate_reasons() {
     let reason = error.to_reason();
     assert_eq!(reason.code(), "SETUP_INCOMPLETE");
 
+    // An unreachable hive is not an incomplete setup
+    for error in [
+        HiveError::HttpFailed("503 hive unavailable".to_string()),
+        HiveError::JsonParseFailed("expected value".to_string()),
+    ] {
+        let reason = error.to_reason();
+        assert_eq!(reason.code(), "HIVE_UNREACHABLE");
+        assert_ne!(reason.code(), "SETUP_INCOMPLETE");
+    }
+
     // HivectlNotFound -> RuntimeMissing reason
     let error = HiveError::HivectlNotFound("not found".to_string());
     let reason = error.to_reason();

@@ -23,6 +23,7 @@ const REASON_TEXT: Record<string, string> = {
   RuntimeMissing: "Container runtime (Podman or Docker) not found",
   ConsentNeeded: "Consent required before starting work",
   SetupIncomplete: "Setup incomplete; see checklist",
+  HiveUnreachable: "Could not reach the hive",
   UpdateAvailable: "A newer Forager version is available",
 };
 

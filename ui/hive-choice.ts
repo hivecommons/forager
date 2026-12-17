@@ -106,14 +106,19 @@ export function hubOrigin(address: string): string {
 }
 
 // Hub hives in the hub's order, marked joined also when hivectl's own list
-// has a profile of that name on that hive, so a hive added with hivectl since
-// the listing shows as joined, and a namesake on another hub does not.
+// has a profile on that hive's address, whatever the profile is named, so a
+// hive added with hivectl since the listing shows as joined. Where several
+// listings share one address, the name decides; a profile with no address is
+// matched by name alone.
 export function markJoined(hives: HubHive[], joined: JoinedHive[], hub: string): HubHive[] {
-  return hives.map((hive) => {
-    const address = hubOrigin(joinAddress(hive, hub));
-    const has = joined.some(
-      (j) => j.name.toLowerCase() === hive.name.toLowerCase() && (j.hub === "" || hubOrigin(j.hub) === address),
-    );
+  const addresses = hives.map((hive) => hubOrigin(joinAddress(hive, hub)));
+  return hives.map((hive, i) => {
+    const shared = addresses.filter((a) => a === addresses[i]).length > 1;
+    const sameHub = joined.filter((j) => j.hub !== "" && hubOrigin(j.hub) === addresses[i]);
+    const has =
+      sameHub.some((j) => j.name.toLowerCase() === hive.name.toLowerCase()) ||
+      (!shared && sameHub.length > 0) ||
+      joined.some((j) => j.hub === "" && j.name.toLowerCase() === hive.name.toLowerCase());
     return { ...hive, joined: hive.joined || has };
   });
 }

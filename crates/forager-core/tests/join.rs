@@ -2,7 +2,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::HivectlClient;
-use forager_core::hive::{Admission, Hive, HiveError};
+use forager_core::hive::{Admission, Hive, HiveError, HiveListing};
 use forager_core::join::{
     self, check_hive_rules, hub_hives, join_hive, may_take_task, ModelChoice, DEFAULT_TOOL,
 };
@@ -152,6 +152,43 @@ fn a_profile_of_the_same_name_on_another_hub_is_not_used() {
     assert!(err.to_string().contains("elsewhere.example"), "{err}");
     assert_eq!(client.join_calls(), 0);
     assert!(!hub_hives(&client, "https://test-hive.example").unwrap()[0].joined);
+}
+
+fn bluefin_listing() -> HiveListing {
+    HiveListing {
+        name: "bluefin".into(),
+        hub_url: Some("wss://bluefin.example/contribute".into()),
+        ..HiveListing::default()
+    }
+}
+
+#[test]
+fn a_profile_on_the_same_hub_under_another_name_counts_as_joined() {
+    let client = FakeHiveClient::new();
+    client.set_hives(vec![bluefin_listing()]);
+    client.add_joined_externally("hosted-bluefin-nmq5", "https://bluefin.example");
+
+    let hives = hub_hives(&client, HUB).unwrap();
+    assert!(hives[0].joined);
+}
+
+#[test]
+fn joining_a_hive_under_another_profile_name_runs_no_hives_add() {
+    let client = FakeHiveClient::new();
+    client.set_hives(vec![bluefin_listing()]);
+    client.add_joined_externally("hosted-bluefin-nmq5", "https://bluefin.example");
+
+    let joined = join_hive(&client, HUB, "bluefin").unwrap();
+    assert_eq!(client.join_calls(), 0);
+    assert_eq!(joined.hive_name, "hosted-bluefin-nmq5");
+}
+
+#[test]
+fn a_profile_on_a_shared_hub_is_matched_by_name() {
+    let client = FakeHiveClient::new();
+    client.add_joined_externally("other-name", HUB);
+    // Both fake listings share the hub, so a different name is a different hive.
+    assert!(hub_hives(&client, HUB).unwrap().iter().all(|h| !h.joined));
 }
 
 #[test]

@@ -178,16 +178,22 @@ pub struct HubHive {
     pub joined: bool,
 }
 
-/// The hub's hives, each marked joined when hivectl has a profile for it
-/// with the same name on the same hive.
+/// The hub's hives, each marked joined when hivectl has a profile for it on
+/// the same hive address, whatever the profile is named. Where several
+/// listings share one address, the name decides between them.
 pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError> {
     let listings = client.hubs_hives(hub)?;
     let joined = client.joined_hives()?;
+    let addresses: Vec<String> = listings
+        .iter()
+        .map(|l| l.hub_url.clone().unwrap_or_else(|| hub.to_string()))
+        .collect();
     Ok(listings
         .into_iter()
-        .map(|listing| {
-            let address = listing.hub_url.as_deref().unwrap_or(hub);
-            let is_joined = joined.iter().any(|j| is_profile_for(j, &listing.name, address));
+        .enumerate()
+        .map(|(i, listing)| {
+            let shared = addresses.iter().filter(|a| same_hub(a, &addresses[i])).count() > 1;
+            let is_joined = matching_profile(&joined, &listing.name, &addresses[i], shared).is_some();
             HubHive {
                 listing,
                 joined: is_joined,
@@ -221,8 +227,31 @@ pub fn same_hub(a: &str, b: &str) -> bool {
     }
 }
 
-fn is_profile_for(profile: &JoinedHive, hive: &str, hub: &str) -> bool {
-    profile.name.eq_ignore_ascii_case(hive) && (profile.hub.is_empty() || same_hub(&profile.hub, hub))
+/// The profile hivectl keeps for a hive at `address`. The address decides;
+/// the name only picks between profiles on the same address, and is required
+/// when `shared` says other hives live at that address too. A profile with
+/// no recorded address can only be matched by name.
+fn matching_profile<'a>(
+    profiles: &'a [JoinedHive],
+    name: &str,
+    address: &str,
+    shared: bool,
+) -> Option<&'a JoinedHive> {
+    let same: Vec<&JoinedHive> = profiles
+        .iter()
+        .filter(|p| !p.hub.is_empty() && same_hub(&p.hub, address))
+        .collect();
+    if let Some(p) = same.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+        return Some(p);
+    }
+    if !shared {
+        if let Some(p) = same.first() {
+            return Some(p);
+        }
+    }
+    profiles
+        .iter()
+        .find(|p| p.hub.is_empty() && p.name.eq_ignore_ascii_case(name))
 }
 
 /// Join `hive` on `hub` through hivectl, then read hivectl's list back to
@@ -249,21 +278,30 @@ pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, Hi
 }
 
 fn find_joined(client: &dyn Hive, hub: &str, hive: &str) -> Result<Option<JoinedHive>, HiveError> {
-    let Some(profile) = client
-        .joined_hives()?
-        .into_iter()
-        .find(|j| j.name.eq_ignore_ascii_case(hive))
-    else {
-        return Ok(None);
-    };
-    if is_profile_for(&profile, hive, hub) {
-        Ok(Some(profile))
-    } else {
-        Err(HiveError::Other(format!(
+    let profiles = client.joined_hives()?;
+    let listings = client.hubs_hives(hub).unwrap_or_default();
+    let address = listings
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(hive))
+        .and_then(|l| l.hub_url.clone())
+        .unwrap_or_else(|| hub.to_string());
+    // Without a listing for this hive, other hives may share the address.
+    let shared = listings.iter().filter(|l| l.name.eq_ignore_ascii_case(hive)).count() != 1
+        || listings
+            .iter()
+            .filter(|l| same_hub(l.hub_url.as_deref().unwrap_or(hub), &address))
+            .count()
+            > 1;
+    if let Some(profile) = matching_profile(&profiles, hive, &address, shared) {
+        return Ok(Some(profile.clone()));
+    }
+    if let Some(profile) = profiles.iter().find(|j| j.name.eq_ignore_ascii_case(hive)) {
+        return Err(HiveError::Other(format!(
             "You already have a hive named {} in hivectl, on {}, not {hub}. Remove or rename it with hivectl first.",
             profile.name, profile.hub
-        )))
+        )));
     }
+    Ok(None)
 }
 
 fn hive_ref(hub: &str, hive: &str, existing: &JoinedHive, client: &dyn Hive) -> HiveRef {

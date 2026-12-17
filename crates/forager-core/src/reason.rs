@@ -29,6 +29,8 @@ pub enum Reason {
     ConsentNeeded { action: String },
     /// Setup incomplete (hivectl, sign-in, etc.).
     SetupIncomplete { action: String },
+    /// The hive could not be reached or gave an unreadable answer; retry.
+    HiveUnreachable { action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -56,6 +58,7 @@ impl Reason {
             Reason::RuntimeMissing { .. } => "RUNTIME_MISSING",
             Reason::ConsentNeeded { .. } => "CONSENT_NEEDED",
             Reason::SetupIncomplete { .. } => "SETUP_INCOMPLETE",
+            Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -85,6 +88,7 @@ impl Reason {
             Reason::RuntimeMissing { .. } => "Container runtime (Podman or Docker) not found",
             Reason::ConsentNeeded { .. } => "Consent required before starting work",
             Reason::SetupIncomplete { .. } => "Setup incomplete; see checklist",
+            Reason::HiveUnreachable { .. } => "Could not reach the hive",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -103,6 +107,7 @@ impl Reason {
             Reason::RuntimeMissing { action } => Some(action),
             Reason::ConsentNeeded { action } => Some(action),
             Reason::SetupIncomplete { action } => Some(action),
+            Reason::HiveUnreachable { action } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -194,6 +199,13 @@ impl Reason {
     pub fn setup_incomplete() -> Self {
         Reason::SetupIncomplete {
             action: "Complete the missing items in the setup checklist".to_string(),
+        }
+    }
+
+    /// Create a HiveUnreachable reason with default action.
+    pub fn hive_unreachable() -> Self {
+        Reason::HiveUnreachable {
+            action: "The hive may be down or restarting; try Start again shortly".to_string(),
         }
     }
 

@@ -95,6 +95,15 @@ test("a hive added with hivectl shows as joined", () => {
   assert.deepEqual(marked.map((h) => h.joined), [false, true]);
 });
 
+test("a profile on the same hub under another name counts as joined", () => {
+  const marked = markJoined(
+    [hive("bluefin", { hub_url: "wss://bluefin.example/contribute" })],
+    [{ name: "hosted-bluefin-nmq5", hub: "https://bluefin.example", active: false, disabled: false }],
+    "https://hub",
+  );
+  assert.equal(marked[0].joined, true);
+});
+
 test("a profile of the same name on another hub is not this hive", () => {
   const marked = markJoined(
     [hive("wasps", { hub_url: "https://wasps.example" })],

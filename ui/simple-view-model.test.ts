@@ -94,6 +94,21 @@ test("state changes are announced once, clock ticks are not", () => {
   assert.equal(announcement(first, { ...working(), task: { ...first.task!, elapsed_seconds: 2000 } }), null);
   const paused: SimpleState = { ...working(), mode: "Paused", reason: { Paused: { action: "Click Resume to continue" } } };
   assert.equal(announcement(first, paused), "Forager: Paused. Paused by you. Click Resume to continue.");
+  const needsAttention: SimpleState = {
+    ...working(),
+    mode: "NeedsAttention",
+    task: null,
+    reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } },
+  };
+  const consentNeeded: SimpleState = {
+    ...needsAttention,
+    reason: { ConsentNeeded: { action: "Review and confirm the consent statement" } },
+  };
+  assert.equal(
+    announcement(needsAttention, consentNeeded),
+    "Forager: Needs attention. Consent required before starting work. Review and confirm the consent statement.",
+  );
+  assert.equal(announcement(consentNeeded, { ...consentNeeded }), null);
 });
 
 test("Pause resumes when paused and waits for a relay", () => {

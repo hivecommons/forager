@@ -64,7 +64,22 @@ function render(): void {
   button.textContent = pause.label;
   button.disabled = pause.disabled;
 
-  byId<HTMLInputElement>("no-new-tasks").checked = state.mode === "Draining";
+  const checkbox = byId<HTMLInputElement>("no-new-tasks");
+  checkbox.disabled = false;
+  checkbox.checked = state.mode === "Draining";
+
+  const action = byId<HTMLAnchorElement>("attention-action");
+  const reason = state.mode === "NeedsAttention" ? state.reason : null;
+  action.hidden = true;
+  if (reason?.ConsentNeeded) {
+    action.href = "consent.html";
+    action.textContent = "Review consent";
+    action.hidden = false;
+  } else if (reason?.SetupIncomplete || reason?.LoginExpired) {
+    action.href = "first-run.html";
+    action.textContent = "Open setup checklist";
+    action.hidden = false;
+  }
 
   const said = announcement(shown, state);
   if (said !== null) byId("announce").textContent = said;
@@ -72,9 +87,18 @@ function render(): void {
 }
 
 function receive(next: SimpleState): void {
+  byId("connection-error").textContent = "";
   state = next;
   receivedAt = Date.now();
   render();
+}
+
+function showDisconnected(message: string): void {
+  byId("state").dataset.kind = "disconnected";
+  byId("state-mark").textContent = KIND_MARK.disconnected;
+  byId("state-label").textContent = "Not connected";
+  document.title = "Forager — Not connected";
+  byId("connection-error").textContent = message;
 }
 
 async function send(command: string, args?: Record<string, unknown>): Promise<void> {
@@ -96,12 +120,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     checkbox.checked = state?.mode === "Draining";
   });
 
-  void listen<SimpleState>("forager://state", receive);
   try {
-    receive(await invoke<SimpleState>("get_state"));
+    await listen<SimpleState>("forager://state", receive);
   } catch (err) {
-    byId("state-label").textContent = "Not connected";
-    byId("error").textContent = `Forager's background service is not answering: ${err}`;
+    showDisconnected(`Forager could not subscribe to background service updates: ${err}`);
+    return;
+  }
+  try {
+    const initial = await invoke<SimpleState>("get_state");
+    if (!state) receive(initial);
+  } catch (err) {
+    if (!state) showDisconnected(`Forager's background service is not answering: ${err}`);
   }
   // Keep the running time current; the service sends a state only on change.
   setInterval(renderDetails, 15_000);

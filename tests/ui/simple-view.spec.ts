@@ -6,6 +6,7 @@ import AxeBuilder from '@axe-core/playwright';
 // change it, and `window.pushState` sends a `forager://state` event.
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    const failure = new URLSearchParams(window.location.search).get('failure');
     let state: Record<string, unknown> = {
       mode: 'Working',
       reason: null,
@@ -33,6 +34,7 @@ test.beforeEach(async ({ page }) => {
             commands.push(args?.enabled === undefined ? command : `${command}:${args.enabled}`);
             switch (command) {
               case 'get_state':
+                if (failure === 'snapshot') throw new Error('Service is starting');
                 return state;
               case 'pause':
                 state = { ...state, mode: 'Paused', reason: { Paused: { action: 'Click Resume to continue' } } };
@@ -50,6 +52,7 @@ test.beforeEach(async ({ page }) => {
         },
         event: {
           async listen(_event: string, handler: (event: { payload: unknown }) => void) {
+            if (failure === 'listener') throw new Error('Listener unavailable');
             handlers.push(handler);
             return () => {};
           },
@@ -110,6 +113,40 @@ test('announces state changes in a live region', async ({ page }) => {
   await expect(live).toHaveText(
     'Forager: Idle. Quota reserve reached; waiting for reset. Work will resume after your quota resets.',
   );
+});
+
+test('announces a new attention reason and links to its action', async ({ page }) => {
+  await push(page, {
+    mode: 'NeedsAttention',
+    task: null,
+    reason: { LoginExpired: { which: 'github', action: 'Sign in to GitHub again from the app' } },
+  });
+  await expect(page.getByRole('status')).toContainText('GitHub login expired');
+  await expect(page.getByRole('link', { name: 'Open setup checklist' })).toHaveAttribute('href', 'first-run.html');
+  await push(page, {
+    reason: { ConsentNeeded: { action: 'Review and confirm the consent statement' } },
+  });
+  await expect(page.getByRole('status')).toContainText('Consent required before starting work');
+  await expect(page.getByRole('link', { name: 'Review consent' })).toHaveAttribute('href', 'consent.html');
+  await push(page, { mode: 'Idle', reason: null });
+  await expect(page.locator('#attention-action')).toBeHidden();
+});
+
+test('clears a startup connection error when the first state event arrives', async ({ page }) => {
+  await page.goto('/simple-view.html?failure=snapshot');
+  await expect(page.locator('#state')).toHaveAttribute('data-kind', 'disconnected');
+  await expect(page.locator('#state-label')).toHaveText('Not connected');
+  await expect(page.locator('#connection-error')).toContainText('Service is starting');
+  await push(page, {});
+  await expect(page.locator('#state')).toHaveAttribute('data-kind', 'working');
+  await expect(page.locator('#connection-error')).toBeEmpty();
+});
+
+test('reports failure to subscribe to state updates', async ({ page }) => {
+  await page.goto('/simple-view.html?failure=listener');
+  await expect(page.locator('#state')).toHaveAttribute('data-kind', 'disconnected');
+  await expect(page.locator('#connection-error')).toContainText('Listener unavailable');
+  await expect(page.getByRole('checkbox', { name: 'No new tasks' })).toBeDisabled();
 });
 
 test('Pause and Resume work from the keyboard', async ({ page }) => {

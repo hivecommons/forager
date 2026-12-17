@@ -28,6 +28,10 @@
   background: #c62828;
 }
 
+.simple-view .state[data-kind="disconnected"] {
+  background: #424242;
+}
+
 .details {
   display: grid;
   grid-template-columns: max-content 1fr;

@@ -7,8 +7,8 @@ import type { RelayState } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
 
-/// The four states every status surface tells apart.
-export type StatusKind = "working" | "paused" | "idle" | "attention";
+/// The states shown by the Simple View badge.
+export type StatusKind = "working" | "paused" | "idle" | "attention" | "disconnected";
 
 export interface TaskView {
   repository: string;
@@ -53,6 +53,7 @@ export const KIND_MARK: Record<StatusKind, string> = {
   paused: "❚❚",
   idle: "○",
   attention: "!",
+  disconnected: "×",
 };
 
 export function statusKind(mode: Mode): StatusKind {
@@ -143,8 +144,8 @@ export function whyLine(state: SimpleState): string {
 export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
   const sameTask =
     previous?.task?.repository === state.task?.repository && previous?.task?.issue_or_pr === state.task?.issue_or_pr;
-  if (previous && previous.mode === state.mode && sameTask) return null;
   const why = whyLine(state);
+  if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why) return null;
   let text = `Forager: ${modeLabel(state.mode)}.`;
   if (state.task && statusKind(state.mode) === "working") {
     text += ` ${state.task.repository} ${taskText(state.task)}.`;

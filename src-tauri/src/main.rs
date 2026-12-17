@@ -6,7 +6,7 @@ mod service;
 mod autostart;
 mod commands;
 
-use tauri::WebviewWindowBuilder;
+use tauri::{Manager, WebviewWindowBuilder, webview::PageLoadEvent};
 
 fn main() -> tauri::Result<()> {
     tauri::Builder::default()
@@ -15,6 +15,12 @@ fn main() -> tauri::Result<()> {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(commands::SignInState::default())
+        .on_page_load(|webview, page| {
+            if webview.label() == "main" && page.event() == PageLoadEvent::Started {
+                // A reload or navigation abandons the previous page's device flow.
+                webview.state::<commands::SignInState>().cancel_github(None);
+            }
+        })
         .setup(|app| {
             let args: Vec<String> = std::env::args().collect();
             if args.contains(&"--service".to_string()) {
@@ -40,6 +46,7 @@ fn main() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::run_setup_checks_cmd,
             commands::sign_in_github,
+            commands::cancel_github_sign_in,
             commands::sign_in_claude_code,
             commands::submit_claude_code,
             commands::open_permissions,

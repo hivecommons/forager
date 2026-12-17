@@ -10,6 +10,8 @@ interface SetupView extends SetupChecks {
 }
 
 type SignInEvent =
+  | { event: "github_started"; attempt_id: number }
+  | { event: "github_saving" }
   | { event: "device_code"; code: string }
   | { event: "need_code"; prompt_id: number };
 
@@ -98,7 +100,23 @@ async function runChecks(): Promise<void> {
 const signInStatus = document.querySelector<HTMLElement>("#signin-progress")!;
 const claudeDialog = document.querySelector<HTMLDialogElement>("#claude-code-dialog")!;
 const claudeInput = document.querySelector<HTMLInputElement>("#claude-code-input")!;
+const cancelGitHubButton = document.querySelector<HTMLButtonElement>("#btn-cancel-github")!;
+let githubAttemptId: number | undefined;
 let claudePromptId: number | undefined;
+
+cancelGitHubButton.addEventListener("click", async () => {
+  const attemptId = githubAttemptId;
+  if (attemptId === undefined) return;
+  cancelGitHubButton.disabled = true;
+  try {
+    await invoke("cancel_github_sign_in", { attemptId });
+  } catch {
+    if (githubAttemptId === attemptId) {
+      cancelGitHubButton.disabled = false;
+      signInStatus.textContent = "Could not cancel GitHub sign-in. Try again.";
+    }
+  }
+});
 
 function submitClaudeCode(code: string | null): void {
   const promptId = claudePromptId;
@@ -129,7 +147,15 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
 
   try {
     const progress = channel<SignInEvent>((message) => {
-      if (message.event === "device_code") {
+      if (message.event === "github_started") {
+        githubAttemptId = message.attempt_id;
+        cancelGitHubButton.hidden = false;
+      } else if (message.event === "github_saving") {
+        githubAttemptId = undefined;
+        cancelGitHubButton.hidden = true;
+        document.querySelector("#github-device-instructions")?.setAttribute("hidden", "");
+        signInStatus.textContent = "Saving GitHub sign-in…";
+      } else if (message.event === "device_code") {
         deviceCode.textContent = message.code;
         document.querySelector("#github-device-instructions")?.removeAttribute("hidden");
         signInStatus.textContent = "Enter the code in your browser to complete GitHub sign-in.";
@@ -138,12 +164,23 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
         claudeDialog.showModal();
       }
     });
-    await invoke(provider === "github" ? "sign_in_github" : "sign_in_claude_code", { progress });
+    if (provider === "github") {
+      const completed = await invoke<boolean>("sign_in_github", { progress });
+      if (!completed) {
+        signInStatus.textContent = "GitHub sign-in cancelled.";
+        return;
+      }
+    } else {
+      await invoke("sign_in_claude_code", { progress });
+    }
     signInStatus.textContent = "";
     await runChecks();
   } catch (error) {
     signInStatus.textContent = typeof error === "string" ? error : "Sign-in failed. Try again.";
   } finally {
+    githubAttemptId = undefined;
+    cancelGitHubButton.hidden = true;
+    cancelGitHubButton.disabled = false;
     claudePromptId = undefined;
     claudeInput.value = "";
     claudeDialog.close();

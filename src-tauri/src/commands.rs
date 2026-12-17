@@ -35,12 +35,97 @@ type CodeReply = oneshot::Sender<Option<String>>;
 pub struct SignInState {
     active: tokio::sync::Mutex<()>,
     github_saved: AtomicBool,
+    github_cancel: Mutex<Option<(u32, oneshot::Sender<()>)>>,
     claude_prompt: Mutex<Option<(u32, CodeReply)>>,
+}
+
+impl SignInState {
+    /// Returns false if cancelled before the credential handoff.
+    async fn github_sign_in(
+        &self,
+        attempt_id: u32,
+        authorize: impl std::future::Future<Output = Result<Option<String>, String>>,
+        save: impl AsyncFnOnce(String) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let _active = self
+            .active
+            .try_lock()
+            .map_err(|_| "A sign-in is already in progress.")?;
+        let (cancel, cancelled) = oneshot::channel();
+        *self.github_cancel.lock().unwrap() = Some((attempt_id, cancel));
+        let authorization = tokio::select! {
+            _ = cancelled => return Ok(false),
+            result = authorize => result,
+        };
+        // Retire cancellation before writing credentials. A cancel that took
+        // the sender while authorization finished still wins.
+        if self.github_cancel.lock().unwrap().take().is_none() {
+            return Ok(false);
+        }
+        if let Some(token) = authorization? {
+            save(token).await?;
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn cancel_github(&self, attempt_id: Option<u32>) {
+        let mut pending = self.github_cancel.lock().unwrap();
+        if pending
+            .as_ref()
+            .is_some_and(|(id, _)| attempt_id.is_none_or(|attempt| attempt == *id))
+        {
+            // Dropping the sender wakes the authorization task.
+            pending.take();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn github_cancellation_releases_the_shared_sign_in_lock() {
+        let sign_in = SignInState::default();
+        let (started, waiting) = oneshot::channel();
+        let first = sign_in.github_sign_in(
+            1,
+            async {
+                started.send(()).unwrap();
+                std::future::pending().await
+            },
+            async |_| panic!("a cancelled sign-in must never save credentials"),
+        );
+        let cancel = async {
+            waiting.await.unwrap();
+            assert!(sign_in.active.try_lock().is_err());
+            sign_in.cancel_github(Some(1));
+        };
+
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            tokio::join!(first, cancel)
+        })
+        .await
+        .expect("GitHub sign-in should stop polling after cancellation");
+        assert!(!result.unwrap());
+        assert!(sign_in.active.try_lock().is_ok());
+        assert!(
+            sign_in
+                .github_sign_in(2, async { Ok(Some("fixture".into())) }, async |token| {
+                    assert_eq!(token, "fixture");
+                    Ok(())
+                })
+                .await
+                .unwrap()
+        );
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum SignInEvent {
+    GithubStarted { attempt_id: u32 },
+    GithubSaving,
     DeviceCode { code: String },
     NeedCode { prompt_id: u32 },
 }
@@ -57,39 +142,54 @@ pub async fn sign_in_github(
     app: AppHandle,
     signin: State<'_, SignInState>,
     progress: Channel<SignInEvent>,
-) -> Result<(), String> {
-    let _active = signin
-        .active
-        .try_lock()
-        .map_err(|_| "A sign-in is already in progress.")?;
-    if setup::github_signed_in(signin.github_saved.load(Ordering::Acquire)).await {
-        return Ok(());
-    }
-    let client_id = setup::github_client_id();
-    if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
+) -> Result<bool, String> {
+    let attempt_id = progress.id();
+    signin
+        .github_sign_in(
+            attempt_id,
+            async {
+                progress
+                    .send(SignInEvent::GithubStarted { attempt_id })
+                    .map_err(|_| "Could not start GitHub sign-in in this window.")?;
+                if setup::github_signed_in(signin.github_saved.load(Ordering::Acquire)).await {
+                    return Ok(None);
+                }
+                let client_id = setup::github_client_id();
+                if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
+                    .await
+                    .supports("github.sign_in_stdin")
+                {
+                    return Err(setup::GITHUB_FALLBACK.into());
+                }
+
+                let token = github::authorize(&client_id, |code| {
+                    progress
+                        .send(SignInEvent::DeviceCode { code: code.into() })
+                        .map_err(|_| "Could not display the GitHub sign-in code.")?;
+                    open_browser(&app, github::VERIFICATION_URL)
+                })
+                .await?;
+                Ok(Some(token))
+            },
+            async |token| {
+                let _ = progress.send(SignInEvent::GithubSaving);
+                tokio::task::spawn_blocking(move || {
+                    HivectlClient::new(hivectl_path())
+                        .and_then(|client| client.github_sign_in(&token))
+                        .map_err(|_| "hivectl could not save the GitHub sign-in.")
+                })
+                .await
+                .map_err(|_| "hivectl could not save the GitHub sign-in.")??;
+                signin.github_saved.store(true, Ordering::Release);
+                Ok(())
+            },
+        )
         .await
-        .supports("github.sign_in_stdin")
-    {
-        return Err(setup::GITHUB_FALLBACK.into());
-    }
+}
 
-    let token = github::authorize(&client_id, |code| {
-        progress
-            .send(SignInEvent::DeviceCode { code: code.into() })
-            .map_err(|_| "Could not display the GitHub sign-in code.")?;
-        open_browser(&app, github::VERIFICATION_URL)
-    })
-    .await?;
-
-    tokio::task::spawn_blocking(move || {
-        HivectlClient::new(hivectl_path())
-            .and_then(|client| client.github_sign_in(&token))
-            .map_err(|_| "hivectl could not save the GitHub sign-in.")
-    })
-    .await
-    .map_err(|_| "hivectl could not save the GitHub sign-in.")??;
-    signin.github_saved.store(true, Ordering::Release);
-    Ok(())
+#[tauri::command]
+pub fn cancel_github_sign_in(signin: State<'_, SignInState>, attempt_id: u32) {
+    signin.cancel_github(Some(attempt_id));
 }
 
 #[tauri::command]

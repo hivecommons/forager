@@ -25,6 +25,10 @@ tests are the `*.test.ts` files in `ui/`, run by `npm test` after a build.
 Last, `scripts/launch-test.sh` starts the built app on a virtual display and
 checks that it stays up and starts its background service.
 
+Use `./scripts/build-linux.sh --coverage` to run the same checks and write
+Rust workspace coverage to `target/lcov.info`. Linux CI collects this
+report on x86_64 and uploads it to Codecov.
+
 ## Browser sign-in
 
 Forager uses an existing GitHub CLI sign-in. To enable the GitHub browser

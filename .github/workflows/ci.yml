@@ -21,17 +21,50 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
+            test-mode: --coverage
           - arch: arm64
             runner: ubuntu-24.04-arm
+            test-mode: --test
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ./scripts/build-linux.sh --test
+      - run: ./scripts/build-linux.sh "$TEST_MODE"
         env:
           CONTAINER_ENGINE: docker
+          TEST_MODE: ${{ matrix.test-mode }}
+      - name: Save Rust coverage report
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-lcov
+          path: target/lcov.info
+          if-no-files-found: error
+
+  coverage:
+    name: Upload Rust coverage to Codecov
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-lcov
+          path: target
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: target/lcov.info
+          disable_search: true
+          fail_ci_if_error: true
 
   a11y:
     name: Accessibility gate (WebKitGTK)

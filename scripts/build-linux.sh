@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -gt 1 || ( $# -eq 1 && $1 != --test ) ]]; then
-  echo "Usage: $0 [--test]" >&2
+mode=${1:-}
+if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage ) ]]; then
+  echo "Usage: $0 [--test|--coverage]" >&2
   exit 2
 fi
 
@@ -34,7 +35,11 @@ case "$engine" in
   *) echo 'CONTAINER_ENGINE must be podman or docker.' >&2; exit 2 ;;
 esac
 
-image=$("$engine" build --quiet --file "$root/ci/Containerfile" "$root/ci")
+build_args=()
+if [[ $mode == --coverage ]]; then
+  build_args+=(--build-arg INSTALL_COVERAGE=true)
+fi
+image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfile" "$root/ci")
 "$engine" run --rm "${run_args[@]}" --user "$build_user" \
   --cap-drop=ALL --security-opt=no-new-privileges \
   --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
@@ -43,8 +48,14 @@ image=$("$engine" build --quiet --file "$root/ci/Containerfile" "$root/ci")
     npm ci --no-audit --no-fund
     npm run build
     cargo build --locked --release -p forager --features custom-protocol
-    if [[ ${1:-} == --test ]]; then
-      cargo test --locked --release --workspace --features forager/custom-protocol
+    mode=${1:-}
+    if [[ -n $mode ]]; then
+      if [[ $mode == --coverage ]]; then
+        cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
+          --remap-path-prefix --lcov --output-path target/lcov.info
+      else
+        cargo test --locked --release --workspace --features forager/custom-protocol
+      fi
       npm test
       ./scripts/launch-test.sh
     fi

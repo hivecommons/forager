@@ -20,3 +20,9 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
         pkg-config \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
+
+ARG INSTALL_COVERAGE=false
+RUN if [ "$INSTALL_COVERAGE" = true ]; then \
+      rustup component add llvm-tools-preview \
+      && cargo install --locked --version 0.9.4 cargo-llvm-cov; \
+    fi

@@ -20,6 +20,21 @@
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
       <p id="relay-status" class="status" aria-live="polite"></p>
+      <div>
+        <button class="btn btn-primary" id="btn-pause" type="button" hidden>Pause</button>
+        <button class="btn" id="btn-drain" type="button" hidden>No new tasks</button>
+        <button class="btn" id="btn-quit" type="button">Quit Forager</button>
+      </div>
+
+      <dialog id="quit-dialog" aria-labelledby="quit-heading" aria-describedby="quit-description">
+        <h2 id="quit-heading">Quit Forager?</h2>
+        <p id="quit-description">Finish the current task without taking another, or hand it back to the hive now.</p>
+        <form method="dialog">
+          <button class="btn" value="cancel" autofocus>Cancel</button>
+          <button class="btn" value="finish">Finish first</button>
+          <button class="btn" value="hand-back">Hand back now</button>
+        </form>
+      </dialog>
 
       <section aria-labelledby="hives-heading">
         <h2 id="hives-heading">Hives on this hub</h2>

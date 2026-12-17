@@ -26,6 +26,12 @@ fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
         Command::Start => START_REPLY_TIMEOUT,
+        // Relay controls can run multiple hivectl commands, each of which
+        // has its own timeout. Quit may drain or release, stop, then verify.
+        Command::Quit { .. } => Duration::from_secs(310),
+        Command::Pause | Command::Resume | Command::NoNewTasks | Command::AllowNewTasks => {
+            Duration::from_secs(190)
+        }
         _ => REPLY_TIMEOUT,
     }
 }
@@ -247,9 +253,7 @@ mod tests {
             writer,
             state: ServiceStateMachine::initial_state(),
         };
-        // Start has its own, much longer wait, so a command with the
-        // ordinary one stands in here.
-        let error = timeout(Duration::from_secs(30), client.send(Command::Pause))
+        let error = timeout(Duration::from_secs(30), client.send(Command::SetReserve { percent: 20 }))
             .await
             .expect("command exceeded its deadline")
             .unwrap_err();

@@ -58,13 +58,28 @@ stops, a relay when:
 The window shows the reason in each case.
 
 Until [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535)
-lands, hivectl has no `relay start`, `pause`, `resume` or `drain` verbs, and
-`relay status` reports no quota. Forager codes against
+lands, the checkout-free relay commands are incomplete, and `relay status`
+must report quota for Forager to run work. Forager uses
 [the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
 fails safe: with today's hivectl, Start stops with "This hivectl cannot start
 or control relays yet", and once the verbs exist it will stop with "Cannot
 measure quota; not starting work" until the relay's status reports the quota.
 No one should expect tasks to run through Forager before both land.
+
+## Pause or stop contributing
+
+- **Pause** freezes the current task and prevents new assignments. **Resume**
+  continues the same task if it is still held.
+- Forager hands back a paused task five minutes before its Hive hold deadline.
+  Without an extended hold, Forager uses 25 minutes from the last reported
+  progress (or from the task start if progress time is unavailable). The
+  window reports the hand-back and stays paused until you resume. Forager
+  also sends a desktop notification when notifications are available.
+- **No new tasks** lets the relay finish its current task without taking
+  another. **Resume** allows new work again, subject to your quota reserve.
+- **Quit Forager** lets you finish the task first or hand it back now. Closing
+  the window is not quitting: the relay keeps running in the background.
+  Forager does not quit if it cannot confirm that no task is held.
 
 ## More documentation
 

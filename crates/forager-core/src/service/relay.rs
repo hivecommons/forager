@@ -113,7 +113,10 @@ impl Relay {
             return self.stop_for(hive, Reason::runtime_missing());
         }
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
-        if !verdict.allows_new_task() && !self.held_for_quota {
+        if !verdict.allows_new_task()
+            && !self.held_for_quota
+            && !matches!(status.status.as_str(), "paused" | "draining")
+        {
             // A relay that holds by itself has nothing to drain; draining
             // is idempotent, so a relay that does not is held here. A relay
             // that cannot be held is stopped rather than left open to work.
@@ -130,6 +133,19 @@ impl Relay {
             }
         }
         Poll::Running(observe(&status, verdict, now_unix()))
+    }
+
+    /// Resume the user's hold without letting new work bypass the quota gate.
+    pub fn resume(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        let status = hive.relay_status(&self.profile)?;
+        if policy::quota_verdict(status.quota.as_ref(), self.reserve_percent).allows_new_task() {
+            hive.relay_resume(&self.profile)?;
+            self.held_for_quota = false;
+        } else {
+            hive.relay_drain(&self.profile)?;
+            self.held_for_quota = true;
+        }
+        Ok(())
     }
 
     /// Stop the relay for `reason`, saying whether the stop went through: a
@@ -297,7 +313,7 @@ fn expired_login(status: &RelayStatus) -> LoginType {
     }
 }
 
-fn now_unix() -> u64 {
+pub(crate) fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())

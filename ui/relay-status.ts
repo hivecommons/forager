@@ -7,13 +7,18 @@ export type Reason = Record<string, { action: string; which?: "github" | "claude
 export interface RelayState {
   mode: "Working" | "Paused" | "Draining" | "Idle" | "NeedsAttention";
   reason: Reason | null;
-  relay: { isolation: string } | null;
+  relay: { isolation: string; status?: string | Record<string, string> } | null;
   update_available?: string | null;
 }
 
 // The same sentences as Reason::text in forager-core.
 const REASON_TEXT: Record<string, string> = {
   Paused: "Paused by you",
+  PauseHandedBack: "Your paused task was handed back to the hive",
+  NoNewTasks: "Taking no new tasks",
+  FinishingBeforeQuit: "Finishing the current task before quitting",
+  QuitComplete: "Relay stopped; no task held",
+  StopUnconfirmed: "Hive has not confirmed that the task was released or the relay stopped",
   NoWork: "No work available from the hive",
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",

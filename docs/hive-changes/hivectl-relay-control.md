@@ -42,7 +42,7 @@ A new command group, all verbs taking a saved relay or profile name and
 | --- | --- | --- |
 | `hivectl relay start <name> [--quota-reserve <percent>]` | Launches the relay in the contributor container (docker or podman, as `HIVE_CONTAINER_RUNTIME` or detection decides today), detached, logging to the instance directory. | The relay has written its first status, or failed. |
 | `hivectl relay stop <name>` | Ends the relay. If it holds a task, hands it back first (see [paused-state-and-hand-back.md](paused-state-and-hand-back.md)). | The relay and its container have exited. |
-| `hivectl relay drain <name>` | Stops asking for new work; the current task runs to completion; the relay then stays connected and idle. `hivectl relay resume` undoes it. | Immediately, with the new state. |
+| `hivectl relay drain <name>` | Stops asking for new work; the current task runs to completion; the relay then stays connected and idle. If paused, the relay unfreezes the current task without reopening assignments. `hivectl relay resume` undoes the drain. | Immediately, with the new state. |
 | `hivectl relay pause <name>` | Freezes the current task's agent (no new tool calls or output) and, where the hub supports it, reports the task as paused. Takes no new work. | Agent activity has stopped (target: within 10 seconds). |
 | `hivectl relay resume <name>` | Undoes pause or drain; the same task continues. | Immediately, with the new state. |
 | `hivectl relay hand-back <name>` | Releases the current task to the hub at once and stays connected. | The hub has acknowledged the release, or a timeout. |
@@ -60,7 +60,8 @@ fields are only ever added within a `schema` major version):
   "reason": "no_work | quota_guard | provider_quota | login_expired | model_not_accepted | ...",
   "isolation": { "runtime": "podman", "rootless": true, "capabilities_dropped": true },
   "task": { "id": "ct-...", "repo": "owner/repo", "number": 123, "kind": "issue", "title": "...",
-            "started_at": "RFC 3339", "paused_at": "RFC 3339 or null", "hold_deadline": "RFC 3339 or null" },
+            "started_at": "RFC 3339", "last_progress_at": "RFC 3339 or null",
+            "paused_at": "RFC 3339 or null", "hold_deadline": "RFC 3339 or null" },
   "quota": { "source": "automatic | file | unprovisioned", "left_percent": 42, "reserve_percent": 20 }
 }
 ```

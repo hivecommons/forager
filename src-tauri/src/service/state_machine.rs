@@ -1,13 +1,16 @@
 //! Service state machine - manages Forager state and handles commands.
 
 use crate::core::{
-    protocol::{Command, Event, PROTOCOL_VERSION, EventExt},
-    reason::{Reason, LoginType},
-    state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView, SetupChecks, TaskView},
+    protocol::{Event, PROTOCOL_VERSION},
+    reason::Reason,
+    state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, RelayStatus, SetupChecks},
 };
 use crate::core::hive::{Hive, HiveError};
 use crate::core::join::{self, DEFAULT_TOOL};
-use crate::core::service::relay::{Observation, Poll, Relay};
+use crate::core::service::{
+    pause, quit,
+    relay::{Observation, Poll, Relay},
+};
 use crate::core::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
@@ -35,9 +38,10 @@ pub enum StartPlan {
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
-    /// Mode and reason from before "no new tasks" started a drain, restored
-    /// when it is turned off. `None` when the drain did not come from it.
-    before_no_new_tasks: Option<(Mode, Option<Reason>)>,
+    /// A user drain is separate from the relay's automatic quota hold.
+    no_new_tasks: bool,
+    /// Quit is committed only once draining or stopping succeeded.
+    quitting: bool,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
@@ -59,7 +63,8 @@ impl ServiceStateMachine {
     ) -> Self {
         Self {
             state: Self::initial_state(),
-            before_no_new_tasks: None,
+            no_new_tasks: false,
+            quitting: false,
             shutdown_tx,
             outbox: Vec::new(),
             hive_client: None,
@@ -209,6 +214,15 @@ impl ServiceStateMachine {
     /// hive, no consent) are answered here; starting the relay is not.
     pub async fn begin_start(&mut self) -> StartPlan {
         self.outbox.clear();
+        if self.quitting || self.no_new_tasks || self.state.mode == Mode::Paused {
+            return StartPlan::Done(vec![Event::Error {
+                code: "RELAY_HELD".into(),
+                text: "Resume work before starting another relay".into(),
+            }]);
+        }
+        if self.relay.is_some() {
+            return StartPlan::Done(Vec::new());
+        }
         let setup = &self.state.setup;
         let failure = if setup.container_runtime != CheckResult::Ok
             || setup.hivectl != CheckResult::Ok
@@ -230,7 +244,7 @@ impl ServiceStateMachine {
             });
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
-        if let (Some(client), None) = (self.hive_client.clone(), self.relay.as_ref()) {
+        if let Some(client) = self.hive_client.clone() {
             let profile = self
                 .state
                 .hive
@@ -243,7 +257,6 @@ impl ServiceStateMachine {
                 reserve: self.settings.quota_reserve_percent,
             };
         }
-        self.before_no_new_tasks = None;
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.broadcast_state().await;
@@ -261,7 +274,6 @@ impl ServiceStateMachine {
         match started {
             Ok(Ok((relay, observation))) => {
                 self.relay = Some(relay);
-                self.before_no_new_tasks = None;
                 self.state.mode = Mode::Working;
                 self.apply_observation(observation);
                 self.broadcast_state().await;
@@ -284,10 +296,8 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
-    /// Run the relay start `plan` asks for and record its outcome, the way
-    /// a Start handled inside one command does (Resume, "no new tasks"
-    /// turned off). The window's own Start runs this part outside the state
-    /// lock, in [`crate::service::Shared::start`].
+    /// Run a Start handled inside the state machine. Window requests launch
+    /// outside the state lock, in [`crate::service::Shared::start`].
     async fn run_start_plan(&mut self, plan: StartPlan) {
         match plan {
             // The refusal, or the plain change to Working, is in the events.
@@ -304,18 +314,13 @@ impl ServiceStateMachine {
         }
     }
 
-    async fn enter_working(&mut self) {
-        let plan = self.begin_start().await;
-        self.run_start_plan(plan).await;
-    }
-
     /// Show what the relay is doing. A pause or "no new tasks" the
     /// contributor chose keeps its mode and reason.
     fn apply_observation(&mut self, observation: Observation) {
         self.state.relay = Some(observation.relay);
         self.state.task = observation.task;
         self.state.quota = observation.quota;
-        if self.before_no_new_tasks.is_none() && self.state.mode != Mode::Paused {
+        if !self.no_new_tasks && self.state.mode != Mode::Paused {
             self.state.mode = observation.mode;
             self.state.reason = observation.reason;
         }
@@ -325,31 +330,57 @@ impl ServiceStateMachine {
     /// and stop a relay outside a container. Returns the events to publish.
     pub async fn poll_relay(&mut self) -> Vec<Event> {
         self.outbox.clear();
+        if self.quitting {
+            if self.relay.is_none() {
+                let _ = self.shutdown_tx.send(());
+            } else {
+                match self.stop_for_quit(true).await {
+                    Ok(true) => self.broadcast_state().await,
+                    Ok(false) => {}
+                    Err(error) => {
+                        warn!("Cannot finish quitting: {error}");
+                        if self.note_unconfirmed("Use Hand back now to retry stopping") {
+                            self.broadcast_state().await;
+                        }
+                    }
+                }
+            }
+            return std::mem::take(&mut self.outbox);
+        }
+        let before = self.state.clone();
+        if self.pause_is_due() {
+            self.hand_back_expired_pause().await;
+        }
         let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
-            return Vec::new();
+            return std::mem::take(&mut self.outbox);
         };
-        let may_release = self.before_no_new_tasks.is_none();
+        let may_release = !self.no_new_tasks && self.state.mode != Mode::Paused;
         let polled = tokio::task::spawn_blocking(move || {
             let poll = relay.poll(client.as_ref(), may_release);
             (relay, poll)
         })
         .await;
-        let before = self.state.clone();
         match polled {
             Ok((relay, Ok(Poll::Running(observation)))) => {
                 self.relay = Some(relay);
                 self.apply_observation(observation);
+                if self.state.task.is_none() {
+                    self.state.hold_deadline = None;
+                }
             }
-            Ok((_, Ok(Poll::Stopped { reason, relay_stopped }))) => {
+            Ok((relay, Ok(Poll::Stopped { reason, relay_stopped }))) => {
                 self.state.mode = Mode::NeedsAttention;
                 self.state.reason = Some(reason);
                 self.state.task = None;
                 // A relay whose stop failed may still take work: it must not
                 // be shown as stopped.
                 if relay_stopped {
+                    self.state.hold_deadline = None;
                     if let Some(view) = &mut self.state.relay {
                         view.status = RelayStatus::Stopped;
                     }
+                } else {
+                    self.relay = Some(relay);
                 }
             }
             Ok((relay, Err(e))) => {
@@ -375,65 +406,145 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
+    async fn relay_operation<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&dyn Hive, &str) -> Result<T, HiveError> + Send + 'static,
+    ) -> Result<T> {
+        let relay = self.relay.as_ref().ok_or_else(|| anyhow::anyhow!("No relay is running"))?;
+        let client = self.hive_client.clone().expect("a supervised relay has a client");
+        let profile = relay.profile().to_owned();
+        Ok(tokio::task::spawn_blocking(move || operation(client.as_ref(), &profile)).await??)
+    }
+
     async fn handle_pause(&mut self) -> Result<()> {
-        if self.state.mode != Mode::Working {
+        anyhow::ensure!(!self.quitting, "Forager is quitting");
+        if self.state.mode == Mode::Paused {
             return Ok(());
         }
-
+        // Freeze first; reading the lease must not delay the freeze.
+        self.relay_operation(|hive, profile| hive.relay_pause(profile)).await?;
         self.state.mode = Mode::Paused;
         self.state.reason = Some(Reason::paused());
+        self.state.hold_deadline = Some(tokio::time::Instant::now().into_std());
+        if let Some(view) = &mut self.state.relay {
+            view.status = RelayStatus::Paused;
+        }
+        if let Ok(status) = self.relay_operation(|hive, profile| hive.relay_status(profile)).await {
+            self.state.hold_deadline = status.current_task.as_ref().map(|task| {
+                (tokio::time::Instant::now() + pause::remaining(task)).into_std()
+            });
+        }
+        if self.pause_is_due() {
+            self.hand_back_expired_pause().await;
+        }
         self.broadcast_state().await;
-
-        // In real implementation: hivectl relay pause
         Ok(())
     }
 
+    fn pause_is_due(&self) -> bool {
+        self.state.hold_deadline.is_some_and(|deadline| deadline <= tokio::time::Instant::now().into_std())
+    }
+
+    async fn release_pause(&mut self) -> Result<()> {
+        self.relay_operation(|hive, profile| hive.relay_hand_back(profile)).await?;
+        self.state.task = None;
+        self.state.hold_deadline = None;
+        self.state.reason = Some(Reason::PauseHandedBack { action: "Click Resume to take new work".into() });
+        self.outbox.push(Event::Notice { reason: "Your paused task was handed back to the hive.".into() });
+        Ok(())
+    }
+
+    async fn hand_back_expired_pause(&mut self) {
+        if let Err(error) = self.release_pause().await {
+            warn!("Cannot hand back the paused task: {error}");
+            self.note_unconfirmed("Forager will try to hand the task back again");
+        }
+    }
+
+    fn note_unconfirmed(&mut self, action: &str) -> bool {
+        let reason = Reason::StopUnconfirmed { action: action.into() };
+        if self.state.reason.as_ref() == Some(&reason) {
+            return false;
+        }
+        self.state.reason = Some(reason);
+        true
+    }
+
     async fn handle_resume(&mut self) -> Result<()> {
-        if self.state.mode != Mode::Paused {
+        anyhow::ensure!(!self.quitting, "Forager is quitting");
+        if self.state.mode != Mode::Paused && !self.no_new_tasks {
             return Ok(());
         }
-
-        self.enter_working().await;
+        if self.pause_is_due() {
+            self.release_pause().await?;
+            self.broadcast_state().await;
+            return Ok(());
+        }
+        if let Some(mut relay) = self.relay.take() {
+            let client = self.hive_client.clone().expect("a supervised relay has a client");
+            let (relay, resumed) = tokio::task::spawn_blocking(move || {
+                let resumed = relay.resume(client.as_ref());
+                (relay, resumed)
+            }).await?;
+            self.relay = Some(relay);
+            resumed?;
+        }
+        self.no_new_tasks = false;
+        self.state.hold_deadline = None;
+        self.state.mode = Mode::Idle;
+        self.state.reason = None;
+        let events = self.poll_relay().await;
+        if events.is_empty() {
+            self.broadcast_state().await;
+        } else {
+            self.outbox.extend(events);
+        }
         Ok(())
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
-        if enabled && self.state.mode != Mode::Draining {
-            self.before_no_new_tasks = Some((self.state.mode, self.state.reason.take()));
-            self.state.mode = Mode::Draining;
-            self.state.reason = Some(Reason::no_work());
-            self.broadcast_state().await;
-        } else if !enabled {
-            match self.before_no_new_tasks.take() {
-                // Go back to work only if Forager was working before; the
-                // setup, hive and consent checks still apply.
-                Some((Mode::Working, reason)) => {
-                    self.before_no_new_tasks = Some((Mode::Working, reason));
-                    self.enter_working().await;
-                }
-                Some((mode, reason)) => {
-                    self.state.mode = mode;
-                    self.state.reason = reason;
-                    self.broadcast_state().await;
-                }
-                None => {}
-            }
+        if !enabled {
+            return self.handle_resume().await;
         }
+        anyhow::ensure!(!self.quitting, "Forager is quitting");
+        if self.relay.is_some() {
+            self.relay_operation(|hive, profile| hive.relay_drain(profile)).await?;
+        }
+        self.no_new_tasks = true;
+        self.state.hold_deadline = None;
+        self.state.mode = Mode::Draining;
+        self.state.reason = Some(Reason::NoNewTasks { action: "Click Resume to take new work".into() });
+        self.broadcast_state().await;
         Ok(())
     }
 
-    async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
-        if matches!(self.state.mode, Mode::Working | Mode::Paused | Mode::Draining) {
-            self.before_no_new_tasks = None;
-            if finish_first {
-                self.state.mode = Mode::Draining;
-                // In real implementation: hivectl relay drain
-            } else {
-                self.state.mode = Mode::Idle;
-                self.state.reason = Some(Reason::no_work());
-                // In real implementation: hivectl relay hand-back
-            }
+    async fn stop_for_quit(&mut self, finish_first: bool) -> Result<bool> {
+        if self.relay.is_some()
+            && !self.relay_operation(move |hive, profile| quit::stop(hive, profile, finish_first)).await?
+        {
+            return Ok(false);
         }
+        self.relay = None;
+        self.state.relay = None;
+        self.state.task = None;
+        self.state.hold_deadline = None;
+        self.state.mode = Mode::Idle;
+        self.state.reason = Some(Reason::QuitComplete { action: String::new() });
+        Ok(true)
+    }
+
+    async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
+        if finish_first && self.relay.is_some() {
+            self.relay_operation(|hive, profile| hive.relay_drain(profile)).await?;
+            self.state.mode = Mode::Draining;
+            self.state.hold_deadline = None;
+            self.state.reason = Some(Reason::FinishingBeforeQuit { action: String::new() });
+        } else {
+            self.stop_for_quit(false).await?;
+        }
+        self.quitting = true;
+        // The polling loop shuts down after the command has replied. For
+        // finish-first it waits for the drained task and verifies the stop.
         self.broadcast_state().await;
         Ok(())
     }
@@ -463,14 +574,7 @@ impl ServiceStateMachine {
     /// task may be running would carry work on without the new hive's
     /// consent.
     pub fn join_refusal(&self, hive: &str) -> Option<Event> {
-        // A drain that "no new tasks" started from an idle service has no
-        // task to carry on.
-        let idle_drain = matches!(self.before_no_new_tasks, Some((Mode::Idle | Mode::NeedsAttention, _)));
-        let busy = match self.state.mode {
-            Mode::Working | Mode::Paused => true,
-            Mode::Draining => !idle_drain,
-            Mode::Idle | Mode::NeedsAttention => false,
-        };
+        let busy = self.relay.is_some() || matches!(self.state.mode, Mode::Working | Mode::Paused);
         let current = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
         if busy && current.is_some_and(|name| !name.eq_ignore_ascii_case(hive)) {
             return Some(Event::Error {
@@ -606,20 +710,95 @@ mod tests {
         assert!(result.is_ok()); // Command handled, error sent via event
     }
 
+    async fn working_relay() -> (ServiceStateMachine, Arc<crate::core::hive::fake::FakeHiveClient>) {
+        use crate::core::hive::{fake::FakeHiveClient, RelayTask};
+
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = machine_with_setup().with_hive(fake.clone());
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        let mut status = fake.get_relay_status();
+        status.status = "working".into();
+        status.idle_reason = None;
+        status.current_task = Some(RelayTask {
+            repository: "owner/repo".into(),
+            issue_or_pr: "#16".into(),
+            started_at: "2026-12-16T10:00:00Z".into(),
+            last_progress_at: None,
+            hold_deadline: Some("2100-01-01T00:00:00Z".into()),
+        });
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        (sm, fake)
+    }
+
     #[tokio::test]
     async fn state_machine_pause_resume() {
-        let mut sm = machine_with_setup();
-        sm.state.setup.consent = CheckResult::Ok;
-        sm.state.mode = Mode::Working;
+        let (mut sm, fake) = working_relay().await;
+        let mut status = fake.get_relay_status();
+        let task = status.current_task.clone();
+        status.quota.as_mut().unwrap().left_percent = Some(5);
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
 
-        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(fake.is_relay_paused());
         assert_eq!(sm.state.mode, Mode::Paused);
-        assert_eq!(events, vec![Event::State(sm.state.clone())]);
-        assert!(sm.state.reason.is_some());
+        assert!(sm.state.hold_deadline.is_some());
 
+        // Quota recovery may release its own hold, but not a user pause.
+        let mut status = fake.get_relay_status();
+        status.quota.as_mut().unwrap().left_percent = Some(95);
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert!(fake.is_relay_paused());
         sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().current_task, task);
         assert_eq!(sm.state.mode, Mode::Working);
-        assert!(sm.state.reason.is_none());
+        assert!(sm.state.hold_deadline.is_none());
+    }
+
+    #[tokio::test]
+    async fn expired_pause_hands_back_once_and_stays_paused() {
+        let (mut sm, fake) = working_relay().await;
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        sm.state.hold_deadline = Some(tokio::time::Instant::now().into_std());
+        let events = sm.poll_relay().await;
+        assert!(events.iter().any(|event| matches!(event, Event::Notice { .. })));
+        assert_eq!(fake.get_relay_status().current_task, None);
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(matches!(sm.state.reason, Some(Reason::PauseHandedBack { .. })));
+        assert!(sm.poll_relay().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn pause_failure_does_not_show_a_frozen_task() {
+        let (mut sm, fake) = working_relay().await;
+        fake.set_fail("relay_pause", HiveError::Other("not supported".into()));
+        assert!(sm.handle_command(ServiceCommand::Pause).await.is_err());
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert!(!fake.is_relay_paused());
+    }
+
+    #[tokio::test]
+    async fn quit_hand_back_requires_release_before_stopping() {
+        let (mut sm, fake) = working_relay().await;
+        let mut shutdown = sm.shutdown_tx.subscribe();
+        sm.handle_command(ServiceCommand::Quit { finish_first: false }).await.unwrap();
+        assert_eq!(fake.get_relay_status().current_task, None);
+        assert_eq!(fake.get_relay_status().status, "stopped");
+        sm.poll_relay().await;
+        assert!(shutdown.try_recv().is_ok());
+
+        let (mut sm, fake) = working_relay().await;
+        let mut shutdown = sm.shutdown_tx.subscribe();
+        fake.set_fail("relay_hand_back", HiveError::Other("release not acknowledged".into()));
+        assert!(sm.handle_command(ServiceCommand::Quit { finish_first: false }).await.is_err());
+        sm.poll_relay().await;
+        assert_eq!(fake.get_relay_status().status, "working");
+        assert!(fake.get_relay_status().current_task.is_some());
+        assert!(shutdown.try_recv().is_err());
     }
 
     fn ready_machine() -> ServiceStateMachine {
@@ -652,38 +831,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_work_entry_requires_consent() {
-        for (mode, command) in [
-            (Mode::Idle, ServiceCommand::Start),
-            (Mode::Paused, ServiceCommand::Resume),
-            (Mode::Draining, ServiceCommand::SetNoNewTasks { enabled: false }),
-        ] {
-            let mut sm = machine_with_setup();
-            if mode == Mode::Draining {
-                sm.state.mode = Mode::Working;
-                sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
-            } else {
-                sm.state.mode = mode;
-            }
-            let events = sm.handle_command(command.clone()).await.unwrap();
-            assert!(events.iter().any(|e| matches!(e, Event::Error { code, .. } if code == "CONSENT_NEEDED")), "{mode:?}: {events:?}");
-            assert_eq!(sm.state.mode, mode);
-            sm.state.setup.consent = CheckResult::Ok;
-            sm.handle_command(command).await.unwrap();
-            assert_eq!(sm.state.mode, Mode::Working);
-        }
+    async fn resuming_an_idle_drain_does_not_bypass_consent() {
+        let mut sm = machine_with_setup();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NEEDED"));
+        assert_eq!(sm.state.mode, Mode::Idle);
     }
 
     #[tokio::test]
-    async fn allow_new_tasks_does_not_cancel_finish_first_quit() {
-        let mut sm = machine_with_setup();
-        sm.state.setup.consent = CheckResult::Ok;
-        sm.state.mode = Mode::Working;
-        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+    async fn finish_first_waits_for_the_drained_task_and_cannot_be_resumed() {
+        let (mut sm, fake) = working_relay().await;
+        let mut shutdown = sm.shutdown_tx.subscribe();
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
         sm.handle_command(ServiceCommand::Quit { finish_first: true }).await.unwrap();
-        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
-        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
-        assert_eq!(sm.state.mode, Mode::Draining);
+        assert!(sm.handle_command(ServiceCommand::Resume).await.is_err());
+        sm.poll_relay().await;
+        let mut status = fake.get_relay_status();
+        assert_eq!(status.status, "draining");
+        assert!(status.current_task.is_some());
+        assert!(shutdown.try_recv().is_err());
+
+        status.current_task = None;
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        sm.poll_relay().await;
+        assert_eq!(fake.get_relay_status().status, "stopped");
+        assert!(shutdown.try_recv().is_ok());
     }
 
     async fn toggle_no_new_tasks(sm: &mut ServiceStateMachine) {
@@ -703,26 +878,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_new_tasks_round_trip_leaves_paused_service_paused() {
-        let mut sm = machine_with_setup();
-        sm.state.setup.consent = CheckResult::Ok;
-        sm.state.mode = Mode::Working;
-        sm.handle_command(ServiceCommand::Pause).await.unwrap();
-        let paused_reason = sm.state.reason.clone();
-        assert_eq!(paused_reason, Some(Reason::paused()));
-        toggle_no_new_tasks(&mut sm).await;
-        assert_eq!(sm.state.mode, Mode::Paused);
-        assert_eq!(sm.state.reason, paused_reason);
-    }
+    async fn no_new_tasks_leaves_the_relay_drained_until_resume() {
+        let (mut sm, fake) = working_relay().await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        let mut status = fake.get_relay_status();
+        assert_eq!(status.status, "draining");
+        assert!(status.current_task.is_some());
 
-    #[tokio::test]
-    async fn no_new_tasks_round_trip_leaves_working_service_working() {
-        let mut sm = machine_with_setup();
-        sm.state.setup.consent = CheckResult::Ok;
-        sm.state.mode = Mode::Working;
-        toggle_no_new_tasks(&mut sm).await;
-        assert_eq!(sm.state.mode, Mode::Working);
-        assert_eq!(sm.state.reason, None);
+        status.current_task = None;
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Draining);
+        assert_eq!(fake.get_relay_status().status, "draining");
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert_ne!(fake.get_relay_status().status, "draining");
     }
 
     fn join(hive: &str) -> ServiceCommand {
@@ -815,10 +984,7 @@ mod tests {
 
     #[tokio::test]
     async fn switching_hives_while_working_is_refused() {
-        let mut sm = ready_machine();
-        sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
-        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        let (mut sm, _) = working_relay().await;
         assert_eq!(sm.state.mode, Mode::Working);
 
         let events = sm.handle_command(join("other-hive")).await.unwrap();

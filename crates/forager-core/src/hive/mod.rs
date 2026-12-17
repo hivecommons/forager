@@ -113,6 +113,10 @@ pub struct RelayTask {
     pub repository: String,
     pub issue_or_pr: String,
     pub started_at: String,
+    /// Latest progress accepted for the ordinary lease, in RFC 3339.
+    pub last_progress_at: Option<String>,
+    /// Hive's deadline for the extended pause lease, in RFC 3339.
+    pub hold_deadline: Option<String>,
 }
 
 /// Capabilities of hivectl and the hive.

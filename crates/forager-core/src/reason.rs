@@ -9,6 +9,16 @@ use serde::{Deserialize, Serialize};
 pub enum Reason {
     /// User explicitly paused.
     Paused { action: String },
+    /// An acknowledged release after the pause timer elapsed.
+    PauseHandedBack { action: String },
+    /// The user chose to stop taking work.
+    NoNewTasks { action: String },
+    /// Finishing the current task before shutting down.
+    FinishingBeforeQuit { action: String },
+    /// The service verified that its relay stopped without a held task.
+    QuitComplete { action: String },
+    /// Hive has not confirmed a requested release or stop.
+    StopUnconfirmed { action: String },
     /// No work available from the hive.
     NoWork { action: String },
     /// Quota reserve reached; waiting for reset.
@@ -46,6 +56,11 @@ impl Reason {
     pub fn code(&self) -> &'static str {
         match self {
             Reason::Paused { .. } => "PAUSED",
+            Reason::PauseHandedBack { .. } => "PAUSE_HANDED_BACK",
+            Reason::NoNewTasks { .. } => "NO_NEW_TASKS",
+            Reason::FinishingBeforeQuit { .. } => "FINISHING_BEFORE_QUIT",
+            Reason::QuitComplete { .. } => "QUIT_COMPLETE",
+            Reason::StopUnconfirmed { .. } => "STOP_UNCONFIRMED",
             Reason::NoWork { .. } => "NO_WORK",
             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
@@ -64,6 +79,11 @@ impl Reason {
     pub fn text(&self) -> &'static str {
         match self {
             Reason::Paused { .. } => "Paused by you",
+            Reason::PauseHandedBack { .. } => "Your paused task was handed back to the hive",
+            Reason::NoNewTasks { .. } => "Taking no new tasks",
+            Reason::FinishingBeforeQuit { .. } => "Finishing the current task before quitting",
+            Reason::QuitComplete { .. } => "Relay stopped; no task held",
+            Reason::StopUnconfirmed { .. } => "Hive has not confirmed that the task was released or the relay stopped",
             Reason::NoWork { .. } => "No work available from the hive",
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
@@ -92,7 +112,12 @@ impl Reason {
     /// Get the suggested action for the user, if any.
     pub fn action(&self) -> Option<&str> {
         match self {
-            Reason::Paused { action } => Some(action),
+            Reason::Paused { action }
+            | Reason::PauseHandedBack { action }
+            | Reason::NoNewTasks { action }
+            | Reason::FinishingBeforeQuit { action }
+            | Reason::QuitComplete { action }
+            | Reason::StopUnconfirmed { action } => Some(action),
             Reason::NoWork { action } => Some(action),
             Reason::QuotaReserveReached { action } => Some(action),
             Reason::QuotaUnmeasurable { action } => Some(action),

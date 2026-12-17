@@ -7,6 +7,7 @@ mod autostart;
 mod commands;
 
 use tauri::WebviewWindowBuilder;
+use tauri_plugin_notification::NotificationExt;
 
 fn main() -> tauri::Result<()> {
     tauri::Builder::default()
@@ -18,7 +19,11 @@ fn main() -> tauri::Result<()> {
         .setup(|app| {
             let args: Vec<String> = std::env::args().collect();
             if args.contains(&"--service".to_string()) {
-                return service::run_service(app.handle().clone());
+                return service::run_service(|message| {
+                    if let Err(error) = app.notification().builder().title("Forager").body(message).show() {
+                        eprintln!("Could not show a Forager notification: {error}");
+                    }
+                });
             }
 
             // The config marks the window `create: false` so that the

@@ -157,15 +157,19 @@ impl HivectlClient {
     /// the error for the contributor to read. Tokens are never passed on
     /// the command line.
     fn run_raw(&self, args: &[&str]) -> Result<String, HiveError> {
+        self.run_with_timeout(args, HIVECTL_TIMEOUT)
+    }
+
+    fn run_with_timeout(&self, args: &[&str], limit: Duration) -> Result<String, HiveError> {
         let command = || format!("hivectl {}", args.join(" "));
-        let output = match run_hivectl(&self.hivectl_path, args, HIVECTL_TIMEOUT) {
+        let output = match run_hivectl(&self.hivectl_path, args, limit) {
             Ok(output) => output,
             Err(RunError::Spawn(e) | RunError::Io(e)) => return Err(HiveError::Io(e.to_string())),
             Err(RunError::TimedOut) => {
                 return Err(HiveError::HivectlFailed {
                     command: command(),
                     code: -1,
-                    stderr: format!("timed out after {}s", HIVECTL_TIMEOUT.as_secs()),
+                    stderr: format!("timed out after {}s", limit.as_secs()),
                 });
             }
         };
@@ -349,7 +353,8 @@ impl Hive for HivectlClient {
     }
 
     fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
-        self.run_checked(&["relay", "pause", name, "-o", "json"])
+        self.run_with_timeout(&["relay", "pause", name, "-o", "json"], Duration::from_secs(10))
+            .map(|_| ())
     }
 
     fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
@@ -466,6 +471,8 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
                 repository: field(&["repository", "repo"]),
                 issue_or_pr,
                 started_at: field(&["started_at"]),
+                last_progress_at: text(task.get("last_progress_at")),
+                hold_deadline: text(task.get("hold_deadline")),
             }
         });
 
@@ -807,7 +814,8 @@ mod tests {
             r#"{"schema":"hive.relay.status/v1","name":"bees","hive":"https://hub.example/bees",
                 "state":"working","isolation":{"runtime":"podman","mode":"headless"},
                 "task":{"id":"ct-1","repo":"owner/repo","number":123,"kind":"issue",
-                        "started_at":"2026-12-16T10:00:00Z","paused_at":null,"hold_deadline":null},
+                        "started_at":"2026-12-16T10:00:00Z","last_progress_at":"2026-12-16T10:04:00Z",
+                        "hold_deadline":"2026-12-16T11:00:00Z"},
                 "updated_at":"2026-12-16T10:05:00Z"}"#,
         )
         .unwrap();
@@ -817,6 +825,8 @@ mod tests {
         let task = status.current_task.as_ref().unwrap();
         assert_eq!((task.repository.as_str(), task.issue_or_pr.as_str()), ("owner/repo", "#123"));
         assert_eq!(task.started_at, "2026-12-16T10:00:00Z");
+        assert_eq!(task.last_progress_at.as_deref(), Some("2026-12-16T10:04:00Z"));
+        assert_eq!(task.hold_deadline.as_deref(), Some("2026-12-16T11:00:00Z"));
         assert!(status.quota.is_none());
         assert_eq!(status.idle_reason, None);
     }

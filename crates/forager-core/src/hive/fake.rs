@@ -362,13 +362,12 @@ impl Hive for FakeHiveClient {
     }
 
     fn relay_drain(&self, _name: &str) -> Result<(), HiveError> {
-        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_drain") {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("relay_drain") {
             return Err(err.clone());
         }
-
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
-        status.status = "draining".to_string();
-        self.inner.lock().unwrap().relay_status = status;
+        state.relay_paused = false;
+        state.relay_status.status = "draining".to_string();
         Ok(())
     }
 
@@ -378,7 +377,9 @@ impl Hive for FakeHiveClient {
         }
 
         let mut status = self.inner.lock().unwrap().relay_status.clone();
-        status.status = "stopped".to_string();
+        if status.status != "paused" {
+            status.status = "draining".to_string();
+        }
         status.current_task = None;
         status.idle_reason = Some("handed_back".to_string());
         self.inner.lock().unwrap().relay_status = status;

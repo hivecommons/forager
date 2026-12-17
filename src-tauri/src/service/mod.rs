@@ -6,6 +6,7 @@ pub mod state_machine;
 
 use crate::core::{
     protocol::{AuthToken, Command, Event},
+    reason::Reason,
     state::ForagerState,
 };
 use crate::service::client::ServiceClient;
@@ -77,8 +78,7 @@ pub struct Shared {
     /// Held while hivectl joins a hive, so joins run one at a time without
     /// holding the state lock.
     joining: Mutex<()>,
-    /// Held while hivectl starts a relay, so starts run one at a time
-    /// without holding the state lock.
+    /// Serializes launch with controls without blocking state reads during launch.
     starting: Mutex<()>,
 }
 
@@ -96,6 +96,13 @@ impl Shared {
             ServiceCommand::JoinHive { hub, hive } => return self.join(hub, hive).await,
             ServiceCommand::Start => return self.start().await,
             other => other,
+        };
+        let _control = match cmd {
+            ServiceCommand::Pause | ServiceCommand::Resume
+            | ServiceCommand::SetNoNewTasks { .. } | ServiceCommand::Quit { .. } => {
+                Some(self.starting.lock().await)
+            }
+            _ => None,
         };
         let mut sm = self.state_machine.lock().await;
         let events = match sm.handle_command(cmd).await {
@@ -414,10 +421,18 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
     loop {
         match ServiceClient::connect(&socket::default_dir()).await {
             Ok(mut client) => {
+                if matches!(&client.state().reason, Some(Reason::QuitComplete { .. })) {
+                    app_handle.exit(0);
+                    return;
+                }
                 let _ = app_handle.emit("forager://state", client.state());
                 loop {
                     match client.next_event().await {
                         Ok(Some(Event::State(state))) => {
+                            if matches!(&state.reason, Some(Reason::QuitComplete { .. })) {
+                                app_handle.exit(0);
+                                return;
+                            }
                             let _ = app_handle.emit("forager://state", &state);
                         }
                         Ok(Some(_)) => {}
@@ -436,7 +451,7 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
 }
 
 /// Run the service in --service mode (background process).
-pub fn run_service(_app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run_service(notify: impl Fn(&str)) -> Result<(), Box<dyn std::error::Error>> {
     use tracing_subscriber::{fmt, EnvFilter};
     fmt()
         .with_env_filter(EnvFilter::new("forager=info,tauri=warn"))
@@ -459,14 +474,29 @@ pub fn run_service(_app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::err
             Err(e) => return Err(e),
         };
 
-        tokio::signal::ctrl_c().await?;
-        info!("Shutdown signal received");
-
+        let mut quit = service.shutdown_tx.subscribe();
+        let mut events = service.shared.events.subscribe();
+        loop {
+            tokio::select! {
+                _ = quit.recv() => break,
+                event = events.recv() => {
+                    if let Ok(Event::Notice { reason }) = event {
+                        notify(&reason);
+                    }
+                }
+                signal = tokio::signal::ctrl_c() => {
+                    signal?;
+                    if let Err(error) = service.send_command(ServiceCommand::Quit { finish_first: false }).await {
+                        warn!("Cannot quit safely: {error}");
+                    }
+                }
+            }
+        }
         service.shutdown().await?;
         Ok::<(), anyhow::Error>(())
     })?;
 
-    Ok(())
+    std::process::exit(0);
 }
 
 /// Ensure the background service is running (window mode).

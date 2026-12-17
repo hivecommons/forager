@@ -36,6 +36,7 @@ let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
 let rulesRequest = 0;
+let controlPending = false;
 
 function say(text: string): void {
   byId("status").textContent = text;
@@ -45,6 +46,19 @@ function say(text: string): void {
 // out, as the service reports it.
 function renderRelay(): void {
   byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
+  const stopped = !state?.relay || state.relay.status === "stopped";
+  const held = state?.mode === "Paused" || state?.mode === "Draining";
+  const finishing = state?.mode === "Draining" &&
+    (state.reason?.FinishingBeforeQuit !== undefined || state.reason?.StopUnconfirmed !== undefined);
+  const pause = byId<HTMLButtonElement>("btn-pause");
+  pause.hidden = stopped && !held;
+  pause.textContent = held ? "Resume" : "Pause";
+  pause.disabled = controlPending || finishing;
+  const drain = byId<HTMLButtonElement>("btn-drain");
+  drain.hidden = stopped;
+  drain.disabled = controlPending || held;
+  byId<HTMLButtonElement>("btn-quit").disabled = controlPending;
+  renderSetup();
 }
 
 function renderHives(): void {
@@ -135,7 +149,9 @@ function renderSetup(): void {
 
   const why = startBlockedReason(hive, consent, rules);
   byId("start-why").textContent = why ?? "";
-  byId<HTMLButtonElement>("btn-start").disabled = why !== null;
+  byId<HTMLButtonElement>("btn-start").disabled = why !== null || controlPending ||
+    state?.mode === "Paused" || state?.mode === "Draining" ||
+    (state?.relay != null && state.relay.status !== "stopped");
 }
 
 function render(): void {
@@ -223,6 +239,21 @@ async function start(): Promise<void> {
   renderRelay();
 }
 
+async function control(label: string, command: string, args?: Record<string, unknown>): Promise<void> {
+  controlPending = true;
+  renderRelay();
+  try {
+    state = await invoke<ForagerState>(command, args);
+    say("");
+  } catch (err) {
+    say(`Could not ${label}: ${err}`);
+    state = await invoke<ForagerState>("get_state").catch(() => state);
+  } finally {
+    controlPending = false;
+    renderRelay();
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   const effort = byId<HTMLSelectElement>("effort");
   for (const level of EFFORT_LEVELS) effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
@@ -236,6 +267,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.location.href = "consent.html";
   });
   byId("btn-start").addEventListener("click", start);
+  byId("btn-pause").addEventListener("click", () => {
+    const command = state?.mode === "Paused" || state?.mode === "Draining" ? "resume" : "pause";
+    void control(command, command);
+  });
+  byId("btn-drain").addEventListener("click", () => {
+    void control("stop taking new tasks", "set_no_new_tasks", { enabled: true });
+  });
+  const quit = byId<HTMLDialogElement>("quit-dialog");
+  byId("btn-quit").addEventListener("click", () => {
+    quit.returnValue = "";
+    quit.showModal();
+  });
+  quit.addEventListener("close", () => {
+    if (quit.returnValue === "finish" || quit.returnValue === "hand-back") {
+      void control("quit safely", "quit", { finishFirst: quit.returnValue === "finish" });
+    }
+  });
   byId("model").addEventListener("change", checkRules);
   // Typing a new model already makes the last answer stale.
   byId("model").addEventListener("input", () => {

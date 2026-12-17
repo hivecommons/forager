@@ -259,6 +259,8 @@ fn relay_status_maps_to_reasons_correctly() {
             repository: "owner/repo".to_string(),
             issue_or_pr: "#123".to_string(),
             started_at: "2026-12-16T10:00:00Z".to_string(),
+            last_progress_at: None,
+            hold_deadline: None,
         }),
         isolation: Some("podman".to_string()),
         version: Some("1.2.0".to_string()),

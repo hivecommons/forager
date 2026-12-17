@@ -31,6 +31,7 @@ fn main() -> tauri::Result<()> {
                 if let Err(e) = service::ensure_service_running(&handle).await {
                     eprintln!("Failed to start service: {}", e);
                 }
+                service::watch_state(handle).await;
             });
 
             Ok(())

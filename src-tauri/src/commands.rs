@@ -1,6 +1,7 @@
 //! Tauri command handlers for the Forager window.
 
 use crate::core::{
+    protocol::Command,
     state::{ForagerState, SetupChecks},
 };
 use crate::service::{get_service_state, send_command};
@@ -83,65 +84,71 @@ pub async fn proceed_to_consent(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Get current Forager state from the service.
+/// Get current Forager state from the running service.
 #[tauri::command]
 pub async fn get_state() -> Result<ForagerState, String> {
-    let state = get_service_state().await;
-    Ok(state)
+    get_service_state().await
 }
 
-/// Start contributing (join hive, start relay).
+/// Start contributing to the joined hive.
 #[tauri::command]
-pub async fn start_contributing() -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::Start).await
+pub async fn start_contributing() -> Result<ForagerState, String> {
+    send_command(Command::Start).await
 }
 
 /// Pause the current task.
 #[tauri::command]
-pub async fn pause() -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::Pause).await
+pub async fn pause() -> Result<ForagerState, String> {
+    send_command(Command::Pause).await
 }
 
 /// Resume from pause.
 #[tauri::command]
-pub async fn resume() -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::Resume).await
+pub async fn resume() -> Result<ForagerState, String> {
+    send_command(Command::Resume).await
 }
 
 /// Set "no new tasks" mode.
 #[tauri::command]
-pub async fn set_no_new_tasks(enabled: bool) -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::SetNoNewTasks { enabled }).await
+pub async fn set_no_new_tasks(enabled: bool) -> Result<ForagerState, String> {
+    send_command(if enabled {
+        Command::NoNewTasks
+    } else {
+        Command::AllowNewTasks
+    })
+    .await
 }
 
 /// Quit with option to finish or hand back.
 #[tauri::command]
-pub async fn quit(finish_first: bool) -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::Quit { finish_first }).await
+pub async fn quit(finish_first: bool) -> Result<ForagerState, String> {
+    send_command(Command::Quit { finish_first }).await
 }
 
-/// Update settings.
+/// Update settings. Only the quota reserve belongs to the service;
+/// `start_at_login` is not handled here yet, as before.
 #[tauri::command]
 pub async fn update_settings(
     quota_reserve_percent: Option<u8>,
     start_at_login: Option<bool>,
-) -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::UpdateSettings {
-        quota_reserve_percent,
-        start_at_login,
-    }).await
+) -> Result<ForagerState, String> {
+    let _ = start_at_login;
+    match quota_reserve_percent {
+        Some(percent) => send_command(Command::SetReserve { percent }).await,
+        None => get_service_state().await,
+    }
 }
 
 /// Join a hive by slug.
 #[tauri::command]
-pub async fn join_hive(hub: String, hive: String) -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::JoinHive { hub, hive }).await
+pub async fn join_hive(hub: String, hive: String) -> Result<ForagerState, String> {
+    send_command(Command::JoinHive { hub, hive }).await
 }
 
 /// Give consent for a hive/tool combination.
 #[tauri::command]
-pub async fn give_consent(hive: String, tool: String) -> Result<(), String> {
-    send_command(crate::service::ServiceCommand::GiveConsent { hive, tool }).await
+pub async fn give_consent(hive: String, tool: String) -> Result<ForagerState, String> {
+    send_command(Command::GiveConsent { hive, tool }).await
 }
 
 /// Show settings screen.

@@ -45,12 +45,16 @@ pub const MIN_PROTOCOL_VERSION: u32 = 1;
 pub enum Command {
     /// First message: hello with version and auth token.
     Hello { version: u32, token: String },
+    /// Start contributing to the joined hive.
+    Start,
     /// Pause the current task.
     Pause,
     /// Resume a paused task.
     Resume,
     /// No new tasks: finish current, take nothing new.
     NoNewTasks,
+    /// Turn "no new tasks" off again.
+    AllowNewTasks,
     /// Quit the service.
     Quit { finish_first: bool },
     /// Join a hive on a hub.
@@ -179,6 +183,14 @@ mod tests {
         let line = cmd.to_line().unwrap();
         let parsed = Command::from_line(&line).unwrap();
         assert_eq!(cmd, parsed);
+    }
+
+    #[test]
+    fn command_start_and_allow_new_tasks_roundtrip() {
+        for cmd in [Command::Start, Command::AllowNewTasks] {
+            let line = cmd.to_line().unwrap();
+            assert_eq!(Command::from_line(&line).unwrap(), cmd);
+        }
     }
 
     #[test]

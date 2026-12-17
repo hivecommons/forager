@@ -1,18 +1,21 @@
 //! Background service and local channel implementation.
 
+pub mod client;
 pub mod socket;
 pub mod state_machine;
 
 use crate::core::{
-    protocol::{Command, Event, AuthToken, PROTOCOL_VERSION, CommandExt, EventExt},
+    protocol::{AuthToken, Command, Event},
     state::ForagerState,
 };
-use crate::service::socket::{ServiceSocket, SocketConfig};
+use crate::service::client::ServiceClient;
+use crate::service::socket::{AlreadyRunning, ServiceSocket, SocketConfig};
 use crate::service::state_machine::ServiceStateMachine;
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex, broadcast};
+use tokio::sync::{Mutex, broadcast};
+use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
 /// Commands sent from window to service (internal representation).
@@ -39,9 +42,11 @@ impl From<Command> for ServiceCommand {
     fn from(cmd: Command) -> Self {
         match cmd {
             Command::Hello { version, token } => ServiceCommand::Hello { version, token },
+            Command::Start => ServiceCommand::Start,
             Command::Pause => ServiceCommand::Pause,
             Command::Resume => ServiceCommand::Resume,
             Command::NoNewTasks => ServiceCommand::SetNoNewTasks { enabled: true },
+            Command::AllowNewTasks => ServiceCommand::SetNoNewTasks { enabled: false },
             Command::Quit { finish_first } => ServiceCommand::Quit { finish_first },
             Command::JoinHive { hub, hive } => ServiceCommand::JoinHive { hub, hive },
             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
@@ -63,125 +68,176 @@ impl From<Command> for ServiceCommand {
     }
 }
 
-/// Background service handle.
-#[derive(Clone)]
+/// What the service shares with the handlers of its client connections.
+pub struct Shared {
+    state_machine: Mutex<ServiceStateMachine>,
+    /// Every command's events, in the order the commands were handled.
+    events: broadcast::Sender<Event>,
+}
+
+impl Shared {
+    /// The service's current state.
+    pub async fn current_state(&self) -> ForagerState {
+        self.state_machine.lock().await.current_state().clone()
+    }
+
+    /// Handle a command and send its events to every connected client. The
+    /// events always end with the state after the command, which is the
+    /// sender's reply. Returns the events.
+    pub async fn handle(&self, cmd: ServiceCommand) -> Vec<Event> {
+        let mut sm = self.state_machine.lock().await;
+        let mut events = match sm.handle_command(cmd).await {
+            Ok(events) => events,
+            Err(e) => {
+                error!("Command handling error: {}", e);
+                vec![Event::Error {
+                    code: "command_failed".to_string(),
+                    text: e.to_string(),
+                }]
+            }
+        };
+        if !matches!(events.last(), Some(Event::State(_))) {
+            events.push(Event::State(sm.current_state().clone()));
+        }
+        // Sent while the state machine is still locked, so every client sees
+        // changes in the order they were made.
+        for event in &events {
+            let _ = self.events.send(event.clone());
+        }
+        events
+    }
+
+    /// Subscribe to the events of every client's commands.
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+}
+
+/// The background service: owns the state and the socket windows connect to.
 pub struct ForagerService {
-    state_machine: Arc<Mutex<ServiceStateMachine>>,
-    socket: Arc<Mutex<ServiceSocket>>,
-    auth_token: AuthToken,
+    shared: Arc<Shared>,
+    config: SocketConfig,
     shutdown_tx: broadcast::Sender<()>,
+    listener: Mutex<Option<JoinHandle<Result<()>>>>,
 }
 
 impl ForagerService {
-    /// Create and start the background service.
+    /// Start the background service on the default socket.
     pub async fn new() -> Result<Self> {
-        let auth_token = AuthToken::new();
-        let config = SocketConfig::new(auth_token.clone())?;
-        let socket = Arc::new(Mutex::new(ServiceSocket::new(config).await?));
+        Self::start(SocketConfig::new(AuthToken::new())?).await
+    }
 
-        let (shutdown_tx, _shutdown_rx) = broadcast::channel::<()>(16);
+    /// Start the background service on `config`'s socket. Fails with
+    /// [`AlreadyRunning`], leaving the running service's socket and token
+    /// alone, when another service owns it.
+    pub async fn start(config: SocketConfig) -> Result<Self> {
+        let socket = ServiceSocket::new(config.clone()).await?;
 
-        let state_machine = Arc::new(Mutex::new(ServiceStateMachine::new(
-            auth_token.clone(),
-            shutdown_tx.clone(),
-        )));
-
-        // Socket event loop - run listener in a separate task that sends commands via channel
-        let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<Command>();
-        let socket_for_listener = socket.clone();
-        let mut shutdown_rx_listener = shutdown_tx.subscribe();
-        tokio::spawn(async move {
-            let mut listener_socket = socket_for_listener.lock().await;
-            let _ = listener_socket.run_listener(cmd_tx, &mut shutdown_rx_listener).await;
+        let (shutdown_tx, _) = broadcast::channel::<()>(16);
+        let (events, _) = broadcast::channel(256);
+        let shared = Arc::new(Shared {
+            state_machine: Mutex::new(ServiceStateMachine::new(
+                config.auth_token().clone(),
+                shutdown_tx.clone(),
+            )),
+            events,
         });
 
-        // Command processing loop
-        let state_machine_clone = state_machine.clone();
-        let mut shutdown_rx_cmd = shutdown_tx.subscribe();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = shutdown_rx_cmd.recv() => {
-                        info!("Service shutdown requested");
-                        break;
-                    }
-                    Some(cmd) = cmd_rx.recv() => {
-                        let mut sm = state_machine_clone.lock().await;
-                        if let Err(e) = sm.handle_command(cmd.into()).await {
-                            error!("Command handling error: {}", e);
-                        }
-                    }
-                }
-            }
-        });
+        // The listener task owns the socket outright: nothing else locks it.
+        let listener = tokio::spawn(socket::run_listener(
+            socket,
+            shared.clone(),
+            shutdown_tx.subscribe(),
+        ));
 
-        info!("Forager service started on {}", socket.lock().await.config().socket_path().display());
+        info!("Forager service started on {}", config.socket_path().display());
 
         Ok(Self {
-            state_machine,
-            socket,
-            auth_token,
+            shared,
+            config,
             shutdown_tx,
+            listener: Mutex::new(Some(listener)),
         })
     }
 
     /// Get the auth token for client connections.
     pub fn auth_token(&self) -> &AuthToken {
-        &self.auth_token
+        self.config.auth_token()
     }
 
     /// Get the socket path for client connections.
-    pub async fn socket_path(&self) -> PathBuf {
-        self.socket.lock().await.config().socket_path().clone()
+    pub fn socket_path(&self) -> PathBuf {
+        self.config.socket_path().clone()
     }
 
-    /// Send a command to the service.
+    /// Send a command to the service from inside its own process.
     pub async fn send_command(&self, cmd: ServiceCommand) -> Result<()> {
-        let mut sm = self.state_machine.lock().await;
-        sm.handle_command(cmd).await
+        let events = self.shared.handle(cmd).await;
+        match events.into_iter().find(|e| matches!(e, Event::Error { code, .. } if code == "command_failed")) {
+            Some(Event::Error { text, .. }) => Err(anyhow::anyhow!(text)),
+            _ => Ok(()),
+        }
     }
 
     /// Get current state.
     pub async fn get_state(&self) -> ForagerState {
-        let sm = self.state_machine.lock().await;
-        sm.current_state().clone()
+        self.shared.current_state().await
     }
 
-    /// Shutdown the service.
+    /// Stop accepting clients, remove the socket and token, and release the
+    /// socket for the next service.
     pub async fn shutdown(&self) -> Result<()> {
         self.shutdown_tx.send(()).ok();
-        self.socket.lock().await.close().await?;
+        if let Some(listener) = self.listener.lock().await.take() {
+            listener.await??;
+        }
         Ok(())
     }
 }
 
-/// Global service instance for window mode.
-static SERVICE_INSTANCE: Mutex<Option<Arc<ForagerService>>> = Mutex::const_new(None);
-
-/// Get or create the service instance (window mode).
-pub async fn get_or_create_service() -> Result<Arc<ForagerService>> {
-    let mut guard = SERVICE_INSTANCE.lock().await;
-    if let Some(svc) = guard.as_ref() {
-        return Ok(svc.clone());
-    }
-
-    let svc = Arc::new(ForagerService::new().await?);
-    *guard = Some(svc.clone());
-    Ok(svc)
+/// Read the running service's state over its socket (window mode).
+pub async fn get_service_state() -> Result<ForagerState, String> {
+    ServiceClient::connect(&socket::default_dir())
+        .await
+        .map(|client| client.state().clone())
+        .map_err(|e| e.to_string())
 }
 
-/// Get service state (for commands).
-pub async fn get_service_state() -> ForagerState {
-    match get_or_create_service().await {
-        Ok(svc) => svc.get_state().await,
-        Err(_) => ServiceStateMachine::initial_state(),
-    }
+/// Send a command to the running service over its socket (window mode).
+/// Returns the service's state after the command.
+pub async fn send_command(cmd: Command) -> Result<ForagerState, String> {
+    client::send_command_in(&socket::default_dir(), cmd)
+        .await
+        .map_err(|e| e.to_string())
 }
 
-/// Send a command to the service.
-pub async fn send_command(cmd: ServiceCommand) -> Result<(), String> {
-    let svc = get_or_create_service().await.map_err(|e| e.to_string())?;
-    svc.send_command(cmd).await.map_err(|e| e.to_string())
+/// Pass the running service's state to the window as it changes, as the
+/// `forager://state` event. Reconnects when the service restarts.
+pub async fn watch_state(app_handle: tauri::AppHandle) {
+    use tauri::Emitter;
+
+    loop {
+        match ServiceClient::connect(&socket::default_dir()).await {
+            Ok(mut client) => {
+                let _ = app_handle.emit("forager://state", client.state());
+                loop {
+                    match client.next_event().await {
+                        Ok(Some(Event::State(state))) => {
+                            let _ = app_handle.emit("forager://state", &state);
+                        }
+                        Ok(Some(_)) => {}
+                        Ok(None) => break,
+                        Err(e) => {
+                            warn!("Lost the service connection: {}", e);
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => warn!("Cannot connect to the service: {}", e),
+        }
+        tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
+    }
 }
 
 /// Run the service in --service mode (background process).
@@ -199,9 +255,14 @@ pub fn run_service(_app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::err
         .build()?;
 
     rt.block_on(async {
-        let service = ForagerService::new().await?;
-
-        *SERVICE_INSTANCE.lock().await = Some(Arc::new(service.clone()));
+        let service = match ForagerService::new().await {
+            Ok(service) => service,
+            Err(e) if e.is::<AlreadyRunning>() => {
+                info!("A Forager service is already running; leaving it be");
+                std::process::exit(0);
+            }
+            Err(e) => return Err(e),
+        };
 
         tokio::signal::ctrl_c().await?;
         info!("Shutdown signal received");
@@ -249,6 +310,8 @@ pub async fn ensure_service_running(_app_handle: &tauri::AppHandle) -> Result<()
 mod tests {
     use super::*;
     use crate::core::protocol::Command;
+    use tempfile::tempdir;
+    use tokio::time::{Duration, timeout};
 
     #[test]
     fn command_conversion() {
@@ -258,5 +321,108 @@ mod tests {
         };
         let svc_cmd: ServiceCommand = cmd.into();
         assert!(matches!(svc_cmd, ServiceCommand::Hello { version: 1, .. }));
+    }
+
+    async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {
+        ForagerService::start(SocketConfig::in_dir(dir, AuthToken::new())).await
+    }
+
+    fn join(hive: &str) -> Command {
+        Command::JoinHive {
+            hub: "https://hub.example.com".into(),
+            hive: hive.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn window_command_changes_the_running_service() {
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+
+        // Sent the way the window's commands send it.
+        let reply = client::send_command_in(dir.path(), join("bees")).await.unwrap();
+
+        assert_eq!(reply.hive.as_ref().map(|h| h.hive_name.as_str()), Some("bees"));
+        let state = service.get_state().await;
+        assert_eq!(state.hive.as_ref().map(|h| h.hive_name.as_str()), Some("bees"));
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn reopened_window_sees_the_current_state() {
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+
+        let mut first = ServiceClient::connect(dir.path()).await.unwrap();
+        first.send(join("bees")).await.unwrap();
+        drop(first);
+
+        let reopened = ServiceClient::connect(dir.path()).await.unwrap();
+        assert_eq!(
+            reopened.state().hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("bees")
+        );
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn changes_reach_every_connected_window() {
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+
+        let mut watcher = ServiceClient::connect(dir.path()).await.unwrap();
+        let mut sender = ServiceClient::connect(dir.path()).await.unwrap();
+        sender.send(join("bees")).await.unwrap();
+
+        let event = timeout(Duration::from_secs(5), watcher.next_event())
+            .await
+            .expect("no event reached the other window")
+            .unwrap();
+        match event {
+            Some(Event::State(state)) => {
+                assert_eq!(state.hive.map(|h| h.hive_name), Some("bees".to_string()))
+            }
+            other => panic!("expected a state event, got {other:?}"),
+        }
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn second_service_leaves_the_first_alone() {
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+        let mut client = ServiceClient::connect(dir.path()).await.unwrap();
+
+        let second = start_in(dir.path()).await;
+        let err = second.err().expect("a second service started");
+        assert!(err.is::<AlreadyRunning>(), "unexpected error: {err}");
+
+        // The first service's token and socket are untouched.
+        let token = tokio::fs::read_to_string(dir.path().join("token")).await.unwrap();
+        assert_eq!(token, service.auth_token().to_string());
+        let reply = client.send(join("bees")).await.unwrap();
+        assert!(reply.hive.is_some());
+        let fresh = ServiceClient::connect(dir.path()).await.unwrap();
+        assert!(fresh.state().hive.is_some());
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn service_can_start_again_after_shutdown() {
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+        service.shutdown().await.unwrap();
+        assert!(!dir.path().join("socket").exists());
+        assert!(!dir.path().join("token").exists());
+
+        let again = start_in(dir.path()).await.unwrap();
+        ServiceClient::connect(dir.path()).await.unwrap();
+        again.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn window_without_a_service_gets_an_error() {
+        let dir = tempdir().unwrap();
+        assert!(ServiceClient::connect(dir.path()).await.is_err());
     }
 }

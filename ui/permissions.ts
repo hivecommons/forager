@@ -58,6 +58,7 @@ const PERMISSIONS: Permission[] = [
     details: [
       "Socket directory created with 0700 permissions (user-only)",
       "Auth token file created with 0600 permissions",
+      "Lock file, so a second service leaves a running one's socket alone",
       "Newline-delimited JSON protocol with versioned commands/events",
       "No network exposure — local user only",
     ],

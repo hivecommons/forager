@@ -7,17 +7,15 @@ use crate::core::{
 };
 use crate::service::ServiceCommand;
 use anyhow::Result;
-use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
-use tracing::{debug, info, warn};
-
-/// Connected window clients.
-type ClientTx = mpsc::UnboundedSender<Event>;
+use tracing::debug;
 
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
+    /// Events produced by the command being handled. `handle_command` hands
+    /// them to the caller, which sends them to the connected windows.
+    outbox: Vec<Event>,
 }
 
 impl ServiceStateMachine {
@@ -28,6 +26,7 @@ impl ServiceStateMachine {
         Self {
             state: Self::initial_state(),
             shutdown_tx,
+            outbox: Vec::new(),
         }
     }
 
@@ -57,9 +56,11 @@ impl ServiceStateMachine {
         &self.state
     }
 
-    /// Handle a command from a client.
-    pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<()> {
+    /// Handle a command from a client. Returns the events the command
+    /// produced, in order, for the caller to send to connected windows.
+    pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<Vec<Event>> {
         debug!("Handling command: {:?}", cmd);
+        self.outbox.clear();
 
         match cmd {
             ServiceCommand::Hello { version, token: _ } => {
@@ -100,7 +101,7 @@ impl ServiceStateMachine {
             }
         }
 
-        Ok(())
+        Ok(std::mem::take(&mut self.outbox))
     }
 
     async fn handle_hello(&mut self, version: u32) -> Result<()> {
@@ -248,22 +249,13 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    /// Register a connected client.
-    pub fn register_client(&mut self, tx: ClientTx) {
-        // In a real implementation, we'd track connected clients
-        // For now, we just broadcast to all via the channel in service::mod.rs
-        let _ = tx;
+    /// Queue an event for all connected clients.
+    pub async fn broadcast_event(&mut self, event: &Event) {
+        self.outbox.push(event.clone());
     }
 
-    /// Broadcast an event to all connected clients.
-    pub async fn broadcast_event(&self, event: &Event) {
-        // In a real implementation, this would send to connected clients
-        // For now, the service module handles broadcasting via channels
-        let _ = event;
-    }
-
-    /// Broadcast current state to all clients.
-    pub async fn broadcast_state(&self) {
+    /// Queue the current state for all connected clients.
+    pub async fn broadcast_state(&mut self) {
         let event = Event::State(self.state.clone());
         self.broadcast_event(&event).await;
     }
@@ -300,8 +292,9 @@ mod tests {
             open_work_count: 1,
         });
 
-        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
         assert!(sm.state.reason.is_some());
 
         sm.handle_command(ServiceCommand::Resume).await.unwrap();

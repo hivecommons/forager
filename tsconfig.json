@@ -7,5 +7,5 @@
     "rootDir": "ui",
     "outDir": "dist"
   },
-  "files": ["ui/main.ts"]
+  "files": ["ui/main.ts", "ui/first-run.ts", "ui/permissions.ts"]
 }

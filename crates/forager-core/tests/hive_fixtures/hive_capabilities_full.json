@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "data": {
+    "version": "1.2.0",
+    "capabilities": [
+      "paused-state",
+      "hand-back",
+      "login-hold",
+      "quota-hold",
+      "hub-descriptions",
+      "registering-client",
+      "fake-hub",
+      "claude-signin-container"
+    ]
+  },
+  "error": null,
+  "version": "1"
+}

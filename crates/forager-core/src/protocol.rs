@@ -1,0 +1,246 @@
+//! Versioned local protocol over a Unix socket: newline-delimited JSON.
+
+use crate::state::ForagerState;
+use serde::{Deserialize, Serialize};
+
+/// Current protocol version. Increment on breaking changes.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Authentication token for the local socket connection.
+/// Generated once per service start and stored in a 0600 file.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuthToken(pub String);
+
+impl AuthToken {
+    pub fn new() -> Self {
+        use rand::RngCore;
+        let mut bytes = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        Self(hex::encode(bytes))
+    }
+
+    pub fn verify(&self, provided: &str) -> bool {
+        self.0 == provided
+    }
+}
+
+impl Default for AuthToken {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Display for AuthToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Minimum compatible protocol version.
+pub const MIN_PROTOCOL_VERSION: u32 = 1;
+
+/// Commands from window to service.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "PascalCase")]
+pub enum Command {
+    /// First message: hello with version and auth token.
+    Hello { version: u32, token: String },
+    /// Pause the current task.
+    Pause,
+    /// Resume a paused task.
+    Resume,
+    /// No new tasks: finish current, take nothing new.
+    NoNewTasks,
+    /// Quit the service.
+    Quit { finish_first: bool },
+    /// Join a hive on a hub.
+    JoinHive { hub: String, hive: String },
+    /// Set quota reserve percentage.
+    SetReserve { percent: u8 },
+    /// Give consent for a hive and tool.
+    GiveConsent { hive: String, tool: String },
+    /// Start sign-in flow for GitHub or AI tool.
+    StartSignIn { which: SignInType },
+}
+
+/// Which sign-in to start.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SignInType {
+    Github,
+    Claude,
+}
+
+/// Events from service to window.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "PascalCase")]
+pub enum Event {
+    /// Full state snapshot (sent on connect and on changes).
+    State(ForagerState),
+    /// Human-readable notice (e.g., task handed back).
+    Notice { reason: String },
+    /// Error that the window should show.
+    Error { code: String, text: String },
+    /// Protocol version mismatch.
+    VersionMismatch { min_version: u32, max_version: u32 },
+}
+
+/// Extension trait for Command serialization.
+pub trait CommandExt {
+    fn to_line(&self) -> Result<String, serde_json::Error>;
+    fn from_line(line: &str) -> Result<Self, serde_json::Error>
+    where
+        Self: Sized;
+}
+
+impl CommandExt for Command {
+    fn to_line(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(self).map(|s| s + "\n")
+    }
+
+    fn from_line(line: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(line.trim())
+    }
+}
+
+/// Extension trait for Event serialization.
+pub trait EventExt {
+    fn to_line(&self) -> Result<String, serde_json::Error>;
+    fn from_line(line: &str) -> Result<Self, serde_json::Error>
+    where
+        Self: Sized;
+}
+
+impl EventExt for Event {
+    fn to_line(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(self).map(|s| s + "\n")
+    }
+
+    fn from_line(line: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(line.trim())
+    }
+}
+
+/// Check if two protocol versions are compatible.
+pub fn versions_compatible(client_version: u32, server_version: u32) -> bool {
+    client_version >= MIN_PROTOCOL_VERSION
+        && server_version >= MIN_PROTOCOL_VERSION
+        && client_version <= server_version
+}
+
+/// Create a version mismatch error event.
+pub fn version_mismatch_event(_client_version: u32) -> Event {
+    Event::VersionMismatch {
+        min_version: MIN_PROTOCOL_VERSION,
+        max_version: PROTOCOL_VERSION,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{Capabilities, CheckResult, Mode, SetupChecks};
+
+    fn minimal_state() -> ForagerState {
+        ForagerState {
+            protocol: PROTOCOL_VERSION,
+            mode: Mode::Idle,
+            hive: None,
+            relay: None,
+            task: None,
+            reason: None,
+            quota: None,
+            hold_deadline: None,
+            setup: SetupChecks {
+                container_runtime: CheckResult::Ok,
+                hivectl: CheckResult::Ok,
+                github_signin: CheckResult::Ok,
+                claude_signin: CheckResult::Ok,
+                consent: CheckResult::Ok,
+            },
+            capabilities: Capabilities::default(),
+        }
+    }
+
+    #[test]
+    fn command_hello_roundtrip() {
+        let cmd = Command::Hello {
+            version: PROTOCOL_VERSION,
+            token: "test-token".to_string(),
+        };
+        let line = cmd.to_line().unwrap();
+        let parsed = Command::from_line(&line).unwrap();
+        assert_eq!(cmd, parsed);
+    }
+
+    #[test]
+    fn command_pause_roundtrip() {
+        let cmd = Command::Pause;
+        let line = cmd.to_line().unwrap();
+        let parsed = Command::from_line(&line).unwrap();
+        assert_eq!(cmd, parsed);
+    }
+
+    #[test]
+    fn command_quit_roundtrip() {
+        let cmd = Command::Quit { finish_first: true };
+        let line = cmd.to_line().unwrap();
+        let parsed = Command::from_line(&line).unwrap();
+        assert_eq!(cmd, parsed);
+    }
+
+    #[test]
+    fn event_state_roundtrip() {
+        let evt = Event::State(minimal_state());
+        let line = evt.to_line().unwrap();
+        let parsed = Event::from_line(&line).unwrap();
+        assert_eq!(evt, parsed);
+    }
+
+    #[test]
+    fn event_notice_roundtrip() {
+        let evt = Event::Notice {
+            reason: "Task handed back".to_string(),
+        };
+        let line = evt.to_line().unwrap();
+        let parsed = Event::from_line(&line).unwrap();
+        assert_eq!(evt, parsed);
+    }
+
+    #[test]
+    fn event_error_roundtrip() {
+        let evt = Event::Error {
+            code: "SETUP_INCOMPLETE".to_string(),
+            text: "Container runtime missing".to_string(),
+        };
+        let line = evt.to_line().unwrap();
+        let parsed = Event::from_line(&line).unwrap();
+        assert_eq!(evt, parsed);
+    }
+
+    #[test]
+    fn versions_compatible_same() {
+        assert!(versions_compatible(1, 1));
+    }
+
+    #[test]
+    fn versions_compatible_client_older() {
+        assert!(versions_compatible(1, 2));
+    }
+
+    #[test]
+    fn versions_incompatible_client_newer() {
+        assert!(!versions_compatible(2, 1));
+    }
+
+    #[test]
+    fn versions_incompatible_below_min() {
+        assert!(!versions_compatible(0, 1));
+    }
+
+    #[test]
+    fn protocol_version_constant() {
+        assert_eq!(PROTOCOL_VERSION, 1);
+        assert_eq!(MIN_PROTOCOL_VERSION, 1);
+    }
+}

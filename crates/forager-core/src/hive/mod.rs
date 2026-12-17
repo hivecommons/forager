@@ -1,0 +1,201 @@
+//! Hive client interface — the single boundary to hive.
+
+pub mod fake;
+pub mod hivectl;
+pub mod http;
+
+use crate::state::{Capabilities, HiveRef};
+use crate::reason::Reason;
+use std::collections::HashMap;
+
+/// Hive listing from hub API.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct HiveListing {
+    pub name: String,
+    pub description: Option<String>,
+    pub open_work: u32,
+}
+
+/// Model admission check result.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct Admission {
+    pub allowed: bool,
+    pub reason: Option<String>,
+    pub accepted_models: Vec<String>,
+    pub min_effort: Option<String>,
+}
+
+/// Relay status from hivectl.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct RelayStatus {
+    pub hive: String,
+    pub status: String,
+    pub readiness: HashMap<String, String>,
+    pub idle_reason: Option<String>,
+    pub current_task: Option<RelayTask>,
+    pub isolation: Option<String>,
+    pub version: Option<String>,
+}
+
+/// Current task in relay status.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct RelayTask {
+    pub repository: String,
+    pub issue_or_pr: String,
+    pub started_at: String,
+}
+
+/// Result of a hivectl command.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HivectlResult<T> {
+    pub success: bool,
+    pub data: Option<T>,
+    pub error: Option<String>,
+    pub version: Option<String>,
+}
+
+/// Capabilities of hivectl and the hive.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct HiveCapabilities {
+    pub hivectl_version: String,
+    pub hivectl_capabilities: Vec<String>,
+    pub hive_version: Option<String>,
+    pub hive_capabilities: Vec<String>,
+}
+
+/// Minimum required hivectl version.
+pub const MIN_HIVECTL_VERSION: &str = "0.1.0";
+
+/// Minimum required hive API version.
+pub const MIN_HIVE_API_VERSION: &str = "1.0";
+
+/// The single boundary to hive. All hivectl invocations and HTTP calls go through this.
+pub trait Hive: Send + Sync {
+    /// Get combined capabilities of hivectl and the joined hive.
+    fn capabilities(&self) -> Result<Capabilities, HiveError>;
+
+    /// List hives on a hub with descriptions and open work counts.
+    fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError>;
+
+    /// Check if a model and effort are accepted by a hive.
+    fn check_model(
+        &self,
+        hive: &str,
+        tool: &str,
+        model: &str,
+        effort: &str,
+    ) -> Result<Admission, HiveError>;
+
+    /// Join a hive on a hub.
+    fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError>;
+
+    /// Start a relay for a profile with quota reserve.
+    fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;
+
+    /// Get relay status.
+    fn relay_status(&self) -> Result<RelayStatus, HiveError>;
+
+    /// Pause the relay.
+    fn relay_pause(&self) -> Result<(), HiveError>;
+
+    /// Resume the relay.
+    fn relay_resume(&self) -> Result<(), HiveError>;
+
+    /// Drain the relay (finish current task, take no new work).
+    fn relay_drain(&self) -> Result<(), HiveError>;
+
+    /// Hand back the current task immediately.
+    fn relay_hand_back(&self) -> Result<(), HiveError>;
+
+    /// Stop the relay.
+    fn relay_stop(&self) -> Result<(), HiveError>;
+
+    /// Provide GitHub sign-in token via stdin.
+    fn github_sign_in(&self, token: &str) -> Result<(), HiveError>;
+}
+
+/// Errors from hive operations.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum HiveError {
+    #[error("hivectl not found: {0}")]
+    HivectlNotFound(String),
+
+    #[error("hivectl version too old: {found}, minimum: {minimum}")]
+    HivectlTooOld { found: String, minimum: String },
+
+    #[error("hive version too old: {found}, minimum: {minimum}")]
+    HiveTooOld { found: String, minimum: String },
+
+    #[error("capability missing: {capability}, fallback: {fallback}")]
+    CapabilityMissing { capability: String, fallback: String },
+
+    #[error("hivectl command failed: {command}, exit code: {code}, stderr: {stderr}")]
+    HivectlFailed {
+        command: String,
+        code: i32,
+        stderr: String,
+    },
+
+    #[error("HTTP request failed: {0}")]
+    HttpFailed(String),
+
+    #[error("HTTP redirect refused: {from} -> {to}")]
+    RedirectRefused { from: String, to: String },
+
+    #[error("JSON parse failed: {0}")]
+    JsonParseFailed(String),
+
+    #[error("token leaked in command line or output")]
+    TokenLeaked,
+
+    #[error("consent required for hive {hive} and tool {tool}")]
+    ConsentRequired { hive: String, tool: String },
+
+    #[error("quota unmeasurable for tool {tool}")]
+    QuotaUnmeasurable { tool: String },
+
+    #[error("login expired: {which}")]
+    LoginExpired { which: String },
+
+    #[error("model not accepted: {model}")]
+    ModelNotAccepted { model: String },
+
+    #[error("setup incomplete: {0}")]
+    SetupIncomplete(String),
+
+    #[error("IO error: {0}")]
+    Io(String),
+
+    #[error("other: {0}")]
+    Other(String),
+}
+
+impl HiveError {
+    /// Convert to a user-facing Reason.
+    pub fn to_reason(&self) -> Reason {
+        match self {
+            HiveError::HivectlTooOld { .. } | HiveError::HiveTooOld { .. } => {
+                Reason::hive_too_old()
+            }
+            HiveError::CapabilityMissing { capability, .. } => {
+                // Map capability string to static str for feature_missing
+                let cap_str = capability.as_str();
+                Reason::feature_missing(cap_str)
+            }
+            HiveError::ConsentRequired { .. } => Reason::consent_needed(),
+            HiveError::QuotaUnmeasurable { .. } => Reason::quota_unmeasurable(),
+            HiveError::LoginExpired { which } => {
+                let lt = match which.as_str() {
+                    "github" => crate::reason::LoginType::Github,
+                    "claude" => crate::reason::LoginType::Claude,
+                    _ => crate::reason::LoginType::Github,
+                };
+                Reason::login_expired(lt)
+            }
+            HiveError::ModelNotAccepted { .. } => Reason::model_not_accepted(),
+            HiveError::SetupIncomplete(_) => Reason::setup_incomplete(),
+            HiveError::HivectlNotFound(_) => Reason::runtime_missing(),
+            _ => Reason::setup_incomplete(),
+        }
+    }
+}

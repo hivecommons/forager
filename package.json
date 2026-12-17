@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsc && cp ui/index.html ui/styles.css dist/ && cp -r ui/prototype dist/",
+    "build": "tsc && cp ui/*.html ui/*.css dist/ && cp -r ui/prototype dist/",
     "test": "cd ui && node --test",
     "test:a11y": "playwright test tests/ui/a11y.spec.ts",
     "test:a11y:ui": "playwright test tests/ui/a11y.spec.ts --headed"

@@ -1,0 +1,24 @@
+{
+  "success": true,
+  "data": {
+    "hives": [
+      {
+        "name": "test-hive",
+        "description": "A test hive for development",
+        "open_work": 5
+      },
+      {
+        "name": "empty-hive",
+        "description": "No work available",
+        "open_work": 0
+      },
+      {
+        "name": "busy-hive",
+        "description": "High volume hive",
+        "open_work": 42
+      }
+    ]
+  },
+  "error": null,
+  "version": "1"
+}

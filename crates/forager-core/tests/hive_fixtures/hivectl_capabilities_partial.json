@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "data": {
+    "version": "0.1.0",
+    "capabilities": [
+      "json-output",
+      "version-caps",
+      "github-signin",
+      "profiles-schema-policy"
+    ]
+  },
+  "error": null,
+  "version": "1"
+}

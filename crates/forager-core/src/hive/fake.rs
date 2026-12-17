@@ -1,0 +1,472 @@
+//! Fake hive client for unit tests.
+
+use crate::hive::{
+    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, RelayStatus,
+};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// Scripted fake hive client for deterministic tests.
+pub struct FakeHiveClient {
+    /// Pre-recorded responses.
+    inner: Arc<Mutex<FakeState>>,
+}
+
+#[derive(Clone)]
+struct FakeState {
+    capabilities: Capabilities,
+    hives: Vec<HiveListing>,
+    admissions: HashMap<String, Admission>, // key: "hive:tool:model:effort"
+    joined_hive: Option<HiveRef>,
+    relay_status: RelayStatus,
+    relay_started: bool,
+    relay_paused: bool,
+    github_signed_in: bool,
+    should_fail: HashMap<String, HiveError>, // operation -> error
+}
+
+impl Default for FakeState {
+    fn default() -> Self {
+        Self {
+            capabilities: Capabilities {
+                hivectl_relay_control: true,
+                hivectl_json_output: true,
+                hivectl_relays_in_list: true,
+                hivectl_version_caps: true,
+                hivectl_github_signin: true,
+                profiles_schema_policy: true,
+                hive_paused_state: true,
+                hive_max_hold_minutes: Some(60),
+                hive_hand_back: true,
+                hive_login_hold: true,
+                hive_quota_hold: true,
+                hub_descriptions: true,
+                registering_client: true,
+                fake_hub_fixture: true,
+                claude_signin_in_container: true,
+            },
+            hives: vec![
+                HiveListing {
+                    name: "test-hive".to_string(),
+                    description: Some("A test hive".to_string()),
+                    open_work: 5,
+                },
+                HiveListing {
+                    name: "empty-hive".to_string(),
+                    description: Some("No work here".to_string()),
+                    open_work: 0,
+                },
+            ],
+            admissions: HashMap::new(),
+            joined_hive: None,
+            relay_status: RelayStatus {
+                hive: "test-hive".to_string(),
+                status: "ready".to_string(),
+                readiness: HashMap::new(),
+                idle_reason: Some("no_work".to_string()),
+                current_task: None,
+                isolation: Some("podman".to_string()),
+                version: Some("1.0.0".to_string()),
+            },
+            relay_started: false,
+            relay_paused: false,
+            github_signed_in: false,
+            should_fail: HashMap::new(),
+        }
+    }
+}
+
+impl FakeHiveClient {
+    /// Create a new fake client with default responses.
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(FakeState::default())),
+        }
+    }
+
+    /// Create a fake client with minimal capabilities (for testing fallbacks).
+    pub fn minimal() -> Self {
+        let mut state = FakeState::default();
+        state.capabilities = Capabilities::default();
+        state.capabilities.hivectl_version_caps = true;
+        state.capabilities.hivectl_github_signin = true;
+        state.capabilities.profiles_schema_policy = true;
+
+        Self {
+            inner: Arc::new(Mutex::new(state)),
+        }
+    }
+
+    /// Create a fake client with old hivectl (for testing version rejection).
+    pub fn old_hivectl() -> Self {
+        let mut state = FakeState::default();
+        state.capabilities.hivectl_version_caps = false;
+        state.capabilities.hivectl_github_signin = false;
+        state.capabilities.profiles_schema_policy = false;
+
+        Self {
+            inner: Arc::new(Mutex::new(state)),
+        }
+    }
+
+    /// Set capabilities.
+    pub fn set_capabilities(&self, caps: Capabilities) {
+        self.inner.lock().unwrap().capabilities = caps;
+    }
+
+    /// Set hive listings.
+    pub fn set_hives(&self, hives: Vec<HiveListing>) {
+        self.inner.lock().unwrap().hives = hives;
+    }
+
+    /// Set admission response for a specific check.
+    pub fn set_admission(&self, hive: &str, tool: &str, model: &str, effort: &str, admission: Admission) {
+        let key = format!("{}:{}:{}:{}", hive, tool, model, effort);
+        self.inner.lock().unwrap().admissions.insert(key, admission);
+    }
+
+    /// Set relay status.
+    pub fn set_relay_status(&self, status: RelayStatus) {
+        self.inner.lock().unwrap().relay_status = status;
+    }
+
+    /// Set whether relay is started.
+    pub fn set_relay_started(&self, started: bool) {
+        self.inner.lock().unwrap().relay_started = started;
+    }
+
+    /// Set whether relay is paused.
+    pub fn set_relay_paused(&self, paused: bool) {
+        self.inner.lock().unwrap().relay_paused = paused;
+    }
+
+    /// Set GitHub signed in state.
+    pub fn set_github_signed_in(&self, signed_in: bool) {
+        self.inner.lock().unwrap().github_signed_in = signed_in;
+    }
+
+    /// Make an operation fail with a specific error.
+    pub fn set_fail(&self, operation: &str, error: HiveError) {
+        self.inner.lock().unwrap().should_fail.insert(operation.to_string(), error);
+    }
+
+    /// Get the current relay status (for test assertions).
+    pub fn get_relay_status(&self) -> RelayStatus {
+        self.inner.lock().unwrap().relay_status.clone()
+    }
+
+    /// Check if relay was started.
+    pub fn is_relay_started(&self) -> bool {
+        self.inner.lock().unwrap().relay_started
+    }
+
+    /// Check if relay is paused.
+    pub fn is_relay_paused(&self) -> bool {
+        self.inner.lock().unwrap().relay_paused
+    }
+}
+
+impl Default for FakeHiveClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Hive for FakeHiveClient {
+    fn capabilities(&self) -> Result<Capabilities, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("capabilities") {
+            return Err(err.clone());
+        }
+        Ok(self.inner.lock().unwrap().capabilities.clone())
+    }
+
+    fn hubs_hives(&self, _hub: &str) -> Result<Vec<HiveListing>, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("hubs_hives") {
+            return Err(err.clone());
+        }
+        Ok(self.inner.lock().unwrap().hives.clone())
+    }
+
+    fn check_model(
+        &self,
+        hive: &str,
+        tool: &str,
+        model: &str,
+        effort: &str,
+    ) -> Result<Admission, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("check_model") {
+            return Err(err.clone());
+        }
+
+        let key = format!("{}:{}:{}:{}", hive, tool, model, effort);
+        if let Some(admission) = self.inner.lock().unwrap().admissions.get(&key) {
+            return Ok(admission.clone());
+        }
+
+        // Default: allow claude with sonnet model
+        if tool == "claude" && model.contains("sonnet") {
+            return Ok(Admission {
+                allowed: true,
+                reason: None,
+                accepted_models: vec!["claude-3-5-sonnet".to_string()],
+                min_effort: Some("medium".to_string()),
+            });
+        }
+
+        Ok(Admission {
+            allowed: false,
+            reason: Some("model not accepted".to_string()),
+            accepted_models: vec!["claude-3-5-sonnet".to_string()],
+            min_effort: Some("medium".to_string()),
+        })
+    }
+
+    fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("join") {
+            return Err(err.clone());
+        }
+
+        let hive_ref = HiveRef {
+            hub_url: hub.to_string(),
+            hive_name: hive.to_string(),
+            description: Some("A test hive".to_string()),
+            open_work_count: 5,
+        };
+
+        self.inner.lock().unwrap().joined_hive = Some(hive_ref.clone());
+        Ok(hive_ref)
+    }
+
+    fn relay_start(&self, _profile: &str, _reserve_percent: u8) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_start") {
+            return Err(err.clone());
+        }
+
+        self.inner.lock().unwrap().relay_started = true;
+        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        status.status = "ready".to_string();
+        self.inner.lock().unwrap().relay_status = status;
+        Ok(())
+    }
+
+    fn relay_status(&self) -> Result<RelayStatus, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_status") {
+            return Err(err.clone());
+        }
+        Ok(self.inner.lock().unwrap().relay_status.clone())
+    }
+
+    fn relay_pause(&self) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_pause") {
+            return Err(err.clone());
+        }
+
+        self.inner.lock().unwrap().relay_paused = true;
+        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        status.status = "paused".to_string();
+        self.inner.lock().unwrap().relay_status = status;
+        Ok(())
+    }
+
+    fn relay_resume(&self) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_resume") {
+            return Err(err.clone());
+        }
+
+        self.inner.lock().unwrap().relay_paused = false;
+        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        status.status = "working".to_string();
+        self.inner.lock().unwrap().relay_status = status;
+        Ok(())
+    }
+
+    fn relay_drain(&self) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_drain") {
+            return Err(err.clone());
+        }
+
+        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        status.status = "draining".to_string();
+        self.inner.lock().unwrap().relay_status = status;
+        Ok(())
+    }
+
+    fn relay_hand_back(&self) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_hand_back") {
+            return Err(err.clone());
+        }
+
+        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        status.status = "stopped".to_string();
+        status.current_task = None;
+        status.idle_reason = Some("handed_back".to_string());
+        self.inner.lock().unwrap().relay_status = status;
+        Ok(())
+    }
+
+    fn relay_stop(&self) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_stop") {
+            return Err(err.clone());
+        }
+
+        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        status.status = "stopped".to_string();
+        self.inner.lock().unwrap().relay_status = status;
+        Ok(())
+    }
+
+    fn github_sign_in(&self, _token: &str) -> Result<(), HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("github_sign_in") {
+            return Err(err.clone());
+        }
+
+        self.inner.lock().unwrap().github_signed_in = true;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hive::HiveError;
+
+    #[test]
+    fn fake_client_default_capabilities() {
+        let client = FakeHiveClient::new();
+        let caps = client.capabilities().unwrap();
+        assert!(caps.hivectl_relay_control);
+        assert!(caps.hive_paused_state);
+        assert!(caps.meets_minimum());
+    }
+
+    #[test]
+    fn fake_client_minimal_capabilities() {
+        let client = FakeHiveClient::minimal();
+        let caps = client.capabilities().unwrap();
+        assert!(!caps.hivectl_relay_control);
+        assert!(!caps.hive_paused_state);
+        assert!(!caps.meets_minimum());
+    }
+
+    #[test]
+    fn fake_client_old_hivectl() {
+        let client = FakeHiveClient::old_hivectl();
+        let caps = client.capabilities().unwrap();
+        assert!(!caps.hivectl_version_caps);
+        assert!(!caps.meets_minimum());
+    }
+
+    #[test]
+    fn fake_client_hive_listings() {
+        let client = FakeHiveClient::new();
+        let hives = client.hubs_hives("https://hub.example.com").unwrap();
+        assert_eq!(hives.len(), 2);
+        assert_eq!(hives[0].name, "test-hive");
+        assert_eq!(hives[0].open_work, 5);
+        assert_eq!(hives[1].name, "empty-hive");
+        assert_eq!(hives[1].open_work, 0);
+    }
+
+    #[test]
+    fn fake_client_model_check_allowed() {
+        let client = FakeHiveClient::new();
+        let admission = client
+            .check_model("test-hive", "claude", "claude-3-5-sonnet", "medium")
+            .unwrap();
+        assert!(admission.allowed);
+    }
+
+    #[test]
+    fn fake_client_model_check_denied() {
+        let client = FakeHiveClient::new();
+        let admission = client
+            .check_model("test-hive", "claude", "unknown-model", "medium")
+            .unwrap();
+        assert!(!admission.allowed);
+    }
+
+    #[test]
+    fn fake_client_custom_admission() {
+        let client = FakeHiveClient::new();
+        client.set_admission(
+            "test-hive",
+            "claude",
+            "custom-model",
+            "high",
+            Admission {
+                allowed: true,
+                reason: None,
+                accepted_models: vec!["custom-model".to_string()],
+                min_effort: Some("high".to_string()),
+            },
+        );
+        let admission = client
+            .check_model("test-hive", "claude", "custom-model", "high")
+            .unwrap();
+        assert!(admission.allowed);
+        assert_eq!(admission.accepted_models, vec!["custom-model"]);
+    }
+
+    #[test]
+    fn fake_client_join() {
+        let client = FakeHiveClient::new();
+        let hive_ref = client.join("https://hub.example.com", "test-hive").unwrap();
+        assert_eq!(hive_ref.hive_name, "test-hive");
+        assert_eq!(hive_ref.hub_url, "https://hub.example.com");
+    }
+
+    #[test]
+    fn fake_client_relay_lifecycle() {
+        let client = FakeHiveClient::new();
+
+        // Start
+        client.relay_start("default", 20).unwrap();
+        assert!(client.is_relay_started());
+
+        let status = client.relay_status().unwrap();
+        assert_eq!(status.status, "ready");
+
+        // Pause
+        client.relay_pause().unwrap();
+        assert!(client.is_relay_paused());
+        let status = client.relay_status().unwrap();
+        assert_eq!(status.status, "paused");
+
+        // Resume
+        client.relay_resume().unwrap();
+        assert!(!client.is_relay_paused());
+        let status = client.relay_status().unwrap();
+        assert_eq!(status.status, "working");
+
+        // Drain
+        client.relay_drain().unwrap();
+        let status = client.relay_status().unwrap();
+        assert_eq!(status.status, "draining");
+
+        // Hand back
+        client.relay_hand_back().unwrap();
+        let status = client.relay_status().unwrap();
+        assert_eq!(status.status, "stopped");
+        assert_eq!(status.idle_reason, Some("handed_back".to_string()));
+    }
+
+    #[test]
+    fn fake_client_failure_injection() {
+        let client = FakeHiveClient::new();
+        client.set_fail("relay_start", HiveError::HivectlFailed {
+            command: "relay start".to_string(),
+            code: 1,
+            stderr: "simulated failure".to_string(),
+        });
+
+        let result = client.relay_start("default", 20);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn fake_client_github_signin() {
+        let client = FakeHiveClient::new();
+        client.github_sign_in("fake-token").unwrap();
+        // No direct getter, but no error means success
+    }
+}

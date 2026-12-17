@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "hives": [
+      {
+        "name": "test-hive",
+        "open_work": 5
+      },
+      {
+        "name": "empty-hive",
+        "open_work": 0
+      }
+    ]
+  },
+  "error": null,
+  "version": "1"
+}

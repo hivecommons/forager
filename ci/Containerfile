@@ -18,4 +18,5 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
         librsvg2-dev \
         libwebkit2gtk-4.1-dev \
         pkg-config \
+        xvfb \
     && rm -rf /var/lib/apt/lists/*

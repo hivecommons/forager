@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "data": {
+    "allowed": true,
+    "accepted_models": ["claude-3-5-sonnet", "claude-3-opus"],
+    "min_effort": "medium"
+  },
+  "error": null,
+  "version": "1"
+}

@@ -12,7 +12,9 @@ use tracing::debug;
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
-    no_new_tasks_drain: bool,
+    /// Mode and reason from before "no new tasks" started a drain, restored
+    /// when it is turned off. `None` when the drain did not come from it.
+    before_no_new_tasks: Option<(Mode, Option<Reason>)>,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
@@ -26,7 +28,7 @@ impl ServiceStateMachine {
     ) -> Self {
         Self {
             state: Self::initial_state(),
-            no_new_tasks_drain: false,
+            before_no_new_tasks: None,
             shutdown_tx,
             outbox: Vec::new(),
         }
@@ -149,7 +151,7 @@ impl ServiceStateMachine {
             });
             return;
         }
-        self.no_new_tasks_drain = false;
+        self.before_no_new_tasks = None;
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.broadcast_state().await;
@@ -179,19 +181,32 @@ impl ServiceStateMachine {
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
         if enabled && self.state.mode != Mode::Draining {
-            self.no_new_tasks_drain = true;
+            self.before_no_new_tasks = Some((self.state.mode, self.state.reason.take()));
             self.state.mode = Mode::Draining;
             self.state.reason = Some(Reason::no_work());
             self.broadcast_state().await;
-        } else if !enabled && self.no_new_tasks_drain {
-            self.enter_working().await;
+        } else if !enabled {
+            match self.before_no_new_tasks.take() {
+                // Go back to work only if Forager was working before; the
+                // setup, hive and consent checks still apply.
+                Some((Mode::Working, reason)) => {
+                    self.before_no_new_tasks = Some((Mode::Working, reason));
+                    self.enter_working().await;
+                }
+                Some((mode, reason)) => {
+                    self.state.mode = mode;
+                    self.state.reason = reason;
+                    self.broadcast_state().await;
+                }
+                None => {}
+            }
         }
         Ok(())
     }
 
     async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
         if matches!(self.state.mode, Mode::Working | Mode::Paused | Mode::Draining) {
-            self.no_new_tasks_drain = false;
+            self.before_no_new_tasks = None;
             if finish_first {
                 self.state.mode = Mode::Draining;
                 // In real implementation: hivectl relay drain
@@ -350,5 +365,44 @@ mod tests {
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Draining);
+    }
+
+    async fn toggle_no_new_tasks(sm: &mut ServiceStateMachine) {
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_round_trip_leaves_idle_service_idle() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.reason, None);
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_round_trip_leaves_paused_service_paused() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.state.mode = Mode::Working;
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let paused_reason = sm.state.reason.clone();
+        assert_eq!(paused_reason, Some(Reason::paused()));
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, paused_reason);
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_round_trip_leaves_working_service_working() {
+        let mut sm = machine_with_setup();
+        sm.state.setup.consent = CheckResult::Ok;
+        sm.state.mode = Mode::Working;
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_eq!(sm.state.reason, None);
     }
 }

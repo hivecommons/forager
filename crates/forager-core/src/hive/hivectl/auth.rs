@@ -3,7 +3,9 @@
 use crate::hive::HiveError;
 use reqwest::Url;
 use serde::Deserialize;
+use std::ffi::OsString;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::io::Write;
 use std::process::Stdio;
 use std::time::Duration;
@@ -60,14 +62,29 @@ async fn read_json<T: serde::de::DeserializeOwned>(args: &[&str]) -> Option<T> {
     }
 }
 
-pub async fn github_signed_in() -> Option<bool> {
-    #[derive(Deserialize)]
-    struct Status {
-        github_signed_in: bool,
-    }
-    read_json::<Status>(&["auth", "status", "-o", "json"])
-        .await
-        .map(|status| status.github_signed_in)
+/// Whether hivectl holds a GitHub sign-in made through `contribute
+/// github-sign-in`. hivectl has no status query for it, so this checks for the
+/// file it keeps in its contributor config directory (`gh/hosts.yml` under
+/// `HIVE_CONTRIBUTOR_CONFIG_DIR`, or `~/.config/hive`). Only the file's
+/// presence is checked; Forager never reads the token.
+pub fn github_sign_in_stored() -> bool {
+    let override_dir = std::env::var_os("HIVE_CONTRIBUTOR_CONFIG_DIR");
+    contributor_config_dir(override_dir, dirs::home_dir())
+        .is_some_and(|dir| github_sign_in_stored_in(&dir))
+}
+
+fn contributor_config_dir(
+    override_dir: Option<OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    override_dir
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".config").join("hive")))
+}
+
+fn github_sign_in_stored_in(config_dir: &Path) -> bool {
+    config_dir.join("gh").join("hosts.yml").is_file()
 }
 
 #[derive(Deserialize)]
@@ -244,6 +261,41 @@ mod tests {
             error.to_string(),
             "other: hivectl could not save the GitHub sign-in."
         );
+    }
+
+    #[test]
+    fn finds_the_hivectl_config_dir_like_hivectl_does() {
+        let home = Some(PathBuf::from("/home/fixture"));
+        assert_eq!(
+            contributor_config_dir(None, home.clone()),
+            Some(PathBuf::from("/home/fixture/.config/hive"))
+        );
+        assert_eq!(
+            contributor_config_dir(Some(OsString::new()), home.clone()),
+            Some(PathBuf::from("/home/fixture/.config/hive"))
+        );
+        assert_eq!(
+            contributor_config_dir(Some("/srv/hive-config".into()), home),
+            Some(PathBuf::from("/srv/hive-config"))
+        );
+        assert_eq!(contributor_config_dir(None, None), None);
+    }
+
+    #[test]
+    fn recognizes_a_github_sign_in_stored_by_hivectl() {
+        let dir = std::env::temp_dir().join(format!(
+            "forager-github-sign-in-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(dir.join("gh")).unwrap();
+        assert!(!github_sign_in_stored_in(&dir));
+
+        std::fs::write(dir.join("gh").join("hosts.yml"), "github.com: {}\n").unwrap();
+        assert!(github_sign_in_stored_in(&dir));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!github_sign_in_stored_in(&dir));
     }
 
     #[test]

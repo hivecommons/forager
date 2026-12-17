@@ -106,9 +106,10 @@ pub async fn github_signed_in(github_saved: bool) -> bool {
     {
         return true;
     }
-    // Until hivectl exposes contributor sign-in status, trust its successful
-    // handoff for this session only.
-    auth::github_signed_in().await.unwrap_or(github_saved)
+    // A sign-in handed to hivectl in an earlier session is still hivectl's to
+    // use after Forager restarts. The session flag covers a config directory
+    // the app cannot see.
+    auth::github_sign_in_stored() || github_saved
 }
 
 async fn check_claude_code_signin() -> bool {

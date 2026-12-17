@@ -29,9 +29,19 @@ enum Feature {
     Availability { name: String, available: bool },
 }
 
+/// The program to spawn for hivectl: the configured path, or `hivectl` on
+/// `PATH` when none is set.
+pub fn hivectl_program(path: Option<&str>) -> &str {
+    path.unwrap_or("hivectl")
+}
+
 impl AuthCapabilities {
     pub async fn detect() -> Self {
-        read_json(&["capabilities", "-o", "json"])
+        Self::detect_with(None).await
+    }
+
+    pub async fn detect_with(hivectl_path: Option<&str>) -> Self {
+        read_json(hivectl_path, &["capabilities", "-o", "json"])
             .await
             .unwrap_or_default()
     }
@@ -44,10 +54,13 @@ impl AuthCapabilities {
     }
 }
 
-async fn read_json<T: serde::de::DeserializeOwned>(args: &[&str]) -> Option<T> {
+async fn read_json<T: serde::de::DeserializeOwned>(
+    hivectl_path: Option<&str>,
+    args: &[&str],
+) -> Option<T> {
     let output = timeout(
         Duration::from_secs(5),
-        Command::new("hivectl")
+        Command::new(hivectl_program(hivectl_path))
             .args(args)
             .kill_on_drop(true)
             .output(),
@@ -102,7 +115,11 @@ pub enum ClaudeState {
 }
 
 pub async fn claude_status() -> Option<ClaudeStatus> {
-    read_json(&["ai-login", "claude", "--status", "-o", "json"]).await
+    claude_status_with(None).await
+}
+
+pub async fn claude_status_with(hivectl_path: Option<&str>) -> Option<ClaudeStatus> {
+    read_json(hivectl_path, &["ai-login", "claude", "--status", "-o", "json"]).await
 }
 
 pub(super) fn store_github_sign_in(
@@ -154,7 +171,18 @@ pub async fn sign_in_claude<F>(
 where
     F: Future<Output = Option<String>>,
 {
-    let mut command = Command::new("hivectl");
+    sign_in_claude_with(None, open_browser, request_code).await
+}
+
+pub async fn sign_in_claude_with<F>(
+    hivectl_path: Option<&str>,
+    open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
+    request_code: impl FnOnce() -> F,
+) -> Result<(), &'static str>
+where
+    F: Future<Output = Option<String>>,
+{
+    let mut command = Command::new(hivectl_program(hivectl_path));
     command.args(["ai-login", "claude", "-o", "json"]);
     timeout(
         Duration::from_secs(600),
@@ -239,6 +267,34 @@ where
 mod tests {
     use super::*;
     use std::future::ready;
+
+    #[test]
+    fn hivectl_program_defaults_to_the_path_lookup() {
+        assert_eq!(hivectl_program(None), "hivectl");
+        assert_eq!(hivectl_program(Some("/opt/hive/hivectl")), "/opt/hive/hivectl");
+    }
+
+    #[tokio::test]
+    async fn configured_path_reaches_capability_detection() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "forager-hivectl-path-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake-hivectl");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nprintf '{\"features\":[\"ai_login.claude\"]}'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let capabilities = AuthCapabilities::detect_with(script.to_str()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(capabilities.supports("ai_login.claude"));
+    }
 
     #[test]
     fn github_handoff_uses_stdin_and_requires_hivectl_confirmation() {

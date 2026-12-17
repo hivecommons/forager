@@ -28,12 +28,16 @@ pub fn github_client_id() -> Option<String> {
 }
 
 pub async fn run_setup_checks(github_saved: bool) -> SetupView {
+    run_setup_checks_with(None, github_saved).await
+}
+
+pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: bool) -> SetupView {
     let (caps, runtime, hivectl, github, claude) = tokio::join!(
-        AuthCapabilities::detect(),
+        AuthCapabilities::detect_with(hivectl_path),
         check_container_runtime(),
-        check_hivectl(),
+        check_hivectl(hivectl_path),
         github_signed_in(github_saved),
-        check_claude_code_signin(),
+        check_claude_code_signin(hivectl_path),
     );
     let github_browser_signin =
         github_client_id().is_some() && caps.supports("github.sign_in_stdin");
@@ -91,8 +95,8 @@ async fn check_container_runtime() -> CheckResult {
     }
 }
 
-async fn check_hivectl() -> CheckResult {
-    if command_output("hivectl", &["version"]).await.is_some() {
+async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
+    if command_output(auth::hivectl_program(hivectl_path), &["version"]).await.is_some() {
         CheckResult::Ok
     } else {
         missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.")
@@ -112,8 +116,8 @@ pub async fn github_signed_in(github_saved: bool) -> bool {
     auth::github_sign_in_stored() || github_saved
 }
 
-async fn check_claude_code_signin() -> bool {
-    if let Some(status) = auth::claude_status().await {
+async fn check_claude_code_signin(hivectl_path: Option<&str>) -> bool {
+    if let Some(status) = auth::claude_status_with(hivectl_path).await {
         return matches!(status.state, ClaudeState::SignedIn | ClaudeState::Expiring);
     }
 

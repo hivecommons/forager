@@ -1,8 +1,8 @@
 //! hivectl runner with machine-readable output and capability checks.
 
 use crate::hive::{
-    http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, HivectlResult, JoinedHive,
-    RelayQuota, RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
+    http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
+    RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
 use serde_json::Value;
 use std::io::Read;
@@ -15,8 +15,6 @@ pub mod auth;
 /// Real hivectl implementation.
 pub struct HivectlClient {
     hivectl_path: String,
-    hub_url: Option<String>,
-    joined_hive: Option<String>,
 }
 
 /// How long one hivectl call may run before it is killed. Calls run on a
@@ -138,21 +136,20 @@ impl HivectlClient {
             }
         }
 
-        Ok(Self {
-            hivectl_path: path,
-            hub_url: None,
-            joined_hive: None,
-        })
+        Ok(Self { hivectl_path: path })
     }
 
-    /// Set the hub URL for subsequent calls.
-    pub fn set_hub(&mut self, hub: String) {
-        self.hub_url = Some(hub);
-    }
-
-    /// Set the joined hive.
-    pub fn set_hive(&mut self, hive: String) {
-        self.joined_hive = Some(hive);
+    /// Run a hivectl command with `-o json` and parse its reply. hivectl
+    /// prints the object itself (`{"schema": "hive.version/v1", …}`); a
+    /// `{"success": …, "data": …}` wrapper is accepted as a fallback.
+    fn run_json<T: serde::de::DeserializeOwned>(&self, args: &[&str]) -> Result<T, HiveError> {
+        let mut json_args = args.to_vec();
+        json_args.extend(["-o", "json"]);
+        let stdout = self.run_raw(&json_args)?;
+        let command = format!("hivectl {}", args.join(" "));
+        let payload = reply_payload(&stdout, &command)?;
+        serde_json::from_value(payload)
+            .map_err(|e| HiveError::JsonParseFailed(format!("{command}: {e}: {stdout}")))
     }
 
     /// Run a hivectl command and return its stdout, failing on a non-zero
@@ -185,17 +182,6 @@ impl HivectlClient {
             });
         }
         Ok(output.stdout)
-    }
-
-    /// Run a hivectl command with JSON output, returning parsed result.
-    fn run_json<T: serde::de::DeserializeOwned>(
-        &self,
-        args: &[&str],
-    ) -> Result<HivectlResult<T>, HiveError> {
-        let args: Vec<&str> = args.iter().copied().chain(["-o", "json"]).collect();
-        let stdout = self.run_raw(&args)?;
-        serde_json::from_str(&stdout)
-            .map_err(|e| HiveError::JsonParseFailed(format!("{}: {}", e, stdout)))
     }
 
     /// Run a hivectl command that changes state, where only success matters.
@@ -231,14 +217,13 @@ fn parse_version(version: &str) -> Option<[u64; 3]> {
 
 impl Hive for HivectlClient {
     fn capabilities(&self) -> Result<Capabilities, HiveError> {
-        // Get hivectl version and capabilities
-        let version_output = self.run_json::<serde_json::Value>(&["version"])?;
+        // `hivectl version -o json` prints a bare `hive.version/v1` object.
+        let version: Value = self.run_json(&["version"])?;
 
-        let hivectl_version = version_output
-            .data
-            .as_ref()
-            .and_then(|v| v.get("version"))
-            .and_then(|v| v.as_str())
+        let hivectl_version = version
+            .get("hivectl_version")
+            .or_else(|| version.get("version"))
+            .and_then(Value::as_str)
             .unwrap_or("unknown")
             .to_string();
 
@@ -250,78 +235,13 @@ impl Hive for HivectlClient {
             });
         }
 
-        // Get hivectl capabilities
-        let caps_output = self.run_json::<serde_json::Value>(&["capabilities"])?;
-        let hivectl_caps: Vec<String> = caps_output
-            .data
-            .as_ref()
-            .and_then(|v| v.get("capabilities"))
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        // If we have a joined hive, get hive capabilities
-        let (_, hive_caps) = if let Some(hive) = &self.joined_hive {
-            if let Some(_hub) = &self.hub_url {
-                let hive_caps_output = self.run_json::<serde_json::Value>(&["hive", "capabilities", hive])?;
-                let version = hive_caps_output
-                    .data
-                    .as_ref()
-                    .and_then(|v| v.get("version"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string());
-
-                let caps = hive_caps_output
-                    .data
-                    .as_ref()
-                    .and_then(|v| v.get("capabilities"))
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|v| v.as_str())
-                            .map(|s| s.to_string())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-
-                (version, caps)
-            } else {
-                (None, vec![])
-            }
-        } else {
-            (None, vec![])
-        };
-
-        // Map to Capabilities struct
-        let mut capabilities = Capabilities::default();
-        capabilities.hivectl_relay_control = hivectl_caps.contains(&"relay-control".to_string());
-        capabilities.hivectl_json_output = hivectl_caps.contains(&"json-output".to_string());
-        capabilities.hivectl_relays_in_list = hivectl_caps.contains(&"relays-in-list".to_string());
-        capabilities.hivectl_version_caps = hivectl_caps.contains(&"version-caps".to_string());
-        capabilities.hivectl_github_signin = hivectl_caps.contains(&"github-signin".to_string());
-
-        if !hive_caps.is_empty() {
-            // hive capabilities from array
-            capabilities.hive_paused_state = hive_caps.contains(&"paused-state".to_string());
-            capabilities.hive_hand_back = hive_caps.contains(&"hand-back".to_string());
-            capabilities.hive_login_hold = hive_caps.contains(&"login-hold".to_string());
-            capabilities.hive_quota_hold = hive_caps.contains(&"quota-hold".to_string());
-            capabilities.hub_descriptions = hive_caps.contains(&"hub-descriptions".to_string());
-            capabilities.registering_client = hive_caps.contains(&"registering-client".to_string());
-            capabilities.fake_hub_fixture = hive_caps.contains(&"fake-hub".to_string());
-            capabilities.claude_signin_in_container =
-                hive_caps.contains(&"claude-signin-container".to_string());
-        }
-
-        // Profiles schema policy is a hivectl capability
-        capabilities.profiles_schema_policy = hivectl_caps.contains(&"profiles-schema-policy".to_string());
-
-        Ok(capabilities)
+        // `hivectl capabilities -o json` prints a bare `hive.capabilities/v1`
+        // object whose `features` are dotted names (`relay.start`,
+        // `github.sign_in_stdin`, …). hivectl has no command for the hive's
+        // own capabilities (`hive` is an alias of `hives`), so those stay
+        // unset here.
+        let report: Value = self.run_json(&["capabilities"])?;
+        Ok(parse_capabilities(&report))
     }
 
     fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError> {
@@ -391,105 +311,128 @@ impl Hive for HivectlClient {
     }
 
     fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
-        let output = self.run_json::<Value>(&["hive", "capabilities", hive])?;
-        Ok(output
-            .data
-            .as_ref()
-            .and_then(|v| v.get("version"))
-            .and_then(Value::as_str)
-            .map(str::to_string))
+        // The hive's version comes from the hive itself, not hivectl: there
+        // is no `hivectl hive …` command (`hive` is an alias of `hives`), so
+        // ask the hive's public `GET /api/contribute/status`, whose
+        // `api_version` is the contributor protocol version it serves.
+        let profile = self
+            .joined_hives()?
+            .into_iter()
+            .find(|j| j.name == hive)
+            .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
+        http::block_on_http(&profile.hub, |client| async move {
+            client.hive_api_version().await
+        })
     }
 
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError> {
         // docs/hive-changes/hivectl-relay-control.md: the relay holds new
-        // work itself once quota left falls to the reserve.
-        let output = self.run_json::<serde_json::Value>(&[
+        // work itself once quota left falls to the reserve. Until hivectl
+        // prints its `hive.result/v1` object, exit code 0 is success and the
+        // stderr text explains a refusal.
+        self.run_checked(&[
             "relay",
             "start",
             profile,
             "--quota-reserve",
             &reserve_percent.to_string(),
-        ])?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "relay start failed".to_string()),
-            ));
-        }
-
-        Ok(())
+            "-o",
+            "json",
+        ])
     }
 
-    fn relay_status(&self) -> Result<RelayStatus, HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["relay", "status"])?;
-
-        let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
+    fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
+        // `hivectl relay status <name> -o json` prints the bare
+        // `hive.relay.status/v1` object.
+        let data: Value = self.run_json(&["relay", "status", name])?;
         Ok(parse_relay_status(&data))
     }
 
-    fn relay_pause(&self) -> Result<(), HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["relay", "pause"])?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "relay pause failed".to_string()),
-            ));
-        }
-
-        Ok(())
+    fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
+        self.run_checked(&["relay", "pause", name, "-o", "json"])
     }
 
-    fn relay_resume(&self) -> Result<(), HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["relay", "resume"])?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "relay resume failed".to_string()),
-            ));
-        }
-
-        Ok(())
+    fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
+        self.run_checked(&["relay", "resume", name, "-o", "json"])
     }
 
-    fn relay_drain(&self) -> Result<(), HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["relay", "drain"])?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "relay drain failed".to_string()),
-            ));
-        }
-
-        Ok(())
+    fn relay_drain(&self, name: &str) -> Result<(), HiveError> {
+        self.run_checked(&["relay", "drain", name, "-o", "json"])
     }
 
-    fn relay_hand_back(&self) -> Result<(), HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["relay", "hand-back"])?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "relay hand-back failed".to_string()),
-            ));
-        }
-
-        Ok(())
+    fn relay_hand_back(&self, name: &str) -> Result<(), HiveError> {
+        self.run_checked(&["relay", "hand-back", name, "-o", "json"])
     }
 
-    fn relay_stop(&self) -> Result<(), HiveError> {
-        let output = self.run_json::<serde_json::Value>(&["relay", "stop"])?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "relay stop failed".to_string()),
-            ));
-        }
-
-        Ok(())
+    fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
+        self.run_checked(&["relay", "stop", name, "-o", "json"])
     }
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
         auth::store_github_sign_in(Command::new(&self.hivectl_path), token)
     }
+}
+
+/// The payload of a hivectl JSON reply: the object hivectl prints itself,
+/// or the `data` of a `{"success": …, "data": …}` wrapper (the shape an
+/// earlier stand-in used) when the reply carries one.
+fn reply_payload(stdout: &str, command: &str) -> Result<Value, HiveError> {
+    let value: Value = serde_json::from_str(stdout.trim())
+        .map_err(|e| HiveError::JsonParseFailed(format!("{command}: {e}: {stdout}")))?;
+    if value.get("success").is_some() {
+        if value.get("success").and_then(Value::as_bool) == Some(true) {
+            if let Some(data) = value.get("data") {
+                return Ok(data.clone());
+            }
+        }
+        let error = value
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("hivectl reported failure");
+        return Err(HiveError::HivectlFailed {
+            command: command.to_string(),
+            code: 0,
+            stderr: error.to_string(),
+        });
+    }
+    Ok(value)
+}
+
+/// Read [`Capabilities`] from the bare `hive.capabilities/v1` object
+/// `hivectl capabilities -o json` prints. Feature names are dotted
+/// (`relay.start`, `github.sign_in_stdin`, `profiles.preserve_unknown`,
+/// `ai_login.claude`, …) per docs/hive-changes/hivectl-json-and-capabilities.md.
+pub fn parse_capabilities(report: &Value) -> Capabilities {
+    let features: Vec<String> = report
+        .get("features")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let has = |feature: &str| features.iter().any(|f| f == feature);
+
+    let mut capabilities = Capabilities::default();
+    // Both commands just answered a versioned JSON object, so this hivectl
+    // has them, and their replies are machine-readable.
+    capabilities.hivectl_version_caps = true;
+    capabilities.hivectl_json_output = report.get("features").is_some();
+
+    // The relay verbs Forager drives. `relay.start` is the one the doc
+    // promises to advertise when the group lands; a hivectl without it
+    // cannot start a relay, so Start refuses with a missing-feature reason.
+    capabilities.hivectl_relay_control = has("relay.start");
+    capabilities.hivectl_github_signin = has("github.sign_in_stdin");
+    capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
+    capabilities.claude_signin_in_container = has("ai_login.claude");
+    // No dotted name is documented for relays in `hives list` yet; the
+    // legacy name is kept so a stand-in can still advertise it.
+    capabilities.hivectl_relays_in_list = has("relays-in-list");
+
+    capabilities
 }
 
 /// Parse the `data` of `hivectl relay status -o json`. Accepts the field
@@ -734,8 +677,6 @@ mod tests {
     fn client_for(path: String) -> HivectlClient {
         HivectlClient {
             hivectl_path: path,
-            hub_url: None,
-            joined_hive: None,
         }
     }
 
@@ -782,8 +723,10 @@ mod tests {
             "json",
             r#"[ "$2 $3" = "-o json" ] && echo '{"success":true,"data":{"ok":1}}'"#,
         ));
+        // run_json reads the object hivectl prints; a wrapper reply is
+        // unwrapped, so the payload here is the wrapped `data` object.
         let result = client.run_json::<serde_json::Value>(&["version"]).unwrap();
-        assert!(result.success);
+        assert_eq!(result.get("ok"), Some(&serde_json::json!(1)));
     }
 
     #[cfg(unix)]
@@ -794,5 +737,87 @@ mod tests {
         let result = run_hivectl(&path, &["relay", "status"], Duration::from_millis(200));
         assert!(matches!(result, Err(RunError::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// The objects hivectl v6.260.3 prints for `version -o json` and
+    /// `capabilities -o json`: bare, no `{"success": …, "data": …}` wrapper.
+    const HIVECTL_VERSION: &str = r#"{"schema":"hive.version/v1","hivectl_version":"6.260.3","commit":"2a5430c","contributor_protocol_version":null}"#;
+    const HIVECTL_CAPABILITIES: &str = r#"{"schema":"hive.capabilities/v1","hivectl_version":"6.260.3","schemas":{"hive.profiles":1},"features":["ai_login.claude","github.sign_in_stdin","profiles.preserve_unknown"],"contributor_protocol_version":null}"#;
+
+    #[test]
+    fn bare_hivectl_replies_parse() {
+        for (text, field) in [
+            (HIVECTL_VERSION, "hivectl_version"),
+            (HIVECTL_CAPABILITIES, "schema"),
+        ] {
+            let payload = reply_payload(text, "hivectl test").unwrap();
+            assert_eq!(
+                payload.get(field).and_then(Value::as_str),
+                Some(if field == "schema" {
+                    "hive.capabilities/v1"
+                } else {
+                    "6.260.3"
+                })
+            );
+        }
+        // A wrapper is still unwrapped, and its failure is an error.
+        let wrapped = reply_payload(
+            r#"{"success":true,"data":{"schema":"hive.version/v1","hivectl_version":"6.1.0"}}"#,
+            "hivectl test",
+        )
+        .unwrap();
+        assert_eq!(
+            wrapped.get("hivectl_version").and_then(Value::as_str),
+            Some("6.1.0")
+        );
+        assert!(reply_payload(r#"{"success":false,"error":"nope"}"#, "hivectl test").is_err());
+        assert!(reply_payload("hives help text, no json", "hivectl test").is_err());
+    }
+
+    #[test]
+    fn dotted_feature_names_map_to_capabilities() {
+        let report: Value = serde_json::from_str(HIVECTL_CAPABILITIES).unwrap();
+        let caps = parse_capabilities(&report);
+        // Both commands answered, so the hivectl is new enough to have them.
+        assert!(caps.hivectl_version_caps);
+        assert!(caps.hivectl_json_output);
+        assert!(caps.hivectl_github_signin);
+        assert!(caps.profiles_schema_policy);
+        assert!(caps.claude_signin_in_container);
+        // Today's hivectl has no relay verbs: Start must refuse, not guess.
+        assert!(!caps.hivectl_relay_control);
+        assert!(!caps.meets_minimum());
+
+        // Once hivecommons/hive#24535 lands, `relay.start` appears and the
+        // relay control gate opens.
+        let with_relay: Value = serde_json::from_str(
+            r#"{"schema":"hive.capabilities/v1","features":["relay.start","relay.pause","relay.drain","relay.hand_back","github.sign_in_stdin","profiles.preserve_unknown"]}"#,
+        )
+        .unwrap();
+        let caps = parse_capabilities(&with_relay);
+        assert!(caps.hivectl_relay_control);
+    }
+
+    /// The object `hivectl relay status <name> -o json` prints
+    /// (hive.relay.status/v1): no `readiness` map, no `quota`, `task` null
+    /// when it holds none.
+    #[test]
+    fn the_relay_status_object_hivectl_prints_is_read() {
+        let data: Value = serde_json::from_str(
+            r#"{"schema":"hive.relay.status/v1","name":"bees","hive":"https://hub.example/bees",
+                "state":"working","isolation":{"runtime":"podman","mode":"headless"},
+                "task":{"id":"ct-1","repo":"owner/repo","number":123,"kind":"issue",
+                        "started_at":"2026-12-16T10:00:00Z","paused_at":null,"hold_deadline":null},
+                "updated_at":"2026-12-16T10:05:00Z"}"#,
+        )
+        .unwrap();
+        let status = parse_relay_status(&data);
+        assert_eq!(status.status, "working");
+        assert_eq!(status.isolation.as_deref(), Some("podman"));
+        let task = status.current_task.as_ref().unwrap();
+        assert_eq!((task.repository.as_str(), task.issue_or_pr.as_str()), ("owner/repo", "#123"));
+        assert_eq!(task.started_at, "2026-12-16T10:00:00Z");
+        assert!(status.quota.is_none());
+        assert_eq!(status.idle_reason, None);
     }
 }

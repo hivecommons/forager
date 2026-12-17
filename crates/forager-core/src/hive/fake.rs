@@ -22,6 +22,8 @@ struct FakeState {
     /// hivectl's profiles, as `hives list` would show them.
     joined: Vec<JoinedHive>,
     relay_status: RelayStatus,
+    /// The names `relay_status` was asked about, for test assertions.
+    relay_status_names: Vec<String>,
     hive_version: Option<String>,
     relay_started: bool,
     relay_paused: bool,
@@ -85,6 +87,7 @@ impl Default for FakeState {
                 }),
             },
             hive_version: Some("1.2.0".to_string()),
+            relay_status_names: Vec::new(),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -196,6 +199,12 @@ impl FakeHiveClient {
     /// Get the current relay status (for test assertions).
     pub fn get_relay_status(&self) -> RelayStatus {
         self.inner.lock().unwrap().relay_status.clone()
+    }
+
+    /// The names `relay status` was asked about, in order (for test
+    /// assertions).
+    pub fn relay_status_names(&self) -> Vec<String> {
+        self.inner.lock().unwrap().relay_status_names.clone()
     }
 
     /// Check if relay was started.
@@ -319,14 +328,16 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_status(&self) -> Result<RelayStatus, HiveError> {
-        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_status") {
+    fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("relay_status") {
             return Err(err.clone());
         }
-        Ok(self.inner.lock().unwrap().relay_status.clone())
+        state.relay_status_names.push(name.to_string());
+        Ok(state.relay_status.clone())
     }
 
-    fn relay_pause(&self) -> Result<(), HiveError> {
+    fn relay_pause(&self, _name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_pause") {
             return Err(err.clone());
         }
@@ -338,7 +349,7 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_resume(&self) -> Result<(), HiveError> {
+    fn relay_resume(&self, _name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_resume") {
             return Err(err.clone());
         }
@@ -350,7 +361,7 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_drain(&self) -> Result<(), HiveError> {
+    fn relay_drain(&self, _name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_drain") {
             return Err(err.clone());
         }
@@ -361,7 +372,7 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_hand_back(&self) -> Result<(), HiveError> {
+    fn relay_hand_back(&self, _name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_hand_back") {
             return Err(err.clone());
         }
@@ -374,7 +385,7 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_stop(&self) -> Result<(), HiveError> {
+    fn relay_stop(&self, _name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_stop") {
             return Err(err.clone());
         }
@@ -494,29 +505,29 @@ mod tests {
         client.relay_start("default", 20).unwrap();
         assert!(client.is_relay_started());
 
-        let status = client.relay_status().unwrap();
+        let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "ready");
 
         // Pause
-        client.relay_pause().unwrap();
+        client.relay_pause("default").unwrap();
         assert!(client.is_relay_paused());
-        let status = client.relay_status().unwrap();
+        let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "paused");
 
         // Resume
-        client.relay_resume().unwrap();
+        client.relay_resume("default").unwrap();
         assert!(!client.is_relay_paused());
-        let status = client.relay_status().unwrap();
+        let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "working");
 
         // Drain
-        client.relay_drain().unwrap();
-        let status = client.relay_status().unwrap();
+        client.relay_drain("default").unwrap();
+        let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "draining");
 
         // Hand back
-        client.relay_hand_back().unwrap();
-        let status = client.relay_status().unwrap();
+        client.relay_hand_back("default").unwrap();
+        let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "stopped");
         assert_eq!(status.idle_reason, Some("handed_back".to_string()));
     }

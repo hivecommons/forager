@@ -1,21 +1,18 @@
 {
-  "success": true,
-  "data": {
-    "hive": "test-hive",
-    "status": "working",
-    "readiness": {
-      "container": "ok",
-      "credentials": "ok"
-    },
-    "idle_reason": null,
-    "current_task": {
-      "repository": "owner/repo",
-      "issue_or_pr": "#123",
-      "started_at": "2026-12-16T10:00:00Z"
-    },
-    "isolation": "podman",
-    "version": "1.2.0"
+  "schema": "hive.relay.status/v1",
+  "name": "test-hive",
+  "hive": "https://hub.example/test-hive",
+  "state": "working",
+  "isolation": { "runtime": "podman", "rootless": true, "capabilities_dropped": true },
+  "task": {
+    "id": "ct-1234",
+    "repo": "owner/repo",
+    "number": 123,
+    "kind": "issue",
+    "title": "A task",
+    "started_at": "2026-12-16T10:00:00Z",
+    "paused_at": null,
+    "hold_deadline": null
   },
-  "error": null,
-  "version": "1"
+  "updated_at": "2026-12-16T10:05:00Z"
 }

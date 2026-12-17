@@ -51,7 +51,7 @@ fn start(
 fn running(poll: Poll) -> forager_core::service::relay::Observation {
     match poll {
         Poll::Running(observation) => observation,
-        Poll::Stopped(reason) => panic!("relay stopped: {reason:?}"),
+        Poll::Stopped { reason, .. } => panic!("relay stopped: {reason:?}"),
     }
 }
 
@@ -59,7 +59,7 @@ fn fixture(name: &str) -> RelayStatus {
     let path = format!("{}/tests/hive_fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     let value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    parse_relay_status(&value["data"])
+    parse_relay_status(&value)
 }
 
 #[test]
@@ -219,7 +219,10 @@ fn a_relay_that_cannot_be_held_for_quota_is_stopped() {
     fake.set_relay_status(spent);
     assert_eq!(
         relay.poll(&fake, true).unwrap(),
-        Poll::Stopped(Reason::quota_reserve_reached())
+        Poll::Stopped {
+            reason: Reason::quota_reserve_reached(),
+            relay_stopped: true,
+        }
     );
     assert_eq!(fake.get_relay_status().status, "stopped");
 }
@@ -288,9 +291,56 @@ fn a_relay_that_leaves_its_container_is_stopped() {
     fake.set_relay_status(outside);
     assert_eq!(
         relay.poll(&fake, true).unwrap(),
-        Poll::Stopped(Reason::runtime_missing())
+        Poll::Stopped {
+            reason: Reason::runtime_missing(),
+            relay_stopped: true,
+        }
     );
     assert_eq!(fake.get_relay_status().status, "stopped");
+}
+
+#[test]
+fn every_relay_command_names_the_relay_it_means() {
+    // `hivectl relay status <name>` (and every other relay verb) takes the
+    // profile or relay name; without one hivectl answers a usage error.
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, _) = start(&fake).unwrap();
+    relay.poll(&fake, true).unwrap();
+    let mut reset = fake.get_relay_status();
+    reset.quota = quota(Some(RESERVE));
+    fake.set_relay_status(reset);
+    relay.poll(&fake, true).unwrap();
+    let mut above = fake.get_relay_status();
+    above.quota = quota(Some(90));
+    fake.set_relay_status(above);
+    relay.poll(&fake, true).unwrap();
+
+    let names = fake.relay_status_names();
+    assert!(!names.is_empty());
+    assert!(
+        names.iter().all(|name| name == "test-hive"),
+        "relay status asked about {names:?}"
+    );
+}
+
+#[test]
+fn a_relay_whose_stop_fails_is_not_shown_as_stopped() {
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, _) = start(&fake).unwrap();
+    fake.set_fail(
+        "relay_stop",
+        forager_core::hive::HiveError::HttpFailed("stop refused".into()),
+    );
+    let mut outside = fake.get_relay_status();
+    outside.isolation = Some("native".into());
+    fake.set_relay_status(outside);
+    assert_eq!(
+        relay.poll(&fake, true).unwrap(),
+        Poll::Stopped {
+            reason: Reason::runtime_missing(),
+            relay_stopped: false,
+        }
+    );
 }
 
 #[test]

@@ -22,8 +22,13 @@ pub struct Observation {
 pub enum Poll {
     /// The relay runs; this is what it is doing.
     Running(Observation),
-    /// Forager stopped the relay, for this reason.
-    Stopped(Reason),
+    /// Forager stopped the relay, for this reason. `relay_stopped` is false
+    /// when even the stop failed: the relay may still take work, so the
+    /// window must not show it as stopped.
+    Stopped {
+        reason: Reason,
+        relay_stopped: bool,
+    },
 }
 
 /// A relay Forager started and supervises.
@@ -61,20 +66,20 @@ impl Relay {
             reserve_percent,
             held_for_quota: false,
         };
-        let status = match hive.relay_status() {
+        let status = match hive.relay_status(profile) {
             Ok(status) => status,
-            Err(e) => return Err(relay.stop_for(hive, e.to_reason())),
+            Err(e) => return Err(relay.stop_reason(hive, e.to_reason())),
         };
         if policy::isolation(&status).is_none() {
-            return Err(relay.stop_for(hive, Reason::runtime_missing()));
+            return Err(relay.stop_reason(hive, Reason::runtime_missing()));
         }
         if policy::quota_verdict(status.quota.as_ref(), reserve_percent) == QuotaVerdict::Unreadable
         {
-            return Err(relay.stop_for(hive, Reason::quota_unmeasurable()));
+            return Err(relay.stop_reason(hive, Reason::quota_unmeasurable()));
         }
         match relay.supervise(hive, status, true) {
             Poll::Running(observation) => Ok((relay, observation)),
-            Poll::Stopped(reason) => Err(reason),
+            Poll::Stopped { reason, .. } => Err(reason),
         }
     }
 
@@ -99,27 +104,27 @@ impl Relay {
     /// hold once it does (only when `may_release`, so a contributor's own
     /// "no new tasks" stays), and stop a relay that left its container.
     pub fn poll(&mut self, hive: &dyn Hive, may_release: bool) -> Result<Poll, HiveError> {
-        let status = hive.relay_status()?;
+        let status = hive.relay_status(&self.profile)?;
         Ok(self.supervise(hive, status, may_release))
     }
 
     fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus, may_release: bool) -> Poll {
         if policy::isolation(&status).is_none() {
-            return Poll::Stopped(self.stop_for(hive, Reason::runtime_missing()));
+            return self.stop_for(hive, Reason::runtime_missing());
         }
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
         if !verdict.allows_new_task() && !self.held_for_quota {
             // A relay that holds by itself has nothing to drain; draining
             // is idempotent, so a relay that does not is held here. A relay
             // that cannot be held is stopped rather than left open to work.
-            if let Err(e) = hive.relay_drain() {
+            if let Err(e) = hive.relay_drain(&self.profile) {
                 log_warning(&format!("could not hold the relay for quota: {e}"));
                 let reason = verdict.reason().unwrap_or_else(Reason::quota_unmeasurable);
-                return Poll::Stopped(self.stop_for(hive, reason));
+                return self.stop_for(hive, reason);
             }
             self.held_for_quota = true;
         } else if verdict.allows_new_task() && self.held_for_quota && may_release {
-            match hive.relay_resume() {
+            match hive.relay_resume(&self.profile) {
                 Ok(()) => self.held_for_quota = false,
                 Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
             }
@@ -127,11 +132,27 @@ impl Relay {
         Poll::Running(observe(&status, verdict, now_unix()))
     }
 
-    fn stop_for(&mut self, hive: &dyn Hive, reason: Reason) -> Reason {
-        if let Err(e) = hive.relay_stop() {
-            log_warning(&format!("could not stop the relay: {e}"));
+    /// Stop the relay for `reason`, saying whether the stop went through: a
+    /// relay whose stop failed may still take work, so it must not be shown
+    /// as stopped.
+    fn stop_for(&mut self, hive: &dyn Hive, reason: Reason) -> Poll {
+        let relay_stopped = hive.relay_stop(&self.profile).is_ok();
+        if !relay_stopped {
+            log_warning("could not stop the relay: it may still take work");
         }
-        reason
+        Poll::Stopped {
+            reason,
+            relay_stopped,
+        }
+    }
+
+    /// Stop the relay for `reason` and report only the reason, as the start
+    /// path does: a Start that will not run says why it refused.
+    fn stop_reason(&mut self, hive: &dyn Hive, reason: Reason) -> Reason {
+        match self.stop_for(hive, reason) {
+            Poll::Stopped { reason, .. } => reason,
+            Poll::Running(_) => unreachable!("stop_for always stops the relay"),
+        }
     }
 }
 

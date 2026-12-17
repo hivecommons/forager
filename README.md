@@ -57,6 +57,15 @@ stops, a relay when:
 
 The window shows the reason in each case.
 
+Until [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535)
+lands, hivectl has no `relay start`, `pause`, `resume` or `drain` verbs, and
+`relay status` reports no quota. Forager codes against
+[the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
+fails safe: with today's hivectl, Start stops with "This hivectl cannot start
+or control relays yet", and once the verbs exist it will stop with "Cannot
+measure quota; not starting work" until the relay's status reports the quota.
+No one should expect tasks to run through Forager before both land.
+
 ## More documentation
 
 - [Permissions](docs/permissions.md): what Forager requests beyond the

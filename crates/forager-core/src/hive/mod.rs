@@ -115,15 +115,6 @@ pub struct RelayTask {
     pub started_at: String,
 }
 
-/// Result of a hivectl command.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HivectlResult<T> {
-    pub success: bool,
-    pub data: Option<T>,
-    pub error: Option<String>,
-    pub version: Option<String>,
-}
-
 /// Capabilities of hivectl and the hive.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct HiveCapabilities {
@@ -172,23 +163,25 @@ pub trait Hive: Send + Sync {
     /// Start a relay for a profile with quota reserve.
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;
 
-    /// Get relay status.
-    fn relay_status(&self) -> Result<RelayStatus, HiveError>;
+    /// Get the status of the relay saved as `name` (the profile it runs
+    /// for, or a named relay).
+    fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;
 
-    /// Pause the relay.
-    fn relay_pause(&self) -> Result<(), HiveError>;
+    /// Pause the relay saved as `name`.
+    fn relay_pause(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Resume the relay.
-    fn relay_resume(&self) -> Result<(), HiveError>;
+    /// Resume the relay saved as `name`.
+    fn relay_resume(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Drain the relay (finish current task, take no new work).
-    fn relay_drain(&self) -> Result<(), HiveError>;
+    /// Drain the relay saved as `name` (finish current task, take no new
+    /// work).
+    fn relay_drain(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Hand back the current task immediately.
-    fn relay_hand_back(&self) -> Result<(), HiveError>;
+    /// Hand back the current task immediately on the relay saved as `name`.
+    fn relay_hand_back(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Stop the relay.
-    fn relay_stop(&self) -> Result<(), HiveError>;
+    /// Stop the relay saved as `name`.
+    fn relay_stop(&self, name: &str) -> Result<(), HiveError>;
 
     /// Provide GitHub sign-in token via stdin.
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError>;

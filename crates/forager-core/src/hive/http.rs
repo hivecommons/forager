@@ -142,10 +142,13 @@ impl HttpClient {
         Ok(parse_admission(&data))
     }
 
-    /// Get contribute status for a hive.
-    pub async fn contribute_status(&self, hive: &str) -> Result<serde_json::Value, HiveError> {
+    /// The hive's own API version, from its public
+    /// `GET /api/contribute/status`: the `api_version` field, the
+    /// contributor protocol version the hive serves. `None` when the hive
+    /// reports none. Needs no login.
+    pub async fn hive_api_version(&self) -> Result<Option<String>, HiveError> {
         let response = self
-            .request(reqwest::Method::GET, &format!("/api/hives/{}/contribute/status", hive))
+            .request(reqwest::Method::GET, "/api/contribute/status")
             .send()
             .await
             .map_err(|e| HiveError::HttpFailed(e.to_string()))?;
@@ -160,10 +163,14 @@ impl HttpClient {
             )));
         }
 
-        response
+        let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| HiveError::JsonParseFailed(e.to_string()))
+            .map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
+        Ok(data
+            .get("api_version")
+            .and_then(|v| v.as_str())
+            .map(str::to_string))
     }
 
     /// Join a hive (requires auth token).

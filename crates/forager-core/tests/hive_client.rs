@@ -155,11 +155,11 @@ fn no_token_in_command_line_for_hivectl_operations() {
 
     // All relay operations don't take tokens
     client.relay_start("default", 20).unwrap();
-    client.relay_pause().unwrap();
-    client.relay_resume().unwrap();
-    client.relay_drain().unwrap();
-    client.relay_hand_back().unwrap();
-    client.relay_stop().unwrap();
+    client.relay_pause("default").unwrap();
+    client.relay_resume("default").unwrap();
+    client.relay_drain("default").unwrap();
+    client.relay_hand_back("default").unwrap();
+    client.relay_stop("default").unwrap();
 
     // No token parameters in any of these methods
 }
@@ -245,7 +245,7 @@ fn relay_status_maps_to_reasons_correctly() {
     let client = FakeHiveClient::new();
 
     // Ready with no work -> NoWork reason
-    let status = client.relay_status().unwrap();
+    let status = client.relay_status("test-hive").unwrap();
     assert_eq!(status.status, "ready");
     assert_eq!(status.idle_reason, Some("no_work".to_string()));
 
@@ -265,7 +265,7 @@ fn relay_status_maps_to_reasons_correctly() {
         quota: None,
     });
 
-    let status = client.relay_status().unwrap();
+    let status = client.relay_status("test-hive").unwrap();
     assert_eq!(status.status, "working");
     assert!(status.current_task.is_some());
 }

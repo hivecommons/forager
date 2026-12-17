@@ -1,17 +1,10 @@
 {
-  "success": true,
-  "data": {
-    "hive": "test-hive",
-    "status": "ready",
-    "readiness": {
-      "container": "ok",
-      "credentials": "ok"
-    },
-    "idle_reason": "no_work",
-    "current_task": null,
-    "isolation": "podman",
-    "version": "1.2.0"
-  },
-  "error": null,
-  "version": "1"
+  "schema": "hive.relay.status/v1",
+  "name": "test-hive",
+  "hive": "https://hub.example/test-hive",
+  "state": "idle",
+  "reason": "no_work",
+  "isolation": { "runtime": "podman", "rootless": true, "capabilities_dropped": true },
+  "task": null,
+  "updated_at": "2026-12-16T10:00:00Z"
 }

@@ -15,6 +15,23 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tracing::{debug, warn};
 
+/// What Start must still do once its checks have run.
+pub enum StartPlan {
+    /// Nothing: a check refused the Start, or there is no relay to start.
+    /// The command's events are returned with the plan.
+    Done(Vec<Event>),
+    /// hivectl must start the relay for this profile and reserve; the
+    /// outcome is recorded with
+    /// [`ServiceStateMachine::finish_start`]. This part runs outside the
+    /// state lock: it launches a container and reads the relay's first
+    /// status, which outlasts a window's ordinary wait.
+    Relay {
+        client: Arc<dyn Hive>,
+        profile: String,
+        reserve: u8,
+    },
+}
+
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
@@ -71,8 +88,18 @@ impl ServiceStateMachine {
         self
     }
 
-    fn save_settings(&self) -> Result<()> {
-        if let Some(path) = &self.settings_file {
+    /// Test-only: mark the setup checks as passed, so a Start driven from
+    /// outside the state machine (the service's own tests) reaches the
+    /// relay.
+    #[cfg(test)]
+    pub fn test_setup_passed(&mut self) {
+        self.state.setup.container_runtime = CheckResult::Ok;
+        self.state.setup.hivectl = CheckResult::Ok;
+        self.state.setup.github_signin = CheckResult::Ok;
+        self.state.setup.claude_signin = CheckResult::Ok;
+    }
+
+    fn save_settings(&self) -> Result<()> {        if let Some(path) = &self.settings_file {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -173,11 +200,15 @@ impl ServiceStateMachine {
     }
 
     async fn handle_start(&mut self) -> Result<()> {
-        self.enter_working().await;
+        let plan = self.begin_start().await;
+        self.run_start_plan(plan).await;
         Ok(())
     }
 
-    async fn enter_working(&mut self) {
+    /// Run Start's checks and say what is left to do. Refusals (no setup, no
+    /// hive, no consent) are answered here; starting the relay is not.
+    pub async fn begin_start(&mut self) -> StartPlan {
+        self.outbox.clear();
         let setup = &self.state.setup;
         let failure = if setup.container_runtime != CheckResult::Ok
             || setup.hivectl != CheckResult::Ok
@@ -197,29 +228,36 @@ impl ServiceStateMachine {
                 code: code.into(),
                 text: text.into(),
             });
-            return;
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
         if let (Some(client), None) = (self.hive_client.clone(), self.relay.as_ref()) {
-            self.start_relay(client).await;
-            return;
+            let profile = self
+                .state
+                .hive
+                .as_ref()
+                .map(|h| h.hive_name.clone())
+                .unwrap_or_default();
+            return StartPlan::Relay {
+                client,
+                profile,
+                reserve: self.settings.quota_reserve_percent,
+            };
         }
         self.before_no_new_tasks = None;
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.broadcast_state().await;
+        StartPlan::Done(std::mem::take(&mut self.outbox))
     }
 
-    /// Start the relay for the joined hive within the contributor's quota
-    /// reserve. A refusal (hive too old, no container, unreadable quota)
-    /// leaves no relay running and says why.
-    async fn start_relay(&mut self, client: Arc<dyn Hive>) {
-        let profile = self.state.hive.as_ref().map(|h| h.hive_name.clone()).unwrap_or_default();
-        let reserve = self.settings.quota_reserve_percent;
-        let started = tokio::task::spawn_blocking(move || {
-            let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
-            Relay::start(client.as_ref(), &capabilities, &profile, reserve)
-        })
-        .await;
+    /// Record the outcome of the relay start [`Self::begin_start`] asked
+    /// for. A refusal (hive too old, no container, unreadable quota) leaves
+    /// no relay running and says why. Returns the events to publish.
+    pub async fn finish_start(
+        &mut self,
+        started: Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
         match started {
             Ok(Ok((relay, observation))) => {
                 self.relay = Some(relay);
@@ -243,6 +281,32 @@ impl ServiceStateMachine {
                 text: e.to_string(),
             }),
         }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Run the relay start `plan` asks for and record its outcome, the way
+    /// a Start handled inside one command does (Resume, "no new tasks"
+    /// turned off). The window's own Start runs this part outside the state
+    /// lock, in [`crate::service::Shared::start`].
+    async fn run_start_plan(&mut self, plan: StartPlan) {
+        match plan {
+            // The refusal, or the plain change to Working, is in the events.
+            StartPlan::Done(events) => self.outbox.extend(events),
+            StartPlan::Relay { client, profile, reserve } => {
+                let started = tokio::task::spawn_blocking(move || {
+                    let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
+                    Relay::start(client.as_ref(), &capabilities, &profile, reserve)
+                })
+                .await;
+                let events = self.finish_start(started).await;
+                self.outbox.extend(events);
+            }
+        }
+    }
+
+    async fn enter_working(&mut self) {
+        let plan = self.begin_start().await;
+        self.run_start_plan(plan).await;
     }
 
     /// Show what the relay is doing. A pause or "no new tasks" the
@@ -276,12 +340,16 @@ impl ServiceStateMachine {
                 self.relay = Some(relay);
                 self.apply_observation(observation);
             }
-            Ok((_, Ok(Poll::Stopped(reason)))) => {
+            Ok((_, Ok(Poll::Stopped { reason, relay_stopped }))) => {
                 self.state.mode = Mode::NeedsAttention;
                 self.state.reason = Some(reason);
                 self.state.task = None;
-                if let Some(view) = &mut self.state.relay {
-                    view.status = RelayStatus::Stopped;
+                // A relay whose stop failed may still take work: it must not
+                // be shown as stopped.
+                if relay_stopped {
+                    if let Some(view) = &mut self.state.relay {
+                        view.status = RelayStatus::Stopped;
+                    }
                 }
             }
             Ok((relay, Err(e))) => {

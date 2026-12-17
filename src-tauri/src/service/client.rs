@@ -17,10 +17,15 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// Joining runs hivectl, which registers with the hive over the network.
 const JOIN_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Starting work runs hivectl, which launches the relay's container and
+/// waits for its first status.
+const START_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// How long to wait for the service to answer `cmd`.
 fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
+        Command::Start => START_REPLY_TIMEOUT,
         _ => REPLY_TIMEOUT,
     }
 }
@@ -242,7 +247,9 @@ mod tests {
             writer,
             state: ServiceStateMachine::initial_state(),
         };
-        let error = timeout(Duration::from_secs(30), client.send(Command::Start))
+        // Start has its own, much longer wait, so a command with the
+        // ordinary one stands in here.
+        let error = timeout(Duration::from_secs(30), client.send(Command::Pause))
             .await
             .expect("command exceeded its deadline")
             .unwrap_err();

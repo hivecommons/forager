@@ -5,6 +5,7 @@ pub mod protocol;
 pub mod reason;
 pub mod settings;
 pub mod state;
+pub mod status;
 pub mod hive;
 pub mod signin;
 pub mod join;

@@ -5,16 +5,18 @@ mod setup;
 mod service;
 mod autostart;
 mod commands;
+mod tray;
 
-use tauri::{Manager, WebviewWindowBuilder, webview::PageLoadEvent};
+use tauri::{Manager, RunEvent, WebviewWindowBuilder, webview::PageLoadEvent};
 
 fn main() -> tauri::Result<()> {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(commands::SignInState::default())
+        .manage(tray::StatusSurfaces::default())
         .on_page_load(|webview, page| {
             if webview.label() == "main" && page.event() == PageLoadEvent::Started {
                 // A reload or navigation abandons the previous page's device flow.
@@ -38,6 +40,7 @@ fn main() -> tauri::Result<()> {
                 if let Err(e) = service::ensure_service_running(&handle).await {
                     eprintln!("Failed to start service: {}", e);
                 }
+                tray::start(&handle).await;
                 service::watch_state(handle).await;
             });
 
@@ -69,5 +72,16 @@ fn main() -> tauri::Result<()> {
             commands::show_settings,
             commands::close_permissions_window,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?;
+
+    app.run(|app, event| {
+        // With a tray icon, closing the window leaves the icon showing the
+        // state; "Hide status icon" in its menu ends this process.
+        if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            if app.state::<tray::StatusSurfaces>().has_tray() {
+                api.prevent_exit();
+            }
+        }
+    });
+    Ok(())
 }

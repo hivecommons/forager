@@ -1,0 +1,86 @@
+/* Simple View: the current task and Forager's state */
+
+.simple-view .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-weight: 600;
+  color: #fff;
+  background: #616161;
+}
+
+/* Each kind has its own colour and mark; the words name it too. */
+.simple-view .state[data-kind="working"] {
+  background: #2e7d32;
+}
+
+.simple-view .state[data-kind="paused"] {
+  background: #1565c0;
+}
+
+.simple-view .state[data-kind="idle"] {
+  background: #616161;
+}
+
+.simple-view .state[data-kind="attention"] {
+  background: #c62828;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1.5rem;
+}
+
+.details dt {
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.why-line {
+  font-size: 1.1rem;
+}
+
+.controls {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.btn-pause {
+  font-size: 1.25rem;
+  padding: 0.75rem 2.5rem;
+}
+
+.no-new-tasks {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.simple-view .hint {
+  color: var(--muted-color, #595959);
+}
+
+.controls .hint {
+  margin: 0;
+}
+
+.error {
+  color: var(--error-color, #b91c1c);
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

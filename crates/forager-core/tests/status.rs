@@ -1,0 +1,153 @@
+//! Tests for the status surfaces: the tray icon, window title and
+//! notifications tell working, paused, idle and needs-attention apart.
+
+use forager_core::reason::{LoginType, Reason};
+use forager_core::service::state_machine::ServiceStateMachine;
+use forager_core::state::{ForagerState, Mode, TaskView};
+use forager_core::status::{
+    ICON_SIZE, StatusKind, fallback_notice, icon_rgba, mode_label, surface,
+};
+use std::collections::HashSet;
+
+fn state(mode: Mode) -> ForagerState {
+    ForagerState {
+        mode,
+        ..ServiceStateMachine::initial_state()
+    }
+}
+
+#[test]
+fn every_mode_maps_to_one_of_four_kinds() {
+    assert_eq!(StatusKind::of(Mode::Working), StatusKind::Working);
+    assert_eq!(StatusKind::of(Mode::Draining), StatusKind::Working);
+    assert_eq!(StatusKind::of(Mode::Paused), StatusKind::Paused);
+    assert_eq!(StatusKind::of(Mode::Idle), StatusKind::Idle);
+    assert_eq!(
+        StatusKind::of(Mode::NeedsAttention),
+        StatusKind::NeedsAttention
+    );
+}
+
+#[test]
+fn icons_are_the_right_size_and_pairwise_distinct() {
+    let icons: Vec<Vec<u8>> = StatusKind::ALL
+        .iter()
+        .map(|&kind| icon_rgba(kind))
+        .collect();
+    for icon in &icons {
+        assert_eq!(icon.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
+    }
+    let distinct: HashSet<&Vec<u8>> = icons.iter().collect();
+    assert_eq!(distinct.len(), StatusKind::ALL.len());
+}
+
+#[test]
+fn icons_differ_in_shape_not_only_colour() {
+    // Reduce each icon to its silhouette and its white marks: these differ
+    // even for someone who cannot tell the colours apart.
+    let shape = |kind| -> Vec<(bool, bool)> {
+        icon_rgba(kind)
+            .chunks(4)
+            .map(|p| (p[3] != 0, p[..3] == [255, 255, 255]))
+            .collect()
+    };
+    let shapes: HashSet<Vec<(bool, bool)>> =
+        StatusKind::ALL.iter().map(|&kind| shape(kind)).collect();
+    assert_eq!(shapes.len(), StatusKind::ALL.len());
+}
+
+#[test]
+fn the_icon_for_a_state_follows_its_mode() {
+    assert_eq!(
+        icon_rgba(surface(&state(Mode::Draining)).kind),
+        icon_rgba(StatusKind::Working)
+    );
+    assert_eq!(
+        icon_rgba(surface(&state(Mode::Paused)).kind),
+        icon_rgba(StatusKind::Paused)
+    );
+}
+
+#[test]
+fn window_titles_tell_every_mode_apart() {
+    let modes = [
+        Mode::Working,
+        Mode::Draining,
+        Mode::Paused,
+        Mode::Idle,
+        Mode::NeedsAttention,
+    ];
+    let titles: HashSet<String> = modes
+        .iter()
+        .map(|&mode| surface(&state(mode)).title)
+        .collect();
+    assert_eq!(titles.len(), modes.len());
+    assert_eq!(surface(&state(Mode::Working)).title, "Forager — Working");
+    assert_eq!(
+        surface(&state(Mode::NeedsAttention)).title,
+        "Forager — Needs attention"
+    );
+    assert_eq!(mode_label(Mode::Draining), "Finishing the current task");
+}
+
+#[test]
+fn the_summary_names_the_task_while_working() {
+    let mut working = state(Mode::Working);
+    working.task = Some(TaskView {
+        repository: "example-org/example-repo".to_string(),
+        issue_or_pr: "#123".to_string(),
+        elapsed_seconds: 60,
+        progress: None,
+    });
+    assert_eq!(
+        surface(&working).summary,
+        "Forager: Working: example-org/example-repo #123"
+    );
+}
+
+#[test]
+fn the_summary_gives_the_reason_when_not_working() {
+    let mut idle = state(Mode::Idle);
+    idle.reason = Some(Reason::quota_reserve_reached());
+    assert_eq!(
+        surface(&idle).summary,
+        "Forager: Idle: Quota reserve reached; waiting for reset"
+    );
+    assert_eq!(surface(&state(Mode::Idle)).summary, "Forager: Idle");
+}
+
+#[test]
+fn notifies_once_on_entering_needs_attention() {
+    let mut attention = state(Mode::NeedsAttention);
+    attention.reason = Some(Reason::login_expired(LoginType::Github));
+
+    let notice = fallback_notice(Some(StatusKind::Working), &attention).expect("a notice");
+    assert_eq!(notice.title, "Forager needs attention");
+    assert_eq!(
+        notice.body,
+        "GitHub login expired. Sign in to GitHub again from the app."
+    );
+
+    // Staying there, or seeing it first when the window opens, raises none.
+    assert_eq!(
+        fallback_notice(Some(StatusKind::NeedsAttention), &attention),
+        None
+    );
+    assert_eq!(fallback_notice(None, &attention), None);
+}
+
+#[test]
+fn other_transitions_raise_no_notice() {
+    for kind in StatusKind::ALL {
+        for mode in [Mode::Working, Mode::Draining, Mode::Paused, Mode::Idle] {
+            assert_eq!(fallback_notice(Some(kind), &state(mode)), None);
+        }
+    }
+}
+
+#[test]
+fn a_notice_without_a_reason_says_to_open_forager() {
+    let notice =
+        fallback_notice(Some(StatusKind::Idle), &state(Mode::NeedsAttention)).expect("a notice");
+    assert_eq!(notice.body, "Open Forager to see what it needs.");
+}

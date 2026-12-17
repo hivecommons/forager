@@ -1,0 +1,141 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+// A scripted service: `get_state` answers with the state below, commands
+// change it, and `window.pushState` sends a `forager://state` event.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    let state: Record<string, unknown> = {
+      mode: 'Working',
+      reason: null,
+      hive: { hub_url: 'https://hub.example', hive_name: 'example-hive' },
+      relay: { hive_name: 'example-hive', status: 'working', isolation: 'podman', version: '6.0.0' },
+      task: {
+        repository: 'example-org/example-repo',
+        issue_or_pr: '#123',
+        elapsed_seconds: 1080,
+        progress: 'Running the tests',
+      },
+      quota: { tool: 'Claude Code', percent_remaining: 62, reserve_percent: 20, window_reset_seconds: null },
+    };
+    const handlers: ((event: { payload: unknown }) => void)[] = [];
+    const commands: string[] = [];
+    Object.assign(window, {
+      commands,
+      pushState(next: Record<string, unknown>) {
+        state = { ...state, ...next };
+        for (const handler of handlers) handler({ payload: state });
+      },
+      __TAURI__: {
+        core: {
+          async invoke(command: string, args?: { enabled?: boolean }) {
+            commands.push(args?.enabled === undefined ? command : `${command}:${args.enabled}`);
+            switch (command) {
+              case 'get_state':
+                return state;
+              case 'pause':
+                state = { ...state, mode: 'Paused', reason: { Paused: { action: 'Click Resume to continue' } } };
+                return state;
+              case 'resume':
+                state = { ...state, mode: 'Working', reason: null };
+                return state;
+              case 'set_no_new_tasks':
+                state = { ...state, mode: args?.enabled ? 'Draining' : 'Working' };
+                return state;
+              default:
+                throw new Error(`Unexpected Tauri command: ${command}`);
+            }
+          },
+        },
+        event: {
+          async listen(_event: string, handler: (event: { payload: unknown }) => void) {
+            handlers.push(handler);
+            return () => {};
+          },
+        },
+      },
+    });
+  });
+  await page.goto('/simple-view.html');
+  await expect(page.locator('#state-label')).toHaveText('Working');
+});
+
+const push = (page: Page, next: Record<string, unknown>) =>
+  page.evaluate((n) => (window as unknown as { pushState(n: unknown): void }).pushState(n), next);
+
+const field = (page: Page, key: string) => page.locator(`dd[data-field="${key}"]`);
+
+test('shows the running task: hive, repository, issue, running time and progress', async ({ page }) => {
+  await expect(field(page, 'hive')).toHaveText('example-hive');
+  await expect(field(page, 'repository')).toHaveText('example-org/example-repo');
+  await expect(field(page, 'task')).toHaveText('#123');
+  await expect(field(page, 'elapsed')).toHaveText('18 min');
+  await expect(field(page, 'progress')).toHaveText('Running the tests');
+  await expect(field(page, 'quota')).toHaveText('62% left · stops at your 20% reserve');
+  await expect(page).toHaveTitle('Forager — Working');
+});
+
+test('tells working, paused, idle and needs-attention apart in words, colour and mark', async ({ page }) => {
+  const seen = new Map<string, { label: string; kind: string; mark: string; colour: string }>();
+  const states: [string, Record<string, unknown>][] = [
+    ['Working', {}],
+    ['Paused', { reason: { Paused: { action: 'Click Resume to continue' } } }],
+    ['Idle', { task: null, reason: { NoWork: { action: 'Wait for work to become available' } } }],
+    ['NeedsAttention', { task: null, reason: { LoginExpired: { which: 'github', action: 'Sign in to GitHub again from the app' } } }],
+  ];
+  for (const [mode, rest] of states) {
+    await push(page, { mode, reason: null, ...rest });
+    const badge = page.locator('#state');
+    seen.set(mode, {
+      label: (await page.locator('#state-label').textContent()) ?? '',
+      kind: (await badge.getAttribute('data-kind')) ?? '',
+      mark: (await page.locator('#state-mark').textContent()) ?? '',
+      colour: await badge.evaluate((el) => getComputedStyle(el).backgroundColor),
+    });
+  }
+  for (const key of ['label', 'kind', 'mark', 'colour'] as const) {
+    expect(new Set([...seen.values()].map((s) => s[key])).size).toBe(4);
+  }
+  expect(seen.get('NeedsAttention')?.label).toBe('Needs attention');
+  await expect(page.locator('#why')).toHaveText('GitHub login expired. Sign in to GitHub again from the app.');
+  await expect(page).toHaveTitle('Forager — Needs attention');
+});
+
+test('announces state changes in a live region', async ({ page }) => {
+  const live = page.getByRole('status');
+  await expect(live).toHaveAttribute('aria-live', 'polite');
+  await expect(live).toHaveText('Forager: Working. example-org/example-repo #123.');
+  await push(page, { mode: 'Idle', task: null, reason: { QuotaReserveReached: { action: 'Work will resume after your quota resets' } } });
+  await expect(live).toHaveText(
+    'Forager: Idle. Quota reserve reached; waiting for reset. Work will resume after your quota resets.',
+  );
+});
+
+test('Pause and Resume work from the keyboard', async ({ page }) => {
+  const pause = page.getByRole('button', { name: 'Pause' });
+  await pause.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#state-label')).toHaveText('Paused');
+  const resume = page.getByRole('button', { name: 'Resume' });
+  await expect(resume).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#state-label')).toHaveText('Working');
+
+  await page.keyboard.press('Tab');
+  const noNew = page.getByRole('checkbox', { name: 'No new tasks' });
+  await expect(noNew).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(noNew).toBeChecked();
+  await expect(page.locator('#state-label')).toHaveText('Finishing the current task');
+  const commands = await page.evaluate(() => (window as unknown as { commands: string[] }).commands);
+  expect(commands).toEqual(['get_state', 'pause', 'resume', 'set_no_new_tasks:true']);
+});
+
+test('has no accessibility violations in any state', async ({ page }) => {
+  for (const mode of ['Working', 'Paused', 'Idle', 'NeedsAttention']) {
+    await push(page, { mode });
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  }
+});

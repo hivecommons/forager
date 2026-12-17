@@ -66,6 +66,22 @@ or control relays yet", and once the verbs exist it will stop with "Cannot
 measure quota; not starting work" until the relay's status reports the quota.
 No one should expect tasks to run through Forager before both land.
 
+## Seeing what Forager is doing
+
+Once you start, the window shows the Simple View: the hive, repository,
+issue or pull request, how long the task has run, its progress, and Pause
+and "No new tasks". Working, paused, idle and needs attention each have
+their own words, colour and mark, and a screen reader hears each change.
+
+Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
+with an AppIndicator extension), Forager shows the same four states as a tray
+icon, and closing the window leaves the icon running; its menu reopens the
+window or hides the icon. Without a tray, the window title carries the state
+(`Forager — Paused`) and a desktop notification says when Forager comes to
+need attention. Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
+desktop that has one. Forager checks for a tray once, when the window
+process starts.
+
 ## More documentation
 
 - [Permissions](docs/permissions.md): what Forager requests beyond the

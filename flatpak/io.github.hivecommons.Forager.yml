@@ -18,6 +18,8 @@ finish-args:
   - --socket=fallback-x11
   # Desktop notifications
   - --talk-name=org.freedesktop.Notifications
+  # Tray icon showing working, paused, idle or needs attention
+  - --talk-name=org.kde.StatusNotifierWatcher
   # D-Bus for system integration
   - --talk-name=org.freedesktop.secrets
   # Access to the host's D-Bus for systemd/user services

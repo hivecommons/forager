@@ -50,6 +50,7 @@ function say(text: string): void {
 // out, as the service reports it.
 function renderRelay(): void {
   byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
+  byId("simple-view-link").hidden = !state?.relay;
 }
 
 function renderHives(): void {
@@ -238,6 +239,8 @@ async function start(): Promise<void> {
   try {
     state = await invoke<ForagerState>("start_contributing");
     say("Started.");
+    window.location.href = "simple-view.html";
+    return;
   } catch (err) {
     say(`Could not start: ${err}`);
     state = await invoke<ForagerState>("get_state").catch(() => state);

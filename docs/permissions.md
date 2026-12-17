@@ -86,6 +86,20 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - Quota reserve reached / reset
 - Task completed or handed back
 - Update available
+- Forager needs attention, when the desktop has no tray to show it
+
+---
+
+## Tray icon (status notifier)
+
+**Type:** ipc
+
+**Reason:** Forager shows whether it is working, paused, idle or needs attention as an icon in the desktop's tray, where the desktop has one. It asks the session bus whether a tray host (org.kde.StatusNotifierWatcher) is running; without one, the window title and a notification show the state instead.
+
+**Details:**
+- Talks to org.kde.StatusNotifierWatcher on the session bus
+- Each state has its own icon shape and colour
+- The tray menu says what Forager is doing and can reopen the window
 
 ---
 

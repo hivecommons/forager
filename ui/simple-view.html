@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Forager</title>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./simple-view.css">
+  </head>
+  <body>
+    <main class="simple-view">
+      <h1>Forager</h1>
+
+      <p class="state" id="state" data-kind="idle">
+        <span class="state-mark" id="state-mark" aria-hidden="true">○</span>
+        <span id="state-label">Connecting to the background service…</span>
+      </p>
+
+      <!-- Says each change of state once, for screen readers. -->
+      <p id="announce" class="visually-hidden" role="status" aria-live="polite"></p>
+
+      <section aria-labelledby="task-heading">
+        <h2 id="task-heading" class="visually-hidden">Current task</h2>
+        <dl class="details" id="details"></dl>
+      </section>
+
+      <p id="why" class="why-line"></p>
+
+      <div class="controls">
+        <button class="btn btn-primary btn-pause" id="btn-pause" type="button" disabled>Pause</button>
+        <label class="no-new-tasks">
+          <input type="checkbox" id="no-new-tasks" aria-describedby="no-new-tasks-hint">
+          No new tasks
+        </label>
+        <p id="no-new-tasks-hint" class="hint">Finish the current task, then take no more.</p>
+      </div>
+
+      <p id="error" class="error" role="alert"></p>
+
+      <p><a href="choose-hive.html">Choose a hive</a></p>
+    </main>
+    <script type="module" src="./simple-view.js"></script>
+  </body>
+</html>

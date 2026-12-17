@@ -1,0 +1,158 @@
+// What the Simple View shows for a state snapshot. Kept free of the DOM for
+// tests. The words for each mode match forager-core's `status` module, which
+// sets the window title and the tray icon from the same state.
+
+import { reasonText } from "./relay-status.ts";
+import type { RelayState } from "./relay-status.ts";
+
+export type Mode = RelayState["mode"];
+
+/// The four states every status surface tells apart.
+export type StatusKind = "working" | "paused" | "idle" | "attention";
+
+export interface TaskView {
+  repository: string;
+  issue_or_pr: string;
+  elapsed_seconds: number;
+  progress: string | null;
+}
+
+export interface QuotaView {
+  tool: string;
+  percent_remaining: number;
+  reserve_percent: number;
+  window_reset_seconds: number | null;
+}
+
+/// The part of the service's state the Simple View reads.
+export interface SimpleState extends RelayState {
+  hive: { hive_name: string } | null;
+  task: TaskView | null;
+  quota: QuotaView | null;
+}
+
+export interface Field {
+  /// Stable key, used as the element's data attribute.
+  key: "hive" | "repository" | "task" | "elapsed" | "progress" | "tool" | "isolation" | "quota";
+  label: string;
+  value: string;
+}
+
+const MODE_LABEL: Record<Mode, string> = {
+  Working: "Working",
+  Draining: "Finishing the current task",
+  Paused: "Paused",
+  Idle: "Idle",
+  NeedsAttention: "Needs attention",
+};
+
+/// A short mark for each kind, shown beside the words; shape as well as
+/// colour tells the kinds apart, as on the tray icon.
+export const KIND_MARK: Record<StatusKind, string> = {
+  working: "●",
+  paused: "❚❚",
+  idle: "○",
+  attention: "!",
+};
+
+export function statusKind(mode: Mode): StatusKind {
+  switch (mode) {
+    case "Working":
+    case "Draining":
+      return "working";
+    case "Paused":
+      return "paused";
+    case "Idle":
+      return "idle";
+    case "NeedsAttention":
+      return "attention";
+  }
+}
+
+export function modeLabel(mode: Mode): string {
+  return MODE_LABEL[mode];
+}
+
+export function windowTitle(mode: Mode): string {
+  return `Forager — ${modeLabel(mode)}`;
+}
+
+/// How long a task has run, in words: "less than a minute", "18 min",
+/// "1 h 5 min".
+export function formatElapsed(seconds: number): string {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  if (minutes < 1) return "less than a minute";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+export function quotaText(quota: QuotaView | null): string {
+  if (!quota) return "Not measured yet";
+  return `${quota.percent_remaining}% left · stops at your ${quota.reserve_percent}% reserve`;
+}
+
+/// The issue or pull request as the relay names it, made readable: a bare
+/// number becomes "#123".
+export function taskText(task: TaskView): string {
+  const name = task.issue_or_pr.trim();
+  return /^\d+$/.test(name) ? `#${name}` : name;
+}
+
+/// The Simple View's rows, in the order of the mock-up. `sinceSnapshot` is
+/// how many seconds have passed since the state arrived, so the running
+/// time keeps counting between snapshots.
+export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
+  const task = state.task;
+  const isolation = state.relay?.isolation;
+  return [
+    { key: "hive", label: "Hive", value: state.hive?.hive_name ?? "None chosen" },
+    { key: "repository", label: "Repository", value: task?.repository ?? "—" },
+    { key: "task", label: "Working on", value: task ? taskText(task) : "No task" },
+    {
+      key: "elapsed",
+      label: "Running for",
+      value: task ? formatElapsed(task.elapsed_seconds + (state.mode === "Paused" ? 0 : sinceSnapshot)) : "—",
+    },
+    { key: "progress", label: "Progress", value: task ? (task.progress ?? "No progress reported yet") : "—" },
+    { key: "tool", label: "AI tool", value: state.quota?.tool ?? "—" },
+    { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
+    { key: "quota", label: "Quota", value: quotaText(state.quota) },
+  ];
+}
+
+/// The plain-language line under the details: why nothing is running, or
+/// what Forager needs, when that is the case.
+export function whyLine(state: SimpleState): string {
+  if (state.reason) return reasonText(state.reason);
+  switch (state.mode) {
+    case "Idle":
+      return "Waiting for a task from the hive.";
+    case "Draining":
+      return "Taking no new tasks; the current one will finish.";
+    case "NeedsAttention":
+      return "Forager needs you to act before it can work.";
+    default:
+      return "";
+  }
+}
+
+/// What to say to a screen reader when the state changes: nothing for a
+/// snapshot that only moves the clock on.
+export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
+  const sameTask =
+    previous?.task?.repository === state.task?.repository && previous?.task?.issue_or_pr === state.task?.issue_or_pr;
+  if (previous && previous.mode === state.mode && sameTask) return null;
+  const why = whyLine(state);
+  let text = `Forager: ${modeLabel(state.mode)}.`;
+  if (state.task && statusKind(state.mode) === "working") {
+    text += ` ${state.task.repository} ${taskText(state.task)}.`;
+  }
+  return why ? `${text} ${why}` : text;
+}
+
+/// Whether the Pause control resumes, and whether it can be used at all.
+export function pauseControl(state: SimpleState): { label: "Pause" | "Resume"; disabled: boolean } {
+  return { label: state.mode === "Paused" ? "Resume" : "Pause", disabled: state.relay === null };
+}

@@ -1,7 +1,7 @@
 # Accessibility Gate Prototype Spike
 
 **Date**: 2026-12-16
-**Status**: Complete — prototype built, automated check in CI
+**Status**: Prototype and CI gate done; manual Orca pass pending
 **Related Issue**: #4
 
 ## Prototype Delivered
@@ -69,15 +69,16 @@
 - Serves `dist/` on port 5173 via the `webServer` in `playwright.config.ts` (started and torn down by Playwright itself)
 - Runs `npm run test:a11y`
 
-**Gate Behavior**: The `fails on unlabelled control` test injects an unlabelled button and expects axe-core to report a `button-name` or `label` violation. This proves the CI gate catches unlabelled controls.
+**Gate Behavior**: The `fails on unlabelled control` test injects an unlabelled button and expects axe-core to report a `button-name` violation. This proves the CI gate catches unlabelled controls.
 
 ## Manual Orca Pass (Pending)
 
 **Test Plan**:
-1. Install Forager Flatpak on Fedora Workstation 41 (Orca default)
-2. Launch prototype: `flatpak run io.github.hivecommons.Forager --prototype=a11y-gate`
-3. Navigate entirely by keyboard
-4. Verify Orca announces:
+1. Use Fedora Workstation 41 (Orca default) with Orca running
+2. Build and serve the prototype: `npm run build && npx serve dist -l 5173`
+3. Open `http://localhost:5173/prototype/a11y-gate.html` in a WebKitGTK browser (e.g. GNOME Web / Epiphany). The prototype is a static page — there is no `--prototype` launch flag in the app
+4. Navigate entirely by keyboard
+5. Verify Orca announces:
    - Each button name and state
    - Status line changes ("Contribution running", "Paused")
    - Dialog open/close with title
@@ -94,7 +95,6 @@
 
 ## Next Steps
 
-1. Run CI to verify automated checks pass
-2. Conduct manual Orca pass on reference desktops (Fedora 41, Ubuntu 24.04, Bluefin)
-3. Record Orca results in this document
-4. If Orca pass fails: STOP and ask for toolkit decision
+1. Conduct manual Orca pass on reference desktops (Fedora 41, Ubuntu 24.04, Bluefin)
+2. Record Orca results in this document
+3. If Orca pass fails: STOP and ask for toolkit decision

@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 test.describe('Accessibility Gate Prototype', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('http://localhost:5173/prototype/a11y-gate.html');
+    await page.goto('/prototype/a11y-gate.html');
   });
 
   test('has no accessibility violations on initial load', async ({ page }) => {

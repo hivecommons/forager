@@ -122,7 +122,7 @@ pub async fn sign_in_claude_code(
     )
     .await;
     signin.claude_prompt.lock().unwrap().take();
-    result.map_err(str::to_owned)
+    result
 }
 
 #[tauri::command]

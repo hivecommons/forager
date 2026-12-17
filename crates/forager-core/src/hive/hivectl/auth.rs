@@ -1,4 +1,5 @@
-//! Contributor sign-in commands. Child output is never included in errors.
+//! Contributor sign-in commands. Child output is never included in errors,
+//! except the fixed `error` summary hivectl's `ai-login` stream ends with.
 
 use crate::hive::HiveError;
 use reqwest::Url;
@@ -20,6 +21,24 @@ const CLAUDE_ERROR: &str = "Claude Code sign-in failed. Try signing in again.";
 pub struct AuthCapabilities {
     #[serde(default)]
     features: Vec<Feature>,
+    #[serde(default)]
+    feature_availability: Vec<FeatureAvailability>,
+}
+
+/// One entry of the top-level `feature_availability` report: whether a
+/// feature hivectl supports can run on this host.
+#[derive(Deserialize)]
+pub struct FeatureAvailability {
+    pub name: String,
+    pub available: bool,
+}
+
+/// Whether `feature_availability` marks `feature` unusable on this host.
+/// A feature it does not list is taken as usable.
+pub fn reported_unavailable(availability: &[FeatureAvailability], feature: &str) -> bool {
+    availability
+        .iter()
+        .any(|entry| entry.name == feature && !entry.available)
 }
 
 #[derive(Deserialize)]
@@ -47,6 +66,9 @@ impl AuthCapabilities {
     }
 
     pub fn supports(&self, feature: &str) -> bool {
+        if reported_unavailable(&self.feature_availability, feature) {
+            return false;
+        }
         self.features.iter().any(|entry| match entry {
             Feature::Name(name) => name == feature,
             Feature::Availability { name, available } => name == feature && *available,
@@ -159,15 +181,39 @@ struct ClaudeEvent {
 #[derive(Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum ClaudeEventKind {
-    OpenUrl { url: String },
+    OpenUrl {
+        url: String,
+    },
     NeedCode,
-    Done { ok: bool },
+    Done {
+        ok: bool,
+        #[serde(default)]
+        error: Option<String>,
+    },
+}
+
+/// The message for a stream that ended with `{"event":"done","ok":false}`:
+/// hivectl's fixed failure summary when it gave one, else the generic retry.
+fn claude_failure(error: Option<String>) -> String {
+    let reason: String = error
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(500)
+        .collect();
+    let reason = reason.trim();
+    if reason.is_empty() {
+        CLAUDE_ERROR.into()
+    } else {
+        format!("Claude Code sign-in failed: {reason}")
+    }
 }
 
 pub async fn sign_in_claude<F>(
     open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
     request_code: impl FnOnce() -> F,
-) -> Result<(), &'static str>
+) -> Result<(), String>
 where
     F: Future<Output = Option<String>>,
 {
@@ -178,7 +224,7 @@ pub async fn sign_in_claude_with<F>(
     hivectl_path: Option<&str>,
     open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
     request_code: impl FnOnce() -> F,
-) -> Result<(), &'static str>
+) -> Result<(), String>
 where
     F: Future<Output = Option<String>>,
 {
@@ -196,7 +242,7 @@ async fn drive_claude_login<F>(
     mut command: Command,
     open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
     request_code: impl FnOnce() -> F,
-) -> Result<(), &'static str>
+) -> Result<(), String>
 where
     F: Future<Output = Option<String>>,
 {
@@ -214,7 +260,7 @@ where
     while let Some(line) = lines.next_line().await.map_err(|_| CLAUDE_ERROR)? {
         let event = serde_json::from_str::<ClaudeEvent>(&line).map_err(|_| CLAUDE_ERROR)?;
         if (first || event.schema.is_some()) && event.schema.as_deref() != Some(CLAUDE_SCHEMA) {
-            return Err(CLAUDE_ERROR);
+            return Err(CLAUDE_ERROR.into());
         }
         first = false;
         match event.kind {
@@ -227,7 +273,7 @@ where
                     || url.password().is_some()
                     || url.path() != "/oauth/authorize"
                 {
-                    return Err(CLAUDE_ERROR);
+                    return Err(CLAUDE_ERROR.into());
                 }
                 open_browser.take().ok_or(CLAUDE_ERROR)?(url.as_str())?;
             }
@@ -237,7 +283,7 @@ where
                     .ok_or("Claude Code sign-in was canceled.")?;
                 let code = code.trim();
                 if code.is_empty() || code.len() > 4096 || code.chars().any(char::is_whitespace) {
-                    return Err("Enter the sign-in code from Claude Code.");
+                    return Err("Enter the sign-in code from Claude Code.".into());
                 }
                 let mut stdin = child.stdin.take().ok_or(CLAUDE_ERROR)?;
                 stdin
@@ -246,7 +292,7 @@ where
                     .map_err(|_| CLAUDE_ERROR)?;
                 stdin.write_all(b"\n").await.map_err(|_| CLAUDE_ERROR)?;
             }
-            ClaudeEventKind::Done { ok: true } if open_browser.is_none() => {
+            ClaudeEventKind::Done { ok: true, .. } if open_browser.is_none() => {
                 drop(child.stdin.take());
                 // Drain the pipe before waiting so even extra output cannot stall exit.
                 tokio::io::copy(&mut lines.into_inner(), &mut tokio::io::sink())
@@ -255,12 +301,13 @@ where
                 if child.wait().await.map_err(|_| CLAUDE_ERROR)?.success() {
                     return Ok(());
                 }
-                return Err(CLAUDE_ERROR);
+                return Err(CLAUDE_ERROR.into());
             }
-            _ => return Err(CLAUDE_ERROR),
+            ClaudeEventKind::Done { ok: false, error } => return Err(claude_failure(error)),
+            _ => return Err(CLAUDE_ERROR.into()),
         }
     }
-    Err(CLAUDE_ERROR)
+    Err(CLAUDE_ERROR.into())
 }
 
 #[cfg(test)]
@@ -413,6 +460,50 @@ mod tests {
             || ready(None),
         )
         .await;
-        assert_eq!(result, Err(CLAUDE_ERROR));
+        assert_eq!(result, Err(CLAUDE_ERROR.into()));
+    }
+
+    /// `hivectl capabilities -o json` on a host without the claude CLI: the
+    /// feature is in `features`, and `feature_availability` says it cannot run.
+    #[test]
+    fn honors_hivectl_feature_availability_report() {
+        let capabilities: AuthCapabilities = serde_json::from_str(
+            r#"{"schema":"hive.capabilities/v1","hivectl_version":"6.265.0","schemas":{"hive.profiles":1},
+                "features":["ai_login.claude","github.sign_in_stdin","profiles.preserve_unknown"],
+                "feature_availability":[{"name":"ai_login.claude","available":false,
+                  "detail":"claude CLI not found on PATH; install Claude Code"}]}"#,
+        )
+        .unwrap();
+        assert!(!capabilities.supports("ai_login.claude"));
+        assert!(capabilities.supports("github.sign_in_stdin"));
+
+        let capabilities: AuthCapabilities = serde_json::from_str(
+            r#"{"features":["ai_login.claude"],
+                "feature_availability":[{"name":"ai_login.claude","available":true}]}"#,
+        )
+        .unwrap();
+        assert!(capabilities.supports("ai_login.claude"));
+    }
+
+    #[tokio::test]
+    async fn claude_failure_shows_hivectl_reason() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            r#"printf '%s\n' '{"schema":"hive.ai_login/v1","event":"done","ok":false,"error":"the claude CLI was not found on PATH; install Claude Code"}'; exit 1"#,
+        ]);
+        let result = drive_claude_login(
+            command,
+            |_| panic!("unexpected browser launch"),
+            || ready(None),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err("Claude Code sign-in failed: the claude CLI was not found on PATH; install Claude Code".into())
+        );
+
+        assert_eq!(claude_failure(None), CLAUDE_ERROR);
+        assert_eq!(claude_failure(Some(" \n".into())), CLAUDE_ERROR);
     }
 }

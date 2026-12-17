@@ -427,7 +427,14 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
     capabilities.hivectl_relay_control = has("relay.start");
     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
-    capabilities.claude_signin_in_container = has("ai_login.claude");
+    // hivectl always lists `ai_login.claude`; whether it can run here (the
+    // claude CLI is on PATH) is in the separate `feature_availability` report.
+    let availability: Vec<auth::FeatureAvailability> = report
+        .get("feature_availability")
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default();
+    capabilities.claude_signin_in_container = has("ai_login.claude")
+        && !auth::reported_unavailable(&availability, "ai_login.claude");
     // No dotted name is documented for relays in `hives list` yet; the
     // legacy name is kept so a stand-in can still advertise it.
     capabilities.hivectl_relays_in_list = has("relays-in-list");
@@ -796,6 +803,18 @@ mod tests {
         .unwrap();
         let caps = parse_capabilities(&with_relay);
         assert!(caps.hivectl_relay_control);
+    }
+
+    #[test]
+    fn claude_signin_honors_feature_availability() {
+        let report: Value = serde_json::from_str(
+            r#"{"schema":"hive.capabilities/v1","features":["ai_login.claude","github.sign_in_stdin"],
+                "feature_availability":[{"name":"ai_login.claude","available":false,"detail":"claude CLI not found on PATH"}]}"#,
+        )
+        .unwrap();
+        let caps = parse_capabilities(&report);
+        assert!(!caps.claude_signin_in_container);
+        assert!(caps.hivectl_github_signin);
     }
 
     /// The object `hivectl relay status <name> -o json` prints

@@ -98,7 +98,7 @@ fn fill_from<'a>(
             .user_agent("forager")
             .build()
             .ok()?;
-        let budget = Arc::new(Mutex::new(budget));
+        let budget = Arc::new(Mutex::new(Budget::new(budget)));
         let budget_for_tasks = budget.clone();
         let answers = runtime.block_on(async move {
             let mut tasks = tokio::task::JoinSet::new();
@@ -116,7 +116,7 @@ fn fill_from<'a>(
             }
             answers
         });
-        let budget = *budget.lock().unwrap();
+        let budget = budget.lock().unwrap().limit;
         Some((answers, budget))
     })
     .join()
@@ -176,7 +176,7 @@ async fn describe(
     client: &reqwest::Client,
     github_api: &str,
     lookup: &Lookup,
-    budget: &Mutex<GithubLimit>,
+    budget: &Mutex<Budget>,
 ) -> Found {
     let mut found = Found {
         index: lookup.index,
@@ -199,12 +199,8 @@ async fn describe(
     }
     // Stop calling GitHub once the limit is reached, keeping a reserve
     // for Forager's other unauthenticated GitHub reads.
-    {
-        let mut budget = budget.lock().unwrap();
-        if budget.calls_left <= GITHUB_RESERVE {
-            return found;
-        }
-        budget.calls_left -= 1;
+    if !budget.lock().unwrap().take() {
+        return found;
     }
     let answer =
         github_description(client, &format!("{github_api}/repos/{repository}"), budget).await;
@@ -231,11 +227,7 @@ async fn fetch_description(client: &reqwest::Client, url: &str) -> Option<String
 
 /// The repository's description from GitHub, and what the answer said
 /// about the unauthenticated call limit.
-async fn github_description(
-    client: &reqwest::Client,
-    url: &str,
-    budget: &Mutex<GithubLimit>,
-) -> Answer {
+async fn github_description(client: &reqwest::Client, url: &str, budget: &Mutex<Budget>) -> Answer {
     let response = match client
         .get(url)
         .header("accept", "application/vnd.github+json")
@@ -243,14 +235,28 @@ async fn github_description(
         .await
     {
         Ok(response) => response,
-        Err(_) => return Answer::Unavailable,
+        Err(_) => {
+            budget.lock().unwrap().settle(None);
+            return Answer::Unavailable;
+        }
     };
-    if let Some(reported) = GithubLimit::from_headers(response.headers()) {
-        *budget.lock().unwrap() = reported;
+    let status = response.status();
+    {
+        let mut budget = budget.lock().unwrap();
+        budget.settle(GithubLimit::from_headers(response.headers()));
+        if let Some(until) = rate_limited_until(status, response.headers(), unix_now()) {
+            budget.exhaust(until);
+        }
     }
-    if !response.status().is_success() {
-        // A private repository answers 404: no description to show.
-        return Answer::Served(None);
+    match status.as_u16() {
+        200..=299 => {}
+        // A missing or private repository (404), or one that is gone (410)
+        // or blocked (451): GitHub's answer is that there is nothing to
+        // show, and that answer is worth keeping.
+        404 | 410 | 451 => return Answer::Served(None),
+        // A refusal, a rate limit or a server error says nothing about the
+        // repository: not kept, so the next load asks again.
+        _ => return Answer::Unavailable,
     }
     match response.json::<serde_json::Value>().await {
         Ok(value) => Answer::Served(
@@ -260,6 +266,95 @@ async fn github_description(
                 .and_then(one_line),
         ),
         Err(_) => Answer::Unavailable,
+    }
+}
+
+/// When a rate-limited GitHub answer says calls may be made again, in
+/// seconds since the Unix epoch, or `None` when the answer was not
+/// rate-limited. GitHub answers 429, or 403 with `retry-after` or no calls
+/// left, when a limit is hit.
+fn rate_limited_until(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    now: u64,
+) -> Option<u64> {
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.trim().parse::<u64>().ok();
+    let retry_after = number("retry-after");
+    let spent = number("x-ratelimit-remaining") == Some(0);
+    let limited = status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || (status == reqwest::StatusCode::FORBIDDEN && (retry_after.is_some() || spent));
+    if !limited {
+        return None;
+    }
+    Some(match (retry_after, number("x-ratelimit-reset")) {
+        (Some(after), _) => now + after,
+        (None, Some(reset)) if spent => reset,
+        _ => now + GITHUB_WINDOW,
+    })
+}
+
+/// The GitHub call budget shared by the lookups of one load.
+///
+/// The lookups run at the same time and their answers arrive in any order,
+/// so a report from GitHub's headers is merged rather than taken as is: an
+/// answer to an earlier request may report more calls left than a later
+/// one, and none of them counts the requests still in flight.
+struct Budget {
+    limit: GithubLimit,
+    /// Whether `limit` comes from GitHub's headers in this load, rather
+    /// than from the cache file or the documented limit.
+    reported: bool,
+    /// Calls taken from the budget whose answer has not arrived yet.
+    in_flight: u64,
+}
+
+impl Budget {
+    fn new(limit: GithubLimit) -> Self {
+        Budget {
+            limit,
+            reported: false,
+            in_flight: 0,
+        }
+    }
+
+    /// Take one call from the budget, keeping a reserve for Forager's
+    /// other unauthenticated GitHub reads. `false` when none is left.
+    fn take(&mut self) -> bool {
+        if self.limit.calls_left <= GITHUB_RESERVE {
+            return false;
+        }
+        self.limit.calls_left -= 1;
+        self.in_flight += 1;
+        true
+    }
+
+    /// One call's answer arrived, with what GitHub reported of the limit.
+    fn settle(&mut self, reported: Option<GithubLimit>) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        let Some(reported) = reported else {
+            return;
+        };
+        // GitHub had not yet counted the calls still in flight.
+        let reported = GithubLimit {
+            calls_left: reported.calls_left.saturating_sub(self.in_flight),
+            resets_at: reported.resets_at,
+        };
+        if !self.reported || reported.resets_at > self.limit.resets_at {
+            // The first report, or one from a newer window.
+            self.limit = reported;
+            self.reported = true;
+        } else if reported.resets_at == self.limit.resets_at {
+            // The same window: the fewest calls left is the latest count.
+            self.limit.calls_left = self.limit.calls_left.min(reported.calls_left);
+        }
+        // A report from an older window is out of date.
+    }
+
+    /// GitHub refused a call for its rate limit: no calls until `until`.
+    fn exhaust(&mut self, until: u64) {
+        self.reported = true;
+        self.limit.calls_left = 0;
+        self.limit.resets_at = self.limit.resets_at.max(until);
     }
 }
 
@@ -429,6 +524,16 @@ mod tests {
     /// lookup with `description`, counts the lookups it serves, and stops
     /// when a connection arrives with no request on it.
     fn counting_github(description: &str, headers: &[(&str, &str)]) -> (String, Arc<AtomicUsize>) {
+        answering_github("200 OK", description, headers)
+    }
+
+    /// A stand-in GitHub as [`counting_github`], answering with `status`.
+    fn answering_github(
+        status: &str,
+        description: &str,
+        headers: &[(&str, &str)],
+    ) -> (String, Arc<AtomicUsize>) {
+        let status = status.to_string();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let served = Arc::new(AtomicUsize::new(0));
@@ -455,7 +560,7 @@ mod tests {
                 count.fetch_add(1, Ordering::SeqCst);
                 let body = format!("{{\"description\":\"{description}\"}}");
                 let mut reply = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n",
                     body.len()
                 );
                 for (name, value) in &headers {
@@ -625,6 +730,120 @@ mod tests {
         assert_eq!(listings[0].description.as_deref(), Some("Fresh"));
 
         stop_counting(&github);
+    }
+
+    #[test]
+    fn a_refused_or_failed_lookup_is_not_kept() {
+        for status in [
+            "403 Forbidden",
+            "500 Internal Server Error",
+            "502 Bad Gateway",
+        ] {
+            let (github, served) = answering_github(status, "Refused", &[]);
+            let cache = tempfile::tempdir().unwrap();
+            let path = cache.path().join("descriptions.json");
+
+            for load in 1..=2 {
+                let mut listings = vec![hive("bees", "hivecommons/bees")];
+                fill_from(DescriptionStore::open(&path), &github, listings.iter_mut());
+                assert_eq!(listings[0].description, None);
+                assert_eq!(
+                    served.load(Ordering::SeqCst),
+                    load,
+                    "{status} is not kept, so each load asks again"
+                );
+            }
+
+            stop_counting(&github);
+        }
+    }
+
+    #[test]
+    fn a_missing_repository_is_kept_as_having_no_description() {
+        let (github, served) = answering_github("404 Not Found", "Missing", &[]);
+        let cache = tempfile::tempdir().unwrap();
+        let path = cache.path().join("descriptions.json");
+
+        for _ in 0..2 {
+            let mut listings = vec![hive("bees", "hivecommons/bees")];
+            fill_from(DescriptionStore::open(&path), &github, listings.iter_mut());
+            assert_eq!(listings[0].description, None);
+        }
+        assert_eq!(served.load(Ordering::SeqCst), 1, "the 404 is kept");
+
+        stop_counting(&github);
+    }
+
+    #[test]
+    fn a_rate_limited_answer_stops_the_lookups_without_being_kept() {
+        let (github, served) = answering_github("429 Too Many Requests", "Limited", &[]);
+        let cache = tempfile::tempdir().unwrap();
+        let path = cache.path().join("descriptions.json");
+
+        let mut first = vec![hive("bees", "hivecommons/bees")];
+        fill_from(DescriptionStore::open(&path), &github, first.iter_mut());
+        assert_eq!(served.load(Ordering::SeqCst), 1);
+        assert_eq!(first[0].description, None);
+
+        let store = DescriptionStore::open(&path);
+        assert_eq!(store.cached("hivecommons/bees", unix_now()), None);
+        let limit = store.file.github.expect("the limit is kept");
+        assert_eq!(limit.calls_left, 0, "the rate limit spends the budget");
+        assert!(limit.resets_at > unix_now());
+
+        let mut second = vec![hive("bees", "hivecommons/bees")];
+        fill_from(DescriptionStore::open(&path), &github, second.iter_mut());
+        assert_eq!(
+            served.load(Ordering::SeqCst),
+            1,
+            "no lookups until it resets"
+        );
+
+        stop_counting(&github);
+    }
+
+    #[test]
+    fn reports_arriving_out_of_order_do_not_raise_the_budget() {
+        let window = 4_102_444_800;
+        let mut budget = Budget::new(GithubLimit {
+            calls_left: 60,
+            resets_at: window,
+        });
+        for _ in 0..3 {
+            assert!(budget.take());
+        }
+        // The answer to the last request arrives first...
+        budget.settle(Some(GithubLimit {
+            calls_left: 40,
+            resets_at: window,
+        }));
+        // ...then the answers to earlier ones, reporting more calls left.
+        budget.settle(Some(GithubLimit {
+            calls_left: 42,
+            resets_at: window,
+        }));
+        budget.settle(Some(GithubLimit {
+            calls_left: 41,
+            resets_at: window,
+        }));
+        assert_eq!(
+            budget.limit.calls_left, 38,
+            "two calls were still in flight"
+        );
+
+        // A report from an older window is out of date.
+        budget.settle(Some(GithubLimit {
+            calls_left: 59,
+            resets_at: window - GITHUB_WINDOW,
+        }));
+        assert_eq!(budget.limit.calls_left, 38);
+
+        // A newer window opens the budget again.
+        budget.settle(Some(GithubLimit {
+            calls_left: 59,
+            resets_at: window + GITHUB_WINDOW,
+        }));
+        assert_eq!(budget.limit.calls_left, 59);
     }
 
     #[test]

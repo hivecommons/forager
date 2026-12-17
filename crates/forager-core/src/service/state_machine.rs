@@ -7,6 +7,7 @@ use crate::{
 };
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
+use crate::service::notify::LoginExpiryNotifier;
 use crate::service::relay::{Observation, Poll, Relay};
 use crate::settings::Settings;
 use crate::service::ServiceCommand;
@@ -50,6 +51,8 @@ pub struct ServiceStateMachine {
     settings_file: Option<PathBuf>,
     /// The relay Forager started through hivectl and supervises.
     relay: Option<Relay>,
+    /// Announces an expired login once.
+    login_notifier: LoginExpiryNotifier,
 }
 
 impl ServiceStateMachine {
@@ -66,6 +69,7 @@ impl ServiceStateMachine {
             settings: Settings::new(),
             settings_file: None,
             relay: None,
+            login_notifier: LoginExpiryNotifier::default(),
         }
     }
 
@@ -282,6 +286,7 @@ impl ServiceStateMachine {
                 text: e.to_string(),
             }),
         }
+        self.announce_expired_login();
         std::mem::take(&mut self.outbox)
     }
 
@@ -362,7 +367,15 @@ impl ServiceStateMachine {
         if self.state != before {
             self.broadcast_state().await;
         }
+        self.announce_expired_login();
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Queue a notice when a login has newly expired.
+    fn announce_expired_login(&mut self) {
+        if let Some(reason) = self.login_notifier.observe(self.state.reason.as_ref()) {
+            self.outbox.push(Event::Notice { reason });
+        }
     }
 
     /// Record that a newer Forager release is published. Returns the events
@@ -919,6 +932,28 @@ mod tests {
         assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
         assert_eq!(events.len(), 1);
         assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_expired_login_is_announced_once_and_cleared_by_signing_in() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+
+        let mut status = fake.get_relay_status();
+        status.idle_reason = Some("login_expired".into());
+        fake.set_relay_status(status.clone());
+        let events = sm.poll_relay().await;
+        assert_eq!(sm.state.reason, Some(Reason::login_expired(LoginType::Claude)));
+        let notices = events.iter().filter(|e| matches!(e, Event::Notice { .. })).count();
+        assert_eq!(notices, 1, "{events:?}");
+        let again = sm.poll_relay().await;
+        assert!(!again.iter().any(|e| matches!(e, Event::Notice { .. })), "{again:?}");
+
+        status.idle_reason = None;
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert_ne!(sm.state.reason, Some(Reason::login_expired(LoginType::Claude)));
     }
 
     #[tokio::test]

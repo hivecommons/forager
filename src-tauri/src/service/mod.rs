@@ -3,7 +3,7 @@
 pub mod client;
 pub mod socket;
 
-pub use crate::core::service::{ServiceCommand, state_machine};
+pub use crate::core::service::{ServiceCommand, notify, state_machine};
 
 use crate::core::{
     protocol::{AuthToken, Command, Event},
@@ -307,6 +307,11 @@ impl ForagerService {
         })
     }
 
+    /// Subscribe to the events the service publishes.
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.shared.events.subscribe()
+    }
+
     /// Get the auth token for client connections.
     pub fn auth_token(&self) -> &AuthToken {
         self.config.auth_token()
@@ -387,7 +392,7 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
 }
 
 /// Run the service in --service mode (background process).
-pub fn run_service(_app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     use tracing_subscriber::{fmt, EnvFilter};
     fmt()
         .with_env_filter(EnvFilter::new("forager=info,tauri=warn"))
@@ -409,6 +414,26 @@ pub fn run_service(_app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::err
             }
             Err(e) => return Err(e),
         };
+
+        let mut events = service.subscribe();
+        tokio::spawn(async move {
+            use tauri_plugin_notification::NotificationExt;
+            while let Ok(event) = events.recv().await {
+                if let Event::Notice { reason } = event {
+                    if notify::is_login_notice(&reason) {
+                        let shown = app_handle
+                            .notification()
+                            .builder()
+                            .title("Forager needs you to sign in")
+                            .body(notify::notification_body(&reason))
+                            .show();
+                        if let Err(e) = shown {
+                            warn!("Cannot show the login notification: {}", e);
+                        }
+                    }
+                }
+            }
+        });
 
         tokio::signal::ctrl_c().await?;
         info!("Shutdown signal received");

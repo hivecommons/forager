@@ -33,6 +33,6 @@ export function fixHint(result: CheckResult): string | undefined {
   return result === "Ok" ? undefined : result.Missing.fix;
 }
 
-export function failingChecks(checks: SetupChecks): CheckName[] {
+export function failingChecks(checks: Pick<SetupChecks, CheckName>): CheckName[] {
   return CHECK_ORDER.filter((name) => checks[name] !== "Ok");
 }

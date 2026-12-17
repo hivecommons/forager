@@ -1,6 +1,6 @@
 //! First-run prerequisite and sign-in checks.
 
-use crate::core::state::{CheckResult, SetupChecks};
+use crate::core::state::{CheckResult, SetupPrerequisites};
 use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -14,7 +14,7 @@ pub const CLAUDE_FALLBACK: &str =
 #[derive(Serialize)]
 pub struct SetupView {
     #[serde(flatten)]
-    checks: SetupChecks,
+    pub checks: SetupPrerequisites,
     github_browser_signin: bool,
     claude_browser_signin: bool,
 }
@@ -40,10 +40,6 @@ fn client_id_from(launch: Option<String>, build: Option<&str>) -> String {
         .unwrap_or_else(|| DEFAULT_GITHUB_CLIENT_ID.to_owned())
 }
 
-pub async fn run_setup_checks(github_saved: bool) -> SetupView {
-    run_setup_checks_with(None, github_saved).await
-}
-
 pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: bool) -> SetupView {
     let (caps, runtime, hivectl, github, claude) = tokio::join!(
         AuthCapabilities::detect_with(hivectl_path),
@@ -56,7 +52,7 @@ pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: boo
     let claude_browser_signin = caps.supports("ai_login.claude");
 
     SetupView {
-        checks: SetupChecks {
+        checks: SetupPrerequisites {
             container_runtime: runtime,
             hivectl,
             github_signin: if github {
@@ -73,7 +69,6 @@ pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: boo
             } else {
                 missing(CLAUDE_FALLBACK)
             },
-            consent: CheckResult::Ok,
         },
         github_browser_signin,
         claude_browser_signin,

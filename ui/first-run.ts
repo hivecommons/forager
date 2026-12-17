@@ -4,7 +4,7 @@ import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-check
 import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
 import { channel, invoke } from "./tauri.js";
 
-interface SetupView extends SetupChecks {
+interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;
   claude_browser_signin: boolean;
 }
@@ -51,7 +51,7 @@ function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boo
   }
 }
 
-function updateContinueButton(checks: SetupChecks): void {
+function updateContinueButton(checks: Pick<SetupChecks, CheckName>): void {
   const btn = document.getElementById("btn-continue") as HTMLButtonElement;
   const hint = document.getElementById("continue-hint") as HTMLElement;
 
@@ -71,6 +71,7 @@ function updateContinueButton(checks: SetupChecks): void {
 }
 
 async function runChecks(): Promise<void> {
+  (document.getElementById("btn-continue") as HTMLButtonElement).disabled = true;
   for (const name of CHECK_ORDER) {
     const el = getCheckElement(name);
     const icon = el.querySelector(".check-icon") as HTMLElement;
@@ -92,7 +93,7 @@ async function runChecks(): Promise<void> {
   } catch (err) {
     console.error("Failed to run setup checks:", err);
     const hint = document.getElementById("continue-hint") as HTMLElement;
-    hint.textContent = "Failed to run checks. See console for details.";
+    hint.textContent = `Could not complete setup checks: ${err}`;
     hint.style.color = "var(--error-color, #ef4444)";
   }
 }

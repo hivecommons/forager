@@ -1,9 +1,12 @@
 //! Service state machine - manages Forager state and handles commands.
 
 use crate::{
-    protocol::{Command, Event, PROTOCOL_VERSION, EventExt},
-    reason::{Reason, LoginType},
-    state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView, SetupChecks, TaskView},
+    protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
+    reason::{LoginType, Reason},
+    state::{
+        Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView,
+        SetupChecks, SetupPrerequisites, TaskView,
+    },
 };
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
@@ -88,17 +91,6 @@ impl ServiceStateMachine {
         self
     }
 
-    /// Test-only: mark the setup checks as passed, so a Start driven from
-    /// outside the state machine (the service's own tests) reaches the
-    /// relay.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn test_setup_passed(&mut self) {
-        self.state.setup.container_runtime = CheckResult::Ok;
-        self.state.setup.hivectl = CheckResult::Ok;
-        self.state.setup.github_signin = CheckResult::Ok;
-        self.state.setup.claude_signin = CheckResult::Ok;
-    }
-
     fn save_settings(&self) -> Result<()> {
         if let Some(path) = &self.settings_file {
             if let Some(parent) = path.parent() {
@@ -110,6 +102,9 @@ impl ServiceStateMachine {
     }
 
     pub fn initial_state() -> ForagerState {
+        let checking = CheckResult::Missing {
+            fix: "Checking…".into(),
+        };
         ForagerState {
             protocol: crate::protocol::PROTOCOL_VERSION,
             mode: Mode::Idle,
@@ -121,11 +116,13 @@ impl ServiceStateMachine {
             update_available: None,
             hold_deadline: None,
             setup: SetupChecks {
-                container_runtime: CheckResult::Missing { fix: "Checking…".to_string() },
-                hivectl: CheckResult::Missing { fix: "Checking…".to_string() },
-                github_signin: CheckResult::Missing { fix: "Checking…".to_string() },
-                claude_signin: CheckResult::Missing { fix: "Checking…".to_string() },
-                consent: CheckResult::Missing { fix: "Checking…".to_string() },
+                prerequisites: SetupPrerequisites {
+                    container_runtime: checking.clone(),
+                    hivectl: checking.clone(),
+                    github_signin: checking.clone(),
+                    claude_signin: checking.clone(),
+                },
+                consent: checking,
             },
             capabilities: Capabilities::default(),
         }
@@ -176,6 +173,10 @@ impl ServiceStateMachine {
             ServiceCommand::GiveConsent { hive, tool } => {
                 self.handle_give_consent(hive, tool).await?;
             }
+            ServiceCommand::UpdateSetup { checks } => {
+                self.state.setup.prerequisites = checks;
+                self.broadcast_state().await;
+            }
             ServiceCommand::Shutdown => {
                 self.handle_shutdown().await?;
             }
@@ -211,23 +212,35 @@ impl ServiceStateMachine {
     pub async fn begin_start(&mut self) -> StartPlan {
         self.outbox.clear();
         let setup = &self.state.setup;
-        let failure = if setup.container_runtime != CheckResult::Ok
-            || setup.hivectl != CheckResult::Ok
-            || setup.github_signin != CheckResult::Ok
-            || setup.claude_signin != CheckResult::Ok
-        {
-            Some(("SETUP_INCOMPLETE", "Setup checks not passed"))
+        let checks = &setup.prerequisites;
+        let missing = [
+            ("Container runtime", &checks.container_runtime),
+            ("hivectl", &checks.hivectl),
+            ("GitHub sign-in", &checks.github_signin),
+            ("Claude Code sign-in", &checks.claude_signin),
+        ]
+        .into_iter()
+        .find_map(|(name, result)| match result {
+            CheckResult::Missing { fix } => Some(format!("{name}: {fix}")),
+            CheckResult::Ok => None,
+        });
+
+        let failure = if let Some(text) = missing {
+            Some(("SETUP_INCOMPLETE", text))
         } else if self.state.hive.is_none() {
-            Some(("NO_HIVE", "No hive joined"))
+            Some(("NO_HIVE", "No hive joined".into()))
         } else if setup.consent != CheckResult::Ok {
-            Some(("CONSENT_NEEDED", "Consent required before starting work"))
+            Some((
+                "CONSENT_NEEDED",
+                "Consent required before starting work".into(),
+            ))
         } else {
             None
         };
         if let Some((code, text)) = failure {
             self.outbox.push(Event::Error {
                 code: code.into(),
-                text: text.into(),
+                text,
             });
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
@@ -626,10 +639,12 @@ mod tests {
     fn ready_machine() -> ServiceStateMachine {
         let (tx, _rx) = broadcast::channel(16);
         let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
-        sm.state.setup.container_runtime = CheckResult::Ok;
-        sm.state.setup.hivectl = CheckResult::Ok;
-        sm.state.setup.github_signin = CheckResult::Ok;
-        sm.state.setup.claude_signin = CheckResult::Ok;
+        sm.state.setup.prerequisites = SetupPrerequisites {
+            container_runtime: CheckResult::Ok,
+            hivectl: CheckResult::Ok,
+            github_signin: CheckResult::Ok,
+            claude_signin: CheckResult::Ok,
+        };
         sm
     }
 

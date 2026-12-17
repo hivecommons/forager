@@ -105,11 +105,18 @@ pub struct QuotaView {
 /// First-run setup checklist: each item is Ok or Missing with a fix hint.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SetupChecks {
+    #[serde(flatten)]
+    pub prerequisites: SetupPrerequisites,
+    pub consent: CheckResult,
+}
+
+/// Host and sign-in checks reported by the window.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SetupPrerequisites {
     pub container_runtime: CheckResult,
     pub hivectl: CheckResult,
     pub github_signin: CheckResult,
     pub claude_signin: CheckResult,
-    pub consent: CheckResult,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

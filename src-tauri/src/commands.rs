@@ -6,7 +6,7 @@ use crate::core::{
     protocol::Command,
     state::ForagerState,
 };
-use crate::service::{get_service_state, send_command};
+use crate::service::{ensure_service_running, get_service_state, send_command};
 use crate::setup::{self, SetupView};
 use forager_core::{
     hive::{
@@ -36,6 +36,7 @@ pub struct SignInState {
     active: tokio::sync::Mutex<()>,
     github_saved: AtomicBool,
     github_cancel: Mutex<Option<(u32, oneshot::Sender<()>)>>,
+    checking: tokio::sync::Mutex<()>,
     claude_prompt: Mutex<Option<(u32, CodeReply)>>,
 }
 
@@ -133,8 +134,15 @@ pub enum SignInEvent {
 /// Run all first-run setup checks.
 #[tauri::command]
 pub async fn run_setup_checks_cmd(signin: State<'_, SignInState>) -> Result<SetupView, String> {
+    let _checking = signin.checking.lock().await;
     let github_saved = signin.github_saved.load(Ordering::Acquire);
-    Ok(setup::run_setup_checks_with(hivectl_path().as_deref(), github_saved).await)
+    let view = setup::run_setup_checks_with(hivectl_path().as_deref(), github_saved).await;
+    ensure_service_running().await.map_err(|e| e.to_string())?;
+    send_command(Command::UpdateSetup {
+        checks: view.checks.clone(),
+    })
+    .await?;
+    Ok(view)
 }
 
 #[tauri::command]
@@ -292,7 +300,8 @@ pub async fn get_state() -> Result<ForagerState, String> {
 
 /// Start contributing to the joined hive.
 #[tauri::command]
-pub async fn start_contributing() -> Result<ForagerState, String> {
+pub async fn start_contributing(signin: State<'_, SignInState>) -> Result<ForagerState, String> {
+    run_setup_checks_cmd(signin).await?;
     send_command(Command::Start).await
 }
 

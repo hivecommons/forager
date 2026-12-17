@@ -1,8 +1,8 @@
 //! Tests for state structures.
 
 use forager_core::state::{
-    Capabilities, Capability, CheckResult, HiveRef, Mode, QuotaView, RelayStatus,
-    RelayView, SetupChecks, TaskView,
+    Capabilities, Capability, CheckResult, HiveRef, Mode, QuotaView, RelayStatus, RelayView,
+    SetupChecks, SetupPrerequisites, TaskView,
 };
 
 #[test]
@@ -41,15 +41,31 @@ fn check_result_serialization() {
 #[test]
 fn setup_checks_all_fields() {
     let setup = SetupChecks {
-        container_runtime: CheckResult::Ok,
-        hivectl: CheckResult::Missing { fix: "Install hivectl".to_string() },
-        github_signin: CheckResult::Ok,
-        claude_signin: CheckResult::Missing { fix: "Run claude auth login".to_string() },
+        prerequisites: SetupPrerequisites {
+            container_runtime: CheckResult::Ok,
+            hivectl: CheckResult::Missing {
+                fix: "Install hivectl".to_string(),
+            },
+            github_signin: CheckResult::Ok,
+            claude_signin: CheckResult::Missing {
+                fix: "Run claude auth login".to_string(),
+            },
+        },
         consent: CheckResult::Ok,
     };
 
-    let json = serde_json::to_string(&setup).unwrap();
-    let parsed: SetupChecks = serde_json::from_str(&json).unwrap();
+    let json = serde_json::to_value(&setup).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "container_runtime": "Ok",
+            "hivectl": { "Missing": { "fix": "Install hivectl" } },
+            "github_signin": "Ok",
+            "claude_signin": { "Missing": { "fix": "Run claude auth login" } },
+            "consent": "Ok",
+        })
+    );
+    let parsed: SetupChecks = serde_json::from_value(json).unwrap();
     assert_eq!(setup, parsed);
 }
 
@@ -233,10 +249,12 @@ fn forager_state_serialization() {
         update_available: None,
         hold_deadline: None,
         setup: SetupChecks {
-            container_runtime: CheckResult::Ok,
-            hivectl: CheckResult::Ok,
-            github_signin: CheckResult::Ok,
-            claude_signin: CheckResult::Ok,
+            prerequisites: SetupPrerequisites {
+                container_runtime: CheckResult::Ok,
+                hivectl: CheckResult::Ok,
+                github_signin: CheckResult::Ok,
+                claude_signin: CheckResult::Ok,
+            },
             consent: CheckResult::Ok,
         },
         capabilities: Capabilities::default(),

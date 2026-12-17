@@ -1,6 +1,6 @@
 //! Versioned local protocol over a Unix socket: newline-delimited JSON.
 
-use crate::state::ForagerState;
+use crate::state::{ForagerState, SetupPrerequisites};
 use serde::{Deserialize, Serialize};
 
 /// Current protocol version. Increment on breaking changes.
@@ -63,6 +63,8 @@ pub enum Command {
     SetReserve { percent: u8 },
     /// Give consent for a hive and tool.
     GiveConsent { hive: String, tool: String },
+    /// Report the latest host and sign-in checks. Consent is recorded separately.
+    UpdateSetup { checks: SetupPrerequisites },
     /// Start sign-in flow for GitHub or AI tool.
     StartSignIn { which: SignInType },
 }
@@ -159,10 +161,12 @@ mod tests {
             update_available: None,
             hold_deadline: None,
             setup: SetupChecks {
-                container_runtime: CheckResult::Ok,
-                hivectl: CheckResult::Ok,
-                github_signin: CheckResult::Ok,
-                claude_signin: CheckResult::Ok,
+                prerequisites: SetupPrerequisites {
+                    container_runtime: CheckResult::Ok,
+                    hivectl: CheckResult::Ok,
+                    github_signin: CheckResult::Ok,
+                    claude_signin: CheckResult::Ok,
+                },
                 consent: CheckResult::Ok,
             },
             capabilities: Capabilities::default(),

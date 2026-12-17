@@ -35,7 +35,7 @@ fn main() -> tauri::Result<()> {
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = service::ensure_service_running(&handle).await {
+                if let Err(e) = service::ensure_service_running().await {
                     eprintln!("Failed to start service: {}", e);
                 }
                 service::watch_state(handle).await;

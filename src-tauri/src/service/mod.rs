@@ -421,7 +421,9 @@ pub fn run_service(_app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::err
 }
 
 /// Ensure the background service is running (window mode).
-pub async fn ensure_service_running(_app_handle: &tauri::AppHandle) -> Result<()> {
+pub async fn ensure_service_running() -> Result<()> {
+    static STARTUP: Mutex<()> = Mutex::const_new(());
+    let _starting = STARTUP.lock().await;
     let config = SocketConfig::new(AuthToken::new())?;
     let socket_path = config.socket_path();
 
@@ -456,6 +458,7 @@ pub async fn ensure_service_running(_app_handle: &tauri::AppHandle) -> Result<()
 mod tests {
     use super::*;
     use crate::core::protocol::Command;
+    use crate::core::state::{CheckResult, SetupPrerequisites};
     use tempfile::tempdir;
     use tokio::time::{Duration, timeout};
 
@@ -635,10 +638,14 @@ mod tests {
             .unwrap();
 
         // Joined, consenting and set up, so Start runs hivectl for a relay.
-        {
-            let mut sm = service.shared.state_machine.lock().await;
-            sm.test_setup_passed();
-        }
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
         service.shared.handle(ServiceCommand::JoinHive {
             hub: "https://hub.example.com".into(),
             hive: "test-hive".into(),
@@ -666,6 +673,90 @@ mod tests {
             "unexpected reply: {reply:?}"
         );
         assert!(service.get_state().await.relay.is_some());
+        service.shutdown().await.unwrap();
+    }
+
+    fn passed_checks() -> SetupPrerequisites {
+        SetupPrerequisites {
+            container_runtime: CheckResult::Ok,
+            hivectl: CheckResult::Ok,
+            github_signin: CheckResult::Ok,
+            claude_signin: CheckResult::Ok,
+        }
+    }
+
+    #[tokio::test]
+    async fn window_setup_allows_start_to_reach_the_relay() {
+        use crate::core::hive::fake::FakeHiveClient;
+
+        let dir = tempdir().unwrap();
+        let hive = Arc::new(FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        client::send_command_in(dir.path(), join("test-hive"))
+            .await
+            .unwrap();
+        let ready = Command::UpdateSetup {
+            checks: passed_checks(),
+        };
+        let state = client::send_command_in(dir.path(), ready.clone())
+            .await
+            .unwrap();
+        assert_eq!(state.setup.prerequisites, passed_checks());
+
+        let error = client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("CONSENT_NEEDED"));
+        assert!(!hive.is_relay_started());
+
+        client::send_command_in(
+            dir.path(),
+            Command::GiveConsent {
+                hive: "test-hive".into(),
+                tool: crate::core::join::DEFAULT_TOOL.into(),
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: SetupPrerequisites {
+                    claude_signin: CheckResult::Missing {
+                        fix: "Sign in again.".into(),
+                    },
+                    ..passed_checks()
+                },
+            },
+        )
+        .await
+        .unwrap();
+
+        let error = client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Claude Code sign-in: Sign in again. (SETUP_INCOMPLETE)"
+        );
+        assert!(!hive.is_relay_started());
+
+        let state = client::send_command_in(dir.path(), ready).await.unwrap();
+        assert_eq!(state.setup.consent, CheckResult::Ok);
+        let started = client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap();
+        assert!(started.relay.is_some());
+        assert!(hive.is_relay_started());
         service.shutdown().await.unwrap();
     }
 

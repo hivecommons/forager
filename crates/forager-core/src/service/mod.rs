@@ -6,7 +6,7 @@ pub mod relay;
 pub mod state_machine;
 pub mod update_check;
 
-use crate::protocol::Command;
+use crate::{protocol::Command, state::SetupPrerequisites};
 
 /// Commands sent from window to service (internal representation).
 #[derive(Debug, Clone)]
@@ -24,6 +24,7 @@ pub enum ServiceCommand {
     },
     JoinHive { hub: String, hive: String },
     GiveConsent { hive: String, tool: String },
+    UpdateSetup { checks: SetupPrerequisites },
     Shutdown,
 }
 
@@ -44,6 +45,7 @@ impl From<Command> for ServiceCommand {
                 start_at_login: None,
             },
             Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
+            Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {
                 crate::protocol::SignInType::Github => ServiceCommand::UpdateSettings {
                     quota_reserve_percent: None,

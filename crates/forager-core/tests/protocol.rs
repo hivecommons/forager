@@ -1,7 +1,12 @@
 //! Tests for the local protocol.
 
-use forager_core::protocol::{Command, CommandExt, Event, EventExt, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, versions_compatible};
-use forager_core::state::{Capabilities, CheckResult, Mode, SetupChecks, ForagerState};
+use forager_core::protocol::{
+    Command, CommandExt, Event, EventExt, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION,
+    versions_compatible,
+};
+use forager_core::state::{
+    Capabilities, CheckResult, ForagerState, Mode, SetupChecks, SetupPrerequisites,
+};
 
 fn minimal_state() -> ForagerState {
     ForagerState {
@@ -15,10 +20,12 @@ fn minimal_state() -> ForagerState {
         update_available: None,
         hold_deadline: None,
         setup: SetupChecks {
-            container_runtime: CheckResult::Ok,
-            hivectl: CheckResult::Ok,
-            github_signin: CheckResult::Ok,
-            claude_signin: CheckResult::Ok,
+            prerequisites: SetupPrerequisites {
+                container_runtime: CheckResult::Ok,
+                hivectl: CheckResult::Ok,
+                github_signin: CheckResult::Ok,
+                claude_signin: CheckResult::Ok,
+            },
             consent: CheckResult::Ok,
         },
         capabilities: Capabilities::default(),

@@ -18,10 +18,6 @@ toml = "0.8"
 anyhow = "1"
 tracing = "0.1"
 
-[features]
-# Exposes test-only helpers to downstream crates' tests.
-test-support = []
-
 [dev-dependencies]
 pretty_assertions = "1"
 tokio-test = "0.4"

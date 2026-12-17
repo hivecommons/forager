@@ -23,9 +23,8 @@ every pull request.
 
 ## Code style
 
-Formatting defaults live in `.editorconfig`. Rust code is formatted with
-`rustfmt` (see `rustfmt.toml`), and TypeScript and web files with Prettier
-(see `.prettierrc.json`). Please format your changes before committing.
+Formatting defaults live in `.editorconfig`; please use an editor that
+honours it. Run `cargo fmt` on Rust changes before committing.
 
 ## Commits and pull requests
 

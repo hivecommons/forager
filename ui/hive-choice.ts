@@ -139,3 +139,24 @@ export function startBlockedReason(
   if (!check.can_start) return check.why ?? "This hive does not accept this setup.";
   return null;
 }
+
+// What a superseded call to a `latestOnly` function resolves to.
+export const STALE: unique symbol = Symbol("stale");
+
+// Wraps `ask` so only the latest call's answer counts: a call still waiting
+// when a newer one starts resolves to STALE, whether it succeeds or fails.
+export function latestOnly<A extends unknown[], T>(
+  ask: (...args: A) => Promise<T>,
+): (...args: A) => Promise<T | typeof STALE> {
+  let latest = 0;
+  return async (...args) => {
+    const request = ++latest;
+    try {
+      const answer = await ask(...args);
+      return request === latest ? answer : STALE;
+    } catch (err) {
+      if (request !== latest) return STALE;
+      throw err;
+    }
+  };
+}

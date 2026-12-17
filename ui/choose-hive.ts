@@ -9,10 +9,12 @@ import {
   hiveTitle,
   joinAddress,
   joinFailureText,
+  latestOnly,
   markJoined,
   openWorkText,
   rulesSummary,
   startBlockedReason,
+  STALE,
 } from "./hive-choice.js";
 import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice.js";
 import { relayStatusLines } from "./relay-status.js";
@@ -36,6 +38,8 @@ let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
 let rulesRequest = 0;
+// An answer for a hub that has since been replaced by another load is dropped.
+const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
 function say(text: string): void {
   byId("status").textContent = text;
@@ -157,7 +161,9 @@ async function loadHives(): Promise<void> {
   const hub = byId<HTMLInputElement>("hub-url").value;
   say("Loading hives…");
   try {
-    hubHives = await invoke<HubHive[]>("list_hub_hives", { hub });
+    const answer = await listHubHives(hub);
+    if (answer === STALE) return;
+    hubHives = answer;
     say(`${hubHives.length} hives on this hub.`);
   } catch (err) {
     hubHives = [];

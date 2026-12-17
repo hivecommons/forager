@@ -8,10 +8,12 @@ import {
   hubOrigin,
   joinAddress,
   joinFailureText,
+  latestOnly,
   markJoined,
   openWorkText,
   rulesSummary,
   startBlockedReason,
+  STALE,
 } from "./hive-choice.ts";
 import type { HubHive, RulesCheck } from "./hive-choice.ts";
 
@@ -147,4 +149,37 @@ test("an accepted setup with consent can start", () => {
 
 test("without a joined hive nothing can start", () => {
   assert.equal(startBlockedReason(null, "Ok", accepted), "Join a hive first.");
+});
+
+// An answer that arrives only when `release` is called.
+function delayed<T>(): { promise: Promise<T>; release: (value: T) => void; fail: (err: unknown) => void } {
+  let release!: (value: T) => void;
+  let fail!: (err: unknown) => void;
+  const promise = new Promise<T>((resolve, reject) => {
+    release = resolve;
+    fail = reject;
+  });
+  return { promise, release, fail };
+}
+
+test("a slow answer for an earlier hub does not replace the current hub's hives", async () => {
+  const answers = { a: delayed<HubHive[]>(), b: delayed<HubHive[]>() };
+  const listHubHives = latestOnly((hub: "a" | "b") => answers[hub].promise);
+  const first = listHubHives("a");
+  const second = listHubHives("b");
+  answers.b.release([hive("bees")]);
+  answers.a.release([hive("wasps")]);
+  assert.deepEqual(await second, [hive("bees")]);
+  assert.equal(await first, STALE);
+});
+
+test("a failure for an earlier hub is dropped, and the current hub's failure is reported", async () => {
+  const answers = { a: delayed<HubHive[]>(), b: delayed<HubHive[]>() };
+  const listHubHives = latestOnly((hub: "a" | "b") => answers[hub].promise);
+  const first = listHubHives("a");
+  const second = listHubHives("b");
+  answers.a.fail(new Error("hub a is down"));
+  answers.b.fail(new Error("hub b is down"));
+  assert.equal(await first, STALE);
+  await assert.rejects(second, /hub b is down/);
 });

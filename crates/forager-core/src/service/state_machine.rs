@@ -501,7 +501,7 @@ impl ServiceStateMachine {
             Mode::Working | Mode::Paused | Mode::Draining
         ) {
             self.before_no_new_tasks = None;
-            if finish_first {
+            if finish_first && self.relay.is_some() {
                 // Drain the relay: the task running finishes, no new one
                 // starts, and the poll stops the relay once it is done.
                 self.quitting = true;
@@ -509,6 +509,9 @@ impl ServiceStateMachine {
                 self.state.reason = Some(Reason::no_work());
                 self.hold_relay().await;
             } else {
+                // Stop at once. A quit that finishes first without a relay
+                // is done at once too: there is no task to wait for and
+                // nothing to stop, so it must not linger in Draining.
                 self.quitting = false;
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
@@ -591,27 +594,45 @@ impl ServiceStateMachine {
     /// Stop the relay a quit leaves behind — hivectl hands the task it
     /// holds back first — and record the outcome: the service goes idle
     /// when the relay stopped, and asks for attention when it did not,
-    /// since a relay whose stop failed may still take work and must not be
-    /// shown as stopped.
+    /// since a relay whose stop failed may still take work, must stay
+    /// supervised and must not be shown as stopped.
     async fn finish_quit(&mut self, mut relay: Relay, client: Arc<dyn Hive>) {
         self.quitting = false;
-        let stopped = tokio::task::spawn_blocking(move || relay.stop(client.as_ref()))
-            .await
-            .unwrap_or(false);
-        if stopped {
-            self.state.mode = Mode::Idle;
-            self.state.reason = Some(Reason::no_work());
-            self.state.task = None;
-            if let Some(view) = &mut self.state.relay {
-                view.status = RelayStatus::Stopped;
+        let stopped = tokio::task::spawn_blocking(move || {
+            let stopped = relay.stop(client.as_ref());
+            (relay, stopped)
+        })
+        .await;
+        match stopped {
+            // The relay stopped: it is no longer supervised.
+            Ok((_, true)) => {
+                self.state.mode = Mode::Idle;
+                self.state.reason = Some(Reason::no_work());
+                self.state.task = None;
+                if let Some(view) = &mut self.state.relay {
+                    view.status = RelayStatus::Stopped;
+                }
             }
-        } else {
-            self.state.mode = Mode::NeedsAttention;
-            self.state.reason = None;
-            self.outbox.push(Event::Error {
-                code: "RELAY_STOP_FAILED".to_string(),
-                text: "The relay could not be stopped; it may still take work".to_string(),
-            });
+            Ok((relay, false)) => {
+                // The relay may still take work, so it stays supervised:
+                // later polls keep watching what it does.
+                self.relay = Some(relay);
+                self.state.mode = Mode::NeedsAttention;
+                self.state.reason = None;
+                self.outbox.push(Event::Error {
+                    code: "RELAY_STOP_FAILED".to_string(),
+                    text: "The relay could not be stopped; it may still take work".to_string(),
+                });
+            }
+            Err(e) => {
+                warn!("Stopping the relay failed: {}", e);
+                self.state.mode = Mode::NeedsAttention;
+                self.state.reason = None;
+                self.outbox.push(Event::Error {
+                    code: "RELAY_STOP_FAILED".to_string(),
+                    text: "The relay could not be stopped; it may still take work".to_string(),
+                });
+            }
         }
     }
 
@@ -884,13 +905,17 @@ mod tests {
         sm.handle_command(ServiceCommand::Quit { finish_first: true })
             .await
             .unwrap();
+        // Without a relay to wait for, the quit is done at once; turning
+        // "no new tasks" off afterwards cannot put the service back to
+        // work. With a relay, the toggle cannot cancel the quit either
+        // (see `quitting_finishing_first_drains_and_poll_keeps_the_mode`).
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
             .await
             .unwrap();
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false })
             .await
             .unwrap();
-        assert_eq!(sm.state.mode, Mode::Draining);
+        assert_eq!(sm.state.mode, Mode::Idle);
     }
 
     async fn toggle_no_new_tasks(sm: &mut ServiceStateMachine) {
@@ -1042,7 +1067,7 @@ mod tests {
 
     #[tokio::test]
     async fn switching_hives_while_working_is_refused() {
-        let mut sm = working_machine().await;
+        let mut sm = working_machine(Arc::new(FakeHiveClient::new())).await;
 
         let events = sm.handle_command(join("other-hive")).await.unwrap();
         assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
@@ -1060,7 +1085,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_join_finishing_after_work_started_is_refused() {
-        let mut sm = working_machine().await;
+        let mut sm = working_machine(Arc::new(FakeHiveClient::new())).await;
 
         let joined = HiveRef {
             hub_url: "https://hub.example.com".into(),
@@ -1078,25 +1103,6 @@ mod tests {
         let mut sm = ready_machine().with_hive(fake);
         sm.handle_command(join("test-hive")).await.unwrap();
         sm.handle_command(consent("test-hive")).await.unwrap();
-        sm
-    }
-
-    async fn working_machine() -> ServiceStateMachine {
-        let fake = Arc::new(FakeHiveClient::new());
-        let mut sm = consenting_machine(fake.clone()).await;
-        sm.handle_command(ServiceCommand::Start).await.unwrap();
-
-        let mut status = fake.get_relay_status();
-        status.status = "working".into();
-        status.idle_reason = None;
-        status.current_task = Some(crate::hive::RelayTask {
-            repository: "example/repo".into(),
-            issue_or_pr: "#1".into(),
-            started_at: "2026-12-17T00:00:00Z".into(),
-        });
-        fake.set_relay_status(status);
-        sm.poll_relay().await;
-        assert_eq!(sm.state.mode, Mode::Working);
         sm
     }
 
@@ -1316,6 +1322,33 @@ mod tests {
             .unwrap();
         assert!(has_error(&events, "RELAY_STOP_FAILED"), "{events:?}");
         assert_eq!(sm.state.mode, Mode::NeedsAttention);
+
+        // The relay may still take work, so it stays supervised: a later
+        // poll still reads its status instead of forgetting it.
+        let asked = fake.relay_status_names().len();
+        sm.poll_relay().await;
+        assert!(fake.relay_status_names().len() > asked);
+    }
+
+    #[tokio::test]
+    async fn a_finish_first_quit_from_an_idle_drain_is_done_at_once() {
+        let mut sm = ready_machine_with_hive();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+
+        // Without a relay there is no task to wait for: the quit is done
+        // at once instead of lingering in Draining.
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.reason, Some(Reason::no_work()));
+
+        let events = sm.poll_relay().await;
+        assert!(events.is_empty());
+        assert_eq!(sm.state.mode, Mode::Idle);
     }
 
     #[tokio::test]

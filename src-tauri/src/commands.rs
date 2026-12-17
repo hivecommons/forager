@@ -23,6 +23,12 @@ use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBu
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
+/// The configured hivectl path, resolved in one place for every command.
+/// `None` means `hivectl` on `PATH`; no setting names another path yet.
+fn hivectl_path() -> Option<String> {
+    None
+}
+
 type CodeReply = oneshot::Sender<Option<String>>;
 
 #[derive(Default)]
@@ -42,7 +48,8 @@ pub enum SignInEvent {
 /// Run all first-run setup checks.
 #[tauri::command]
 pub async fn run_setup_checks_cmd(signin: State<'_, SignInState>) -> Result<SetupView, String> {
-    Ok(setup::run_setup_checks(signin.github_saved.load(Ordering::Acquire)).await)
+    let github_saved = signin.github_saved.load(Ordering::Acquire);
+    Ok(setup::run_setup_checks_with(hivectl_path().as_deref(), github_saved).await)
 }
 
 #[tauri::command]
@@ -59,7 +66,7 @@ pub async fn sign_in_github(
         return Ok(());
     }
     let client_id = setup::github_client_id().ok_or(setup::GITHUB_FALLBACK)?;
-    if !auth::AuthCapabilities::detect()
+    if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
         .await
         .supports("github.sign_in_stdin")
     {
@@ -75,7 +82,7 @@ pub async fn sign_in_github(
     .await?;
 
     tokio::task::spawn_blocking(move || {
-        HivectlClient::new(None)
+        HivectlClient::new(hivectl_path())
             .and_then(|client| client.github_sign_in(&token))
             .map_err(|_| "hivectl could not save the GitHub sign-in.")
     })
@@ -95,14 +102,15 @@ pub async fn sign_in_claude_code(
         .active
         .try_lock()
         .map_err(|_| "A sign-in is already in progress.")?;
-    if !auth::AuthCapabilities::detect()
+    if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
         .await
         .supports("ai_login.claude")
     {
         return Err(setup::CLAUDE_FALLBACK.into());
     }
 
-    let result = auth::sign_in_claude(
+    let result = auth::sign_in_claude_with(
+        hivectl_path().as_deref(),
         |url| open_browser(&app, url),
         || async {
             let (send, receive) = oneshot::channel();
@@ -279,7 +287,7 @@ where
     F: FnOnce(&HivectlClient) -> Result<T, crate::core::hive::HiveError> + Send + 'static,
 {
     tauri::async_runtime::spawn_blocking(move || {
-        let client = HivectlClient::new(None).map_err(|e| e.to_string())?;
+        let client = HivectlClient::new(hivectl_path()).map_err(|e| e.to_string())?;
         call(&client).map_err(|e| e.to_string())
     })
     .await

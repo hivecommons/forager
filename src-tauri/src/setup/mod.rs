@@ -19,12 +19,25 @@ pub struct SetupView {
     claude_browser_signin: bool,
 }
 
-pub fn github_client_id() -> Option<String> {
-    std::env::var("FORAGER_GITHUB_CLIENT_ID")
-        .ok()
+/// The public client ID of hive's own GitHub login (`DefaultOAuthClientID` in
+/// hivecommons/hive `src/pkg/config/forge_config.go`), which hive dashboards
+/// already use for device sign-in. It is not a secret.
+pub const DEFAULT_GITHUB_CLIENT_ID: &str = "Ov23ligE2p0gjXg6xAUf";
+
+/// The GitHub OAuth client ID for browser sign-in: `FORAGER_GITHUB_CLIENT_ID`
+/// at launch, then at build time, then hive's own login.
+pub fn github_client_id() -> String {
+    client_id_from(
+        std::env::var("FORAGER_GITHUB_CLIENT_ID").ok(),
+        option_env!("FORAGER_GITHUB_CLIENT_ID"),
+    )
+}
+
+fn client_id_from(launch: Option<String>, build: Option<&str>) -> String {
+    launch
         .filter(|id| !id.trim().is_empty())
-        .or_else(|| option_env!("FORAGER_GITHUB_CLIENT_ID").map(str::to_owned))
-        .filter(|id| !id.trim().is_empty())
+        .or_else(|| build.map(str::to_owned).filter(|id| !id.trim().is_empty()))
+        .unwrap_or_else(|| DEFAULT_GITHUB_CLIENT_ID.to_owned())
 }
 
 pub async fn run_setup_checks(github_saved: bool) -> SetupView {
@@ -39,8 +52,7 @@ pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: boo
         github_signed_in(github_saved),
         check_claude_code_signin(hivectl_path),
     );
-    let github_browser_signin =
-        github_client_id().is_some() && caps.supports("github.sign_in_stdin");
+    let github_browser_signin = caps.supports("github.sign_in_stdin");
     let claude_browser_signin = caps.supports("ai_login.claude");
 
     SetupView {
@@ -131,4 +143,17 @@ async fn check_claude_code_signin(hivectl_path: Option<&str>) -> bool {
         .await
         .and_then(|output| serde_json::from_slice::<ClaudeAuthStatus>(&output.stdout).ok())
         .is_some_and(|status| status.logged_in)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_id_defaults_to_hives_own_login() {
+        assert_eq!(client_id_from(None, None), DEFAULT_GITHUB_CLIENT_ID);
+        assert_eq!(client_id_from(Some("  ".into()), Some("")), DEFAULT_GITHUB_CLIENT_ID);
+        assert_eq!(client_id_from(None, Some("build-id")), "build-id");
+        assert_eq!(client_id_from(Some("launch-id".into()), Some("build-id")), "launch-id");
+    }
 }

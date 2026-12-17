@@ -65,7 +65,7 @@ pub async fn sign_in_github(
     if setup::github_signed_in(signin.github_saved.load(Ordering::Acquire)).await {
         return Ok(());
     }
-    let client_id = setup::github_client_id().ok_or(setup::GITHUB_FALLBACK)?;
+    let client_id = setup::github_client_id();
     if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
         .await
         .supports("github.sign_in_stdin")

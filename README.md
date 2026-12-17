@@ -31,11 +31,11 @@ report on x86_64 and uploads it to Codecov.
 
 ## Browser sign-in
 
-Forager uses an existing GitHub CLI sign-in. To enable the GitHub browser
-flow in a build, set `FORAGER_GITHUB_CLIENT_ID` to the public client ID of
-the hivecommons OAuth app with device flow enabled. The Linux build script
-passes the value to the build. For local testing, the same environment
-variable can supply the public ID at launch. The app requests
+Forager uses an existing GitHub CLI sign-in. Without one, it signs in to
+GitHub in the browser through hive's own GitHub login, the public client ID
+`Ov23ligE2p0gjXg6xAUf` that hive dashboards use for device sign-in, so no
+separate OAuth app is needed. `FORAGER_GITHUB_CLIENT_ID`, at build time or at
+launch, replaces it with another device-flow OAuth app. The app requests
 `repo`, `read:org`, and `workflow` scopes.
 
 GitHub browser sign-in needs hivectl's `github.sign_in_stdin` feature.

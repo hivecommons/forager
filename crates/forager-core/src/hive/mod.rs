@@ -77,6 +77,34 @@ pub struct RelayStatus {
     pub current_task: Option<RelayTask>,
     pub isolation: Option<String>,
     pub version: Option<String>,
+    /// The relay's quota reading, when it reports one.
+    #[serde(default)]
+    pub quota: Option<RelayQuota>,
+}
+
+/// The quota reading a relay reports in its status.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct RelayQuota {
+    /// Where the reading comes from: `automatic`, `file`, or `unprovisioned`
+    /// when the relay has no route to a reading at all.
+    #[serde(default)]
+    pub source: String,
+    /// The reading's own state when it is not usable, such as `unknown` or
+    /// `stale`.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// Quota left in the tightest window, in percent.
+    #[serde(default)]
+    pub left_percent: Option<u8>,
+    /// The reserve the relay holds back, in percent.
+    #[serde(default)]
+    pub reserve_percent: Option<u8>,
+    /// Seconds until the window that is below the reserve resets.
+    #[serde(default)]
+    pub reset_seconds: Option<u64>,
+    /// The AI tool the reading is for.
+    #[serde(default)]
+    pub tool: Option<String>,
 }
 
 /// Current task in relay status.
@@ -137,6 +165,9 @@ pub trait Hive: Send + Sync {
     /// The hives joined so far, read from hivectl's profiles each time, so a
     /// change made with hivectl shows here.
     fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError>;
+
+    /// The version a joined hive reports, or `None` when it reports none.
+    fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError>;
 
     /// Start a relay for a profile with quota reserve.
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;

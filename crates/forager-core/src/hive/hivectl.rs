@@ -2,8 +2,9 @@
 
 use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, HivectlResult, JoinedHive,
-    RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
+    RelayQuota, RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
+use serde_json::Value;
 use std::io::Read;
 use std::process::{Command, ExitStatus, Stdio};
 use std::thread::JoinHandle;
@@ -389,13 +390,24 @@ impl Hive for HivectlClient {
         }
     }
 
+    fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
+        let output = self.run_json::<Value>(&["hive", "capabilities", hive])?;
+        Ok(output
+            .data
+            .as_ref()
+            .and_then(|v| v.get("version"))
+            .and_then(Value::as_str)
+            .map(str::to_string))
+    }
+
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError> {
+        // docs/hive-changes/hivectl-relay-control.md: the relay holds new
+        // work itself once quota left falls to the reserve.
         let output = self.run_json::<serde_json::Value>(&[
             "relay",
             "start",
-            "--profile",
             profile,
-            "--reserve",
+            "--quota-reserve",
             &reserve_percent.to_string(),
         ])?;
 
@@ -412,63 +424,7 @@ impl Hive for HivectlClient {
         let output = self.run_json::<serde_json::Value>(&["relay", "status"])?;
 
         let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
-
-        let hive = data
-            .get("hive")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        let status = data
-            .get("status")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown")
-            .to_string();
-
-        let readiness = data
-            .get("readiness")
-            .and_then(|v| v.as_object())
-            .map(|obj| {
-                obj.iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let idle_reason = data.get("idle_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-        let current_task = data.get("current_task").and_then(|v| {
-            v.as_object().map(|obj| RelayTask {
-                repository: obj
-                    .get("repository")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                issue_or_pr: obj
-                    .get("issue_or_pr")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-                started_at: obj
-                    .get("started_at")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            })
-        });
-
-        let isolation = data.get("isolation").and_then(|v| v.as_str()).map(|s| s.to_string());
-        let version = data.get("version").and_then(|v| v.as_str()).map(|s| s.to_string());
-
-        Ok(RelayStatus {
-            hive,
-            status,
-            readiness,
-            idle_reason,
-            current_task,
-            isolation,
-            version,
-        })
+        Ok(parse_relay_status(&data))
     }
 
     fn relay_pause(&self) -> Result<(), HiveError> {
@@ -533,6 +489,74 @@ impl Hive for HivectlClient {
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
         auth::store_github_sign_in(Command::new(&self.hivectl_path), token)
+    }
+}
+
+/// Parse the `data` of `hivectl relay status -o json`. Accepts the field
+/// names of the documented status object (`state`, `reason`, `task`, an
+/// isolation object) as well as the earlier flat ones (`status`,
+/// `idle_reason`, `current_task`, an isolation string).
+pub fn parse_relay_status(data: &Value) -> RelayStatus {
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_string);
+    let first = |keys: &[&str]| keys.iter().find_map(|key| text(data.get(*key)));
+
+    let readiness = data
+        .get("readiness")
+        .and_then(Value::as_object)
+        .map(|obj| {
+            obj.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let current_task = ["current_task", "task"]
+        .iter()
+        .find_map(|key| data.get(*key).and_then(Value::as_object))
+        .map(|task| {
+            let field = |keys: &[&str]| keys.iter().find_map(|key| text(task.get(*key))).unwrap_or_default();
+            let issue_or_pr = match task.get("number").and_then(Value::as_u64) {
+                Some(number) => format!("#{number}"),
+                None => field(&["issue_or_pr"]),
+            };
+            RelayTask {
+                repository: field(&["repository", "repo"]),
+                issue_or_pr,
+                started_at: field(&["started_at"]),
+            }
+        });
+
+    let quota = data
+        .get("quota")
+        .filter(|v| v.is_object())
+        .and_then(|v| serde_json::from_value::<RelayQuota>(v.clone()).ok());
+
+    RelayStatus {
+        hive: first(&["hive"]).unwrap_or_default(),
+        status: first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string()),
+        readiness,
+        idle_reason: first(&["reason", "idle_reason"]),
+        current_task,
+        isolation: data.get("isolation").and_then(isolation_text),
+        version: first(&["version"]),
+        quota,
+    }
+}
+
+/// The isolation a relay reports, as one word for the runtime: the string
+/// itself, or the object's `runtime` (`krun` when it runs in a microVM).
+fn isolation_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Object(obj) => {
+            let microvm = obj.get("isolation_class").and_then(Value::as_str) == Some("microvm-krun")
+                || obj.get("mode").and_then(Value::as_str) == Some("krun");
+            if microvm {
+                return Some("krun".to_string());
+            }
+            obj.get("runtime").and_then(Value::as_str).map(str::to_string)
+        }
+        _ => None,
     }
 }
 

@@ -12,6 +12,7 @@ fn minimal_state() -> ForagerState {
         task: None,
         reason: None,
         quota: None,
+        update_available: None,
         hold_deadline: None,
         setup: SetupChecks {
             container_runtime: CheckResult::Ok,

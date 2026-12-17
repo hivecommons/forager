@@ -7,6 +7,7 @@ use crate::core::{
 };
 use crate::core::hive::{Hive, HiveError};
 use crate::core::join::{self, DEFAULT_TOOL};
+use crate::core::service::relay::{Observation, Poll, Relay};
 use crate::core::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
@@ -30,6 +31,8 @@ pub struct ServiceStateMachine {
     settings: Settings,
     /// Where `settings` is saved. Without one, settings live in memory only.
     settings_file: Option<PathBuf>,
+    /// The relay Forager started through hivectl and supervises.
+    relay: Option<Relay>,
 }
 
 impl ServiceStateMachine {
@@ -45,6 +48,7 @@ impl ServiceStateMachine {
             hive_client: None,
             settings: Settings::new(),
             settings_file: None,
+            relay: None,
         }
     }
 
@@ -86,6 +90,7 @@ impl ServiceStateMachine {
             task: None,
             reason: None,
             quota: None,
+            update_available: None,
             hold_deadline: None,
             setup: SetupChecks {
                 container_runtime: CheckResult::Missing { fix: "Checking…".to_string() },
@@ -194,10 +199,112 @@ impl ServiceStateMachine {
             });
             return;
         }
+        if let (Some(client), None) = (self.hive_client.clone(), self.relay.as_ref()) {
+            self.start_relay(client).await;
+            return;
+        }
         self.before_no_new_tasks = None;
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.broadcast_state().await;
+    }
+
+    /// Start the relay for the joined hive within the contributor's quota
+    /// reserve. A refusal (hive too old, no container, unreadable quota)
+    /// leaves no relay running and says why.
+    async fn start_relay(&mut self, client: Arc<dyn Hive>) {
+        let profile = self.state.hive.as_ref().map(|h| h.hive_name.clone()).unwrap_or_default();
+        let reserve = self.settings.quota_reserve_percent;
+        let started = tokio::task::spawn_blocking(move || {
+            let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
+            Relay::start(client.as_ref(), &capabilities, &profile, reserve)
+        })
+        .await;
+        match started {
+            Ok(Ok((relay, observation))) => {
+                self.relay = Some(relay);
+                self.before_no_new_tasks = None;
+                self.state.mode = Mode::Working;
+                self.apply_observation(observation);
+                self.broadcast_state().await;
+            }
+            Ok(Err(reason)) => {
+                self.state.mode = Mode::NeedsAttention;
+                let error = Event::Error {
+                    code: reason.code().to_string(),
+                    text: reason.text().to_string(),
+                };
+                self.state.reason = Some(reason);
+                self.broadcast_state().await;
+                self.outbox.push(error);
+            }
+            Err(e) => self.outbox.push(Event::Error {
+                code: "RELAY_START_FAILED".to_string(),
+                text: e.to_string(),
+            }),
+        }
+    }
+
+    /// Show what the relay is doing. A pause or "no new tasks" the
+    /// contributor chose keeps its mode and reason.
+    fn apply_observation(&mut self, observation: Observation) {
+        self.state.relay = Some(observation.relay);
+        self.state.task = observation.task;
+        self.state.quota = observation.quota;
+        if self.before_no_new_tasks.is_none() && self.state.mode != Mode::Paused {
+            self.state.mode = observation.mode;
+            self.state.reason = observation.reason;
+        }
+    }
+
+    /// Check on the supervised relay: hold or release new work by the quota
+    /// and stop a relay outside a container. Returns the events to publish.
+    pub async fn poll_relay(&mut self) -> Vec<Event> {
+        self.outbox.clear();
+        let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
+            return Vec::new();
+        };
+        let may_release = self.before_no_new_tasks.is_none();
+        let polled = tokio::task::spawn_blocking(move || {
+            let poll = relay.poll(client.as_ref(), may_release);
+            (relay, poll)
+        })
+        .await;
+        let before = self.state.clone();
+        match polled {
+            Ok((relay, Ok(Poll::Running(observation)))) => {
+                self.relay = Some(relay);
+                self.apply_observation(observation);
+            }
+            Ok((_, Ok(Poll::Stopped(reason)))) => {
+                self.state.mode = Mode::NeedsAttention;
+                self.state.reason = Some(reason);
+                self.state.task = None;
+                if let Some(view) = &mut self.state.relay {
+                    view.status = RelayStatus::Stopped;
+                }
+            }
+            Ok((relay, Err(e))) => {
+                warn!("Cannot read the relay's status: {}", e);
+                self.relay = Some(relay);
+            }
+            Err(e) => warn!("Checking the relay failed: {}", e),
+        }
+        if self.state != before {
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record that a newer Forager release is published. Returns the events
+    /// to publish.
+    pub async fn set_update_available(&mut self, version: String) -> Vec<Event> {
+        self.outbox.clear();
+        if self.state.update_available.as_deref() != Some(version.as_str()) {
+            self.state.update_available = Some(version);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
@@ -269,9 +376,15 @@ impl ServiceStateMachine {
         start_at_login: Option<bool>,
     ) -> Result<()> {
         if let Some(p) = quota_reserve_percent {
+            let p = p.min(100);
             if let Some(quota) = &mut self.state.quota {
-                quota.reserve_percent = p.clamp(0, 100);
+                quota.reserve_percent = p;
             }
+            if let Some(relay) = &mut self.relay {
+                relay.set_reserve_percent(p);
+            }
+            self.settings.quota_reserve_percent = p;
+            self.save_settings()?;
         }
         // start_at_login handled in settings
         self.broadcast_state().await;
@@ -670,6 +783,73 @@ mod tests {
         let events = sm.finish_join("https://hub.example.com".into(), "other-hive".into(), Some(Ok(joined))).await;
         assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+    }
+
+    /// A machine joined to "test-hive" with consent, working through `fake`.
+    async fn consenting_machine(fake: Arc<crate::core::hive::fake::FakeHiveClient>) -> ServiceStateMachine {
+        let mut sm = ready_machine().with_hive(fake);
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm
+    }
+
+    fn with_quota(fake: &crate::core::hive::fake::FakeHiveClient, left: Option<u8>) {
+        let mut status = fake.get_relay_status();
+        status.quota = left.map(|left| crate::core::hive::RelayQuota {
+            source: "automatic".into(),
+            left_percent: Some(left),
+            reserve_percent: Some(20),
+            ..Default::default()
+        });
+        fake.set_relay_status(status);
+    }
+
+    #[tokio::test]
+    async fn start_runs_the_relay_and_shows_its_isolation() {
+        let fake = Arc::new(crate::core::hive::fake::FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(fake.is_relay_started());
+        assert_eq!(sm.state.relay.as_ref().map(|r| r.isolation.as_str()), Some("podman"));
+        assert_eq!(sm.state.reason, Some(Reason::no_work()));
+    }
+
+    #[tokio::test]
+    async fn at_the_reserve_the_window_says_so_until_the_reset() {
+        let fake = Arc::new(crate::core::hive::fake::FakeHiveClient::new());
+        with_quota(&fake, Some(20));
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.reason, Some(Reason::quota_reserve_reached()));
+        assert_eq!(fake.get_relay_status().status, "draining");
+
+        with_quota(&fake, Some(90));
+        let events = sm.poll_relay().await;
+        assert_eq!(fake.get_relay_status().status, "working");
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+        assert_ne!(sm.state.reason, Some(Reason::quota_reserve_reached()));
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_quota_starts_nothing_and_says_why() {
+        let fake = Arc::new(crate::core::hive::fake::FakeHiveClient::new());
+        with_quota(&fake, None);
+        let mut sm = consenting_machine(fake.clone()).await;
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(has_error(&events, "QUOTA_UNMEASURABLE"), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::quota_unmeasurable()));
+        assert_eq!(fake.get_relay_status().status, "stopped");
+        assert!(sm.poll_relay().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_newer_release_is_shown_once() {
+        let mut sm = ready_machine();
+        let events = sm.set_update_available("0.2.0".into()).await;
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+        assert_eq!(events.len(), 1);
+        assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
     }
 
     #[tokio::test]

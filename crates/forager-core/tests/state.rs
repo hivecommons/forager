@@ -230,6 +230,7 @@ fn forager_state_serialization() {
             reserve_percent: 20,
             window_reset_seconds: Some(7200),
         }),
+        update_available: None,
         hold_deadline: None,
         setup: SetupChecks {
             container_runtime: CheckResult::Ok,

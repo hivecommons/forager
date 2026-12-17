@@ -14,6 +14,7 @@ use crate::service::state_machine::ServiceStateMachine;
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
@@ -163,6 +164,24 @@ impl Shared {
         Event::Reply(snapshot.unwrap_or_else(|| sm.current_state().clone()))
     }
 
+    /// Check on the supervised relay and publish what changed.
+    pub async fn poll_relay(&self) {
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.poll_relay().await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
+    /// Show that Forager `version` is published.
+    pub async fn set_update_available(&self, version: String) {
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.set_update_available(version).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
     /// Take a snapshot and subscribe to changes after it, under the same lock.
     pub async fn observe(&self) -> (ForagerState, broadcast::Receiver<Event>) {
         let sm = self.state_machine.lock().await;
@@ -197,6 +216,30 @@ impl ServiceOptions {
     }
 }
 
+/// How often the service reads the relay's status.
+const RELAY_POLL_INTERVAL: Duration = Duration::from_secs(15);
+
+/// How often the service looks for a newer Forager release.
+const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Run `tick` every `period`, from now, until the service shuts down.
+fn every<F, Fut>(period: Duration, mut shutdown: broadcast::Receiver<()>, mut tick: F)
+where
+    F: FnMut() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send,
+{
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(period);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = shutdown.recv() => break,
+                _ = interval.tick() => tick().await,
+            }
+        }
+    });
+}
+
 /// The background service: owns the state and the socket windows connect to.
 pub struct ForagerService {
     shared: Arc<Shared>,
@@ -206,9 +249,22 @@ pub struct ForagerService {
 }
 
 impl ForagerService {
-    /// Start the background service on the default socket.
+    /// Start the background service on the default socket, and look for a
+    /// newer Forager release now and daily.
     pub async fn new() -> Result<Self> {
-        Self::start_with(SocketConfig::new(AuthToken::new())?, ServiceOptions::production()).await
+        let service = Self::start_with(SocketConfig::new(AuthToken::new())?, ServiceOptions::production()).await?;
+        let shared = service.shared.clone();
+        every(UPDATE_CHECK_INTERVAL, service.shutdown_tx.subscribe(), move || {
+            let shared = shared.clone();
+            async move {
+                match crate::core::service::update_check::check().await {
+                    Ok(Some(version)) => shared.set_update_available(version).await,
+                    Ok(None) => {}
+                    Err(e) => warn!("Cannot check for a newer Forager release: {}", e),
+                }
+            }
+        });
+        Ok(service)
     }
 
     /// Start the background service on `config`'s socket. Fails with
@@ -236,6 +292,12 @@ impl ForagerService {
             state_machine: Mutex::new(machine),
             events,
             joining: Mutex::new(()),
+        });
+
+        let supervised = shared.clone();
+        every(RELAY_POLL_INTERVAL, shutdown_tx.subscribe(), move || {
+            let shared = supervised.clone();
+            async move { shared.poll_relay().await }
         });
 
         // The listener task owns the socket outright: nothing else locks it.
@@ -452,6 +514,9 @@ mod tests {
         }
         fn joined_hives(&self) -> Result<Vec<crate::core::hive::JoinedHive>, crate::core::hive::HiveError> {
             self.inner.joined_hives()
+        }
+        fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::core::hive::HiveError> {
+            self.inner.hive_version(hive)
         }
         fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::core::hive::HiveError> {
             self.inner.relay_start(profile, reserve)

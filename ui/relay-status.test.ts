@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { reasonText, relayStatusLines } from "./relay-status.ts";
+import type { RelayState } from "./relay-status.ts";
+
+// State as the service serializes it.
+const state = (json: string): RelayState => JSON.parse(json);
+
+test("at the reserve the window says quota reserve reached", () => {
+  const held = state(
+    '{"mode":"Idle","reason":{"QuotaReserveReached":{"action":"Work will resume after your quota resets"}},"relay":{"isolation":"podman"}}',
+  );
+  assert.deepEqual(relayStatusLines(held), [
+    "Quota reserve reached; waiting for reset. Work will resume after your quota resets.",
+    "Tasks run in a podman container.",
+  ]);
+});
+
+test("an unreadable quota says why no task starts", () => {
+  const reason = JSON.parse('{"QuotaUnmeasurable":{"action":"Use an AI tool with measurable quota, or check your subscription"}}');
+  assert.match(reasonText(reason), /^Cannot measure quota; not starting work\./);
+});
+
+test("an expired login names which one", () => {
+  assert.match(reasonText({ LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } }), /^GitHub login expired/);
+});
+
+test("a newer release is announced", () => {
+  const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
+  assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
+});

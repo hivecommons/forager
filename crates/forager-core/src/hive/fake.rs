@@ -1,7 +1,8 @@
 //! Fake hive client for unit tests.
 
 use crate::hive::{
-    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayStatus,
+    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
+    RelayStatus,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,7 @@ struct FakeState {
     /// hivectl's profiles, as `hives list` would show them.
     joined: Vec<JoinedHive>,
     relay_status: RelayStatus,
+    hive_version: Option<String>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -73,7 +75,16 @@ impl Default for FakeState {
                 current_task: None,
                 isolation: Some("podman".to_string()),
                 version: Some("1.0.0".to_string()),
+                quota: Some(RelayQuota {
+                    source: "automatic".to_string(),
+                    state: None,
+                    left_percent: Some(80),
+                    reserve_percent: Some(20),
+                    reset_seconds: None,
+                    tool: Some("claude".to_string()),
+                }),
             },
+            hive_version: Some("1.2.0".to_string()),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -135,6 +146,11 @@ impl FakeHiveClient {
     /// Set relay status.
     pub fn set_relay_status(&self, status: RelayStatus) {
         self.inner.lock().unwrap().relay_status = status;
+    }
+
+    /// Set the version the joined hive reports.
+    pub fn set_hive_version(&self, version: Option<&str>) {
+        self.inner.lock().unwrap().hive_version = version.map(str::to_string);
     }
 
     /// Set whether relay is started.
@@ -282,6 +298,13 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
         Ok(self.inner.lock().unwrap().joined.clone())
+    }
+
+    fn hive_version(&self, _hive: &str) -> Result<Option<String>, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("hive_version") {
+            return Err(err.clone());
+        }
+        Ok(self.inner.lock().unwrap().hive_version.clone())
     }
 
     fn relay_start(&self, _profile: &str, _reserve_percent: u8) -> Result<(), HiveError> {

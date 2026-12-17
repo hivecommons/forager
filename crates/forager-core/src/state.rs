@@ -22,6 +22,9 @@ pub struct ForagerState {
     pub reason: Option<Reason>,
     /// Quota view for the active AI tool.
     pub quota: Option<QuotaView>,
+    /// A newer published Forager release, by version, when there is one.
+    #[serde(default)]
+    pub update_available: Option<String>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

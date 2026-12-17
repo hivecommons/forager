@@ -1,0 +1,377 @@
+//! Running the relay within the quota reserve (issue #14): the quota rules,
+//! the hive's version floor, isolation and relay status mapping.
+
+use forager_core::hive::fake::FakeHiveClient;
+use forager_core::hive::hivectl::parse_relay_status;
+use forager_core::hive::{Hive, RelayQuota, RelayStatus, RelayTask};
+use forager_core::reason::{LoginType, Reason};
+use forager_core::service::policy::{QuotaVerdict, check_hive_version, quota_verdict};
+use forager_core::service::relay::{Poll, Relay, observe};
+use forager_core::state::{self, Mode};
+
+const RESERVE: u8 = 20;
+
+fn quota(left: Option<u8>) -> Option<RelayQuota> {
+    Some(RelayQuota {
+        source: "automatic".into(),
+        left_percent: left,
+        reserve_percent: Some(RESERVE),
+        reset_seconds: Some(3600),
+        tool: Some("claude".into()),
+        ..RelayQuota::default()
+    })
+}
+
+fn status(state: &str, quota: Option<RelayQuota>) -> RelayStatus {
+    RelayStatus {
+        hive: "test-hive".into(),
+        status: state.into(),
+        readiness: Default::default(),
+        idle_reason: Some("no_work".into()),
+        current_task: None,
+        isolation: Some("podman".into()),
+        version: Some("1.2.0".into()),
+        quota,
+    }
+}
+
+fn fake_with(relay: RelayStatus) -> FakeHiveClient {
+    let fake = FakeHiveClient::new();
+    fake.set_relay_status(relay);
+    fake
+}
+
+fn start(
+    fake: &FakeHiveClient,
+) -> Result<(Relay, forager_core::service::relay::Observation), Reason> {
+    let caps = fake.capabilities().unwrap();
+    Relay::start(fake, &caps, "test-hive", RESERVE)
+}
+
+fn running(poll: Poll) -> forager_core::service::relay::Observation {
+    match poll {
+        Poll::Running(observation) => observation,
+        Poll::Stopped(reason) => panic!("relay stopped: {reason:?}"),
+    }
+}
+
+fn fixture(name: &str) -> RelayStatus {
+    let path = format!("{}/tests/hive_fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    parse_relay_status(&value["data"])
+}
+
+#[test]
+fn at_the_reserve_no_new_task_starts_and_work_resumes_after_the_reset() {
+    let fake = fake_with(status("ready", quota(Some(RESERVE))));
+    let (mut relay, seen) = start(&fake).unwrap();
+
+    // The relay is held from taking a new task and the window says why.
+    assert_eq!(fake.get_relay_status().status, "draining");
+    assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
+    assert_eq!(
+        seen.reason.as_ref().unwrap().text(),
+        "Quota reserve reached; waiting for reset"
+    );
+    assert_eq!(seen.mode, Mode::Idle);
+    assert_eq!(
+        seen.quota.as_ref().map(|q| q.percent_remaining),
+        Some(RESERVE)
+    );
+
+    // Still at the reserve: the hold stays.
+    let seen = running(relay.poll(&fake, true).unwrap());
+    assert_eq!(fake.get_relay_status().status, "draining");
+    assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
+
+    // The window resets: the hold is released and the reason goes.
+    let mut reset = fake.get_relay_status();
+    reset.quota = quota(Some(95));
+    fake.set_relay_status(reset);
+    relay.poll(&fake, true).unwrap();
+    assert_eq!(fake.get_relay_status().status, "working");
+    let seen = running(relay.poll(&fake, true).unwrap());
+    assert_ne!(seen.reason, Some(Reason::quota_reserve_reached()));
+}
+
+#[test]
+fn a_task_in_flight_at_the_reserve_finishes_but_no_new_one_starts() {
+    let mut working = status("working", quota(Some(10)));
+    working.idle_reason = None;
+    working.current_task = Some(RelayTask {
+        repository: "owner/repo".into(),
+        issue_or_pr: "#7".into(),
+        started_at: "2026-12-16T10:00:00Z".into(),
+    });
+    let fake = fake_with(working);
+    let caps = fake.capabilities().unwrap();
+    let mut relay = Relay::start(&fake, &caps, "test-hive", RESERVE).unwrap().0;
+    let seen = running(relay.poll(&fake, true).unwrap());
+    assert_eq!(fake.get_relay_status().status, "draining");
+    assert_eq!(seen.mode, Mode::Working);
+    assert_eq!(seen.task.map(|t| t.issue_or_pr), Some("#7".to_string()));
+    assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
+}
+
+#[test]
+fn the_relays_own_quota_hold_reads_as_reserve_reached() {
+    let mut held = status("held", quota(Some(50)));
+    held.idle_reason = Some("quota_guard".into());
+    let seen = observe(&held, quota_verdict(held.quota.as_ref(), RESERVE), 0);
+    assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
+    assert_eq!(seen.mode, Mode::Idle);
+
+    let mut held = status("ready", quota(Some(50)));
+    held.idle_reason = None;
+    held.readiness
+        .insert("https://hub.example".into(), "quota-held".into());
+    let seen = observe(&held, quota_verdict(held.quota.as_ref(), RESERVE), 0);
+    assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
+}
+
+#[test]
+fn a_contributors_no_new_tasks_is_not_released_by_a_reset() {
+    let fake = fake_with(status("ready", quota(Some(5))));
+    let (mut relay, _) = start(&fake).unwrap();
+    let mut reset = fake.get_relay_status();
+    reset.quota = quota(Some(90));
+    fake.set_relay_status(reset);
+    relay.poll(&fake, false).unwrap();
+    assert_eq!(fake.get_relay_status().status, "draining");
+    relay.poll(&fake, true).unwrap();
+    assert_eq!(fake.get_relay_status().status, "working");
+}
+
+#[test]
+fn unreadable_quota_readings() {
+    let unprovisioned = RelayQuota {
+        source: "unprovisioned".into(),
+        ..RelayQuota::default()
+    };
+    let unknown = RelayQuota {
+        state: Some("unknown".into()),
+        ..quota(Some(80)).unwrap()
+    };
+    let stale = RelayQuota {
+        state: Some("stale".into()),
+        ..quota(Some(80)).unwrap()
+    };
+    let no_number = quota(None).unwrap();
+    let no_source = RelayQuota {
+        source: String::new(),
+        ..quota(Some(80)).unwrap()
+    };
+    for reading in [
+        None,
+        Some(&unprovisioned),
+        Some(&unknown),
+        Some(&stale),
+        Some(&no_number),
+        Some(&no_source),
+    ] {
+        assert_eq!(
+            quota_verdict(reading, RESERVE),
+            QuotaVerdict::Unreadable,
+            "{reading:?}"
+        );
+    }
+    assert!(quota_verdict(quota(Some(21)).as_ref(), RESERVE).allows_new_task());
+    // The relay's reported reserve is the one it enforces.
+    let own_reserve = RelayQuota {
+        reserve_percent: Some(40),
+        ..quota(Some(30)).unwrap()
+    };
+    assert_eq!(
+        quota_verdict(Some(&own_reserve), RESERVE),
+        QuotaVerdict::AtReserve {
+            left_percent: 30,
+            reserve_percent: 40
+        }
+    );
+}
+
+#[test]
+fn with_an_unreadable_quota_the_relay_is_not_left_running_and_the_reason_says_why() {
+    for reading in [
+        None,
+        Some(RelayQuota {
+            source: "unprovisioned".into(),
+            ..RelayQuota::default()
+        }),
+    ] {
+        let fake = fake_with(status("ready", reading));
+        let refused = start(&fake).unwrap_err();
+        assert_eq!(refused, Reason::quota_unmeasurable());
+        assert_eq!(refused.text(), "Cannot measure quota; not starting work");
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+}
+
+#[test]
+fn a_quota_that_becomes_unreadable_holds_new_work() {
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, seen) = start(&fake).unwrap();
+    assert_eq!(seen.reason, Some(Reason::no_work()));
+    assert_eq!(fake.get_relay_status().status, "ready");
+
+    let mut lost = fake.get_relay_status();
+    lost.quota = Some(RelayQuota {
+        state: Some("unknown".into()),
+        ..quota(Some(80)).unwrap()
+    });
+    fake.set_relay_status(lost);
+    let seen = running(relay.poll(&fake, true).unwrap());
+    assert_eq!(fake.get_relay_status().status, "draining");
+    assert_eq!(seen.reason, Some(Reason::quota_unmeasurable()));
+    assert_eq!(seen.mode, Mode::NeedsAttention);
+    assert_eq!(seen.quota, None);
+}
+
+#[test]
+fn every_relay_started_runs_in_a_container_and_shows_it() {
+    let (_, seen) = start(&fake_with(status("ready", quota(Some(80))))).unwrap();
+    assert_eq!(seen.relay.isolation, "podman");
+
+    for isolation in [None, Some("native"), Some("none"), Some("")] {
+        let mut outside = status("ready", quota(Some(80)));
+        outside.isolation = isolation.map(str::to_string);
+        let fake = fake_with(outside);
+        assert_eq!(
+            start(&fake).unwrap_err(),
+            Reason::runtime_missing(),
+            "{isolation:?}"
+        );
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+}
+
+#[test]
+fn a_relay_that_leaves_its_container_is_stopped() {
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, _) = start(&fake).unwrap();
+    let mut outside = fake.get_relay_status();
+    outside.isolation = Some("native".into());
+    fake.set_relay_status(outside);
+    assert_eq!(
+        relay.poll(&fake, true).unwrap(),
+        Poll::Stopped(Reason::runtime_missing())
+    );
+    assert_eq!(fake.get_relay_status().status, "stopped");
+}
+
+#[test]
+fn hives_below_the_minimum_version_are_refused_before_a_relay_starts() {
+    for version in [Some("0.9.3"), None, Some("unknown")] {
+        let fake = FakeHiveClient::new();
+        fake.set_hive_version(version);
+        assert_eq!(
+            start(&fake).unwrap_err(),
+            Reason::hive_too_old(),
+            "{version:?}"
+        );
+        assert!(!fake.is_relay_started());
+    }
+    assert!(check_hive_version(Some("1.0")).is_ok());
+    assert!(check_hive_version(Some("v1.10.2")).is_ok());
+}
+
+#[test]
+fn a_hivectl_without_relay_control_starts_nothing() {
+    let fake = FakeHiveClient::minimal();
+    let caps = fake.capabilities().unwrap();
+    assert!(matches!(
+        Relay::start(&fake, &caps, "test-hive", RESERVE),
+        Err(Reason::FeatureMissing { .. })
+    ));
+    assert!(!fake.is_relay_started());
+}
+
+#[test]
+fn recorded_statuses_map_to_states_and_reasons() {
+    let verdict = |s: &RelayStatus| quota_verdict(s.quota.as_ref(), RESERVE);
+
+    let ready = fixture("relay_status_ready.json");
+    let seen = observe(
+        &ready,
+        QuotaVerdict::Above {
+            left_percent: 80,
+            reserve_percent: 20,
+        },
+        0,
+    );
+    assert_eq!(
+        (seen.mode, seen.reason),
+        (Mode::Idle, Some(Reason::no_work()))
+    );
+    assert_eq!(seen.relay.isolation, "podman");
+
+    let working = fixture("relay_status_working.json");
+    let now = forager_core::service::relay::rfc3339_unix("2026-12-16T10:05:00Z").unwrap();
+    let seen = observe(
+        &working,
+        QuotaVerdict::Above {
+            left_percent: 80,
+            reserve_percent: 20,
+        },
+        now,
+    );
+    assert_eq!(seen.mode, Mode::Working);
+    assert_eq!(seen.relay.status, state::RelayStatus::Working);
+    assert_eq!(seen.task.unwrap().elapsed_seconds, 300);
+
+    let paused = fixture("relay_status_paused.json");
+    let seen = observe(&paused, verdict(&paused), 0);
+    assert_eq!(
+        (seen.mode, seen.reason),
+        (Mode::Paused, Some(Reason::paused()))
+    );
+
+    let expired = fixture("relay_status_error.json");
+    let seen = observe(&expired, verdict(&expired), 0);
+    assert_eq!(seen.mode, Mode::NeedsAttention);
+    assert_eq!(seen.reason, Some(Reason::login_expired(LoginType::Claude)));
+}
+
+#[test]
+fn the_documented_status_object_is_read() {
+    let data = serde_json::json!({
+        "schema": "hive.relay.status/v1",
+        "name": "default",
+        "hive": "https://hub.example/hive-a",
+        "state": "working",
+        "reason": null,
+        "isolation": { "runtime": "podman", "rootless": true, "capabilities_dropped": true },
+        "task": { "id": "ct-1", "repo": "owner/repo", "number": 123, "kind": "issue",
+                  "started_at": "2026-12-16T10:00:00Z" },
+        "quota": { "source": "automatic", "left_percent": 42, "reserve_percent": 20 }
+    });
+    let status = parse_relay_status(&data);
+    assert_eq!(status.status, "working");
+    assert_eq!(status.isolation.as_deref(), Some("podman"));
+    let task = status.current_task.as_ref().unwrap();
+    assert_eq!(
+        (task.repository.as_str(), task.issue_or_pr.as_str()),
+        ("owner/repo", "#123")
+    );
+    assert_eq!(
+        quota_verdict(status.quota.as_ref(), RESERVE),
+        QuotaVerdict::Above {
+            left_percent: 42,
+            reserve_percent: 20
+        }
+    );
+
+    let krun = parse_relay_status(&serde_json::json!({
+        "state": "idle", "isolation": { "runtime": "podman", "isolation_class": "microvm-krun" }
+    }));
+    assert_eq!(krun.isolation.as_deref(), Some("krun"));
+
+    let unprovisioned = parse_relay_status(&serde_json::json!({
+        "state": "idle", "quota": { "source": "unprovisioned" }
+    }));
+    assert_eq!(
+        quota_verdict(unprovisioned.quota.as_ref(), RESERVE),
+        QuotaVerdict::Unreadable
+    );
+}

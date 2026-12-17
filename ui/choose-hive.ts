@@ -15,9 +15,11 @@ import {
   startBlockedReason,
 } from "./hive-choice.js";
 import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice.js";
-import { invoke } from "./tauri.js";
+import { relayStatusLines } from "./relay-status.js";
+import type { RelayState } from "./relay-status.js";
+import { invoke, listen } from "./tauri.js";
 
-interface ForagerState {
+interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
   setup: { consent: CheckResult };
 }
@@ -37,6 +39,12 @@ let rulesRequest = 0;
 
 function say(text: string): void {
   byId("status").textContent = text;
+}
+
+// Why no task is running, where tasks run, and whether a newer Forager is
+// out, as the service reports it.
+function renderRelay(): void {
+  byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
 }
 
 function renderHives(): void {
@@ -209,8 +217,10 @@ async function start(): Promise<void> {
     say("Started.");
   } catch (err) {
     say(`Could not start: ${err}`);
+    state = await invoke<ForagerState>("get_state").catch(() => state);
   }
   renderSetup();
+  renderRelay();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -245,6 +255,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (err) {
     say(`Forager's background service is not answering: ${err}`);
   }
+  renderRelay();
+  void listen<ForagerState>("forager://state", (next) => {
+    state = next;
+    renderRelay();
+  });
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
   await refreshJoined();
   await loadHives();

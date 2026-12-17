@@ -1,0 +1,343 @@
+//! Start and supervise the relay through hivectl, and turn its status into
+//! Forager's state and reasons.
+
+use crate::hive::{Hive, HiveError, RelayStatus};
+use crate::reason::{LoginType, Reason};
+use crate::service::policy::{self, QuotaVerdict};
+use crate::state::{self, Capabilities, Mode, QuotaView, RelayView, TaskView};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// What the window shows for one relay status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observation {
+    pub mode: Mode,
+    pub reason: Option<Reason>,
+    pub relay: RelayView,
+    pub task: Option<TaskView>,
+    pub quota: Option<QuotaView>,
+}
+
+/// The result of checking on a running relay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Poll {
+    /// The relay runs; this is what it is doing.
+    Running(Observation),
+    /// Forager stopped the relay, for this reason.
+    Stopped(Reason),
+}
+
+/// A relay Forager started and supervises.
+#[derive(Debug)]
+pub struct Relay {
+    profile: String,
+    reserve_percent: u8,
+    /// Forager drained the relay itself because the quota allows no new
+    /// task, and resumes it once the quota allows one again.
+    held_for_quota: bool,
+}
+
+impl Relay {
+    /// Start a relay for `profile` that holds `reserve_percent` of the quota
+    /// back. Refuses a hive below the version floor; stops the relay again,
+    /// before it takes a task, when it does not run in a container or its
+    /// quota cannot be read.
+    pub fn start(
+        hive: &dyn Hive,
+        capabilities: &Capabilities,
+        profile: &str,
+        reserve_percent: u8,
+    ) -> Result<(Relay, Observation), Reason> {
+        if !capabilities.hivectl_relay_control {
+            return Err(Reason::feature_missing("relay_control"));
+        }
+        let version = hive.hive_version(profile).map_err(|e| e.to_reason())?;
+        policy::check_hive_version(version.as_deref())?;
+
+        let reserve_percent = reserve_percent.min(100);
+        hive.relay_start(profile, reserve_percent)
+            .map_err(|e| e.to_reason())?;
+        let mut relay = Relay {
+            profile: profile.to_string(),
+            reserve_percent,
+            held_for_quota: false,
+        };
+        let status = match hive.relay_status() {
+            Ok(status) => status,
+            Err(e) => return Err(relay.stop_for(hive, e.to_reason())),
+        };
+        if policy::isolation(&status).is_none() {
+            return Err(relay.stop_for(hive, Reason::runtime_missing()));
+        }
+        if policy::quota_verdict(status.quota.as_ref(), reserve_percent) == QuotaVerdict::Unreadable
+        {
+            return Err(relay.stop_for(hive, Reason::quota_unmeasurable()));
+        }
+        match relay.supervise(hive, status, true) {
+            Poll::Running(observation) => Ok((relay, observation)),
+            Poll::Stopped(reason) => Err(reason),
+        }
+    }
+
+    /// The hivectl profile the relay runs for.
+    pub fn profile(&self) -> &str {
+        &self.profile
+    }
+
+    /// The reserve Forager judges the quota against.
+    pub fn reserve_percent(&self) -> u8 {
+        self.reserve_percent
+    }
+
+    /// Change the reserve Forager judges the quota against. The relay keeps
+    /// the one it was started with until it is started again.
+    pub fn set_reserve_percent(&mut self, percent: u8) {
+        self.reserve_percent = percent.min(100);
+    }
+
+    /// Read the relay's status and act on it: hold new work while the quota
+    /// allows none, release the hold once it does (only when
+    /// `may_release`, so a contributor's own "no new tasks" stays), and stop
+    /// a relay that left its container.
+    pub fn poll(&mut self, hive: &dyn Hive, may_release: bool) -> Result<Poll, HiveError> {
+        let status = hive.relay_status()?;
+        Ok(self.supervise(hive, status, may_release))
+    }
+
+    fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus, may_release: bool) -> Poll {
+        if policy::isolation(&status).is_none() {
+            return Poll::Stopped(self.stop_for(hive, Reason::runtime_missing()));
+        }
+        let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
+        if !verdict.allows_new_task() && !self.held_for_quota {
+            // A relay that holds by itself has nothing to drain; draining
+            // is idempotent, so a relay that does not is held here.
+            match hive.relay_drain() {
+                Ok(()) => self.held_for_quota = true,
+                Err(e) => log_warning(&format!("could not hold the relay for quota: {e}")),
+            }
+        } else if verdict.allows_new_task() && self.held_for_quota && may_release {
+            match hive.relay_resume() {
+                Ok(()) => self.held_for_quota = false,
+                Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
+            }
+        }
+        Poll::Running(observe(&status, verdict, now_unix()))
+    }
+
+    fn stop_for(&mut self, hive: &dyn Hive, reason: Reason) -> Reason {
+        if let Err(e) = hive.relay_stop() {
+            log_warning(&format!("could not stop the relay: {e}"));
+        }
+        reason
+    }
+}
+
+/// forager-core has no logger; the service logs what reaches it.
+fn log_warning(message: &str) {
+    eprintln!("forager: {message}");
+}
+
+/// Turn a relay status, judged by `verdict`, into Forager's mode, reason and
+/// views.
+pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observation {
+    let reported = status_reason(status);
+    let relay_status = match status.status.as_str() {
+        "starting" => state::RelayStatus::Starting,
+        "ready" | "idle" | "held" | "connected" => state::RelayStatus::Ready,
+        "working" => state::RelayStatus::Working,
+        "paused" => state::RelayStatus::Paused,
+        "draining" => state::RelayStatus::Draining,
+        "stopped" => state::RelayStatus::Stopped,
+        "error" => state::RelayStatus::Error(
+            status
+                .idle_reason
+                .clone()
+                .unwrap_or_else(|| "error".to_string()),
+        ),
+        other => state::RelayStatus::Error(other.to_string()),
+    };
+    let task = status.current_task.as_ref().map(|task| TaskView {
+        repository: task.repository.clone(),
+        issue_or_pr: task.issue_or_pr.clone(),
+        elapsed_seconds: rfc3339_unix(&task.started_at)
+            .map_or(0, |started| now.saturating_sub(started)),
+        progress: None,
+    });
+
+    // The quota decides before anything the relay says about being idle:
+    // it is why no task starts. A paused relay or an expired login still
+    // wins, since the contributor has to act on those.
+    let reason = match (&reported, verdict.reason()) {
+        (
+            Some(
+                r @ (Reason::Paused { .. }
+                | Reason::LoginExpired { .. }
+                | Reason::ModelNotAccepted { .. }),
+            ),
+            _,
+        ) => Some(r.clone()),
+        (_, Some(quota)) => Some(quota),
+        (reported, None) => reported.clone(),
+    };
+
+    let mode = if task.is_some()
+        && matches!(
+            relay_status,
+            state::RelayStatus::Working | state::RelayStatus::Draining
+        ) {
+        Mode::Working
+    } else {
+        match &relay_status {
+            state::RelayStatus::Paused => Mode::Paused,
+            state::RelayStatus::Error(_) => Mode::NeedsAttention,
+            _ => match &reason {
+                Some(
+                    Reason::QuotaUnmeasurable { .. }
+                    | Reason::LoginExpired { .. }
+                    | Reason::ModelNotAccepted { .. }
+                    | Reason::HiveTooOld { .. }
+                    | Reason::RuntimeMissing { .. },
+                ) => Mode::NeedsAttention,
+                _ => Mode::Idle,
+            },
+        }
+    };
+
+    let quota = match verdict {
+        QuotaVerdict::Above {
+            left_percent,
+            reserve_percent,
+        }
+        | QuotaVerdict::AtReserve {
+            left_percent,
+            reserve_percent,
+        } => Some(QuotaView {
+            tool: status
+                .quota
+                .as_ref()
+                .and_then(|q| q.tool.clone())
+                .unwrap_or_else(|| crate::join::DEFAULT_TOOL.to_string()),
+            percent_remaining: left_percent,
+            reserve_percent,
+            window_reset_seconds: status.quota.as_ref().and_then(|q| q.reset_seconds),
+        }),
+        QuotaVerdict::Unreadable => None,
+    };
+
+    Observation {
+        mode,
+        reason,
+        relay: RelayView {
+            hive_name: status.hive.clone(),
+            status: relay_status,
+            isolation: policy::isolation(status).unwrap_or_default(),
+            version: status.version.clone().unwrap_or_default(),
+        },
+        task,
+        quota,
+    }
+}
+
+/// The reason the relay itself gives for not working, from its idle reason
+/// or the readiness of its hive subscriptions.
+pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
+    let readiness_says = |value: &str| status.readiness.values().any(|v| v == value);
+    let from_idle = status.idle_reason.as_deref().and_then(|idle| match idle {
+        "no_work"
+        | "no_matching_work"
+        | "queue_empty"
+        | "all-subscriptions-disabled"
+        | "no-repositories-selected" => Some(Reason::no_work()),
+        "quota_guard" | "provider_quota" | "quota_reserve" | "quota-held" => {
+            Some(Reason::quota_reserve_reached())
+        }
+        "quota_unmeasurable" | "unprovisioned" => Some(Reason::quota_unmeasurable()),
+        "login_expired" => Some(Reason::login_expired(expired_login(status))),
+        "model_not_accepted" => Some(Reason::model_not_accepted()),
+        "user_paused" | "paused" => Some(Reason::paused()),
+        _ => None,
+    });
+    from_idle.or_else(|| readiness_says("quota-held").then(Reason::quota_reserve_reached))
+}
+
+/// Which login a relay's login hold is for: GitHub when its readiness says
+/// so, otherwise the AI tool's.
+fn expired_login(status: &RelayStatus) -> LoginType {
+    let github_expired = ["github", "github_login"]
+        .iter()
+        .any(|key| status.readiness.get(*key).is_some_and(|v| v == "expired"));
+    if github_expired {
+        LoginType::Github
+    } else {
+        LoginType::Claude
+    }
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Seconds since the Unix epoch for an RFC 3339 time such as
+/// `2026-12-16T10:00:00Z` or `2026-12-16T11:00:00.5+01:00`.
+pub fn rfc3339_unix(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let (date, time) = text.split_once(['T', 't', ' '])?;
+    let mut date = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    if date.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+
+    let (clock, offset) = if let Some(clock) = time.strip_suffix(['Z', 'z']) {
+        (clock, 0)
+    } else {
+        let at = time.rfind(['+', '-'])?;
+        let (clock, zone) = time.split_at(at);
+        let sign = if zone.starts_with('-') { -1 } else { 1 };
+        let (hours, minutes) = zone[1..].split_once(':')?;
+        (
+            clock,
+            sign * (hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60),
+        )
+    };
+    let clock = clock.split('.').next()?;
+    let mut clock = clock.split(':').map(|p| p.parse::<i64>().ok());
+    let (hour, minute, second) = (clock.next()??, clock.next()??, clock.next()??);
+    if clock.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+
+    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second - offset).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rfc3339_times_parse() {
+        assert_eq!(rfc3339_unix("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(rfc3339_unix("2026-12-16T10:00:00Z"), Some(1_797_415_200));
+        assert_eq!(
+            rfc3339_unix("2026-12-16T11:00:00.250+01:00"),
+            Some(1_797_415_200)
+        );
+        assert_eq!(
+            rfc3339_unix("2026-12-16T09:30:00-00:30"),
+            Some(1_797_415_200)
+        );
+        assert_eq!(rfc3339_unix("not a time"), None);
+        assert_eq!(rfc3339_unix("2026-13-01T00:00:00Z"), None);
+    }
+}

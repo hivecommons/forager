@@ -91,7 +91,7 @@ impl ServiceStateMachine {
     /// Test-only: mark the setup checks as passed, so a Start driven from
     /// outside the state machine (the service's own tests) reaches the
     /// relay.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_setup_passed(&mut self) {
         self.state.setup.container_runtime = CheckResult::Ok;
         self.state.setup.hivectl = CheckResult::Ok;

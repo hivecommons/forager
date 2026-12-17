@@ -106,10 +106,30 @@ test("a profile of the same name on another hub is not this hive", () => {
 
 test("the hive's rules are summarised", () => {
   assert.equal(rulesSummary(accepted), "This hive accepts: opus. Minimum effort: high.");
+});
+
+test("an accepted setup without guidance does not imply unrestricted models or effort", () => {
   assert.equal(
     rulesSummary({ can_start: true, why: null, accepted_models: [], min_effort: null }),
-    "This hive accepts: any model. Minimum effort: any.",
+    "This hive accepts this setup.",
   );
+});
+
+test("model patterns are described as patterns without inventing an effort floor", () => {
+  assert.equal(
+    rulesSummary({
+      ...refused,
+      accepted_models: ["claude-opus-*"],
+      accepted_models_are_patterns: true,
+      min_effort: null,
+    }),
+    "This hive accepts: models matching claude-opus-*.",
+  );
+});
+
+test("a refusal shows only the guidance the hive provided", () => {
+  assert.equal(rulesSummary({ ...refused, accepted_models: [] }), "Minimum effort: high.");
+  assert.equal(rulesSummary({ ...refused, accepted_models: [], min_effort: null }), "");
 });
 
 test("nothing starts before consent, even with an accepted setup", () => {

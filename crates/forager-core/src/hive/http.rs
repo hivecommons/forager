@@ -673,7 +673,8 @@ mod tests {
         assert!(refused.accepted_models_are_patterns);
         assert_eq!(refused.min_effort.as_deref(), Some("high"));
 
-        let allowed = parse_admission(&serde_json::json!({"allowed": true}));
+        let allowed_answer = include_str!("../../tests/hive_fixtures/model_check_allowed.json");
+        let allowed = parse_admission(&serde_json::from_str(allowed_answer).unwrap());
         assert!(allowed.allowed);
         assert!(allowed.accepted_models.is_empty());
         assert_eq!(allowed.min_effort, None);

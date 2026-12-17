@@ -129,8 +129,9 @@ function renderSetup(): void {
 
   byId("rules").textContent = rules ? rulesSummary(rules) : "";
   const datalist = byId<HTMLDataListElement>("accepted-models");
+  const models = rules && !rules.accepted_models_are_patterns ? rules.accepted_models : [];
   datalist.replaceChildren(
-    ...(rules?.accepted_models ?? []).map((model) => Object.assign(document.createElement("option"), { value: model })),
+    ...models.map((model) => Object.assign(document.createElement("option"), { value: model })),
   );
 
   const why = startBlockedReason(hive, consent, rules);

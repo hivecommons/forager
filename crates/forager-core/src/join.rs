@@ -56,9 +56,10 @@ pub struct RulesCheck {
     pub can_start: bool,
     /// Why it cannot, in words for the contributor. `None` when it can.
     pub why: Option<String>,
-    /// The models the hive accepts. Empty when the hive names none.
+    /// The model names or patterns the hive reports. Empty when it gives no list.
     pub accepted_models: Vec<String>,
-    /// The lowest effort the hive accepts, if it sets one.
+    pub accepted_models_are_patterns: bool,
+    /// The lowest effort the hive reports, if it gives one.
     pub min_effort: Option<String>,
 }
 
@@ -73,6 +74,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         can_start: false,
         why: Some(why),
         accepted_models: admission.accepted_models.clone(),
+        accepted_models_are_patterns: admission.accepted_models_are_patterns,
         min_effort: admission.min_effort.clone(),
     };
 
@@ -120,6 +122,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         can_start: true,
         why: None,
         accepted_models: admission.accepted_models.clone(),
+        accepted_models_are_patterns: admission.accepted_models_are_patterns,
         min_effort: admission.min_effort.clone(),
     }
 }
@@ -341,14 +344,19 @@ mod tests {
     }
 
     #[test]
-    fn model_patterns_are_left_to_the_hive() {
-        let admission = Admission {
-            allowed: true,
-            accepted_models: vec!["claude-opus-*".into()],
-            accepted_models_are_patterns: true,
-            ..Admission::default()
-        };
-        assert!(check_rules(&choice("claude-opus-5-5", "high"), &admission).can_start);
+    fn model_patterns_are_left_to_the_hive_and_sent_to_the_window() {
+        for allowed in [true, false] {
+            let admission = Admission {
+                allowed,
+                accepted_models: vec!["claude-opus-*".into()],
+                accepted_models_are_patterns: true,
+                ..Admission::default()
+            };
+            let check = check_rules(&choice("claude-opus-5-5", "high"), &admission);
+            assert_eq!(check.can_start, allowed);
+            let payload = serde_json::to_value(check).unwrap();
+            assert_eq!(payload["accepted_models_are_patterns"], true);
+        }
     }
 
     #[test]

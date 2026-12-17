@@ -5,8 +5,10 @@
 export interface HubHive {
   name: string;
   description: string | null;
-  open_work: number;
+  // null when the hub does not report it: unknown, not zero.
+  open_work: number | null;
   hub_url: string | null;
+  org?: string | null;
   joined: boolean;
 }
 
@@ -23,6 +25,7 @@ export interface RulesCheck {
   can_start: boolean;
   why: string | null;
   accepted_models: string[];
+  accepted_models_are_patterns?: boolean;
   min_effort: string | null;
 }
 
@@ -33,10 +36,13 @@ export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export function describeHive(hive: HubHive): string {
   const description = hive.description?.trim();
-  return description ? description : "No description given.";
+  if (description) return description;
+  const org = hive.org?.trim();
+  return org ? `A hive of ${org}. No description given.` : "No description given.";
 }
 
-export function openWorkText(count: number): string {
+export function openWorkText(count: number | null): string {
+  if (count === null) return "Open work unknown";
   if (count === 0) return "No open work right now";
   if (count === 1) return "1 open task";
   return `${count} open tasks`;
@@ -48,15 +54,36 @@ export function joinAddress(hive: HubHive, hub: string): string {
   return hive.hub_url ?? hub;
 }
 
+// A hub or hive address's HTTP origin, the way hivectl compares them:
+// wss://x/contribute and https://x are the same hive.
+export function hubOrigin(address: string): string {
+  return address
+    .trim()
+    .replace(/^wss:\/\//i, "https://")
+    .replace(/^ws:\/\//i, "http://")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "")
+    .replace(/\/contribute$/, "")
+    .toLowerCase();
+}
+
 // Hub hives in the hub's order, marked joined also when hivectl's own list
-// has them, so a hive added with hivectl since the listing shows as joined.
-export function markJoined(hives: HubHive[], joined: JoinedHive[]): HubHive[] {
-  const names = new Set(joined.map((j) => j.name.toLowerCase()));
-  return hives.map((hive) => ({ ...hive, joined: hive.joined || names.has(hive.name.toLowerCase()) }));
+// has a profile of that name on that hive, so a hive added with hivectl since
+// the listing shows as joined, and a namesake on another hub does not.
+export function markJoined(hives: HubHive[], joined: JoinedHive[], hub: string): HubHive[] {
+  return hives.map((hive) => {
+    const address = hubOrigin(joinAddress(hive, hub));
+    const has = joined.some(
+      (j) => j.name.toLowerCase() === hive.name.toLowerCase() && (j.hub === "" || hubOrigin(j.hub) === address),
+    );
+    return { ...hive, joined: hive.joined || has };
+  });
 }
 
 export function rulesSummary(check: RulesCheck): string {
-  const models = check.accepted_models.length > 0 ? check.accepted_models.join(", ") : "any model";
+  const listed = check.accepted_models.join(", ");
+  const models =
+    check.accepted_models.length === 0 ? "any model" : check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
   const effort = check.min_effort ?? "any";
   return `This hive accepts: ${models}. Minimum effort: ${effort}.`;
 }

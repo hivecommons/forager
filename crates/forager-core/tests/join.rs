@@ -31,6 +31,7 @@ fn opus_only(client: &FakeHiveClient, model: &str, effort: &str, allowed: bool) 
             reason: (!allowed).then(|| "This hive accepts only Opus.".to_string()),
             accepted_models: vec!["opus".into()],
             min_effort: Some("high".into()),
+            ..Admission::default()
         },
     );
 }
@@ -118,7 +119,7 @@ fn hub_listing_has_description_open_work_and_joined_mark() {
     assert_eq!(hives.len(), 2);
     assert_eq!(hives[0].listing.name, "test-hive");
     assert_eq!(hives[0].listing.description.as_deref(), Some("A test hive"));
-    assert_eq!(hives[0].listing.open_work, 5);
+    assert_eq!(hives[0].listing.open_work, Some(5));
     assert!(!hives[0].joined);
     assert!(hives[1].joined);
 }
@@ -136,10 +137,28 @@ fn joining_a_hive_hivectl_already_has_reuses_its_profile() {
     let client = FakeHiveClient::new();
     client.add_joined_externally("test-hive", "wss://test-hive.example/contribute");
 
-    let joined = join_hive(&client, HUB, "test-hive").unwrap();
+    let joined = join_hive(&client, "https://test-hive.example", "test-hive").unwrap();
     assert_eq!(client.join_calls(), 0);
     assert_eq!(joined.hub_url, "wss://test-hive.example/contribute");
     assert_eq!(joined.open_work_count, 5);
+}
+
+#[test]
+fn a_profile_of_the_same_name_on_another_hub_is_not_used() {
+    let client = FakeHiveClient::new();
+    client.add_joined_externally("test-hive", "wss://elsewhere.example/contribute");
+
+    let err = join_hive(&client, "https://test-hive.example", "test-hive").unwrap_err();
+    assert!(err.to_string().contains("elsewhere.example"), "{err}");
+    assert_eq!(client.join_calls(), 0);
+    assert!(!hub_hives(&client, "https://test-hive.example").unwrap()[0].joined);
+}
+
+#[test]
+fn a_hive_name_that_looks_like_an_option_is_refused() {
+    let client = FakeHiveClient::new();
+    assert!(join_hive(&client, HUB, "--hub").is_err());
+    assert_eq!(client.join_calls(), 0);
 }
 
 #[test]
@@ -156,7 +175,8 @@ fn join_failure_is_reported() {
 
 /// A stand-in for hivectl that keeps profiles in a file, answering the
 /// commands Forager runs the way hivectl does: `hives add <name> --hub <url>`
-/// prints text, `hives list -o json` prints an array of profile rows.
+/// prints text, `hives list -o json` prints an array of profile rows, or,
+/// with no profiles yet, says so and exits 1.
 fn stand_in_hivectl(dir: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
 
@@ -175,6 +195,9 @@ if [ "$1" = hives ] && [ "$2" = remove ]; then
   grep -v "^$3 " "$store" > "$store.new"; mv "$store.new" "$store"; exit 0
 fi
 if [ "$1" = hives ] && [ "$2" = list ]; then
+  if [ ! -s "$store" ]; then
+    echo "Error: no hives configured yet — run 'hivectl hives add <name> --hub <url>'" >&2; exit 1
+  fi
   printf '['; sep=''
   while read -r name hub; do
     printf '%s{{"scope":"all","disabled":false,"name":"%s","hub":"%s","active":false}}' "$sep" "$name" "$hub"; sep=','
@@ -219,6 +242,10 @@ fn joins_are_shared_with_hivectl_both_ways() {
         assert!(out.status.success(), "hivectl {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap()
     };
+
+    // A first-time contributor: hivectl has no profiles and says so.
+    assert!(Command::new(&script).args(["hives", "list", "-o", "json"]).output().unwrap().status.code() == Some(1));
+    assert!(client.joined_hives().unwrap().is_empty());
 
     // Joined in Forager: hivectl's own list shows it.
     let joined = join_hive(&client, "wss://bees.example/contribute", "bees").unwrap();

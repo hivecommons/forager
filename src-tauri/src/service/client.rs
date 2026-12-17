@@ -14,6 +14,17 @@ use tokio::time::{Duration, timeout};
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Joining runs hivectl, which registers with the hive over the network.
+const JOIN_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How long to wait for the service to answer `cmd`.
+fn reply_timeout(cmd: &Command) -> Duration {
+    match cmd {
+        Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
+        _ => REPLY_TIMEOUT,
+    }
+}
+
 /// A connection to the running service.
 pub struct ServiceClient {
     reader: BufReader<OwnedReadHalf>,
@@ -58,7 +69,7 @@ impl ServiceClient {
     }
 
     async fn exchange(&mut self, cmd: &Command) -> Result<ForagerState> {
-        timeout(REPLY_TIMEOUT, async {
+        timeout(reply_timeout(cmd), async {
             self.write(cmd).await?;
             self.read_reply().await
         })

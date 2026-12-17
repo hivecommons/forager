@@ -11,13 +11,20 @@ use std::collections::HashMap;
 /// Hive listing from hub API.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct HiveListing {
+    /// The hivectl profile name the hive is joined under.
     pub name: String,
     pub description: Option<String>,
-    pub open_work: u32,
+    /// Open contributor work, when the hub reports it. `None` is unknown,
+    /// not zero.
+    #[serde(default)]
+    pub open_work: Option<u32>,
     /// The hive's own contributor hub, which joining registers with, when
     /// the listing gives one.
     #[serde(default)]
     pub hub_url: Option<String>,
+    /// The organisation the hive works for, when the listing gives one.
+    #[serde(default)]
+    pub org: Option<String>,
 }
 
 /// A hive hivectl has a profile for: one the contributor has joined.
@@ -35,11 +42,14 @@ pub struct JoinedHive {
 }
 
 /// Model admission check result.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct Admission {
     pub allowed: bool,
     pub reason: Option<String>,
     pub accepted_models: Vec<String>,
+    /// `accepted_models` are glob patterns, not exact model names.
+    #[serde(default)]
+    pub accepted_models_are_patterns: bool,
     pub min_effort: Option<String>,
 }
 
@@ -92,10 +102,12 @@ pub trait Hive: Send + Sync {
     /// Get combined capabilities of hivectl and the joined hive.
     fn capabilities(&self) -> Result<Capabilities, HiveError>;
 
-    /// List hives on a hub with descriptions and open work counts.
+    /// List hives on a hub with descriptions and open work counts, from the
+    /// hub's `GET /api/hives` registry.
     fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError>;
 
-    /// Check if a model and effort are accepted by a hive.
+    /// Check if a model and effort are accepted by a joined hive, through
+    /// the hive's `GET /api/contribute/check`.
     fn check_model(
         &self,
         hive: &str,

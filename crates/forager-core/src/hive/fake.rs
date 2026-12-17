@@ -52,14 +52,16 @@ impl Default for FakeState {
                 HiveListing {
                     name: "test-hive".to_string(),
                     description: Some("A test hive".to_string()),
-                    open_work: 5,
+                    open_work: Some(5),
                     hub_url: None,
+                    org: None,
                 },
                 HiveListing {
                     name: "empty-hive".to_string(),
                     description: Some("No work here".to_string()),
-                    open_work: 0,
+                    open_work: Some(0),
                     hub_url: None,
+                    org: None,
                 },
             ],
             admissions: HashMap::new(),
@@ -237,6 +239,7 @@ impl Hive for FakeHiveClient {
                 reason: None,
                 accepted_models: vec!["claude-3-5-sonnet".to_string()],
                 min_effort: Some("medium".to_string()),
+                ..Admission::default()
             });
         }
 
@@ -245,6 +248,7 @@ impl Hive for FakeHiveClient {
             reason: Some("model not accepted".to_string()),
             accepted_models: vec!["claude-3-5-sonnet".to_string()],
             min_effort: Some("medium".to_string()),
+            ..Admission::default()
         })
     }
 
@@ -407,9 +411,9 @@ mod tests {
         let hives = client.hubs_hives("https://hub.example.com").unwrap();
         assert_eq!(hives.len(), 2);
         assert_eq!(hives[0].name, "test-hive");
-        assert_eq!(hives[0].open_work, 5);
+        assert_eq!(hives[0].open_work, Some(5));
         assert_eq!(hives[1].name, "empty-hive");
-        assert_eq!(hives[1].open_work, 0);
+        assert_eq!(hives[1].open_work, Some(0));
     }
 
     #[test]
@@ -443,6 +447,7 @@ mod tests {
                 reason: None,
                 accepted_models: vec!["custom-model".to_string()],
                 min_effort: Some("high".to_string()),
+                ..Admission::default()
             },
         );
         let admission = client

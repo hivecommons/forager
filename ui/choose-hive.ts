@@ -28,6 +28,8 @@ let state: ForagerState | null = null;
 let rules: RulesCheck | null = null;
 let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
+// Counts rules checks, so an answer for an earlier model or effort is dropped.
+let rulesRequest = 0;
 
 function say(text: string): void {
   byId("status").textContent = text;
@@ -37,7 +39,7 @@ function renderHives(): void {
   const list = byId<HTMLUListElement>("hives");
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
-  for (const hive of markJoined(hubHives, joined)) {
+  for (const hive of markJoined(hubHives, joined, hub)) {
     const item = document.createElement("li");
     const name = document.createElement("h3");
     name.textContent = hive.name;
@@ -134,6 +136,7 @@ async function join(hub: string, hive: string): Promise<void> {
   say(`Joining ${hive}…`);
   try {
     state = await invoke<ForagerState>("join_hive", { hub, hive });
+    rulesRequest++;
     rules = null;
     await refreshJoined();
     say(`Joined ${hive}.`);
@@ -148,16 +151,19 @@ async function checkRules(): Promise<void> {
   const hive = state?.hive?.hive_name;
   const model = byId<HTMLInputElement>("model").value.trim();
   const effort = byId<HTMLSelectElement>("effort").value;
-  if (!hive || model === "") {
-    rules = null;
-    renderSetup();
-    return;
-  }
+  // The last answer was for another model or effort: Start waits for this one.
+  const request = ++rulesRequest;
+  rules = null;
+  renderSetup();
+  if (!hive || model === "") return;
+  let answer: RulesCheck;
   try {
-    rules = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
+    answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
   } catch (err) {
-    rules = { can_start: false, why: `Could not check the hive's rules: ${err}`, accepted_models: [], min_effort: null };
+    answer = { can_start: false, why: `Could not check the hive's rules: ${err}`, accepted_models: [], min_effort: null };
   }
+  if (request !== rulesRequest) return;
+  rules = answer;
   renderSetup();
 }
 
@@ -187,6 +193,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   byId("btn-start").addEventListener("click", start);
   byId("model").addEventListener("change", checkRules);
+  // Typing a new model already makes the last answer stale.
+  byId("model").addEventListener("input", () => {
+    rulesRequest++;
+    rules = null;
+    renderSetup();
+  });
   effort.addEventListener("change", checkRules);
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {

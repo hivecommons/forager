@@ -73,6 +73,9 @@ pub struct Shared {
     state_machine: Mutex<ServiceStateMachine>,
     /// Observer events, in the order the commands were handled.
     events: broadcast::Sender<Event>,
+    /// Held while hivectl joins a hive, so joins run one at a time without
+    /// holding the state lock.
+    joining: Mutex<()>,
 }
 
 impl Shared {
@@ -85,6 +88,10 @@ impl Shared {
     /// requester's terminal reply. Hold the lock through publication to keep
     /// observers in command order.
     pub async fn handle(&self, cmd: ServiceCommand) -> Event {
+        let cmd = match cmd {
+            ServiceCommand::JoinHive { hub, hive } => return self.join(hub, hive).await,
+            other => other,
+        };
         let mut sm = self.state_machine.lock().await;
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
@@ -96,6 +103,47 @@ impl Shared {
                 };
             }
         };
+        self.publish(&sm, events)
+    }
+
+    /// Join a hive. hivectl may take a while, partly over the network, so
+    /// it runs without the state lock: other windows keep their answers, and
+    /// the state machine re-checks the join when it is recorded.
+    async fn join(&self, hub: String, hive: String) -> Event {
+        let _one_at_a_time = self.joining.lock().await;
+        let client = {
+            let sm = self.state_machine.lock().await;
+            if let Some(refusal) = sm.join_refusal(&hive) {
+                return refusal;
+            }
+            sm.hive_client()
+        };
+        let result = match client {
+            Some(client) => {
+                let (hub, hive) = (hub.clone(), hive.clone());
+                match tokio::task::spawn_blocking(move || {
+                    crate::core::join::join_hive(client.as_ref(), &hub, &hive)
+                })
+                .await
+                {
+                    Ok(result) => Some(result),
+                    Err(e) => {
+                        return Event::Error {
+                            code: "command_failed".into(),
+                            text: e.to_string(),
+                        };
+                    }
+                }
+            }
+            None => None,
+        };
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_join(hub, hive, result).await;
+        self.publish(&sm, events)
+    }
+
+    /// Send a command's observer events and pick out its terminal reply.
+    fn publish(&self, sm: &ServiceStateMachine, events: Vec<Event>) -> Event {
         let mut snapshot = None;
         for event in events {
             match event {
@@ -187,6 +235,7 @@ impl ForagerService {
         let shared = Arc::new(Shared {
             state_machine: Mutex::new(machine),
             events,
+            joining: Mutex::new(()),
         });
 
         // The listener task owns the socket outright: nothing else locks it.
@@ -377,6 +426,89 @@ mod tests {
             hub: "https://hub.example.com".into(),
             hive: hive.into(),
         }
+    }
+
+    use crate::core::hive::Hive as _;
+
+    /// A hive whose join takes `delay`, as a join over a slow network does.
+    struct SlowJoin {
+        inner: crate::core::hive::fake::FakeHiveClient,
+        delay: std::time::Duration,
+    }
+
+    impl crate::core::hive::Hive for SlowJoin {
+        fn capabilities(&self) -> Result<crate::core::state::Capabilities, crate::core::hive::HiveError> {
+            self.inner.capabilities()
+        }
+        fn hubs_hives(&self, hub: &str) -> Result<Vec<crate::core::hive::HiveListing>, crate::core::hive::HiveError> {
+            self.inner.hubs_hives(hub)
+        }
+        fn check_model(&self, hive: &str, tool: &str, model: &str, effort: &str) -> Result<crate::core::hive::Admission, crate::core::hive::HiveError> {
+            self.inner.check_model(hive, tool, model, effort)
+        }
+        fn join(&self, hub: &str, hive: &str) -> Result<crate::core::state::HiveRef, crate::core::hive::HiveError> {
+            std::thread::sleep(self.delay);
+            self.inner.join(hub, hive)
+        }
+        fn joined_hives(&self) -> Result<Vec<crate::core::hive::JoinedHive>, crate::core::hive::HiveError> {
+            self.inner.joined_hives()
+        }
+        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.relay_start(profile, reserve)
+        }
+        fn relay_status(&self) -> Result<crate::core::hive::RelayStatus, crate::core::hive::HiveError> {
+            self.inner.relay_status()
+        }
+        fn relay_pause(&self) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.relay_pause()
+        }
+        fn relay_resume(&self) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.relay_resume()
+        }
+        fn relay_drain(&self) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.relay_drain()
+        }
+        fn relay_hand_back(&self) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.relay_hand_back()
+        }
+        fn relay_stop(&self) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.relay_stop()
+        }
+        fn github_sign_in(&self, token: &str) -> Result<(), crate::core::hive::HiveError> {
+            self.inner.github_sign_in(token)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_join_succeeds_and_does_not_block_other_windows() {
+        let dir = tempdir().unwrap();
+        let hive = SlowJoin {
+            inner: crate::core::hive::fake::FakeHiveClient::new(),
+            delay: std::time::Duration::from_secs(6),
+        };
+        let options = ServiceOptions {
+            hive: Some(Arc::new(hive)),
+            settings_file: None,
+        };
+        let service = ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+            .await
+            .unwrap();
+
+        let path = dir.path().to_path_buf();
+        let joining = tokio::spawn(async move { client::send_command_in(&path, join("test-hive")).await });
+
+        // While hivectl runs, another window connects and is answered.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let other = timeout(Duration::from_secs(2), ServiceClient::connect(dir.path()))
+            .await
+            .expect("another window could not connect during a join")
+            .unwrap();
+        assert!(other.state().hive.is_none());
+
+        // The join takes longer than an ordinary reply may, and still succeeds.
+        let reply = joining.await.unwrap().expect("the slow join was reported as failed");
+        assert_eq!(reply.hive.map(|h| h.hive_name), Some("test-hive".to_string()));
+        service.shutdown().await.unwrap();
     }
 
     #[tokio::test]

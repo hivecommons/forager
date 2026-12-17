@@ -5,7 +5,7 @@ use crate::core::{
     reason::{Reason, LoginType},
     state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView, SetupChecks, TaskView},
 };
-use crate::core::hive::Hive;
+use crate::core::hive::{Hive, HiveError};
 use crate::core::join::{self, DEFAULT_TOOL};
 use crate::core::settings::Settings;
 use crate::service::ServiceCommand;
@@ -278,22 +278,59 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
-        let joined = match self.hive_client.clone() {
-            Some(client) => {
-                let result =
-                    tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive))
-                        .await?;
-                match result {
-                    Ok(joined) => joined,
-                    Err(e) => {
-                        self.outbox.push(Event::Error {
-                            code: "JOIN_FAILED".to_string(),
-                            text: e.to_string(),
-                        });
-                        return Ok(());
-                    }
-                }
+    /// Why joining `hive` must wait, if it must: switching hives while a
+    /// task may be running would carry work on without the new hive's
+    /// consent.
+    pub fn join_refusal(&self, hive: &str) -> Option<Event> {
+        // A drain that "no new tasks" started from an idle service has no
+        // task to carry on.
+        let idle_drain = matches!(self.before_no_new_tasks, Some((Mode::Idle | Mode::NeedsAttention, _)));
+        let busy = match self.state.mode {
+            Mode::Working | Mode::Paused => true,
+            Mode::Draining => !idle_drain,
+            Mode::Idle | Mode::NeedsAttention => false,
+        };
+        let current = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        if busy && current.is_some_and(|name| !name.eq_ignore_ascii_case(hive)) {
+            return Some(Event::Error {
+                code: "SWITCH_WHILE_WORKING".to_string(),
+                text: format!(
+                    "Forager is working for {}. Stop it, or let it finish, before choosing {hive}.",
+                    current.unwrap_or_default()
+                ),
+            });
+        }
+        None
+    }
+
+    /// The way to hivectl, for running a join outside the state lock.
+    pub fn hive_client(&self) -> Option<Arc<dyn Hive>> {
+        self.hive_client.clone()
+    }
+
+    /// Record the outcome of joining `hive` on `hub`, made with
+    /// [`join::join_hive`] or, without a hivectl client, taken as given.
+    /// Re-checks [`Self::join_refusal`], since the state may have changed
+    /// while hivectl ran.
+    pub async fn finish_join(
+        &mut self,
+        hub: String,
+        hive: String,
+        result: Option<Result<HiveRef, HiveError>>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        if let Some(refusal) = self.join_refusal(&hive) {
+            self.outbox.push(refusal);
+            return std::mem::take(&mut self.outbox);
+        }
+        let joined = match result {
+            Some(Ok(joined)) => joined,
+            Some(Err(e)) => {
+                self.outbox.push(Event::Error {
+                    code: "JOIN_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return std::mem::take(&mut self.outbox);
             }
             None => HiveRef {
                 hub_url: hub,
@@ -313,6 +350,23 @@ impl ServiceStateMachine {
         };
         self.state.hive = Some(joined);
         self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
+    async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
+        if let Some(refusal) = self.join_refusal(&hive) {
+            self.outbox.push(refusal);
+            return Ok(());
+        }
+        let result = match self.hive_client.clone() {
+            Some(client) => {
+                let (hub, hive) = (hub.clone(), hive.clone());
+                Some(tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive)).await?)
+            }
+            None => None,
+        };
+        let events = self.finish_join(hub, hive, result).await;
+        self.outbox = events;
         Ok(())
     }
 
@@ -576,5 +630,58 @@ mod tests {
 
         restarted.handle_command(join("other-hive")).await.unwrap();
         assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+    }
+
+    #[tokio::test]
+    async fn switching_hives_while_working_is_refused() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+        assert_eq!(sm.state.setup.consent, CheckResult::Ok);
+
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
+
+        // Joining the hive it is already working for changes nothing.
+        let events = sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(!has_error(&events, "SWITCH_WHILE_WORKING"));
+    }
+
+    #[tokio::test]
+    async fn a_join_finishing_after_work_started_is_refused() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+
+        let joined = HiveRef {
+            hub_url: "https://hub.example.com".into(),
+            hive_name: "other-hive".into(),
+            description: None,
+            open_work_count: 0,
+        };
+        let events = sm.finish_join("https://hub.example.com".into(), "other-hive".into(), Some(Ok(joined))).await;
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+    }
+
+    #[tokio::test]
+    async fn an_idle_no_new_tasks_drain_does_not_hold_the_hive() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(!has_error(&events, "SWITCH_WHILE_WORKING"));
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "other-hive");
+        assert_ne!(sm.state.setup.consent, CheckResult::Ok);
     }
 }

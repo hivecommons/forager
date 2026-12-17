@@ -9,7 +9,7 @@
 //! [`CONSENT_STATEMENT`] for that hive and AI tool, and the tool, model and
 //! effort they chose meet the hive's rules.
 
-use crate::hive::{Admission, Hive, HiveError, HiveListing, JoinedHive};
+use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
 use crate::settings::Settings;
 use crate::state::HiveRef;
 use serde::{Deserialize, Serialize};
@@ -85,7 +85,9 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         return refuse(why);
     }
 
+    // Patterns are the hive's to match; its answer already applied them.
     if !admission.accepted_models.is_empty()
+        && !admission.accepted_models_are_patterns
         && !admission.accepted_models.iter().any(|m| m == &choice.model)
     {
         return refuse(format!(
@@ -173,14 +175,16 @@ pub struct HubHive {
     pub joined: bool,
 }
 
-/// The hub's hives, each marked joined when hivectl has a profile for it.
+/// The hub's hives, each marked joined when hivectl has a profile for it
+/// with the same name on the same hive.
 pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError> {
     let listings = client.hubs_hives(hub)?;
     let joined = client.joined_hives()?;
     Ok(listings
         .into_iter()
         .map(|listing| {
-            let is_joined = joined.iter().any(|j| j.name.eq_ignore_ascii_case(&listing.name));
+            let address = listing.hub_url.as_deref().unwrap_or(hub);
+            let is_joined = joined.iter().any(|j| is_profile_for(j, &listing.name, address));
             HubHive {
                 listing,
                 joined: is_joined,
@@ -189,17 +193,48 @@ pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError
         .collect())
 }
 
+/// Refuse a hive name hivectl would not take as a profile name, or would
+/// read as an option.
+pub fn validate_hive_name(hive: &str) -> Result<(), HiveError> {
+    let ok = !hive.is_empty()
+        && hive.len() <= 64
+        && !hive.starts_with('-')
+        && hive.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok {
+        Ok(())
+    } else {
+        Err(HiveError::Other(format!(
+            "{hive:?} cannot be a hive name: use letters, digits, '-', '_' and '.', not starting with '-'"
+        )))
+    }
+}
+
+/// Whether two hub addresses name the same hive (`wss://x/contribute` and
+/// `https://x` do).
+pub fn same_hub(a: &str, b: &str) -> bool {
+    match (http::http_base(a), http::http_base(b)) {
+        (Ok(a), Ok(b)) => a.eq_ignore_ascii_case(&b),
+        _ => a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/')),
+    }
+}
+
+fn is_profile_for(profile: &JoinedHive, hive: &str, hub: &str) -> bool {
+    profile.name.eq_ignore_ascii_case(hive) && (profile.hub.is_empty() || same_hub(&profile.hub, hub))
+}
+
 /// Join `hive` on `hub` through hivectl, then read hivectl's list back to
 /// confirm the profile is there. Joining a hive hivectl already has is not
-/// an error: the existing profile is used, unchanged.
+/// an error: the existing profile is used, unchanged. A profile of the same
+/// name on a different hub is refused rather than used in its place.
 pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
-    if let Some(existing) = find_joined(client, hive)? {
+    validate_hive_name(hive)?;
+    if let Some(existing) = find_joined(client, hub, hive)? {
         return Ok(hive_ref(hub, hive, &existing, client));
     }
 
     let joined = client.join(hub, hive)?;
 
-    match find_joined(client, hive)? {
+    match find_joined(client, hub, hive)? {
         Some(existing) => Ok(HiveRef {
             hub_url: if existing.hub.is_empty() { joined.hub_url } else { existing.hub },
             ..joined
@@ -210,11 +245,22 @@ pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, Hi
     }
 }
 
-fn find_joined(client: &dyn Hive, hive: &str) -> Result<Option<JoinedHive>, HiveError> {
-    Ok(client
+fn find_joined(client: &dyn Hive, hub: &str, hive: &str) -> Result<Option<JoinedHive>, HiveError> {
+    let Some(profile) = client
         .joined_hives()?
         .into_iter()
-        .find(|j| j.name.eq_ignore_ascii_case(hive)))
+        .find(|j| j.name.eq_ignore_ascii_case(hive))
+    else {
+        return Ok(None);
+    };
+    if is_profile_for(&profile, hive, hub) {
+        Ok(Some(profile))
+    } else {
+        Err(HiveError::Other(format!(
+            "You already have a hive named {} in hivectl, on {}, not {hub}. Remove or rename it with hivectl first.",
+            profile.name, profile.hub
+        )))
+    }
 }
 
 fn hive_ref(hub: &str, hive: &str, existing: &JoinedHive, client: &dyn Hive) -> HiveRef {
@@ -226,7 +272,7 @@ fn hive_ref(hub: &str, hive: &str, existing: &JoinedHive, client: &dyn Hive) -> 
         hub_url: if existing.hub.is_empty() { hub.to_string() } else { existing.hub.clone() },
         hive_name: existing.name.clone(),
         description: listing.as_ref().and_then(|l| l.description.clone()),
-        open_work_count: listing.map(|l| l.open_work).unwrap_or(0),
+        open_work_count: listing.and_then(|l| l.open_work).unwrap_or(0),
     }
 }
 
@@ -245,9 +291,9 @@ mod tests {
     fn accepting(models: &[&str], min_effort: Option<&str>) -> Admission {
         Admission {
             allowed: true,
-            reason: None,
             accepted_models: models.iter().map(|m| m.to_string()).collect(),
             min_effort: min_effort.map(str::to_string),
+            ..Admission::default()
         }
     }
 
@@ -272,7 +318,7 @@ mod tests {
             allowed: false,
             reason: Some("Haiku is not accepted here".into()),
             accepted_models: vec!["opus".into()],
-            min_effort: None,
+            ..Admission::default()
         };
         let check = check_rules(&choice("haiku", "high"), &admission);
         assert!(!check.can_start);
@@ -281,7 +327,7 @@ mod tests {
 
     #[test]
     fn refusal_without_reason_still_says_why() {
-        let admission = Admission { allowed: false, reason: None, accepted_models: vec![], min_effort: None };
+        let admission = Admission::default();
         let check = check_rules(&choice("opus", "high"), &admission);
         assert!(!check.can_start);
         assert!(check.why.is_some());
@@ -292,6 +338,34 @@ mod tests {
         let check = check_rules(&choice("haiku", "high"), &accepting(&["opus", "sonnet"], None));
         assert!(!check.can_start);
         assert!(check.why.unwrap().contains("opus, sonnet"));
+    }
+
+    #[test]
+    fn model_patterns_are_left_to_the_hive() {
+        let admission = Admission {
+            allowed: true,
+            accepted_models: vec!["claude-opus-*".into()],
+            accepted_models_are_patterns: true,
+            ..Admission::default()
+        };
+        assert!(check_rules(&choice("claude-opus-5-5", "high"), &admission).can_start);
+    }
+
+    #[test]
+    fn hive_names_that_hivectl_would_misread_are_refused() {
+        assert!(validate_hive_name("bees").is_ok());
+        assert!(validate_hive_name("my.hive_2").is_ok());
+        assert!(validate_hive_name("--hub").is_err());
+        assert!(validate_hive_name("-x").is_err());
+        assert!(validate_hive_name("two words").is_err());
+        assert!(validate_hive_name("").is_err());
+    }
+
+    #[test]
+    fn hub_addresses_compare_by_origin() {
+        assert!(same_hub("wss://bees.example/contribute", "https://bees.example"));
+        assert!(same_hub("https://bees.example/", "https://BEES.example"));
+        assert!(!same_hub("wss://bees.example/contribute", "https://wasps.example"));
     }
 
     #[test]

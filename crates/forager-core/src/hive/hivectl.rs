@@ -4,7 +4,10 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, HivectlResult, JoinedHive,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
-use std::process::{Command, Stdio};
+use std::io::Read;
+use std::process::{Command, ExitStatus, Stdio};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 pub mod auth;
 
@@ -15,30 +18,121 @@ pub struct HivectlClient {
     joined_hive: Option<String>,
 }
 
+/// How long one hivectl call may run before it is killed. Calls run on a
+/// blocking worker (`with_hivectl` in the Tauri app), so a hung hivectl must
+/// not hold it forever.
+const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Prefixes of GitHub tokens. hivectl output containing one is a leak; a
+/// plain mention of the word "token" (as in "token expired") is not.
+const TOKEN_PREFIXES: &[&str] = &["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
+
+/// Whether `text` contains something that looks like a GitHub token.
+fn contains_token(text: &str) -> bool {
+    TOKEN_PREFIXES.iter().any(|prefix| text.contains(prefix))
+}
+
+/// What a finished hivectl call printed.
+struct RunOutput {
+    status: ExitStatus,
+    stdout: String,
+    stderr: String,
+}
+
+/// Why a hivectl call produced no output.
+enum RunError {
+    /// The program could not be started.
+    Spawn(std::io::Error),
+    /// Waiting on or reading from the child failed.
+    Io(std::io::Error),
+    /// The child ran past the timeout and was killed.
+    TimedOut,
+}
+
+/// The one way Forager runs hivectl synchronously: stdin closed, output
+/// captured, killed once `limit` passes. Output is not scanned here; see
+/// `HivectlClient::run_raw`.
+fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(RunError::Spawn)?;
+
+    // Drain both pipes on their own threads so a child that fills one pipe
+    // cannot block while we wait on it.
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // Not joined: a process hivectl started may still hold the
+                // pipes open. The readers end when it closes them.
+                return Err(RunError::TimedOut);
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(RunError::Io(e));
+            }
+        }
+    };
+
+    let text = |reader: JoinHandle<Vec<u8>>| {
+        String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned()
+    };
+    Ok(RunOutput {
+        status,
+        stdout: text(stdout),
+        stderr: text(stderr),
+    })
+}
+
+/// Read a child's pipe to the end on a thread of its own.
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut bytes);
+        }
+        bytes
+    })
+}
+
 impl HivectlClient {
     /// Create a new hivectl client.
     pub fn new(hivectl_path: Option<String>) -> Result<Self, HiveError> {
         let path = hivectl_path.unwrap_or_else(|| "hivectl".to_string());
 
-        // Verify hivectl exists and get version
-        let output = Command::new(&path)
-            .arg("version")
-            .arg("-o")
-            .arg("json")
-            .output()
-            .map_err(|e| HiveError::HivectlNotFound(format!("{}: {}", path, e)))?;
+        // Verify hivectl exists and answers `version`, with `-o json` or,
+        // for older versions, without it.
+        let probe = |args: &[&str]| {
+            run_hivectl(&path, args, HIVECTL_TIMEOUT).map_err(|e| {
+                HiveError::HivectlNotFound(match e {
+                    RunError::Spawn(e) | RunError::Io(e) => format!("{}: {}", path, e),
+                    RunError::TimedOut => format!(
+                        "{}: 'version' did not answer within {}s",
+                        path,
+                        HIVECTL_TIMEOUT.as_secs()
+                    ),
+                })
+            })
+        };
 
-        if !output.status.success() {
-            // Try without -o json for older versions
-            let output = Command::new(&path)
-                .arg("version")
-                .output()
-                .map_err(|e| HiveError::HivectlNotFound(format!("{}: {}", path, e)))?;
-
+        if !probe(&["version", "-o", "json"])?.status.success() {
+            let output = probe(&["version"])?;
             if !output.status.success() {
                 return Err(HiveError::HivectlNotFound(format!(
                     "hivectl 'version' command failed: {}",
-                    String::from_utf8_lossy(&output.stderr)
+                    output.stderr
                 )));
             }
         }
@@ -60,78 +154,47 @@ impl HivectlClient {
         self.joined_hive = Some(hive);
     }
 
+    /// Run a hivectl command and return its stdout, failing on a non-zero
+    /// exit, a timeout, or output carrying a token. stderr is returned in
+    /// the error for the contributor to read. Tokens are never passed on
+    /// the command line.
+    fn run_raw(&self, args: &[&str]) -> Result<String, HiveError> {
+        let command = || format!("hivectl {}", args.join(" "));
+        let output = match run_hivectl(&self.hivectl_path, args, HIVECTL_TIMEOUT) {
+            Ok(output) => output,
+            Err(RunError::Spawn(e) | RunError::Io(e)) => return Err(HiveError::Io(e.to_string())),
+            Err(RunError::TimedOut) => {
+                return Err(HiveError::HivectlFailed {
+                    command: command(),
+                    code: -1,
+                    stderr: format!("timed out after {}s", HIVECTL_TIMEOUT.as_secs()),
+                });
+            }
+        };
+
+        if contains_token(&output.stdout) || contains_token(&output.stderr) {
+            return Err(HiveError::TokenLeaked);
+        }
+
+        if !output.status.success() {
+            return Err(HiveError::HivectlFailed {
+                command: command(),
+                code: output.status.code().unwrap_or(-1),
+                stderr: output.stderr,
+            });
+        }
+        Ok(output.stdout)
+    }
+
     /// Run a hivectl command with JSON output, returning parsed result.
     fn run_json<T: serde::de::DeserializeOwned>(
         &self,
         args: &[&str],
     ) -> Result<HivectlResult<T>, HiveError> {
-        let mut cmd = Command::new(&self.hivectl_path);
-        cmd.args(args);
-        cmd.arg("-o");
-        cmd.arg("json");
-        cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::piped());
-
-        // Never pass tokens on command line
-        let output = cmd.output().map_err(|e| HiveError::Io(e.to_string()))?;
-
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-        // Check for token leakage in stderr
-        if stderr.contains("ghp_") || stderr.contains("github_pat_") || stderr.contains("token") {
-            return Err(HiveError::TokenLeaked);
-        }
-
-        if !output.status.success() {
-            return Err(HiveError::HivectlFailed {
-                command: format!("hivectl {}", args.join(" ")),
-                code: output.status.code().unwrap_or(-1),
-                stderr: stderr.clone(),
-            });
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-
-        // Check for token leakage in stdout
-        if stdout.contains("ghp_") || stdout.contains("github_pat_") {
-            return Err(HiveError::TokenLeaked);
-        }
-
-        let result: HivectlResult<T> = serde_json::from_str(&stdout).map_err(|e| {
-            HiveError::JsonParseFailed(format!("{}: {}", e, stdout))
-        })?;
-
-        Ok(result)
-    }
-
-    /// Run a hivectl command and return its stdout, failing on a non-zero
-    /// exit. stderr is returned in the error for the contributor to read.
-    fn run_raw(&self, args: &[&str]) -> Result<String, HiveError> {
-        let output = Command::new(&self.hivectl_path)
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .map_err(|e| HiveError::Io(e.to_string()))?;
-
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-        if [&stdout, &stderr]
-            .iter()
-            .any(|text| text.contains("ghp_") || text.contains("github_pat_"))
-        {
-            return Err(HiveError::TokenLeaked);
-        }
-
-        if !output.status.success() {
-            return Err(HiveError::HivectlFailed {
-                command: format!("hivectl {}", args.join(" ")),
-                code: output.status.code().unwrap_or(-1),
-                stderr,
-            });
-        }
-        Ok(stdout)
+        let args: Vec<&str> = args.iter().copied().chain(["-o", "json"]).collect();
+        let stdout = self.run_raw(&args)?;
+        serde_json::from_str(&stdout)
+            .map_err(|e| HiveError::JsonParseFailed(format!("{}: {}", e, stdout)))
     }
 
     /// Run a hivectl command that changes state, where only success matters.
@@ -139,12 +202,30 @@ impl HivectlClient {
         self.run_raw(args).map(|_| ())
     }
 
-    /// Parse version string and compare.
+    /// Whether version `found` is at least `minimum`, comparing the numeric
+    /// `major.minor.patch` components (a leading `v` and any `-pre` or
+    /// `+build` suffix are ignored; missing components count as 0). A
+    /// version that does not start with a number does not meet any minimum.
     fn version_meets_minimum(found: &str, minimum: &str) -> bool {
-        // Simple version comparison - in practice use semver crate
-        // For now, just check if found contains minimum as prefix or is >=
-        found.starts_with(minimum) || found > minimum
+        match (parse_version(found), parse_version(minimum)) {
+            (Some(found), Some(minimum)) => found >= minimum,
+            _ => false,
+        }
     }
+}
+
+/// Parse the numeric components of a version such as `v1.10.0-rc1`.
+fn parse_version(version: &str) -> Option<[u64; 3]> {
+    let version = version.trim();
+    let version = version.strip_prefix('v').unwrap_or(version);
+    let core = version.split(['-', '+']).next()?;
+    let mut parts = [0u64; 3];
+    let mut count = 0;
+    for (slot, part) in parts.iter_mut().zip(core.split('.')) {
+        *slot = part.parse().ok()?;
+        count += 1;
+    }
+    (count > 0 && core.split('.').count() <= 3).then_some(parts)
 }
 
 impl Hive for HivectlClient {
@@ -536,5 +617,108 @@ mod tests {
         assert!(HivectlClient::version_meets_minimum("0.2.0", "0.1.0"));
         assert!(HivectlClient::version_meets_minimum("1.0.0", "0.1.0"));
         assert!(!HivectlClient::version_meets_minimum("0.0.9", "0.1.0"));
+    }
+
+    #[test]
+    fn version_comparison_is_numeric() {
+        assert!(HivectlClient::version_meets_minimum("1.10.0", "1.9.0"));
+        assert!(!HivectlClient::version_meets_minimum("1.9.0", "1.10.0"));
+        assert!(HivectlClient::version_meets_minimum("0.10.0", "0.9.5"));
+        assert!(HivectlClient::version_meets_minimum(
+            "v6.261.0-2-g5c43ffade",
+            "0.1.0"
+        ));
+        assert!(HivectlClient::version_meets_minimum("0.1", "0.1.0"));
+        assert!(!HivectlClient::version_meets_minimum("0.10.0", "0.10.1"));
+        assert!(!HivectlClient::version_meets_minimum("unknown", "0.1.0"));
+        assert!(!HivectlClient::version_meets_minimum("", "0.1.0"));
+    }
+
+    #[test]
+    fn token_scan_looks_for_token_prefixes_only() {
+        assert!(contains_token("leaked ghp_abc123"));
+        assert!(contains_token("github_pat_11ABC"));
+        assert!(contains_token("gho_xyz"));
+        assert!(!contains_token("Error: token expired, log in again"));
+        assert!(!contains_token("tokens remaining: 3"));
+    }
+
+    /// A stand-in hivectl: a shell script in a fresh temp directory.
+    #[cfg(unix)]
+    fn fake_hivectl(name: &str, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("forager-hivectl-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hivectl");
+        std::fs::write(&path, format!("#!/bin/sh\n{}\n", body)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[cfg(unix)]
+    fn client_for(path: String) -> HivectlClient {
+        HivectlClient {
+            hivectl_path: path,
+            hub_url: None,
+            joined_hive: None,
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stderr_mentioning_token_is_a_failure_not_a_leak() {
+        let path = fake_hivectl("expired", "echo 'token expired, log in again' >&2; exit 1");
+        let client = client_for(path);
+        for result in [
+            client
+                .run_json::<serde_json::Value>(&["relay", "status"])
+                .map(|_| ()),
+            client.run_raw(&["hives", "list"]).map(|_| ()),
+        ] {
+            match result {
+                Err(HiveError::HivectlFailed { code, stderr, .. }) => {
+                    assert_eq!(code, 1);
+                    assert!(stderr.contains("token expired"));
+                }
+                other => panic!("expected HivectlFailed, got {:?}", other),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn token_in_output_is_a_leak() {
+        let client = client_for(fake_hivectl("leak", "echo ghp_secret; exit 0"));
+        assert!(matches!(
+            client.run_json::<serde_json::Value>(&["relay", "status"]),
+            Err(HiveError::TokenLeaked)
+        ));
+        let client = client_for(fake_hivectl("leak-err", "echo github_pat_x >&2; exit 1"));
+        assert!(matches!(
+            client.run_raw(&["hives", "list"]),
+            Err(HiveError::TokenLeaked)
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn json_runner_appends_output_flag() {
+        let client = client_for(fake_hivectl(
+            "json",
+            r#"[ "$2 $3" = "-o json" ] && echo '{"success":true,"data":{"ok":1}}'"#,
+        ));
+        let result = client.run_json::<serde_json::Value>(&["version"]).unwrap();
+        assert!(result.success);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hung_hivectl_is_killed_at_the_timeout() {
+        let path = fake_hivectl("hang", "exec sleep 30");
+        let started = Instant::now();
+        let result = run_hivectl(&path, &["relay", "status"], Duration::from_millis(200));
+        assert!(matches!(result, Err(RunError::TimedOut)));
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

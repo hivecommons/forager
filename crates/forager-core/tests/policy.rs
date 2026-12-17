@@ -177,7 +177,8 @@ fn unreadable_quota_readings() {
         );
     }
     assert!(quota_verdict(quota(Some(21)).as_ref(), RESERVE).allows_new_task());
-    // The relay's reported reserve is the one it enforces.
+    // The stricter of the relay's reported reserve and the contributor's
+    // applies: a higher relay reserve holds work back...
     let own_reserve = RelayQuota {
         reserve_percent: Some(40),
         ..quota(Some(30)).unwrap()
@@ -189,6 +190,38 @@ fn unreadable_quota_readings() {
             reserve_percent: 40
         }
     );
+    // ...and a lower one (a relay started before the contributor raised the
+    // reserve) does not weaken the contributor's.
+    let lower_reserve = RelayQuota {
+        reserve_percent: Some(10),
+        ..quota(Some(15)).unwrap()
+    };
+    assert_eq!(
+        quota_verdict(Some(&lower_reserve), RESERVE),
+        QuotaVerdict::AtReserve {
+            left_percent: 15,
+            reserve_percent: RESERVE
+        }
+    );
+}
+
+#[test]
+fn a_relay_that_cannot_be_held_for_quota_is_stopped() {
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, _) = start(&fake).unwrap();
+    fake.set_fail(
+        "relay_drain",
+        forager_core::hive::HiveError::HttpFailed("drain refused".into()),
+    );
+
+    let mut spent = fake.get_relay_status();
+    spent.quota = quota(Some(RESERVE));
+    fake.set_relay_status(spent);
+    assert_eq!(
+        relay.poll(&fake, true).unwrap(),
+        Poll::Stopped(Reason::quota_reserve_reached())
+    );
+    assert_eq!(fake.get_relay_status().status, "stopped");
 }
 
 #[test]

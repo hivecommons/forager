@@ -95,9 +95,9 @@ impl Relay {
     }
 
     /// Read the relay's status and act on it: hold new work while the quota
-    /// allows none, release the hold once it does (only when
-    /// `may_release`, so a contributor's own "no new tasks" stays), and stop
-    /// a relay that left its container.
+    /// allows none (stopping the relay when it cannot be held), release the
+    /// hold once it does (only when `may_release`, so a contributor's own
+    /// "no new tasks" stays), and stop a relay that left its container.
     pub fn poll(&mut self, hive: &dyn Hive, may_release: bool) -> Result<Poll, HiveError> {
         let status = hive.relay_status()?;
         Ok(self.supervise(hive, status, may_release))
@@ -110,11 +110,14 @@ impl Relay {
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
         if !verdict.allows_new_task() && !self.held_for_quota {
             // A relay that holds by itself has nothing to drain; draining
-            // is idempotent, so a relay that does not is held here.
-            match hive.relay_drain() {
-                Ok(()) => self.held_for_quota = true,
-                Err(e) => log_warning(&format!("could not hold the relay for quota: {e}")),
+            // is idempotent, so a relay that does not is held here. A relay
+            // that cannot be held is stopped rather than left open to work.
+            if let Err(e) = hive.relay_drain() {
+                log_warning(&format!("could not hold the relay for quota: {e}"));
+                let reason = verdict.reason().unwrap_or_else(Reason::quota_unmeasurable);
+                return Poll::Stopped(self.stop_for(hive, reason));
             }
+            self.held_for_quota = true;
         } else if verdict.allows_new_task() && self.held_for_quota && may_release {
             match hive.relay_resume() {
                 Ok(()) => self.held_for_quota = false,

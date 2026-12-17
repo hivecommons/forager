@@ -91,9 +91,10 @@ const UNUSABLE_READINGS: &[&str] = &[
     "unprovisioned",
 ];
 
-/// Judge a relay's quota reading against the contributor's reserve. The
-/// relay's own reserve wins when it reports one, since that is the one it
-/// enforces.
+/// Judge a relay's quota reading against the contributor's reserve. When the
+/// relay reports its own reserve, the stricter (larger) of the two applies:
+/// a relay started with a lower reserve must not weaken the contributor's,
+/// and a reserve raised while the relay runs takes effect at once.
 pub fn quota_verdict(quota: Option<&RelayQuota>, reserve_percent: u8) -> QuotaVerdict {
     let Some(quota) = quota else {
         return QuotaVerdict::Unreadable;
@@ -109,7 +110,10 @@ pub fn quota_verdict(quota: Option<&RelayQuota>, reserve_percent: u8) -> QuotaVe
     let Some(left_percent) = quota.left_percent.filter(|left| *left <= 100) else {
         return QuotaVerdict::Unreadable;
     };
-    let reserve_percent = quota.reserve_percent.unwrap_or(reserve_percent).min(100);
+    let reserve_percent = quota
+        .reserve_percent
+        .map_or(reserve_percent, |relay| relay.max(reserve_percent))
+        .min(100);
     if left_percent <= reserve_percent {
         QuotaVerdict::AtReserve {
             left_percent,

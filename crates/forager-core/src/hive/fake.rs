@@ -526,11 +526,17 @@ mod tests {
         let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "draining");
 
-        // Hand back
+        // Hand back releases the task but leaves the relay connected
         client.relay_hand_back("default").unwrap();
         let status = client.relay_status("default").unwrap();
-        assert_eq!(status.status, "stopped");
+        assert_eq!(status.status, "draining");
+        assert_eq!(status.current_task, None);
         assert_eq!(status.idle_reason, Some("handed_back".to_string()));
+
+        // Stop
+        client.relay_stop("default").unwrap();
+        let status = client.relay_status("default").unwrap();
+        assert_eq!(status.status, "stopped");
     }
 
     #[test]

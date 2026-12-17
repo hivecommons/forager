@@ -16,10 +16,7 @@ use forager_core::{
     },
     signin::github,
 };
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use std::sync::Mutex;
 use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
@@ -29,7 +26,6 @@ type CodeReply = oneshot::Sender<Option<String>>;
 #[derive(Default)]
 pub struct SignInState {
     active: tokio::sync::Mutex<()>,
-    github_saved: AtomicBool,
     github_cancel: Mutex<Option<(u32, oneshot::Sender<()>)>>,
     checking: tokio::sync::Mutex<()>,
     claude_prompt: Mutex<Option<(u32, CodeReply)>>,
@@ -130,8 +126,7 @@ pub enum SignInEvent {
 #[tauri::command]
 pub async fn run_setup_checks_cmd(signin: State<'_, SignInState>) -> Result<SetupView, String> {
     let _checking = signin.checking.lock().await;
-    let github_saved = signin.github_saved.load(Ordering::Acquire);
-    let view = setup::run_setup_checks_with(hivectl_path().as_deref(), github_saved).await;
+    let view = setup::run_setup_checks_with(hivectl_path().as_deref()).await;
     ensure_service_running().await.map_err(|e| e.to_string())?;
     send_command(Command::UpdateSetup {
         checks: view.checks.clone(),
@@ -154,9 +149,6 @@ pub async fn sign_in_github(
                 progress
                     .send(SignInEvent::GithubStarted { attempt_id })
                     .map_err(|_| "Could not start GitHub sign-in in this window.")?;
-                if setup::github_signed_in(signin.github_saved.load(Ordering::Acquire)).await {
-                    return Ok(None);
-                }
                 let client_id = setup::github_client_id();
                 if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
                     .await
@@ -183,7 +175,6 @@ pub async fn sign_in_github(
                 })
                 .await
                 .map_err(|_| "hivectl could not save the GitHub sign-in.")??;
-                signin.github_saved.store(true, Ordering::Release);
                 Ok(())
             },
         )

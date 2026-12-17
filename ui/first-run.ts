@@ -32,11 +32,16 @@ function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boo
 
   icon.classList.remove("pass", "fail", "checking");
   fix.hidden = true;
-  if (action) action.hidden = true;
   status.textContent = "";
   status.classList.remove("pass", "fail", "checking");
 
   const hint = fixHint(result);
+  if (action) {
+    action.hidden = !canSignIn || (name !== "github_signin" && hint === undefined);
+    if (name === "github_signin") {
+      action.textContent = hint === undefined ? "Renew GitHub sign-in" : "Sign in to GitHub";
+    }
+  }
   if (hint === undefined) {
     icon.classList.add("pass");
     status.textContent = name.endsWith("_signin") ? "Signed in" : "Ready";
@@ -47,7 +52,6 @@ function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boo
     status.classList.add("fail");
     fix.hidden = false;
     fix.textContent = hint;
-    if (action) action.hidden = !canSignIn;
   }
 }
 
@@ -141,6 +145,9 @@ document.querySelector("#btn-cancel-claude")?.addEventListener("click", () => cl
 async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   if (signingIn) return;
   signingIn = true;
+  const continueButton = document.querySelector<HTMLButtonElement>("#btn-continue")!;
+  const continueWasDisabled = continueButton.disabled;
+  continueButton.disabled = true;
   const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
   const buttons = document.querySelectorAll<HTMLButtonElement>(".check-action, #btn-recheck");
   for (const button of buttons) button.disabled = true;
@@ -168,6 +175,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
     if (provider === "github") {
       const completed = await invoke<boolean>("sign_in_github", { progress });
       if (!completed) {
+        continueButton.disabled = continueWasDisabled;
         signInStatus.textContent = "GitHub sign-in cancelled.";
         return;
       }
@@ -177,6 +185,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
     signInStatus.textContent = "";
     await runChecks();
   } catch (error) {
+    continueButton.disabled = continueWasDisabled;
     signInStatus.textContent = typeof error === "string" ? error : "Sign-in failed. Try again.";
   } finally {
     githubAttemptId = undefined;

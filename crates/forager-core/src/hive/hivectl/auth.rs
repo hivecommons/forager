@@ -4,10 +4,11 @@
 use crate::hive::HiveError;
 use reqwest::Url;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::io::Write;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -97,15 +98,27 @@ async fn read_json<T: serde::de::DeserializeOwned>(
     }
 }
 
-/// Whether hivectl holds a GitHub sign-in made through `contribute
-/// github-sign-in`. hivectl has no status query for it, so this checks for the
-/// file it keeps in its contributor config directory (`gh/hosts.yml` under
-/// `HIVE_CONTRIBUTOR_CONFIG_DIR`, or `~/.config/hive`). Only the file's
-/// presence is checked; Forager never reads the token.
-pub fn github_sign_in_stored() -> bool {
-    let override_dir = std::env::var_os("HIVE_CONTRIBUTOR_CONFIG_DIR");
-    contributor_config_dir(override_dir, dirs::home_dir())
-        .is_some_and(|dir| github_sign_in_stored_in(&dir))
+#[derive(Debug, PartialEq, Eq)]
+pub enum GitHubStatus {
+    SignedIn,
+    SignedOut,
+    StoredSignInUnverified,
+}
+
+/// Mirror hivectl's contributor login until it exposes a read-only status
+/// command. A stored credential takes precedence even when it is unusable.
+pub async fn github_status() -> GitHubStatus {
+    let config_dir = contributor_config_dir(
+        std::env::var_os("HIVE_CONTRIBUTOR_CONFIG_DIR"),
+        std::env::var_os("HOME")
+            .filter(|home| !home.is_empty())
+            .map(PathBuf::from),
+    );
+    let mut gh = Command::new("gh");
+    gh.args(["api", "user", "--hostname", "github.com", "--jq", ".login"])
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN");
+    github_status_with(config_dir.as_deref(), gh, "https://api.github.com/user").await
 }
 
 fn contributor_config_dir(
@@ -118,8 +131,109 @@ fn contributor_config_dir(
         .or_else(|| home.map(|home| home.join(".config").join("hive")))
 }
 
-fn github_sign_in_stored_in(config_dir: &Path) -> bool {
-    config_dir.join("gh").join("hosts.yml").is_file()
+async fn github_status_with(
+    config_dir: Option<&Path>,
+    mut gh: Command,
+    user_url: &str,
+) -> GitHubStatus {
+    if let Some(dir) = config_dir {
+        match tokio::fs::read(dir.join("gh").join("hosts.yml")).await {
+            Ok(data) => {
+                return if verify_stored_github_sign_in(&data, user_url)
+                    .await
+                    .is_some()
+                {
+                    GitHubStatus::SignedIn
+                } else {
+                    GitHubStatus::StoredSignInUnverified
+                };
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return GitHubStatus::StoredSignInUnverified,
+        }
+    }
+
+    if timeout(Duration::from_secs(10), gh.kill_on_drop(true).output())
+        .await
+        .is_ok_and(|result| {
+            result.is_ok_and(|output| {
+                output.status.success()
+                    && !String::from_utf8_lossy(&output.stdout).trim().is_empty()
+            })
+        })
+    {
+        GitHubStatus::SignedIn
+    } else {
+        GitHubStatus::SignedOut
+    }
+}
+
+#[derive(Deserialize)]
+struct GitHubHost {
+    user: Option<String>,
+    oauth_token: Option<String>,
+    users: Option<HashMap<String, GitHubHostUser>>,
+}
+
+#[derive(Deserialize)]
+struct GitHubHostUser {
+    oauth_token: Option<String>,
+}
+
+async fn verify_stored_github_sign_in(data: &[u8], user_url: &str) -> Option<()> {
+    let hosts: HashMap<String, GitHubHost> = serde_yaml_ng::from_slice(data).ok()?;
+    let host = hosts.get("github.com")?;
+    let token = host
+        .oauth_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .or_else(|| {
+            let user = host.users.as_ref()?.get(host.user.as_deref()?)?;
+            user.oauth_token
+                .as_deref()
+                .map(str::trim)
+                .filter(|token| !token.is_empty())
+        })?;
+    let response = reqwest::Client::builder()
+        .user_agent("Forager")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+        .ok()?
+        .get(user_url)
+        .bearer_auth(token)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let scopes: Vec<_> = response
+        .headers()
+        .get("X-OAuth-Scopes")?
+        .to_str()
+        .ok()?
+        .split(',')
+        .map(str::trim)
+        .collect();
+    if !scopes.contains(&"repo")
+        || !scopes
+            .iter()
+            .any(|scope| matches!(*scope, "read:org" | "write:org" | "admin:org"))
+    {
+        return None;
+    }
+
+    #[derive(Deserialize)]
+    struct GitHubUser {
+        login: String,
+    }
+
+    let user: GitHubUser = response.json().await.ok()?;
+    (!user.login.trim().is_empty()).then_some(())
 }
 
 #[derive(Deserialize)]
@@ -395,21 +509,96 @@ mod tests {
         assert_eq!(contributor_config_dir(None, None), None);
     }
 
-    #[test]
-    fn recognizes_a_github_sign_in_stored_by_hivectl() {
-        let dir = std::env::temp_dir().join(format!(
-            "forager-github-sign-in-{}-{}",
-            std::process::id(),
-            rand::random::<u64>()
-        ));
-        std::fs::create_dir_all(dir.join("gh")).unwrap();
-        assert!(!github_sign_in_stored_in(&dir));
+    #[tokio::test]
+    async fn an_unusable_stored_sign_in_takes_precedence_over_gh() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        std::fs::create_dir(&gh).unwrap();
+        let hosts = gh.join("hosts.yml");
+        let check = || {
+            let mut gh = Command::new("sh");
+            gh.args(["-c", "echo octocat"]);
+            github_status_with(Some(dir.path()), gh, "http://127.0.0.1:0/user")
+        };
 
-        std::fs::write(dir.join("gh").join("hosts.yml"), "github.com: {}\n").unwrap();
-        assert!(github_sign_in_stored_in(&dir));
+        assert_eq!(check().await, GitHubStatus::SignedIn);
+        for data in ["github.com:\n  user: octocat\n", "github.com: [\n"] {
+            std::fs::write(&hosts, data).unwrap();
+            assert_eq!(check().await, GitHubStatus::StoredSignInUnverified);
+        }
+    }
 
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert!(!github_sign_in_stored_in(&dir));
+    #[tokio::test]
+    async fn verifies_both_stored_token_formats_and_rejects_revoked_or_under_scoped_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        std::fs::create_dir(&gh).unwrap();
+
+        for (data, status, scopes, expected) in [
+            (
+                "github.com: {user: octocat, oauth_token: fixture-token}",
+                "200 OK",
+                "repo, read:org",
+                GitHubStatus::SignedIn,
+            ),
+            (
+                "github.com: {user: octocat, users: {octocat: {oauth_token: fixture-token}}}",
+                "200 OK",
+                "repo, write:org",
+                GitHubStatus::SignedIn,
+            ),
+            (
+                "github.com: {oauth_token: fixture-token}",
+                "401 Unauthorized",
+                "",
+                GitHubStatus::StoredSignInUnverified,
+            ),
+            (
+                "github.com: {oauth_token: fixture-token}",
+                "200 OK",
+                "repo",
+                GitHubStatus::StoredSignInUnverified,
+            ),
+        ] {
+            std::fs::write(gh.join("hosts.yml"), data).unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/user", listener.local_addr().unwrap());
+            let server = async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut headers = BufReader::new(&mut stream).lines();
+                assert_eq!(
+                    headers.next_line().await.unwrap().unwrap(),
+                    "GET /user HTTP/1.1"
+                );
+                let mut authorized = false;
+                while let Some(header) = headers.next_line().await.unwrap() {
+                    if header.is_empty() {
+                        break;
+                    }
+                    authorized |= header == "authorization: Bearer fixture-token";
+                }
+                assert!(authorized);
+                let body = r#"{"login":"octocat"}"#;
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nX-OAuth-Scopes: {scopes}\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            };
+            let mut gh = Command::new("sh");
+            gh.args(["-c", "echo octocat"]);
+            let (actual, ()) = timeout(Duration::from_secs(5), async {
+                tokio::join!(github_status_with(Some(dir.path()), gh, &url), server)
+            })
+            .await
+            .unwrap();
+            assert_eq!(actual, expected);
+        }
     }
 
     #[test]

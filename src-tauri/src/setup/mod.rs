@@ -1,7 +1,7 @@
 //! First-run prerequisite and sign-in checks.
 
 use crate::core::state::{CheckResult, SetupPrerequisites};
-use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState};
+use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState, GitHubStatus};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::{process::Command, time::timeout};
@@ -40,12 +40,12 @@ fn client_id_from(launch: Option<String>, build: Option<&str>) -> String {
         .unwrap_or_else(|| DEFAULT_GITHUB_CLIENT_ID.to_owned())
 }
 
-pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: bool) -> SetupView {
+pub async fn run_setup_checks_with(hivectl_path: Option<&str>) -> SetupView {
     let (caps, runtime, hivectl, github, claude) = tokio::join!(
         AuthCapabilities::detect_with(hivectl_path),
         check_container_runtime(),
         check_hivectl(hivectl_path),
-        github_signed_in(github_saved),
+        auth::github_status(),
         check_claude_code_signin(hivectl_path),
     );
     let github_browser_signin = caps.supports("github.sign_in_stdin");
@@ -55,12 +55,18 @@ pub async fn run_setup_checks_with(hivectl_path: Option<&str>, github_saved: boo
         checks: SetupPrerequisites {
             container_runtime: runtime,
             hivectl,
-            github_signin: if github {
-                CheckResult::Ok
-            } else if github_browser_signin {
-                missing("Sign in to GitHub in your browser.")
-            } else {
-                missing(GITHUB_FALLBACK)
+            github_signin: match github {
+                GitHubStatus::SignedIn => CheckResult::Ok,
+                GitHubStatus::StoredSignInUnverified if github_browser_signin => missing(
+                    "Could not verify the saved GitHub sign-in. Sign in again in your browser.",
+                ),
+                GitHubStatus::StoredSignInUnverified => missing(
+                    "Could not verify the saved GitHub sign-in. Run hivectl contribute github-sign-out to use the GitHub CLI sign-in.",
+                ),
+                GitHubStatus::SignedOut if github_browser_signin => {
+                    missing("Sign in to GitHub in your browser.")
+                }
+                GitHubStatus::SignedOut => missing(GITHUB_FALLBACK),
             },
             claude_signin: if claude {
                 CheckResult::Ok
@@ -108,19 +114,6 @@ async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
     } else {
         missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.")
     }
-}
-
-pub async fn github_signed_in(github_saved: bool) -> bool {
-    if command_output("gh", &["api", "user", "--hostname", "github.com"])
-        .await
-        .is_some()
-    {
-        return true;
-    }
-    // A sign-in handed to hivectl in an earlier session is still hivectl's to
-    // use after Forager restarts. The session flag covers a config directory
-    // the app cannot see.
-    auth::github_sign_in_stored() || github_saved
 }
 
 async fn check_claude_code_signin(hivectl_path: Option<&str>) -> bool {

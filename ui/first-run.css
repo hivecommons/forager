@@ -1,0 +1,207 @@
+/* First-run screen styles */
+
+.first-run {
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  padding: 2rem 1.5rem;
+}
+
+.first-run header {
+  text-align: center;
+  margin-block-end: 2rem;
+}
+
+.first-run h1 {
+  font-size: 2rem;
+  font-weight: 600;
+  margin-block-end: 0.5rem;
+}
+
+.first-run .subtitle {
+  color: var(--muted-color, #666);
+  font-size: 1.1rem;
+}
+
+.checks {
+  display: grid;
+  gap: 1rem;
+  margin-block-end: 2rem;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 0.5rem;
+  background: var(--surface-color, #fff);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.check:has(.check-icon.pass) {
+  border-color: var(--success-color, #22c55e);
+  background: var(--success-bg, #f0fdf4);
+}
+
+.check:has(.check-icon.fail) {
+  border-color: var(--error-color, #ef4444);
+  background: var(--error-bg, #fef2f2);
+}
+
+.check:has(.check-icon.checking) {
+  border-color: var(--warning-color, #f59e0b);
+  background: var(--warning-bg, #fffbeb);
+}
+
+.check-icon {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+  font-weight: bold;
+}
+
+.check-icon::before {
+  content: "";
+}
+
+.check-icon.checking::before {
+  content: "⟳";
+  animation: spin 1s linear infinite;
+}
+
+.check-icon.pass::before {
+  content: "✓";
+  color: var(--success-color, #22c55e);
+}
+
+.check-icon.fail::before {
+  content: "✕";
+  color: var(--error-color, #ef4444);
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.check-content {
+  min-inline-size: 0;
+}
+
+.check-content h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-block-end: 0.25rem;
+}
+
+.check-desc {
+  font-size: 0.875rem;
+  color: var(--muted-color, #666);
+  margin-block-end: 0.5rem;
+}
+
+.check-fix {
+  font-size: 0.875rem;
+  color: var(--error-color, #ef4444);
+  margin: 0;
+}
+
+.check-action {
+  margin-block-start: 0.5rem;
+}
+
+.check-status {
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.check-status.pass {
+  color: var(--success-color, #22c55e);
+}
+
+.check-status.fail {
+  color: var(--error-color, #ef4444);
+}
+
+.check-status.checking {
+  color: var(--warning-color, #f59e0b);
+}
+
+.permissions-link {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 0.5rem;
+  background: var(--surface-color, #fff);
+  margin-block-end: 2rem;
+}
+
+.permissions-link .hint {
+  margin: 0;
+  color: var(--muted-color, #666);
+  font-size: 0.875rem;
+}
+
+.first-run footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border-color, #ddd);
+}
+
+.first-run footer .hint {
+  margin: 0;
+  color: var(--muted-color, #666);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  .check {
+    border-color: #374151;
+    background: #1f2937;
+  }
+
+  .check:has(.check-icon.pass) {
+    border-color: #22c55e;
+    background: #14532d;
+  }
+
+  .check:has(.check-icon.fail) {
+    border-color: #ef4444;
+    background: #7f1d1d;
+  }
+
+  .check:has(.check-icon.checking) {
+    border-color: #f59e0b;
+    background: #78350f;
+  }
+
+  .permissions-link {
+    border-color: #374151;
+    background: #1f2937;
+  }
+
+  .first-run footer {
+    border-block-start-color: #374151;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check-icon.checking::before {
+    animation: none;
+  }
+}

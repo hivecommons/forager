@@ -1,0 +1,270 @@
+//! Tests for the local protocol.
+
+use forager_core::protocol::{Command, CommandExt, Event, EventExt, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, versions_compatible};
+use forager_core::state::{Capabilities, CheckResult, Mode, SetupChecks, ForagerState};
+
+fn minimal_state() -> ForagerState {
+    ForagerState {
+        protocol: PROTOCOL_VERSION,
+        mode: Mode::Idle,
+        hive: None,
+        relay: None,
+        task: None,
+        reason: None,
+        quota: None,
+        hold_deadline: None,
+        setup: SetupChecks {
+            container_runtime: CheckResult::Ok,
+            hivectl: CheckResult::Ok,
+            github_signin: CheckResult::Ok,
+            claude_signin: CheckResult::Ok,
+            consent: CheckResult::Ok,
+        },
+        capabilities: Capabilities::default(),
+    }
+}
+
+#[test]
+fn command_hello_serialization() {
+    let cmd = Command::Hello {
+        version: PROTOCOL_VERSION,
+        token: "test-token-123".to_string(),
+    };
+    let line = cmd.to_line().unwrap();
+    assert!(line.starts_with("{\"type\":\"Hello\""));
+    assert!(line.contains("\"version\":1"));
+    assert!(line.contains("\"token\":\"test-token-123\""));
+    assert!(line.ends_with("\n"));
+
+    let parsed = Command::from_line(&line).unwrap();
+    assert_eq!(cmd, parsed);
+}
+
+#[test]
+fn command_pause_serialization() {
+    let cmd = Command::Pause;
+    let line = cmd.to_line().unwrap();
+    assert_eq!(line, "{\"type\":\"Pause\"}\n");
+
+    let parsed = Command::from_line(&line).unwrap();
+    assert_eq!(cmd, parsed);
+}
+
+#[test]
+fn command_resume_serialization() {
+    let cmd = Command::Resume;
+    let line = cmd.to_line().unwrap();
+    assert_eq!(line, "{\"type\":\"Resume\"}\n");
+}
+
+#[test]
+fn command_no_new_tasks_serialization() {
+    let cmd = Command::NoNewTasks;
+    let line = cmd.to_line().unwrap();
+    assert_eq!(line, "{\"type\":\"NoNewTasks\"}\n");
+}
+
+#[test]
+fn command_quit_serialization() {
+    let cmd = Command::Quit { finish_first: true };
+    let line = cmd.to_line().unwrap();
+    assert!(line.contains("\"type\":\"Quit\""));
+    assert!(line.contains("\"finish_first\":true"));
+    assert!(line.ends_with("\n"));
+
+    let cmd2 = Command::Quit { finish_first: false };
+    let line2 = cmd2.to_line().unwrap();
+    assert!(line2.contains("\"finish_first\":false"));
+}
+
+#[test]
+fn command_join_hive_serialization() {
+    let cmd = Command::JoinHive {
+        hub: "https://hub.example.com".to_string(),
+        hive: "my-hive".to_string(),
+    };
+    let line = cmd.to_line().unwrap();
+    assert!(line.contains("\"type\":\"JoinHive\""));
+    assert!(line.contains("hub.example.com"));
+    assert!(line.contains("my-hive"));
+}
+
+#[test]
+fn command_set_reserve_serialization() {
+    let cmd = Command::SetReserve { percent: 20 };
+    let line = cmd.to_line().unwrap();
+    assert!(line.contains("\"type\":\"SetReserve\""));
+    assert!(line.contains("\"percent\":20"));
+}
+
+#[test]
+fn command_give_consent_serialization() {
+    let cmd = Command::GiveConsent {
+        hive: "my-hive".to_string(),
+        tool: "claude".to_string(),
+    };
+    let line = cmd.to_line().unwrap();
+    assert!(line.contains("\"type\":\"GiveConsent\""));
+    assert!(line.contains("my-hive"));
+    assert!(line.contains("claude"));
+}
+
+#[test]
+fn command_start_signin_serialization() {
+    let cmd = Command::StartSignIn {
+        which: forager_core::protocol::SignInType::Github,
+    };
+    let line = cmd.to_line().unwrap();
+    assert!(line.contains("\"type\":\"StartSignIn\""));
+    assert!(line.contains("\"which\":\"github\""));
+
+    let cmd2 = Command::StartSignIn {
+        which: forager_core::protocol::SignInType::Claude,
+    };
+    let line2 = cmd2.to_line().unwrap();
+    assert!(line2.contains("\"which\":\"claude\""));
+}
+
+#[test]
+fn event_state_serialization() {
+    let evt = Event::State(minimal_state());
+    let line = evt.to_line().unwrap();
+    assert!(line.starts_with("{\"type\":\"State\""));
+    assert!(line.contains("\"protocol\":1"));
+    assert!(line.contains("\"mode\":\"Idle\""));
+    assert!(line.ends_with("\n"));
+
+    let parsed = Event::from_line(&line).unwrap();
+    assert_eq!(evt, parsed);
+}
+
+#[test]
+fn event_notice_serialization() {
+    let evt = Event::Notice {
+        reason: "Task handed back to hive".to_string(),
+    };
+    let line = evt.to_line().unwrap();
+    assert!(line.contains("\"type\":\"Notice\""));
+    assert!(line.contains("Task handed back"));
+    assert!(line.ends_with("\n"));
+}
+
+#[test]
+fn event_error_serialization() {
+    let evt = Event::Error {
+        code: "SETUP_INCOMPLETE".to_string(),
+        text: "Container runtime not found".to_string(),
+    };
+    let line = evt.to_line().unwrap();
+    assert!(line.contains("\"type\":\"Error\""));
+    assert!(line.contains("SETUP_INCOMPLETE"));
+    assert!(line.contains("Container runtime"));
+}
+
+#[test]
+fn event_version_mismatch_serialization() {
+    let evt = Event::VersionMismatch {
+        min_version: 1,
+        max_version: 2,
+    };
+    let line = evt.to_line().unwrap();
+    assert!(line.contains("\"type\":\"VersionMismatch\""));
+    assert!(line.contains("\"min_version\":1"));
+    assert!(line.contains("\"max_version\":2"));
+}
+
+#[test]
+fn version_compatibility_same_version() {
+    assert!(versions_compatible(1, 1));
+    assert!(versions_compatible(2, 2));
+}
+
+#[test]
+fn version_compatibility_client_older() {
+    assert!(versions_compatible(1, 2));
+    assert!(versions_compatible(1, 3));
+}
+
+#[test]
+fn version_compatibility_client_newer_fails() {
+    assert!(!versions_compatible(2, 1));
+    assert!(!versions_compatible(3, 2));
+}
+
+#[test]
+fn version_compatibility_below_minimum_fails() {
+    assert!(!versions_compatible(0, 1));
+    assert!(!versions_compatible(0, 2));
+}
+
+#[test]
+fn protocol_constants() {
+    assert_eq!(PROTOCOL_VERSION, 1);
+    assert_eq!(MIN_PROTOCOL_VERSION, 1);
+}
+
+#[test]
+fn version_mismatch_event_creation() {
+    let evt = forager_core::protocol::version_mismatch_event(2);
+    match evt {
+        Event::VersionMismatch { min_version, max_version } => {
+            assert_eq!(min_version, 1);
+            assert_eq!(max_version, 1);
+        }
+        _ => panic!("Expected VersionMismatch event"),
+    }
+}
+
+#[test]
+fn roundtrip_all_commands() {
+    let commands = vec![
+        Command::Hello { version: 1, token: "token".to_string() },
+        Command::Pause,
+        Command::Resume,
+        Command::NoNewTasks,
+        Command::Quit { finish_first: true },
+        Command::Quit { finish_first: false },
+        Command::JoinHive { hub: "https://h".to_string(), hive: "h".to_string() },
+        Command::SetReserve { percent: 10 },
+        Command::GiveConsent { hive: "h".to_string(), tool: "t".to_string() },
+        Command::StartSignIn { which: forager_core::protocol::SignInType::Github },
+        Command::StartSignIn { which: forager_core::protocol::SignInType::Claude },
+    ];
+
+    for cmd in commands {
+        let line = cmd.to_line().unwrap();
+        let parsed = Command::from_line(&line).unwrap();
+        assert_eq!(cmd, parsed, "Roundtrip failed for {:?}", cmd);
+    }
+}
+
+#[test]
+fn roundtrip_all_events() {
+    let events = vec![
+        Event::State(minimal_state()),
+        Event::Notice { reason: "notice".to_string() },
+        Event::Error { code: "CODE".to_string(), text: "text".to_string() },
+        Event::VersionMismatch { min_version: 1, max_version: 2 },
+    ];
+
+    for evt in events {
+        let line = evt.to_line().unwrap();
+        let parsed = Event::from_line(&line).unwrap();
+        assert_eq!(evt, parsed, "Roundtrip failed for {:?}", evt);
+    }
+}
+
+#[test]
+fn newline_delimited_format() {
+    // Each message must end with exactly one newline
+    let cmd = Command::Pause;
+    let line = cmd.to_line().unwrap();
+    assert_eq!(line.matches('\n').count(), 1);
+    assert!(line.ends_with('\n'));
+    assert!(!line.ends_with("\n\n"));
+
+    let evt = Event::Notice { reason: "test".to_string() };
+    let line = evt.to_line().unwrap();
+    assert_eq!(line.matches('\n').count(), 1);
+    assert!(line.ends_with('\n'));
+}

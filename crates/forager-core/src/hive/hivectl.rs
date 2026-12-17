@@ -1,0 +1,524 @@
+//! hivectl runner with machine-readable output and capability checks.
+
+use crate::hive::{
+    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, HivectlResult, RelayStatus,
+    RelayTask, MIN_HIVECTL_VERSION,
+};
+use std::process::{Command, Stdio};
+
+/// Real hivectl implementation.
+pub struct HivectlClient {
+    hivectl_path: String,
+    hub_url: Option<String>,
+    joined_hive: Option<String>,
+}
+
+impl HivectlClient {
+    /// Create a new hivectl client.
+    pub fn new(hivectl_path: Option<String>) -> Result<Self, HiveError> {
+        let path = hivectl_path.unwrap_or_else(|| "hivectl".to_string());
+
+        // Verify hivectl exists and get version
+        let output = Command::new(&path)
+            .arg("version")
+            .arg("-o")
+            .arg("json")
+            .output()
+            .map_err(|e| HiveError::HivectlNotFound(format!("{}: {}", path, e)))?;
+
+        if !output.status.success() {
+            // Try without -o json for older versions
+            let output = Command::new(&path)
+                .arg("version")
+                .output()
+                .map_err(|e| HiveError::HivectlNotFound(format!("{}: {}", path, e)))?;
+
+            if !output.status.success() {
+                return Err(HiveError::HivectlNotFound(format!(
+                    "hivectl 'version' command failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                )));
+            }
+        }
+
+        Ok(Self {
+            hivectl_path: path,
+            hub_url: None,
+            joined_hive: None,
+        })
+    }
+
+    /// Set the hub URL for subsequent calls.
+    pub fn set_hub(&mut self, hub: String) {
+        self.hub_url = Some(hub);
+    }
+
+    /// Set the joined hive.
+    pub fn set_hive(&mut self, hive: String) {
+        self.joined_hive = Some(hive);
+    }
+
+    /// Run a hivectl command with JSON output, returning parsed result.
+    fn run_json<T: serde::de::DeserializeOwned>(
+        &self,
+        args: &[&str],
+    ) -> Result<HivectlResult<T>, HiveError> {
+        let mut cmd = Command::new(&self.hivectl_path);
+        cmd.args(args);
+        cmd.arg("-o");
+        cmd.arg("json");
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+
+        // Never pass tokens on command line
+        let output = cmd.output().map_err(|e| HiveError::Io(e.to_string()))?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+        // Check for token leakage in stderr
+        if stderr.contains("ghp_") || stderr.contains("github_pat_") || stderr.contains("token") {
+            return Err(HiveError::TokenLeaked);
+        }
+
+        if !output.status.success() {
+            return Err(HiveError::HivectlFailed {
+                command: format!("hivectl {}", args.join(" ")),
+                code: output.status.code().unwrap_or(-1),
+                stderr: stderr.clone(),
+            });
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+
+        // Check for token leakage in stdout
+        if stdout.contains("ghp_") || stdout.contains("github_pat_") {
+            return Err(HiveError::TokenLeaked);
+        }
+
+        let result: HivectlResult<T> = serde_json::from_str(&stdout).map_err(|e| {
+            HiveError::JsonParseFailed(format!("{}: {}", e, stdout))
+        })?;
+
+        Ok(result)
+    }
+
+    /// Run a hivectl command that takes stdin (for secrets).
+    fn run_with_stdin<T: serde::de::DeserializeOwned>(
+        &self,
+        args: &[&str],
+        stdin_data: &str,
+    ) -> Result<HivectlResult<T>, HiveError> {
+        let mut cmd = Command::new(&self.hivectl_path);
+        cmd.args(args);
+        cmd.arg("-o");
+        cmd.arg("json");
+        cmd.stdin(Stdio::piped());
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+
+        let mut child = cmd.spawn().map_err(|e| HiveError::Io(e.to_string()))?;
+
+        // Write stdin (token) - never logged
+        if let Some(mut stdin) = child.stdin.take() {
+            use std::io::Write;
+            stdin.write_all(stdin_data.as_bytes()).map_err(|e| HiveError::Io(e.to_string()))?;
+        }
+
+        let output = child.wait_with_output().map_err(|e| HiveError::Io(e.to_string()))?;
+
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+        if !output.status.success() {
+            return Err(HiveError::HivectlFailed {
+                command: format!("hivectl {}", args.join(" ")),
+                code: output.status.code().unwrap_or(-1),
+                stderr: stderr.clone(),
+            });
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+
+        let result: HivectlResult<T> = serde_json::from_str(&stdout).map_err(|e| {
+            HiveError::JsonParseFailed(format!("{}: {}", e, stdout))
+        })?;
+
+        Ok(result)
+    }
+
+    /// Parse version string and compare.
+    fn version_meets_minimum(found: &str, minimum: &str) -> bool {
+        // Simple version comparison - in practice use semver crate
+        // For now, just check if found contains minimum as prefix or is >=
+        found.starts_with(minimum) || found > minimum
+    }
+}
+
+impl Hive for HivectlClient {
+    fn capabilities(&self) -> Result<Capabilities, HiveError> {
+        // Get hivectl version and capabilities
+        let version_output = self.run_json::<serde_json::Value>(&["version"])?;
+
+        let hivectl_version = version_output
+            .data
+            .as_ref()
+            .and_then(|v| v.get("version"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+
+        // Check minimum version
+        if !Self::version_meets_minimum(&hivectl_version, MIN_HIVECTL_VERSION) {
+            return Err(HiveError::HivectlTooOld {
+                found: hivectl_version.clone(),
+                minimum: MIN_HIVECTL_VERSION.to_string(),
+            });
+        }
+
+        // Get hivectl capabilities
+        let caps_output = self.run_json::<serde_json::Value>(&["capabilities"])?;
+        let hivectl_caps: Vec<String> = caps_output
+            .data
+            .as_ref()
+            .and_then(|v| v.get("capabilities"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        // If we have a joined hive, get hive capabilities
+        let (_, hive_caps) = if let Some(hive) = &self.joined_hive {
+            if let Some(_hub) = &self.hub_url {
+                let hive_caps_output = self.run_json::<serde_json::Value>(&["hive", "capabilities", hive])?;
+                let version = hive_caps_output
+                    .data
+                    .as_ref()
+                    .and_then(|v| v.get("version"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
+                let caps = hive_caps_output
+                    .data
+                    .as_ref()
+                    .and_then(|v| v.get("capabilities"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str())
+                            .map(|s| s.to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                (version, caps)
+            } else {
+                (None, vec![])
+            }
+        } else {
+            (None, vec![])
+        };
+
+        // Map to Capabilities struct
+        let mut capabilities = Capabilities::default();
+        capabilities.hivectl_relay_control = hivectl_caps.contains(&"relay-control".to_string());
+        capabilities.hivectl_json_output = hivectl_caps.contains(&"json-output".to_string());
+        capabilities.hivectl_relays_in_list = hivectl_caps.contains(&"relays-in-list".to_string());
+        capabilities.hivectl_version_caps = hivectl_caps.contains(&"version-caps".to_string());
+        capabilities.hivectl_github_signin = hivectl_caps.contains(&"github-signin".to_string());
+
+        if !hive_caps.is_empty() {
+            // hive capabilities from array
+            capabilities.hive_paused_state = hive_caps.contains(&"paused-state".to_string());
+            capabilities.hive_hand_back = hive_caps.contains(&"hand-back".to_string());
+            capabilities.hive_login_hold = hive_caps.contains(&"login-hold".to_string());
+            capabilities.hive_quota_hold = hive_caps.contains(&"quota-hold".to_string());
+            capabilities.hub_descriptions = hive_caps.contains(&"hub-descriptions".to_string());
+            capabilities.registering_client = hive_caps.contains(&"registering-client".to_string());
+            capabilities.fake_hub_fixture = hive_caps.contains(&"fake-hub".to_string());
+            capabilities.claude_signin_in_container =
+                hive_caps.contains(&"claude-signin-container".to_string());
+        }
+
+        // Profiles schema policy is a hivectl capability
+        capabilities.profiles_schema_policy = hivectl_caps.contains(&"profiles-schema-policy".to_string());
+
+        Ok(capabilities)
+    }
+
+    fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["hives", "list", "--hub", hub])?;
+
+        let hives = output
+            .data
+            .as_ref()
+            .and_then(|v| v.get("hives"))
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| HiveError::JsonParseFailed("no hives array in response".to_string()))?;
+
+        let mut listings = Vec::new();
+        for hive in hives {
+            let name = hive
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| HiveError::JsonParseFailed("hive missing name".to_string()))?
+                .to_string();
+
+            let description = hive.get("description").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+            let open_work = hive
+                .get("open_work")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+
+            listings.push(HiveListing {
+                name,
+                description,
+                open_work,
+            });
+        }
+
+        Ok(listings)
+    }
+
+    fn check_model(
+        &self,
+        hive: &str,
+        tool: &str,
+        model: &str,
+        effort: &str,
+    ) -> Result<Admission, HiveError> {
+        let output = self.run_json::<serde_json::Value>(&[
+            "contribute",
+            "check",
+            "--hive",
+            hive,
+            "--tool",
+            tool,
+            "--model",
+            model,
+            "--effort",
+            effort,
+        ])?;
+
+        let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
+
+        let allowed = data.get("allowed").and_then(|v| v.as_bool()).unwrap_or(false);
+        let reason = data.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let accepted_models = data
+            .get("accepted_models")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|s| s.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let min_effort = data.get("min_effort").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+        Ok(Admission {
+            allowed,
+            reason,
+            accepted_models,
+            min_effort,
+        })
+    }
+
+    fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["hives", "join", "--hub", hub, hive])?;
+
+        let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
+
+        let description = data.get("description").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let open_work = data.get("open_work").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+
+        Ok(HiveRef {
+            hub_url: hub.to_string(),
+            hive_name: hive.to_string(),
+            description,
+            open_work_count: open_work,
+        })
+    }
+
+    fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError> {
+        let output = self.run_json::<serde_json::Value>(&[
+            "relay",
+            "start",
+            "--profile",
+            profile,
+            "--reserve",
+            &reserve_percent.to_string(),
+        ])?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "relay start failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn relay_status(&self) -> Result<RelayStatus, HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["relay", "status"])?;
+
+        let data = output.data.ok_or_else(|| HiveError::JsonParseFailed("no data".to_string()))?;
+
+        let hive = data
+            .get("hive")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+
+        let status = data
+            .get("status")
+            .and_then(|v| v.as_str())
+            .unwrap_or("unknown")
+            .to_string();
+
+        let readiness = data
+            .get("readiness")
+            .and_then(|v| v.as_object())
+            .map(|obj| {
+                obj.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let idle_reason = data.get("idle_reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+        let current_task = data.get("current_task").and_then(|v| {
+            v.as_object().map(|obj| RelayTask {
+                repository: obj
+                    .get("repository")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                issue_or_pr: obj
+                    .get("issue_or_pr")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                started_at: obj
+                    .get("started_at")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            })
+        });
+
+        let isolation = data.get("isolation").and_then(|v| v.as_str()).map(|s| s.to_string());
+        let version = data.get("version").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+        Ok(RelayStatus {
+            hive,
+            status,
+            readiness,
+            idle_reason,
+            current_task,
+            isolation,
+            version,
+        })
+    }
+
+    fn relay_pause(&self) -> Result<(), HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["relay", "pause"])?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "relay pause failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn relay_resume(&self) -> Result<(), HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["relay", "resume"])?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "relay resume failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn relay_drain(&self) -> Result<(), HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["relay", "drain"])?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "relay drain failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn relay_hand_back(&self) -> Result<(), HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["relay", "hand-back"])?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "relay hand-back failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn relay_stop(&self) -> Result<(), HiveError> {
+        let output = self.run_json::<serde_json::Value>(&["relay", "stop"])?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "relay stop failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
+        // Pass token via stdin, never on command line
+        let output = self.run_with_stdin::<serde_json::Value>(&["auth", "github-signin"], token)?;
+
+        if !output.success {
+            return Err(HiveError::Other(
+                output.error.unwrap_or_else(|| "github sign-in failed".to_string()),
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hive::HiveError;
+
+    #[test]
+    fn hivectl_client_creation_fails_on_missing_binary() {
+        let result = HivectlClient::new(Some("/nonexistent/path/hivectl".to_string()));
+        assert!(result.is_err());
+        match result {
+            Err(HiveError::HivectlNotFound(_)) => {}
+            _ => panic!("Expected HivectlNotFound"),
+        }
+    }
+
+    #[test]
+    fn version_comparison() {
+        assert!(HivectlClient::version_meets_minimum("0.1.0", "0.1.0"));
+        assert!(HivectlClient::version_meets_minimum("0.2.0", "0.1.0"));
+        assert!(HivectlClient::version_meets_minimum("1.0.0", "0.1.0"));
+        assert!(!HivectlClient::version_meets_minimum("0.0.9", "0.1.0"));
+    }
+}

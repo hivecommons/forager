@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "hive": "test-hive",
+    "status": "error",
+    "readiness": {
+      "container": "ok",
+      "credentials": "expired"
+    },
+    "idle_reason": "login_expired",
+    "current_task": null,
+    "isolation": "podman",
+    "version": "1.2.0"
+  },
+  "error": null,
+  "version": "1"
+}

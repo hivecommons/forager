@@ -1,0 +1,170 @@
+/* Permissions screen styles */
+
+.permissions {
+  max-inline-size: 56rem;
+  margin-inline: auto;
+  padding: 2rem 1.5rem;
+}
+
+.permissions header {
+  margin-block-end: 2rem;
+}
+
+.permissions h1 {
+  font-size: 2rem;
+  font-weight: 600;
+  margin-block-end: 0.5rem;
+}
+
+.permissions .subtitle {
+  color: var(--muted-color, #666);
+  font-size: 1.1rem;
+  max-inline-size: 50ch;
+}
+
+.permissions-list {
+  display: grid;
+  gap: 1rem;
+  margin-block-end: 2rem;
+}
+
+.permission-item {
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 0.5rem;
+  padding: 1.25rem;
+  background: var(--surface-color, #fff);
+  transition: border-color 0.2s;
+}
+
+.permission-item:hover {
+  border-color: var(--accent-color, #3b82f6);
+}
+
+.permission-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-block-end: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.permission-name {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.permission-type {
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--muted-bg, #f3f4f6);
+  color: var(--muted-color, #666);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.permission-type.filesystem {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.permission-type.process {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.permission-type.network {
+  background: #fce7f3;
+  color: #9d174d;
+}
+
+.permission-type.ipc {
+  background: #e9d5ff;
+  color: #6b21a8;
+}
+
+.permission-reason {
+  margin: 0;
+  color: var(--text-color, #111);
+  line-height: 1.6;
+}
+
+.permission-details {
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--border-color, #ddd);
+  font-size: 0.875rem;
+  color: var(--muted-color, #666);
+}
+
+.permission-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  margin-block-end: 0.5rem;
+}
+
+.permission-details ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.permission-details li {
+  margin-block: 0.25rem;
+}
+
+.permissions footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--border-color, #ddd);
+}
+
+@media (prefers-color-scheme: dark) {
+  .permission-item {
+    border-color: #374151;
+    background: #1f2937;
+  }
+
+  .permission-item:hover {
+    border-color: #60a5fa;
+  }
+
+  .permission-type {
+    background: #374151;
+    color: #9ca3af;
+  }
+
+  .permission-type.filesystem {
+    background: #1e3a5f;
+    color: #93c5fd;
+  }
+
+  .permission-type.process {
+    background: #78350f;
+    color: #fde68a;
+  }
+
+  .permission-type.network {
+    background: #701a3a;
+    color: #f9a8d4;
+  }
+
+  .permission-type.ipc {
+    background: #4c1d95;
+    color: #d8b4fe;
+  }
+
+  .permission-reason {
+    color: #e5e7eb;
+  }
+
+  .permission-details {
+    border-block-start-color: #374151;
+  }
+
+  .permissions footer {
+    border-block-start-color: #374151;
+  }
+}

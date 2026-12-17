@@ -1,0 +1,195 @@
+//! Shared state snapshot and setup checks.
+
+use crate::reason::Reason;
+use serde::{Deserialize, Serialize};
+use std::time::Instant;
+
+/// The single snapshot the service owns and streams to the window.
+/// The window renders only this.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ForagerState {
+    /// Protocol version for the local channel.
+    pub protocol: u32,
+    /// Current operational mode.
+    pub mode: Mode,
+    /// The joined hive, if any.
+    pub hive: Option<HiveRef>,
+    /// Current relay view, if running.
+    pub relay: Option<RelayView>,
+    /// Current task view, if any.
+    pub task: Option<TaskView>,
+    /// Reason for idle or blocked state.
+    pub reason: Option<Reason>,
+    /// Quota view for the active AI tool.
+    pub quota: Option<QuotaView>,
+    /// Deadline for handing back a paused task.
+    #[serde(skip)]
+    pub hold_deadline: Option<Instant>,
+    /// First-run setup checklist results.
+    pub setup: SetupChecks,
+    /// Capabilities of hivectl and the joined hive.
+    pub capabilities: Capabilities,
+}
+
+// Manual Eq implementation skipping hold_deadline (Instant doesn't implement Eq)
+impl Eq for ForagerState {}
+
+/// Operational mode of the service.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub enum Mode {
+    /// Actively working on a task.
+    Working,
+    /// Paused by user request.
+    Paused,
+    /// Draining: finishing current task, taking no new work.
+    Draining,
+    /// Idle with no work available.
+    Idle,
+    /// Needs user attention (login, consent, etc.).
+    NeedsAttention,
+}
+
+/// Reference to a joined hive.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HiveRef {
+    pub hub_url: String,
+    pub hive_name: String,
+    pub description: Option<String>,
+    pub open_work_count: u32,
+}
+
+/// View of the relay status.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RelayView {
+    pub hive_name: String,
+    pub status: RelayStatus,
+    pub isolation: String,
+    pub version: String,
+}
+
+/// Relay status from hivectl.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RelayStatus {
+    Starting,
+    Ready,
+    Working,
+    Paused,
+    Draining,
+    Stopped,
+    Error(String),
+}
+
+/// View of the current task.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskView {
+    pub repository: String,
+    pub issue_or_pr: String,
+    pub elapsed_seconds: u64,
+    pub progress: Option<String>,
+}
+
+/// Quota view for the active AI tool.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct QuotaView {
+    pub tool: String,
+    pub percent_remaining: u8,
+    pub reserve_percent: u8,
+    pub window_reset_seconds: Option<u64>,
+}
+
+/// First-run setup checklist: each item is Ok or Missing with a fix hint.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SetupChecks {
+    pub container_runtime: CheckResult,
+    pub hivectl: CheckResult,
+    pub github_signin: CheckResult,
+    pub claude_signin: CheckResult,
+    pub consent: CheckResult,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub enum CheckResult {
+    Ok,
+    Missing { fix: String },
+}
+
+/// Capabilities of hivectl and the joined hive.
+/// Drives feature fallbacks.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct Capabilities {
+    /// hivectl supports relay control verbs (start, stop, pause, resume, drain, hand-back, status) with JSON output.
+    pub hivectl_relay_control: bool,
+    /// hivectl supports machine-readable output for mutating commands.
+    pub hivectl_json_output: bool,
+    /// hivectl includes relays in its listings.
+    pub hivectl_relays_in_list: bool,
+    /// hivectl has version and capabilities command.
+    pub hivectl_version_caps: bool,
+    /// Hive supports paused task state with max hold.
+    pub hive_paused_state: bool,
+    /// Maximum hold time for paused tasks in minutes (if hive_paused_state).
+    pub hive_max_hold_minutes: Option<u32>,
+    /// Hive supports explicit hand-back message.
+    pub hive_hand_back: bool,
+    /// Hive reports expired login to the hive.
+    pub hive_login_hold: bool,
+    /// Hive holds work by default when quota is unreadable.
+    pub hive_quota_hold: bool,
+    /// hivectl accepts GitHub sign-in via stdin.
+    pub hivectl_github_signin: bool,
+    /// Profiles schema policy prevents older tools from dropping newer fields.
+    pub profiles_schema_policy: bool,
+    /// Hub listing includes description and open work count.
+    pub hub_descriptions: bool,
+    /// Hive records registering client.
+    pub registering_client: bool,
+    /// Hive fake hub and fake AI tool available as test fixture.
+    pub fake_hub_fixture: bool,
+    /// AI tool sign-in from inside container with browser link.
+    pub claude_signin_in_container: bool,
+}
+
+impl Capabilities {
+    /// Minimum required capabilities for Forager to work.
+    pub fn meets_minimum(&self) -> bool {
+        self.hivectl_relay_control
+            && self.hivectl_json_output
+            && self.hivectl_version_caps
+            && self.hivectl_github_signin
+            && self.profiles_schema_policy
+    }
+
+    /// Check if a specific capability is present, with fallback description.
+    pub fn check(&self, cap: Capability) -> CapabilityCheck {
+        let (present, fallback) = match cap {
+            Capability::RelayControl => (self.hivectl_relay_control, "relay control via signals only"),
+            Capability::PausedState => (self.hive_paused_state, "hand-back at ~25 minutes"),
+            Capability::HandBack => (self.hive_hand_back, "hand-back at lease expiry"),
+            Capability::LoginHold => (self.hive_login_hold, "no login expiry notification"),
+            Capability::QuotaHold => (self.hive_quota_hold, "admits unmeasurable tools with warning"),
+            Capability::HubDescriptions => (self.hub_descriptions, "hive list without descriptions"),
+        };
+        CapabilityCheck { present, fallback }
+    }
+}
+
+/// Capability names for checking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capability {
+    RelayControl,
+    PausedState,
+    HandBack,
+    LoginHold,
+    QuotaHold,
+    HubDescriptions,
+}
+
+/// Result of a capability check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityCheck {
+    pub present: bool,
+    pub fallback: &'static str,
+}

@@ -1,0 +1,24 @@
+# Forager agent instructions
+
+Forager is a Linux desktop app. Shared Rust code lives in
+`crates/forager-core`, the Tauri app in `src-tauri`, and the TypeScript
+frontend in `ui`.
+
+## Build and test
+
+- From the repository root, run `./scripts/build-linux.sh` to build the
+  frontend and Tauri app. The unbundled binary is `target/release/forager`.
+- Run `./scripts/build-linux.sh --test` to build and run the Rust workspace
+  and frontend test suites. Linux CI runs this command on pull requests with
+  `CONTAINER_ENGINE=docker`.
+- Install Podman or Docker on the build host. The script prefers Podman when
+  available. Running the app requires a Linux desktop with WebKitGTK 4.1.
+
+## Conventions
+
+- Keep Hive interactions behind the `Hive` interface in
+  `crates/forager-core/src/hive/`. Use `hivectl` for local Hive operations and
+  public HTTP endpoints for remote operations. Preserve capability checks and
+  fallbacks for older Hive installations.
+- Sign off commits and use a descriptive subject with a prefix such as
+  `docs:`, `feat:`, or `build:`, following the repository's recent history.

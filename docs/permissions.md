@@ -1,49 +1,112 @@
-# Forager Flatpak Permissions
+# Forager Permissions
 
-This document lists every permission Forager requests beyond the standard Flatpak sandbox defaults, with the reason for each.
+Forager requests the following permissions beyond the standard app sandbox. Each is required for a specific reason.
 
-## Permissions Requested
+---
 
-### `--talk-name=org.freedesktop.Flatpak`
-**Reason**: Required to use `flatpak-spawn --host` for executing host commands. Forager needs to run `hivectl` on the host to manage relays, read hive configuration, and check container runtime availability. The Flatpak portal is the only supported mechanism for a sandboxed app to launch host binaries.
+## Host container runtime access
 
-### `--filesystem=xdg-run/podman:ro`
-**Reason**: Read-only access to the Podman socket (`$XDG_RUNTIME_DIR/podman/podman.sock`) to detect whether Podman is available and query its version without requiring host command execution. This allows Forager to show container runtime status in the UI.
+**Type:** process
 
-### `--filesystem=xdg-run/docker:ro`
-**Reason**: Read-only access to the Docker socket (`$XDG_RUNTIME_DIR/docker.sock`) for the same purpose as the Podman socket — detecting Docker availability and version on systems using Docker instead of Podman.
+**Reason:** Forager needs to start and manage containerized relays using the host's Podman or Docker. This is the core isolation mechanism — every task runs inside a container, never directly on the host.
 
-### `--filesystem=~/.config/hive:ro`
-**Reason**: Read-only access to hive's configuration directory. Forager reads `profiles.yaml` and relay state files to display current hive membership, relay status, and configuration without modifying them. Write access is not requested; all mutations go through `hivectl` spawned on the host.
+**Details:**
+- Runs podman/docker commands to start/stop relay containers
+- Monitors container health and resource usage
+- No direct host filesystem access from containers
 
-### `--share=network`
-**Reason**: Network access for calling hive's public HTTP API (hub discovery, hive status, model/effort checks, contributor API). Forager does not accept incoming connections.
+---
 
-### `--socket=wayland` and `--socket=fallback-x11`
-**Reason**: Standard GUI display protocols. Required for the Tauri webview to render on Wayland and X11 desktops.
+## hivectl execution
 
-### `--talk-name=org.freedesktop.Notifications`
-**Reason**: Desktop notifications for expired login alerts, quota reserve reached, and task completion notices. Uses the standard Freedesktop Notifications portal.
+**Type:** process
 
-### `--talk-name=org.freedesktop.secrets`
-**Reason**: Access to the Secret Service keyring (via libsecret) for storing and retrieving the local channel authentication token used between the Forager window and background service. No provider credentials are stored here.
+**Reason:** Forager uses hivectl (the hive command-line tool) for all profile management, relay control, and hive interactions. This ensures Forager stays in sync with hive's CLI and never diverges.
 
-### `--system-talk-name=org.freedesktop.systemd1`
-**Reason**: D-Bus access to systemd user manager for querying service status and enabling/disabling the Forager autostart unit. This is the standard way to manage user services on systemd-based distributions.
+**Details:**
+- Profile creation, listing, and switching
+- Relay start, stop, pause, resume, status, drain
+- hivectl version and capability queries
 
-### `--talk-name=org.freedesktop.portal.Background`
-**Reason**: The Background portal allows Forager to register a background service that starts at login and continues running when the window is closed. This is required for the "keeps working with the window closed" requirement.
+---
 
-## Permissions NOT Requested
+## hive configuration directory (~/.config/hive)
 
-- `--filesystem=home` or `--filesystem=host` — broad host filesystem access is not needed; all host interactions go through `flatpak-spawn --host` or specific socket paths.
-- `--device=all` — no device access required.
-- `--talk-name=org.freedesktop.Flatpak` for installation — Forager does not install other Flatpaks.
-- `--share=ipc` — not needed; communication uses Unix sockets in `$XDG_RUNTIME_DIR/forager/`.
+**Type:** filesystem
 
-## Permission Review Checklist
+**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads this to show current state and writes to it when you join a hive or change settings, so hivectl and Forager always agree.
 
-- [ ] Each permission has a documented reason above
-- [ ] No permission is requested without a corresponding code path
-- [ ] Read-only is used where write is not required (`xdg-run/podman`, `xdg-run/docker`, `~/.config/hive`)
-- [ ] The manifest requests nothing beyond this list
+**Details:**
+- Read: profiles, credentials (tokens never leave this directory), relay state
+- Write: new profiles when joining a hive, consent records
+- Tokens are encrypted by hivectl; Forager never reads or writes them directly
+
+---
+
+## Host network access (outbound HTTPS)
+
+**Type:** network
+
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. All traffic is HTTPS to hivecommons domains.
+
+**Details:**
+- GET /api/hives — list available hives with descriptions and open work
+- GET /api/contribute/check — verify model and effort against hive requirements
+- GET /api/contribute/status — check relay status
+- HTTPS only, no custom ports, no inbound connections
+
+---
+
+## Local Unix socket ($XDG_RUNTIME_DIR/forager/)
+
+**Type:** ipc
+
+**Reason:** The Forager window communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when the window closes) while the window stays lightweight.
+
+**Details:**
+- Socket directory created with 0700 permissions (user-only)
+- Auth token file created with 0600 permissions
+- Newline-delimited JSON protocol with versioned commands/events
+- No network exposure — local user only
+
+---
+
+## Desktop notifications
+
+**Type:** ipc
+
+**Reason:** Forager shows notifications for login expiry, quota reserve reached, task completion, and when a paused task is handed back to the hive. Uses the platform notification portal (Freedesktop/DBus).
+
+**Details:**
+- GitHub login expired
+- Claude Code login expired
+- Quota reserve reached / reset
+- Task completed or handed back
+- Update available
+
+---
+
+## Autostart (XDG autostart or Flatpak Background portal)
+
+**Type:** filesystem
+
+**Reason:** If you enable 'Start at login', Forager creates an autostart entry so the background service launches when you log in — without opening the window. You can disable this anytime in Settings.
+
+**Details:**
+- Creates ~/.config/autostart/forager.desktop (XDG) or uses Flatpak Background portal
+- Service starts with --service flag, no window
+- Respects your start-at-login setting
+
+---
+
+## Browser integration (OAuth device flow)
+
+**Type:** network
+
+**Reason:** For GitHub sign-in, Forager uses the device authorization flow: it shows you a code and opens github.com/device in your browser. No local web server, no callback URL, no tokens in the window process.
+
+**Details:**
+- Opens system browser to github.com/device
+- Polls GitHub for token completion
+- Token piped directly to hivectl on stdin (never in window memory)
+- Scopes: repo, read:org, workflow (same as hivectl)

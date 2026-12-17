@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "data": {
+    "hive": "test-hive",
+    "status": "paused",
+    "readiness": {
+      "container": "ok",
+      "credentials": "ok"
+    },
+    "idle_reason": "user_paused",
+    "current_task": {
+      "repository": "owner/repo",
+      "issue_or_pr": "#123",
+      "started_at": "2026-12-16T10:00:00Z"
+    },
+    "isolation": "podman",
+    "version": "1.2.0"
+  },
+  "error": null,
+  "version": "1"
+}

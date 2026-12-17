@@ -19,5 +19,15 @@ development headers on the host. The unbundled Linux binary is written to
 
 The script prefers Podman when available. Set `CONTAINER_ENGINE=docker` to
 select Docker explicitly. Add `--test` to build and run the Rust workspace
-and frontend test suites, as CI does on every pull request. The suites
-initially contain no tests.
+and frontend test suites, as CI does on every pull request. The Rust
+workspace tests live in `crates/forager-core/tests/`; the frontend
+tests are the `*.test.ts` files in `ui/`, run by `npm test` after a build.
+Last, `scripts/launch-test.sh` starts the built app on a virtual display and
+checks that it stays up and starts its background service.
+
+## More documentation
+
+- [Permissions](docs/permissions.md): what Forager requests beyond the
+  standard app sandbox, and why.
+- [Hive change proposals](docs/hive-changes/README.md): the changes Forager
+  needs in hive, and what it does until each lands.

@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "data": {
+    "hive": "test-hive",
+    "status": "ready",
+    "readiness": {
+      "container": "ok",
+      "credentials": "ok"
+    },
+    "idle_reason": "no_work",
+    "current_task": null,
+    "isolation": "podman",
+    "version": "1.2.0"
+  },
+  "error": null,
+  "version": "1"
+}

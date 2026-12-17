@@ -11,9 +11,10 @@
     "test:a11y:ui": "playwright test tests/ui/a11y.spec.ts --headed"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "@playwright/test": "1.50.0",
     "@axe-core/playwright": "4.10.0",
-    "axe-core": "4.10.0"
+    "@playwright/test": "1.50.0",
+    "axe-core": "4.10.0",
+    "serve": "14.2.8",
+    "typescript": "5.9.3"
   }
 }

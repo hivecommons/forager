@@ -22,13 +22,35 @@ pub struct HivectlClient {
 /// not hold it forever.
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Prefixes of GitHub tokens. hivectl output containing one is a leak; a
-/// plain mention of the word "token" (as in "token expired") is not.
+/// Prefixes of GitHub tokens. hivectl output carrying one followed by a
+/// token body is a leak; a plain mention of the word "token" (as in "token
+/// expired") or a name such as `laughs_hive` is not.
 const TOKEN_PREFIXES: &[&str] = &["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
 
-/// Whether `text` contains something that looks like a GitHub token.
+/// The shortest token body after the prefix. Classic tokens carry 36 base62
+/// characters; fine-grained `github_pat_` tokens are longer.
+const MIN_TOKEN_BODY: usize = 36;
+
+/// Whether `text` contains something that looks like a GitHub token: a
+/// prefix at a word boundary followed by at least `MIN_TOKEN_BODY` token
+/// characters.
 fn contains_token(text: &str) -> bool {
-    TOKEN_PREFIXES.iter().any(|prefix| text.contains(prefix))
+    let bytes = text.as_bytes();
+    TOKEN_PREFIXES.iter().any(|prefix| {
+        // Fine-grained tokens separate their two parts with `_`.
+        let allows_underscore = *prefix == "github_pat_";
+        text.match_indices(prefix).any(|(start, _)| {
+            let at_boundary = start == 0 || {
+                let before = bytes[start - 1];
+                !(before.is_ascii_alphanumeric() || before == b'_')
+            };
+            let body = bytes[start + prefix.len()..]
+                .iter()
+                .take_while(|b| b.is_ascii_alphanumeric() || (allows_underscore && **b == b'_'))
+                .count();
+            at_boundary && body >= MIN_TOKEN_BODY
+        })
+    })
 }
 
 /// What a finished hivectl call printed.
@@ -637,13 +659,30 @@ mod tests {
         assert!(!HivectlClient::version_meets_minimum("", "0.1.0"));
     }
 
+    const FAKE_GHP: &str = "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789";
+    const FAKE_PAT: &str =
+        "github_pat_11ABCDEFG0123456789abc_DEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456";
+
     #[test]
     fn token_scan_looks_for_token_prefixes_only() {
-        assert!(contains_token("leaked ghp_abc123"));
-        assert!(contains_token("github_pat_11ABC"));
-        assert!(contains_token("gho_xyz"));
+        assert!(contains_token(&format!("leaked {FAKE_GHP}")));
+        assert!(contains_token(FAKE_PAT));
+        let ghs = FAKE_GHP.replacen("ghp_", "ghs_", 1);
+        assert!(contains_token(&format!(r#"{{"token":"{ghs}"}}"#)));
+        assert!(contains_token(&FAKE_GHP.replacen("ghp_", "gho_", 1)));
         assert!(!contains_token("Error: token expired, log in again"));
         assert!(!contains_token("tokens remaining: 3"));
+    }
+
+    #[test]
+    fn token_scan_ignores_names_containing_a_prefix() {
+        for name in ["laughs_hive", "highs_team", "coughs_bot", "ghs_", "ghp_short"] {
+            assert!(!contains_token(name), "{name} is not a token");
+        }
+        // A long run glued to a word is part of a name, not a token.
+        assert!(!contains_token(&format!("laughs_{}", "a".repeat(40))));
+        // One character short of a classic token body.
+        assert!(!contains_token(&FAKE_GHP[..FAKE_GHP.len() - 1]));
     }
 
     /// A stand-in hivectl: a shell script in a fresh temp directory.
@@ -711,16 +750,29 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn token_in_output_is_a_leak() {
-        let client = client_for(fake_hivectl("leak", "echo ghp_secret; exit 0"));
+        let client = client_for(fake_hivectl("leak", &format!("echo {FAKE_GHP}; exit 0")));
         assert!(matches!(
             client.run_json::<serde_json::Value>(&["relay", "status"]),
             Err(HiveError::TokenLeaked)
         ));
-        let client = client_for(fake_hivectl("leak-err", "echo github_pat_x >&2; exit 1"));
+        let leak_err = format!("echo {FAKE_PAT} >&2; exit 1");
+        let client = client_for(fake_hivectl("leak-err", &leak_err));
         assert!(matches!(
             client.run_raw(&["hives", "list"]),
             Err(HiveError::TokenLeaked)
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hive_named_like_a_token_prefix_still_lists() {
+        let client = client_for(fake_hivectl(
+            "name-prefix",
+            r#"echo '[{"name":"laughs_hive","hub":"wss://h.example/contribute"}]'"#,
+        ));
+        let hives = client.joined_hives().unwrap();
+        assert_eq!(hives.len(), 1);
+        assert_eq!(hives[0].name, "laughs_hive");
     }
 
     #[cfg(unix)]

@@ -7,6 +7,7 @@ import {
   canJoin,
   describeHive,
   hiveTitle,
+  hubOrigin,
   joinAddress,
   joinFailureText,
   markJoined,
@@ -49,13 +50,22 @@ function renderRelay(): void {
 
 function renderHives(): void {
   const list = byId<HTMLUListElement>("hives");
+  const active = document.activeElement;
+  const focusedRow = list.contains(active) ? active?.closest<HTMLElement>("li") : null;
+  const focusedHive = focusedRow?.dataset.hiveKey;
+  const focusedAction = active?.getAttribute("data-hive-action");
+  let focusTarget = focusedHive ? byId("hives-heading") : null;
+
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
   for (const hive of markJoined(hubHives, joined, hub)) {
+    const address = joinAddress(hive, hub);
     const item = document.createElement("li");
+    item.dataset.hiveKey = JSON.stringify([hubOrigin(address), hive.name]);
     const title = hiveTitle(hive);
     const name = document.createElement("h3");
     name.textContent = title;
+    name.tabIndex = -1;
     const description = document.createElement("p");
     description.className = "description";
     description.textContent = describeHive(hive);
@@ -65,6 +75,7 @@ function renderHives(): void {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
+    button.dataset.hiveAction = "join";
     const chosen = state?.hive?.hive_name === hive.name;
     button.textContent = chosen
       ? "Chosen"
@@ -74,7 +85,9 @@ function renderHives(): void {
           ? `Work for ${title}`
           : `Join ${title}`;
     button.disabled = chosen || !canJoin(hive);
-    button.addEventListener("click", () => join(joinAddress(hive, hub), hive.name));
+    button.addEventListener("click", () => join(address, hive.name));
+    const restoreFocus = focusedHive === item.dataset.hiveKey;
+    if (restoreFocus) focusTarget = focusedAction === "join" && !button.disabled ? button : name;
     item.append(name, description, work);
     const note = accessNote(hive);
     if (note !== null) {
@@ -84,8 +97,10 @@ function renderHives(): void {
       const request = document.createElement("button");
       request.type = "button";
       request.className = "btn";
+      request.dataset.hiveAction = "request";
       request.textContent = "Request access in the browser";
       request.addEventListener("click", () => openHiveList(hub));
+      if (restoreFocus && focusedAction === "request") focusTarget = request;
       item.append(access, request);
     }
     item.append(button);
@@ -96,6 +111,7 @@ function renderHives(): void {
     item.textContent = "No hives listed yet.";
     list.append(item);
   }
+  focusTarget?.focus();
 }
 
 function renderJoined(): void {

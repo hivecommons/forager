@@ -7,8 +7,8 @@
   "scripts": {
     "build": "tsc && cp ui/*.html ui/*.css dist/ && cp -r ui/prototype dist/",
     "test": "cd ui && node --test",
-    "test:a11y": "playwright test tests/ui/a11y.spec.ts",
-    "test:a11y:headed": "playwright test tests/ui/a11y.spec.ts --headed"
+    "test:a11y": "playwright test",
+    "test:a11y:headed": "playwright test --headed"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.10.0",

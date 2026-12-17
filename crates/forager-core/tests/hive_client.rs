@@ -149,7 +149,7 @@ fn no_token_in_command_line_for_github_signin() {
 
 #[test]
 fn no_token_in_command_line_for_hivectl_operations() {
-    // The HivectlClient.run_with_stdin passes token via stdin
+    // HivectlClient passes the sign-in token via stdin
     // This is tested by the API design - token never on command line
     let client = FakeHiveClient::new();
 

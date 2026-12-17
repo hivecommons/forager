@@ -1,0 +1,299 @@
+//! Contributor sign-in commands. Child output is never included in errors.
+
+use crate::hive::HiveError;
+use reqwest::Url;
+use serde::Deserialize;
+use std::future::Future;
+use std::io::Write;
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use tokio::time::timeout;
+
+const CLAUDE_SCHEMA: &str = "hive.ai_login/v1";
+const CLAUDE_ERROR: &str = "Claude Code sign-in failed. Try signing in again.";
+
+#[derive(Default, Deserialize)]
+pub struct AuthCapabilities {
+    #[serde(default)]
+    features: Vec<Feature>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Feature {
+    Name(String),
+    Availability { name: String, available: bool },
+}
+
+impl AuthCapabilities {
+    pub async fn detect() -> Self {
+        read_json(&["capabilities", "-o", "json"])
+            .await
+            .unwrap_or_default()
+    }
+
+    pub fn supports(&self, feature: &str) -> bool {
+        self.features.iter().any(|entry| match entry {
+            Feature::Name(name) => name == feature,
+            Feature::Availability { name, available } => name == feature && *available,
+        })
+    }
+}
+
+async fn read_json<T: serde::de::DeserializeOwned>(args: &[&str]) -> Option<T> {
+    let output = timeout(
+        Duration::from_secs(5),
+        Command::new("hivectl")
+            .args(args)
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if output.status.success() {
+        serde_json::from_slice(&output.stdout).ok()
+    } else {
+        None
+    }
+}
+
+pub async fn github_signed_in() -> Option<bool> {
+    #[derive(Deserialize)]
+    struct Status {
+        github_signed_in: bool,
+    }
+    read_json::<Status>(&["auth", "status", "-o", "json"])
+        .await
+        .map(|status| status.github_signed_in)
+}
+
+#[derive(Deserialize)]
+pub struct ClaudeStatus {
+    pub state: ClaudeState,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeState {
+    SignedIn,
+    Expiring,
+    Expired,
+    SignedOut,
+}
+
+pub async fn claude_status() -> Option<ClaudeStatus> {
+    read_json(&["ai-login", "claude", "--status", "-o", "json"]).await
+}
+
+pub(super) fn store_github_sign_in(
+    mut command: std::process::Command,
+    token: &str,
+) -> Result<(), HiveError> {
+    #[derive(Deserialize)]
+    struct Outcome {
+        ok: bool,
+    }
+
+    let failed = || HiveError::Other("hivectl could not save the GitHub sign-in.".into());
+    let mut child = command
+        .args(["contribute", "github-sign-in", "--stdin", "-o", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| failed())?;
+    let written = child.stdin.take().unwrap().write_all(token.as_bytes());
+    let output = child.wait_with_output().map_err(|_| failed())?;
+    let accepted = serde_json::from_slice::<Outcome>(&output.stdout).is_ok_and(|result| result.ok);
+    if written.is_ok() && output.status.success() && accepted {
+        Ok(())
+    } else {
+        Err(failed())
+    }
+}
+
+#[derive(Deserialize)]
+struct ClaudeEvent {
+    schema: Option<String>,
+    #[serde(flatten)]
+    kind: ClaudeEventKind,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+enum ClaudeEventKind {
+    OpenUrl { url: String },
+    NeedCode,
+    Done { ok: bool },
+}
+
+pub async fn sign_in_claude<F>(
+    open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
+    request_code: impl FnOnce() -> F,
+) -> Result<(), &'static str>
+where
+    F: Future<Output = Option<String>>,
+{
+    let mut command = Command::new("hivectl");
+    command.args(["ai-login", "claude", "-o", "json"]);
+    timeout(
+        Duration::from_secs(600),
+        drive_claude_login(command, open_browser, request_code),
+    )
+    .await
+    .map_err(|_| "Claude Code sign-in timed out. Start sign-in again.")?
+}
+
+async fn drive_claude_login<F>(
+    mut command: Command,
+    open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
+    request_code: impl FnOnce() -> F,
+) -> Result<(), &'static str>
+where
+    F: Future<Output = Option<String>>,
+{
+    let mut child = command
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| CLAUDE_ERROR)?;
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut open_browser = Some(open_browser);
+    let mut request_code = Some(request_code);
+    let mut first = true;
+    while let Some(line) = lines.next_line().await.map_err(|_| CLAUDE_ERROR)? {
+        let event = serde_json::from_str::<ClaudeEvent>(&line).map_err(|_| CLAUDE_ERROR)?;
+        if (first || event.schema.is_some()) && event.schema.as_deref() != Some(CLAUDE_SCHEMA) {
+            return Err(CLAUDE_ERROR);
+        }
+        first = false;
+        match event.kind {
+            ClaudeEventKind::OpenUrl { url } => {
+                let url = Url::parse(&url).map_err(|_| CLAUDE_ERROR)?;
+                if url.scheme() != "https"
+                    || url.host_str() != Some("claude.ai")
+                    || url.port().is_some()
+                    || !url.username().is_empty()
+                    || url.password().is_some()
+                    || url.path() != "/oauth/authorize"
+                {
+                    return Err(CLAUDE_ERROR);
+                }
+                open_browser.take().ok_or(CLAUDE_ERROR)?(url.as_str())?;
+            }
+            ClaudeEventKind::NeedCode if open_browser.is_none() => {
+                let code = request_code.take().ok_or(CLAUDE_ERROR)?()
+                    .await
+                    .ok_or("Claude Code sign-in was canceled.")?;
+                let code = code.trim();
+                if code.is_empty() || code.len() > 4096 || code.chars().any(char::is_whitespace) {
+                    return Err("Enter the sign-in code from Claude Code.");
+                }
+                let mut stdin = child.stdin.take().ok_or(CLAUDE_ERROR)?;
+                stdin
+                    .write_all(code.as_bytes())
+                    .await
+                    .map_err(|_| CLAUDE_ERROR)?;
+                stdin.write_all(b"\n").await.map_err(|_| CLAUDE_ERROR)?;
+            }
+            ClaudeEventKind::Done { ok: true } if open_browser.is_none() => {
+                drop(child.stdin.take());
+                // Drain the pipe before waiting so even extra output cannot stall exit.
+                tokio::io::copy(&mut lines.into_inner(), &mut tokio::io::sink())
+                    .await
+                    .map_err(|_| CLAUDE_ERROR)?;
+                if child.wait().await.map_err(|_| CLAUDE_ERROR)?.success() {
+                    return Ok(());
+                }
+                return Err(CLAUDE_ERROR);
+            }
+            _ => return Err(CLAUDE_ERROR),
+        }
+    }
+    Err(CLAUDE_ERROR)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::ready;
+
+    #[test]
+    fn github_handoff_uses_stdin_and_requires_hivectl_confirmation() {
+        let mut command = std::process::Command::new("sh");
+        command.args([
+            "-ec",
+            r#"
+              test "$*" = "contribute github-sign-in --stdin -o json"
+              test "$(cat)" = "oauth-fixture"
+              printf '{"ok":true}'
+            "#,
+            "hivectl",
+        ]);
+        assert!(store_github_sign_in(command, "oauth-fixture").is_ok());
+
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", r#"cat >&2; printf '{"ok":false}'"#]);
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "other: hivectl could not save the GitHub sign-in."
+        );
+    }
+
+    #[test]
+    fn reads_both_capability_formats_and_honors_unavailable_tools() {
+        let capabilities: AuthCapabilities = serde_json::from_str(
+            r#"{"features":["github.sign_in_stdin",{"name":"ai_login.claude","available":false}]}"#,
+        )
+        .unwrap();
+        assert!(capabilities.supports("github.sign_in_stdin"));
+        assert!(!capabilities.supports("ai_login.claude"));
+    }
+
+    #[tokio::test]
+    async fn claude_handoff_opens_the_browser_and_pipes_the_code() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-ec",
+            r#"
+              printf '%s\n' '{"schema":"hive.ai_login/v1","event":"open_url","url":"https://claude.ai/oauth/authorize?state=fixture"}'
+              printf '%s\n' '{"event":"need_code"}'
+              read -r code
+              test "$code" = "claude-fixture"
+              printf '%s\n' '{"event":"done","ok":true}'
+            "#,
+        ]);
+        drive_claude_login(
+            command,
+            |url| {
+                assert_eq!(url, "https://claude.ai/oauth/authorize?state=fixture");
+                Ok(())
+            },
+            || ready(Some("claude-fixture".into())),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn claude_rejects_an_unexpected_browser_origin() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-ec",
+            r#"printf '%s\n' '{"schema":"hive.ai_login/v1","event":"open_url","url":"https://claude.ai.example.com/oauth/authorize"}'"#,
+        ]);
+        let result = drive_claude_login(
+            command,
+            |_| panic!("unexpected browser launch"),
+            || ready(None),
+        )
+        .await;
+        assert_eq!(result, Err(CLAUDE_ERROR));
+    }
+}

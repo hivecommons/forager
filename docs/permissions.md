@@ -100,14 +100,8 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 ---
 
-## Browser integration (OAuth device flow)
+## Browser integration (GitHub and Claude Code sign-in)
 
 **Type:** network
 
-**Reason:** For GitHub sign-in, Forager uses the device authorization flow: it shows you a code and opens github.com/device in your browser. No local web server, no callback URL, no tokens in the window process.
-
-**Details:**
-- Opens system browser to github.com/device
-- Polls GitHub for token completion
-- Token piped directly to hivectl on stdin (never in window memory)
-- Scopes: repo, read:org, workflow (same as hivectl)
+**Reason:** Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays a device code and hands the access token to hivectl on standard input. For Claude Code it passes the code you paste to hivectl on standard input. GitHub access tokens stay out of the webview and Forager saves no credentials.

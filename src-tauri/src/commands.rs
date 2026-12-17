@@ -1,48 +1,136 @@
 //! Tauri command handlers for the Forager window.
 
-use crate::core::{
-    protocol::Command,
-    state::{ForagerState, SetupChecks},
-};
+use crate::core::{protocol::Command, state::ForagerState};
 use crate::service::{get_service_state, send_command};
-use crate::setup::run_setup_checks;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_shell::ShellExt;
+use crate::setup::{self, SetupView};
+use forager_core::{
+    hive::{
+        hivectl::{auth, HivectlClient},
+        Hive,
+    },
+    signin::github,
+};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
+use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+use tokio::sync::oneshot;
+
+type CodeReply = oneshot::Sender<Option<String>>;
+
+#[derive(Default)]
+pub struct SignInState {
+    active: tokio::sync::Mutex<()>,
+    github_saved: AtomicBool,
+    claude_prompt: Mutex<Option<(u32, CodeReply)>>,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum SignInEvent {
+    DeviceCode { code: String },
+    NeedCode { prompt_id: u32 },
+}
 
 /// Run all first-run setup checks.
 #[tauri::command]
-pub async fn run_setup_checks_cmd() -> Result<SetupChecks, String> {
-    Ok(run_setup_checks().await)
+pub async fn run_setup_checks_cmd(signin: State<'_, SignInState>) -> Result<SetupView, String> {
+    Ok(setup::run_setup_checks(signin.github_saved.load(Ordering::Acquire)).await)
 }
 
-/// Initiate GitHub sign-in via device flow.
 #[tauri::command]
-pub async fn sign_in_github(app: AppHandle) -> Result<SignInResult, String> {
-    let client_id = std::env::var("FORAGER_GITHUB_CLIENT_ID")
-        .unwrap_or_else(|_| "Ov23liyourclientid".to_string());
+pub async fn sign_in_github(
+    app: AppHandle,
+    signin: State<'_, SignInState>,
+    progress: Channel<SignInEvent>,
+) -> Result<(), String> {
+    let _active = signin
+        .active
+        .try_lock()
+        .map_err(|_| "A sign-in is already in progress.")?;
+    if setup::github_signed_in(signin.github_saved.load(Ordering::Acquire)).await {
+        return Ok(());
+    }
+    let client_id = setup::github_client_id().ok_or(setup::GITHUB_FALLBACK)?;
+    if !auth::AuthCapabilities::detect()
+        .await
+        .supports("github.sign_in_stdin")
+    {
+        return Err(setup::GITHUB_FALLBACK.into());
+    }
 
-    let device_url = format!("https://github.com/login/device?client_id={}", client_id);
-    app.shell()
-        .open(&device_url, None)
-        .map_err(|e| format!("Failed to open browser: {}", e))?;
-
-    Ok(SignInResult {
-        success: true,
-        error: None,
+    let token = github::authorize(&client_id, |code| {
+        progress
+            .send(SignInEvent::DeviceCode { code: code.into() })
+            .map_err(|_| "Could not display the GitHub sign-in code.")?;
+        open_browser(&app, github::VERIFICATION_URL)
     })
+    .await?;
+
+    tokio::task::spawn_blocking(move || {
+        HivectlClient::new(None)
+            .and_then(|client| client.github_sign_in(&token))
+            .map_err(|_| "hivectl could not save the GitHub sign-in.")
+    })
+    .await
+    .map_err(|_| "hivectl could not save the GitHub sign-in.")??;
+    signin.github_saved.store(true, Ordering::Release);
+    Ok(())
 }
 
-/// Initiate Claude Code sign-in.
 #[tauri::command]
-pub async fn sign_in_claude_code(app: AppHandle) -> Result<SignInResult, String> {
-    app.shell()
-        .open("https://claude.ai/login", None)
-        .map_err(|e| format!("Failed to open browser: {}", e))?;
+pub async fn sign_in_claude_code(
+    app: AppHandle,
+    signin: State<'_, SignInState>,
+    progress: Channel<SignInEvent>,
+) -> Result<(), String> {
+    let _active = signin
+        .active
+        .try_lock()
+        .map_err(|_| "A sign-in is already in progress.")?;
+    if !auth::AuthCapabilities::detect()
+        .await
+        .supports("ai_login.claude")
+    {
+        return Err(setup::CLAUDE_FALLBACK.into());
+    }
 
-    Ok(SignInResult {
-        success: true,
-        error: None,
-    })
+    let result = auth::sign_in_claude(
+        |url| open_browser(&app, url),
+        || async {
+            let (send, receive) = oneshot::channel();
+            let prompt_id = progress.id();
+            *signin.claude_prompt.lock().unwrap() = Some((prompt_id, send));
+            progress.send(SignInEvent::NeedCode { prompt_id }).ok()?;
+            receive.await.ok().flatten()
+        },
+    )
+    .await;
+    signin.claude_prompt.lock().unwrap().take();
+    result.map_err(str::to_owned)
+}
+
+#[tauri::command]
+pub fn submit_claude_code(
+    signin: State<'_, SignInState>,
+    prompt_id: u32,
+    code: Option<String>,
+) -> Result<(), &'static str> {
+    let expired = "The Claude Code prompt expired. Start sign-in again.";
+    let mut prompt = signin.claude_prompt.lock().unwrap();
+    if !prompt.as_ref().is_some_and(|(id, _)| *id == prompt_id) {
+        return Err(expired);
+    }
+    let (_, sender) = prompt.take().ok_or(expired)?;
+    sender.send(code).map_err(|_| expired)
+}
+
+fn open_browser(app: &AppHandle, url: &str) -> Result<(), &'static str> {
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "Could not open the browser for sign-in.")
 }
 
 /// Open the permissions screen in a new window.
@@ -175,11 +263,4 @@ pub async fn close_permissions_window(app: AppHandle) -> Result<(), String> {
         window.close().map_err(|e| format!("Failed to close: {}", e))?;
     }
     Ok(())
-}
-
-#[derive(serde::Serialize)]
-pub struct SignInResult {
-    success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
 }

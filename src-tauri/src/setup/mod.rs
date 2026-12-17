@@ -1,147 +1,129 @@
-//! First-run setup checks: container runtime, hivectl, GitHub sign-in, Claude Code sign-in.
+//! First-run prerequisite and sign-in checks.
 
-use crate::core::{
-    state::{CheckResult, SetupChecks},
-    reason::Reason,
-};
-use tokio::process::Command as TokioCommand;
+use crate::core::state::{CheckResult, SetupChecks};
+use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+use tokio::{process::Command, time::timeout};
 
-/// Run all setup checks and return results.
-pub async fn run_setup_checks() -> SetupChecks {
-    let mut checks = SetupChecks {
-        container_runtime: CheckResult::Ok,
-        hivectl: CheckResult::Ok,
-        github_signin: CheckResult::Ok,
-        claude_signin: CheckResult::Ok,
-        consent: CheckResult::Ok,
-    };
+pub const GITHUB_FALLBACK: &str =
+    "Sign in with the GitHub CLI: gh auth login --web --scopes repo,read:org,workflow";
+pub const CLAUDE_FALLBACK: &str =
+    "Install Claude Code if needed, then run claude auth login and recheck.";
 
-    checks.container_runtime = check_container_runtime().await;
-    checks.hivectl = check_hivectl().await;
-    checks.github_signin = check_github_signin().await;
-    checks.claude_signin = check_claude_code_signin().await;
-    // Consent is checked separately when joining a hive
-
-    checks
+#[derive(Serialize)]
+pub struct SetupView {
+    #[serde(flatten)]
+    checks: SetupChecks,
+    github_browser_signin: bool,
+    claude_browser_signin: bool,
 }
 
-/// Check for a container runtime (Podman or Docker).
+pub fn github_client_id() -> Option<String> {
+    std::env::var("FORAGER_GITHUB_CLIENT_ID")
+        .ok()
+        .filter(|id| !id.trim().is_empty())
+        .or_else(|| option_env!("FORAGER_GITHUB_CLIENT_ID").map(str::to_owned))
+        .filter(|id| !id.trim().is_empty())
+}
+
+pub async fn run_setup_checks(github_saved: bool) -> SetupView {
+    let (caps, runtime, hivectl, github, claude) = tokio::join!(
+        AuthCapabilities::detect(),
+        check_container_runtime(),
+        check_hivectl(),
+        github_signed_in(github_saved),
+        check_claude_code_signin(),
+    );
+    let github_browser_signin =
+        github_client_id().is_some() && caps.supports("github.sign_in_stdin");
+    let claude_browser_signin = caps.supports("ai_login.claude");
+
+    SetupView {
+        checks: SetupChecks {
+            container_runtime: runtime,
+            hivectl,
+            github_signin: if github {
+                CheckResult::Ok
+            } else if github_browser_signin {
+                missing("Sign in to GitHub in your browser.")
+            } else {
+                missing(GITHUB_FALLBACK)
+            },
+            claude_signin: if claude {
+                CheckResult::Ok
+            } else if claude_browser_signin {
+                missing("Sign in to Claude Code in your browser.")
+            } else {
+                missing(CLAUDE_FALLBACK)
+            },
+            consent: CheckResult::Ok,
+        },
+        github_browser_signin,
+        claude_browser_signin,
+    }
+}
+
+fn missing(fix: &str) -> CheckResult {
+    CheckResult::Missing {
+        fix: fix.to_owned(),
+    }
+}
+
+async fn command_output(program: &str, args: &[&str]) -> Option<std::process::Output> {
+    timeout(
+        Duration::from_secs(10),
+        Command::new(program).args(args).kill_on_drop(true).output(),
+    )
+    .await
+    .ok()?
+    .ok()
+    .filter(|output| output.status.success())
+}
+
 async fn check_container_runtime() -> CheckResult {
-    if TokioCommand::new("podman")
-        .arg("version")
-        .output()
-        .await
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    if command_output("podman", &["version"]).await.is_some()
+        || command_output("docker", &["version"]).await.is_some()
     {
-        return CheckResult::Ok;
-    }
-
-    if TokioCommand::new("docker")
-        .arg("version")
-        .output()
-        .await
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
-        return CheckResult::Ok;
-    }
-
-    CheckResult::Missing {
-        fix: "Install Podman (recommended) or Docker, then restart Forager".to_string(),
+        CheckResult::Ok
+    } else {
+        missing("Install Podman (recommended) or Docker, then restart Forager.")
     }
 }
 
-/// Check for hivectl in PATH.
 async fn check_hivectl() -> CheckResult {
-    if TokioCommand::new("hivectl")
-        .arg("version")
-        .output()
-        .await
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
-        return CheckResult::Ok;
-    }
-
-    CheckResult::Missing {
-        fix: "Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager".to_string(),
+    if command_output("hivectl", &["version"]).await.is_some() {
+        CheckResult::Ok
+    } else {
+        missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.")
     }
 }
 
-/// Check GitHub sign-in status via hivectl or gh CLI.
-async fn check_github_signin() -> CheckResult {
-    if let Ok(output) = TokioCommand::new("hivectl")
-        .args(["auth", "status", "-o", "json"])
-        .output()
+pub async fn github_signed_in(github_saved: bool) -> bool {
+    if command_output("gh", &["api", "user", "--hostname", "github.com"])
         .await
+        .is_some()
     {
-        if output.status.success() {
-            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-                if json.get("github_signed_in").and_then(|v| v.as_bool()).unwrap_or(false) {
-                    return CheckResult::Ok;
-                }
-            }
-        }
+        return true;
     }
-
-    if TokioCommand::new("gh")
-        .args(["auth", "status"])
-        .output()
-        .await
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-    {
-        return CheckResult::Ok;
-    }
-
-    CheckResult::Missing {
-        fix: "Click 'Sign in to GitHub' to authenticate in your browser".to_string(),
-    }
+    // Until hivectl exposes contributor sign-in status, trust its successful
+    // handoff for this session only.
+    auth::github_signed_in().await.unwrap_or(github_saved)
 }
 
-/// Check Claude Code sign-in status.
-async fn check_claude_code_signin() -> CheckResult {
-    if let Ok(output) = TokioCommand::new("claude")
-        .args(["auth", "status"])
-        .output()
+async fn check_claude_code_signin() -> bool {
+    if let Some(status) = auth::claude_status().await {
+        return matches!(status.state, ClaudeState::SignedIn | ClaudeState::Expiring);
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ClaudeAuthStatus {
+        logged_in: bool,
+    }
+    // Older hivectl versions leave the login check to the host Claude CLI.
+    command_output("claude", &["auth", "status", "--json"])
         .await
-    {
-        if output.status.success() {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if stdout.contains("Signed in") || stdout.contains("authenticated") {
-                return CheckResult::Ok;
-            }
-        }
-    }
-
-    let creds_path = dirs::home_dir()
-        .map(|h| h.join(".claude").join(".credentials.json"));
-    if let Some(path) = creds_path {
-        if path.exists() {
-            return CheckResult::Ok;
-        }
-    }
-
-    CheckResult::Missing {
-        fix: "Run 'claude auth login' or click 'Sign in to Claude Code'".to_string(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::state::CheckResult;
-
-    #[test]
-    fn check_result_ok() {
-        let r = CheckResult::Ok;
-        assert_eq!(r, CheckResult::Ok);
-    }
-
-    #[test]
-    fn check_result_missing() {
-        let r = CheckResult::Missing { fix: "install it".to_string() };
-        assert_ne!(r, CheckResult::Ok);
-    }
+        .and_then(|output| serde_json::from_slice::<ClaudeAuthStatus>(&output.stdout).ok())
+        .is_some_and(|status| status.logged_in)
 }

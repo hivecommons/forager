@@ -6,6 +6,8 @@ use crate::hive::{
 };
 use std::process::{Command, Stdio};
 
+pub mod auth;
+
 /// Real hivectl implementation.
 pub struct HivectlClient {
     hivectl_path: String,
@@ -94,49 +96,6 @@ impl HivectlClient {
         if stdout.contains("ghp_") || stdout.contains("github_pat_") {
             return Err(HiveError::TokenLeaked);
         }
-
-        let result: HivectlResult<T> = serde_json::from_str(&stdout).map_err(|e| {
-            HiveError::JsonParseFailed(format!("{}: {}", e, stdout))
-        })?;
-
-        Ok(result)
-    }
-
-    /// Run a hivectl command that takes stdin (for secrets).
-    fn run_with_stdin<T: serde::de::DeserializeOwned>(
-        &self,
-        args: &[&str],
-        stdin_data: &str,
-    ) -> Result<HivectlResult<T>, HiveError> {
-        let mut cmd = Command::new(&self.hivectl_path);
-        cmd.args(args);
-        cmd.arg("-o");
-        cmd.arg("json");
-        cmd.stdin(Stdio::piped());
-        cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::piped());
-
-        let mut child = cmd.spawn().map_err(|e| HiveError::Io(e.to_string()))?;
-
-        // Write stdin (token) - never logged
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            stdin.write_all(stdin_data.as_bytes()).map_err(|e| HiveError::Io(e.to_string()))?;
-        }
-
-        let output = child.wait_with_output().map_err(|e| HiveError::Io(e.to_string()))?;
-
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-
-        if !output.status.success() {
-            return Err(HiveError::HivectlFailed {
-                command: format!("hivectl {}", args.join(" ")),
-                code: output.status.code().unwrap_or(-1),
-                stderr: stderr.clone(),
-            });
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
 
         let result: HivectlResult<T> = serde_json::from_str(&stdout).map_err(|e| {
             HiveError::JsonParseFailed(format!("{}: {}", e, stdout))
@@ -486,16 +445,7 @@ impl Hive for HivectlClient {
     }
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
-        // Pass token via stdin, never on command line
-        let output = self.run_with_stdin::<serde_json::Value>(&["auth", "github-signin"], token)?;
-
-        if !output.success {
-            return Err(HiveError::Other(
-                output.error.unwrap_or_else(|| "github sign-in failed".to_string()),
-            ));
-        }
-
-        Ok(())
+        auth::store_github_sign_in(Command::new(&self.hivectl_path), token)
     }
 }
 

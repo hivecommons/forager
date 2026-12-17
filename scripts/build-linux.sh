@@ -37,7 +37,7 @@ esac
 image=$("$engine" build --quiet --file "$root/ci/Containerfile" "$root/ci")
 "$engine" run --rm "${run_args[@]}" --user "$build_user" \
   --cap-drop=ALL --security-opt=no-new-privileges \
-  --env HOME=/tmp --env CARGO_HOME=/tmp/cargo \
+  --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
   --volume "$root:/workspace:Z" --workdir /workspace "$image" \
   bash -euc '
     npm ci --no-audit --no-fund

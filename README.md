@@ -25,6 +25,20 @@ tests are the `*.test.ts` files in `ui/`, run by `npm test` after a build.
 Last, `scripts/launch-test.sh` starts the built app on a virtual display and
 checks that it stays up and starts its background service.
 
+## Browser sign-in
+
+Forager uses an existing GitHub CLI sign-in. To enable the GitHub browser
+flow in a build, set `FORAGER_GITHUB_CLIENT_ID` to the public client ID of
+the hivecommons OAuth app with device flow enabled. The Linux build script
+passes the value to the build. For local testing, the same environment
+variable can supply the public ID at launch. The app requests
+`repo`, `read:org`, and `workflow` scopes.
+
+GitHub browser sign-in needs hivectl's `github.sign_in_stdin` feature.
+Claude Code browser sign-in needs `ai_login.claude` and Claude Code installed
+on the host. First run shows the CLI steps when either browser flow is
+unavailable. [GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
+
 ## More documentation
 
 - [Permissions](docs/permissions.md): what Forager requests beyond the

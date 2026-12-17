@@ -14,6 +14,7 @@ fn main() -> tauri::Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .manage(commands::SignInState::default())
         .setup(|app| {
             let args: Vec<String> = std::env::args().collect();
             if args.contains(&"--service".to_string()) {
@@ -40,6 +41,7 @@ fn main() -> tauri::Result<()> {
             commands::run_setup_checks_cmd,
             commands::sign_in_github,
             commands::sign_in_claude_code,
+            commands::submit_claude_code,
             commands::open_permissions,
             commands::proceed_to_consent,
             commands::get_state,

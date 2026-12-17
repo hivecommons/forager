@@ -25,7 +25,6 @@ let state: SimpleState | null = null;
 let shown: SimpleState | null = null;
 // When the state arrived, so the running time counts on between snapshots.
 let receivedAt = Date.now();
-let noNewTasks = false;
 
 function renderDetails(): void {
   if (!state) return;
@@ -65,8 +64,7 @@ function render(): void {
   button.textContent = pause.label;
   button.disabled = pause.disabled;
 
-  if (state.mode === "Draining") noNewTasks = true;
-  byId<HTMLInputElement>("no-new-tasks").checked = noNewTasks;
+  byId<HTMLInputElement>("no-new-tasks").checked = state.mode === "Draining";
 
   const said = announcement(shown, state);
   if (said !== null) byId("announce").textContent = said;
@@ -79,14 +77,12 @@ function receive(next: SimpleState): void {
   render();
 }
 
-async function send(command: string, args?: Record<string, unknown>): Promise<boolean> {
+async function send(command: string, args?: Record<string, unknown>): Promise<void> {
   byId("error").textContent = "";
   try {
     receive(await invoke<SimpleState>(command, args));
-    return true;
   } catch (err) {
     byId("error").textContent = `Forager could not do that: ${err}`;
-    return false;
   }
 }
 
@@ -96,9 +92,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {
-    const wanted = checkbox.checked;
-    if (await send("set_no_new_tasks", { enabled: wanted })) noNewTasks = wanted;
-    checkbox.checked = noNewTasks;
+    await send("set_no_new_tasks", { enabled: checkbox.checked });
+    checkbox.checked = state?.mode === "Draining";
   });
 
   void listen<SimpleState>("forager://state", receive);

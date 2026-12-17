@@ -132,6 +132,32 @@ test('Pause and Resume work from the keyboard', async ({ page }) => {
   expect(commands).toEqual(['get_state', 'pause', 'resume', 'set_no_new_tasks:true']);
 });
 
+test('No new tasks follows service updates into and out of draining', async ({ page }) => {
+  const noNew = page.getByRole('checkbox', { name: 'No new tasks' });
+  await expect(noNew).not.toBeChecked();
+  await push(page, { mode: 'Draining' });
+  await expect(noNew).toBeChecked();
+  await push(page, { mode: 'Working' });
+  await expect(noNew).not.toBeChecked();
+});
+
+test('No new tasks reflects the command response rather than the requested setting', async ({ page }) => {
+  await page.evaluate(() => {
+    const { core } = (window as unknown as {
+      __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
+    }).__TAURI__;
+    const invoke = core.invoke;
+    core.invoke = async (command, args) => {
+      const state = (await invoke(command, args)) as Record<string, unknown>;
+      return command === 'set_no_new_tasks' ? { ...state, mode: 'Paused' } : state;
+    };
+  });
+  const noNew = page.getByRole('checkbox', { name: 'No new tasks' });
+  await noNew.click();
+  await expect(page.locator('#state-label')).toHaveText('Paused');
+  await expect(noNew).not.toBeChecked();
+});
+
 test('has no accessibility violations in any state', async ({ page }) => {
   for (const mode of ['Working', 'Paused', 'Idle', 'NeedsAttention']) {
     await push(page, { mode });

@@ -1,14 +1,14 @@
 //! Service state machine - manages Forager state and handles commands.
 
-use crate::core::{
+use crate::{
     protocol::{Command, Event, PROTOCOL_VERSION, EventExt},
     reason::{Reason, LoginType},
     state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView, SetupChecks, TaskView},
 };
-use crate::core::hive::{Hive, HiveError};
-use crate::core::join::{self, DEFAULT_TOOL};
-use crate::core::service::relay::{Observation, Poll, Relay};
-use crate::core::settings::Settings;
+use crate::hive::{Hive, HiveError};
+use crate::join::{self, DEFAULT_TOOL};
+use crate::service::relay::{Observation, Poll, Relay};
+use crate::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
 use std::path::PathBuf;
@@ -54,7 +54,7 @@ pub struct ServiceStateMachine {
 
 impl ServiceStateMachine {
     pub fn new(
-        _auth_token: crate::core::protocol::AuthToken,
+        _auth_token: crate::protocol::AuthToken,
         shutdown_tx: tokio::sync::broadcast::Sender<()>,
     ) -> Self {
         Self {
@@ -99,7 +99,8 @@ impl ServiceStateMachine {
         self.state.setup.claude_signin = CheckResult::Ok;
     }
 
-    fn save_settings(&self) -> Result<()> {        if let Some(path) = &self.settings_file {
+    fn save_settings(&self) -> Result<()> {
+        if let Some(path) = &self.settings_file {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -110,7 +111,7 @@ impl ServiceStateMachine {
 
     pub fn initial_state() -> ForagerState {
         ForagerState {
-            protocol: crate::core::protocol::PROTOCOL_VERSION,
+            protocol: crate::protocol::PROTOCOL_VERSION,
             mode: Mode::Idle,
             hive: None,
             relay: None,
@@ -287,7 +288,7 @@ impl ServiceStateMachine {
     /// Run the relay start `plan` asks for and record its outcome, the way
     /// a Start handled inside one command does (Resume, "no new tasks"
     /// turned off). The window's own Start runs this part outside the state
-    /// lock, in [`crate::service::Shared::start`].
+    /// lock, in the app's `Shared::start`.
     async fn run_start_plan(&mut self, plan: StartPlan) {
         match plan {
             // The refusal, or the plain change to Working, is in the events.
@@ -592,7 +593,7 @@ impl ServiceStateMachine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::protocol::AuthToken;
+    use crate::protocol::AuthToken;
     use crate::service::ServiceCommand;
     use tokio::sync::broadcast;
 
@@ -771,7 +772,7 @@ mod tests {
 
     #[tokio::test]
     async fn joining_goes_through_hivectl() {
-        use crate::core::hive::fake::FakeHiveClient;
+        use crate::hive::fake::FakeHiveClient;
 
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = ready_machine().with_hive(fake.clone());
@@ -785,7 +786,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_join_is_reported_and_changes_nothing() {
-        use crate::core::hive::{fake::FakeHiveClient, HiveError};
+        use crate::hive::{fake::FakeHiveClient, HiveError};
 
         let fake = Arc::new(FakeHiveClient::new());
         fake.set_fail("join", HiveError::Other("hub refused".into()));
@@ -854,16 +855,16 @@ mod tests {
     }
 
     /// A machine joined to "test-hive" with consent, working through `fake`.
-    async fn consenting_machine(fake: Arc<crate::core::hive::fake::FakeHiveClient>) -> ServiceStateMachine {
+    async fn consenting_machine(fake: Arc<crate::hive::fake::FakeHiveClient>) -> ServiceStateMachine {
         let mut sm = ready_machine().with_hive(fake);
         sm.handle_command(join("test-hive")).await.unwrap();
         sm.handle_command(consent("test-hive")).await.unwrap();
         sm
     }
 
-    fn with_quota(fake: &crate::core::hive::fake::FakeHiveClient, left: Option<u8>) {
+    fn with_quota(fake: &crate::hive::fake::FakeHiveClient, left: Option<u8>) {
         let mut status = fake.get_relay_status();
-        status.quota = left.map(|left| crate::core::hive::RelayQuota {
+        status.quota = left.map(|left| crate::hive::RelayQuota {
             source: "automatic".into(),
             left_percent: Some(left),
             reserve_percent: Some(20),
@@ -874,7 +875,7 @@ mod tests {
 
     #[tokio::test]
     async fn start_runs_the_relay_and_shows_its_isolation() {
-        let fake = Arc::new(crate::core::hive::fake::FakeHiveClient::new());
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         let mut sm = consenting_machine(fake.clone()).await;
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert!(fake.is_relay_started());
@@ -884,7 +885,7 @@ mod tests {
 
     #[tokio::test]
     async fn at_the_reserve_the_window_says_so_until_the_reset() {
-        let fake = Arc::new(crate::core::hive::fake::FakeHiveClient::new());
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         with_quota(&fake, Some(20));
         let mut sm = consenting_machine(fake.clone()).await;
         sm.handle_command(ServiceCommand::Start).await.unwrap();
@@ -900,7 +901,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreadable_quota_starts_nothing_and_says_why() {
-        let fake = Arc::new(crate::core::hive::fake::FakeHiveClient::new());
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         with_quota(&fake, None);
         let mut sm = consenting_machine(fake.clone()).await;
         let events = sm.handle_command(ServiceCommand::Start).await.unwrap();

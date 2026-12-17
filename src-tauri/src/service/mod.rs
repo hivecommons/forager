@@ -2,7 +2,8 @@
 
 pub mod client;
 pub mod socket;
-pub mod state_machine;
+
+pub use crate::core::service::{ServiceCommand, state_machine};
 
 use crate::core::{
     protocol::{AuthToken, Command, Event},
@@ -18,56 +19,6 @@ use std::time::Duration;
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
-
-/// Commands sent from window to service (internal representation).
-#[derive(Debug, Clone)]
-pub enum ServiceCommand {
-    Hello { version: u32, token: String },
-    GetState,
-    Start,
-    Pause,
-    Resume,
-    SetNoNewTasks { enabled: bool },
-    Quit { finish_first: bool },
-    UpdateSettings {
-        quota_reserve_percent: Option<u8>,
-        start_at_login: Option<bool>,
-    },
-    JoinHive { hub: String, hive: String },
-    GiveConsent { hive: String, tool: String },
-    Shutdown,
-}
-
-/// Convert from protocol Command to ServiceCommand.
-impl From<Command> for ServiceCommand {
-    fn from(cmd: Command) -> Self {
-        match cmd {
-            Command::Hello { version, token } => ServiceCommand::Hello { version, token },
-            Command::Start => ServiceCommand::Start,
-            Command::Pause => ServiceCommand::Pause,
-            Command::Resume => ServiceCommand::Resume,
-            Command::NoNewTasks => ServiceCommand::SetNoNewTasks { enabled: true },
-            Command::AllowNewTasks => ServiceCommand::SetNoNewTasks { enabled: false },
-            Command::Quit { finish_first } => ServiceCommand::Quit { finish_first },
-            Command::JoinHive { hub, hive } => ServiceCommand::JoinHive { hub, hive },
-            Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
-                quota_reserve_percent: Some(percent),
-                start_at_login: None,
-            },
-            Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
-            Command::StartSignIn { which } => match which {
-                crate::core::protocol::SignInType::Github => ServiceCommand::UpdateSettings {
-                    quota_reserve_percent: None,
-                    start_at_login: None,
-                }, // handled separately
-                crate::core::protocol::SignInType::Claude => ServiceCommand::UpdateSettings {
-                    quota_reserve_percent: None,
-                    start_at_login: None,
-                }, // handled separately
-            },
-        }
-    }
-}
 
 /// What the service shares with the handlers of its client connections.
 pub struct Shared {

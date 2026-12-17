@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Start the built app on a virtual display. Fail if it exits or does not start
+# its background service. Runs inside the build container.
+set -euo pipefail
+
+app=$(cd -- "$(dirname -- "$0")/.." && pwd)/target/release/forager
+work=$(mktemp -d)
+pids=()
+cleanup() {
+  kill "${pids[@]}" 2>/dev/null || true
+  # The app starts the service as a process of its own.
+  pkill -f -- "^$app --service" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+export HOME=$work/home XDG_RUNTIME_DIR=$work/run
+mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+
+mkfifo "$work/display"
+Xvfb -displayfd 3 -screen 0 1280x800x24 3> "$work/display" 2> "$work/xvfb.log" &
+pids+=($!)
+read -r -t 20 display < "$work/display" || { cat "$work/xvfb.log" >&2; echo 'Xvfb did not start.' >&2; exit 1; }
+export DISPLAY=:$display
+
+"$app" > "$work/app.log" 2>&1 &
+app_pid=$!
+pids+=("$app_pid")
+
+fail() {
+  echo "Launch test failed: $1" >&2
+  cat "$work/app.log" >&2
+  exit 1
+}
+
+for _ in {1..30}; do
+  sleep 1
+  kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
+  [[ -S $XDG_RUNTIME_DIR/forager/socket ]] && service_up=1 && break
+done
+[[ ${service_up:-} ]] || fail 'the background service did not start.'
+
+# Give a late failure a moment to show.
+sleep 5
+kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
+pgrep -f -- "^$app --service" > /dev/null || fail 'the background service exited.'
+echo 'Launch test passed.'

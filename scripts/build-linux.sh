@@ -46,5 +46,6 @@ image=$("$engine" build --quiet --file "$root/ci/Containerfile" "$root/ci")
     if [[ ${1:-} == --test ]]; then
       cargo test --locked --release --workspace --features forager/custom-protocol
       npm test
+      ./scripts/launch-test.sh
     fi
   ' -- "$@"

@@ -102,10 +102,13 @@ impl HttpClient {
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0) as u32;
 
+            let hub_url = hive.get("hub_url").and_then(|v| v.as_str()).map(|s| s.to_string());
+
             listings.push(HiveListing {
                 name,
                 description,
                 open_work,
+                hub_url,
             });
         }
 

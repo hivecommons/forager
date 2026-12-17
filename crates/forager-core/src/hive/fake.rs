@@ -1,7 +1,7 @@
 //! Fake hive client for unit tests.
 
 use crate::hive::{
-    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, RelayStatus,
+    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayStatus,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,11 +18,14 @@ struct FakeState {
     hives: Vec<HiveListing>,
     admissions: HashMap<String, Admission>, // key: "hive:tool:model:effort"
     joined_hive: Option<HiveRef>,
+    /// hivectl's profiles, as `hives list` would show them.
+    joined: Vec<JoinedHive>,
     relay_status: RelayStatus,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
     should_fail: HashMap<String, HiveError>, // operation -> error
+    join_calls: usize,
 }
 
 impl Default for FakeState {
@@ -50,15 +53,18 @@ impl Default for FakeState {
                     name: "test-hive".to_string(),
                     description: Some("A test hive".to_string()),
                     open_work: 5,
+                    hub_url: None,
                 },
                 HiveListing {
                     name: "empty-hive".to_string(),
                     description: Some("No work here".to_string()),
                     open_work: 0,
+                    hub_url: None,
                 },
             ],
             admissions: HashMap::new(),
             joined_hive: None,
+            joined: Vec::new(),
             relay_status: RelayStatus {
                 hive: "test-hive".to_string(),
                 status: "ready".to_string(),
@@ -72,6 +78,7 @@ impl Default for FakeState {
             relay_paused: false,
             github_signed_in: false,
             should_fail: HashMap::new(),
+            join_calls: 0,
         }
     }
 }
@@ -148,6 +155,26 @@ impl FakeHiveClient {
     /// Make an operation fail with a specific error.
     pub fn set_fail(&self, operation: &str, error: HiveError) {
         self.inner.lock().unwrap().should_fail.insert(operation.to_string(), error);
+    }
+
+    /// Add a profile the way `hivectl hives add` run outside Forager would.
+    pub fn add_joined_externally(&self, name: &str, hub: &str) {
+        self.inner.lock().unwrap().joined.push(JoinedHive {
+            name: name.to_string(),
+            hub: hub.to_string(),
+            active: false,
+            disabled: false,
+        });
+    }
+
+    /// Remove a profile the way `hivectl hives remove` run outside Forager would.
+    pub fn remove_joined_externally(&self, name: &str) {
+        self.inner.lock().unwrap().joined.retain(|j| j.name != name);
+    }
+
+    /// How many times `join` reached hivectl (for test assertions).
+    pub fn join_calls(&self) -> usize {
+        self.inner.lock().unwrap().join_calls
     }
 
     /// Get the current relay status (for test assertions).
@@ -233,8 +260,26 @@ impl Hive for FakeHiveClient {
             open_work_count: 5,
         };
 
-        self.inner.lock().unwrap().joined_hive = Some(hive_ref.clone());
+        let mut state = self.inner.lock().unwrap();
+        state.join_calls += 1;
+        state.joined_hive = Some(hive_ref.clone());
+        if !state.joined.iter().any(|j| j.name == hive) {
+            let first = state.joined.is_empty();
+            state.joined.push(JoinedHive {
+                name: hive.to_string(),
+                hub: hub.to_string(),
+                active: first,
+                disabled: false,
+            });
+        }
         Ok(hive_ref)
+    }
+
+    fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError> {
+        if let Some(err) = self.inner.lock().unwrap().should_fail.get("joined_hives") {
+            return Err(err.clone());
+        }
+        Ok(self.inner.lock().unwrap().joined.clone())
     }
 
     fn relay_start(&self, _profile: &str, _reserve_percent: u8) -> Result<(), HiveError> {

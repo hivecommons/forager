@@ -7,5 +7,5 @@
     "rootDir": "ui",
     "outDir": "dist"
   },
-  "files": ["ui/main.ts", "ui/first-run.ts", "ui/permissions.ts"]
+  "files": ["ui/main.ts", "ui/first-run.ts", "ui/permissions.ts", "ui/choose-hive.ts", "ui/consent.ts"]
 }

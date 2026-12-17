@@ -5,9 +5,14 @@ use crate::core::{
     reason::{Reason, LoginType},
     state::{Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView, SetupChecks, TaskView},
 };
+use crate::core::hive::Hive;
+use crate::core::join::{self, DEFAULT_TOOL};
+use crate::core::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
-use tracing::debug;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tracing::{debug, warn};
 
 /// Service state machine.
 pub struct ServiceStateMachine {
@@ -19,6 +24,12 @@ pub struct ServiceStateMachine {
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
     outbox: Vec<Event>,
+    /// The way to hivectl. Without one, joining is recorded only here.
+    hive_client: Option<Arc<dyn Hive>>,
+    /// Forager's own settings, where consent is recorded.
+    settings: Settings,
+    /// Where `settings` is saved. Without one, settings live in memory only.
+    settings_file: Option<PathBuf>,
 }
 
 impl ServiceStateMachine {
@@ -31,7 +42,39 @@ impl ServiceStateMachine {
             before_no_new_tasks: None,
             shutdown_tx,
             outbox: Vec::new(),
+            hive_client: None,
+            settings: Settings::new(),
+            settings_file: None,
         }
+    }
+
+    /// Join hives through `client`, so they are hivectl's profiles.
+    pub fn with_hive(mut self, client: Arc<dyn Hive>) -> Self {
+        self.hive_client = Some(client);
+        self
+    }
+
+    /// Load and save settings, consent records among them, at `path`.
+    pub fn with_settings_file(mut self, path: PathBuf) -> Self {
+        self.settings = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                warn!("Ignoring unreadable settings {}: {}", path.display(), e);
+                Settings::new()
+            }),
+            Err(_) => Settings::new(),
+        };
+        self.settings_file = Some(path);
+        self
+    }
+
+    fn save_settings(&self) -> Result<()> {
+        if let Some(path) = &self.settings_file {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, serde_json::to_string_pretty(&self.settings)?)?;
+        }
+        Ok(())
     }
 
     pub fn initial_state() -> ForagerState {
@@ -236,22 +279,58 @@ impl ServiceStateMachine {
     }
 
     async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
-        self.state.hive = Some(HiveRef {
-            hub_url: hub,
-            hive_name: hive,
-            description: None,
-            open_work_count: 0,
-        });
-        self.state.setup.consent = CheckResult::Missing {
-            fix: "Review and confirm the consent statement".to_string(),
+        let joined = match self.hive_client.clone() {
+            Some(client) => {
+                let result =
+                    tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive))
+                        .await?;
+                match result {
+                    Ok(joined) => joined,
+                    Err(e) => {
+                        self.outbox.push(Event::Error {
+                            code: "JOIN_FAILED".to_string(),
+                            text: e.to_string(),
+                        });
+                        return Ok(());
+                    }
+                }
+            }
+            None => HiveRef {
+                hub_url: hub,
+                hive_name: hive,
+                description: None,
+                open_work_count: 0,
+            },
         };
+
+        // Consent is per hive and tool: joining another hive needs it again.
+        self.state.setup.consent = if self.settings.has_consent(&joined.hive_name, DEFAULT_TOOL) {
+            CheckResult::Ok
+        } else {
+            CheckResult::Missing {
+                fix: "Review and confirm the consent statement".to_string(),
+            }
+        };
+        self.state.hive = Some(joined);
         self.broadcast_state().await;
         Ok(())
     }
 
     async fn handle_give_consent(&mut self, hive: String, tool: String) -> Result<()> {
-        self.state.setup.consent = CheckResult::Ok;
-        // In real implementation: save to settings
+        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        if joined != Some(hive.as_str()) {
+            self.outbox.push(Event::Error {
+                code: "CONSENT_NOT_JOINED".to_string(),
+                text: format!("Join {hive} before agreeing to work for it"),
+            });
+            return Ok(());
+        }
+
+        self.settings.set_consent(&hive, &tool, true);
+        self.save_settings()?;
+        if tool == DEFAULT_TOOL {
+            self.state.setup.consent = CheckResult::Ok;
+        }
         self.broadcast_state().await;
         Ok(())
     }
@@ -308,13 +387,18 @@ mod tests {
         assert!(sm.state.reason.is_none());
     }
 
-    fn machine_with_setup() -> ServiceStateMachine {
-        let (tx, _) = tokio::sync::broadcast::channel(16);
+    fn ready_machine() -> ServiceStateMachine {
+        let (tx, _rx) = broadcast::channel(16);
         let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
         sm.state.setup.container_runtime = CheckResult::Ok;
         sm.state.setup.hivectl = CheckResult::Ok;
         sm.state.setup.github_signin = CheckResult::Ok;
         sm.state.setup.claude_signin = CheckResult::Ok;
+        sm
+    }
+
+    fn machine_with_setup() -> ServiceStateMachine {
+        let mut sm = ready_machine();
         sm.state.hive = Some(HiveRef {
             hub_url: "https://hub.example.com".into(),
             hive_name: "test-hive".into(),
@@ -404,5 +488,93 @@ mod tests {
         toggle_no_new_tasks(&mut sm).await;
         assert_eq!(sm.state.mode, Mode::Working);
         assert_eq!(sm.state.reason, None);
+    }
+
+    fn join(hive: &str) -> ServiceCommand {
+        ServiceCommand::JoinHive {
+            hub: "https://hub.example.com".into(),
+            hive: hive.into(),
+        }
+    }
+
+    fn consent(hive: &str) -> ServiceCommand {
+        ServiceCommand::GiveConsent {
+            hive: hive.into(),
+            tool: DEFAULT_TOOL.into(),
+        }
+    }
+
+    fn has_error(events: &[Event], code: &str) -> bool {
+        events.iter().any(|e| matches!(e, Event::Error { code: c, .. } if c == code))
+    }
+
+    #[tokio::test]
+    async fn start_is_refused_until_consent_is_given() {
+        let mut sm = ready_machine();
+        sm.handle_command(join("test-hive")).await.unwrap();
+
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NEEDED"));
+        assert_ne!(sm.state.mode, Mode::Working);
+
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn consent_is_only_for_the_joined_hive() {
+        let mut sm = ready_machine();
+        let events = sm.handle_command(consent("test-hive")).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NOT_JOINED"));
+
+        sm.handle_command(join("test-hive")).await.unwrap();
+        let events = sm.handle_command(consent("other-hive")).await.unwrap();
+        assert!(has_error(&events, "CONSENT_NOT_JOINED"));
+        assert_ne!(sm.state.setup.consent, CheckResult::Ok);
+    }
+
+    #[tokio::test]
+    async fn joining_goes_through_hivectl() {
+        use crate::core::hive::fake::FakeHiveClient;
+
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+
+        assert_eq!(fake.join_calls(), 1);
+        assert!(fake.joined_hives().unwrap().iter().any(|j| j.name == "test-hive"));
+        let joined = sm.state.hive.clone().unwrap();
+        assert_eq!(joined.description.as_deref(), Some("A test hive"));
+    }
+
+    #[tokio::test]
+    async fn failed_join_is_reported_and_changes_nothing() {
+        use crate::core::hive::{fake::FakeHiveClient, HiveError};
+
+        let fake = Arc::new(FakeHiveClient::new());
+        fake.set_fail("join", HiveError::Other("hub refused".into()));
+        let mut sm = ready_machine().with_hive(fake);
+        let events = sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(has_error(&events, "JOIN_FAILED"));
+        assert!(sm.state.hive.is_none());
+    }
+
+    #[tokio::test]
+    async fn consent_is_remembered_per_hive_across_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        let mut sm = ready_machine().with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        assert!(path.exists());
+
+        let mut restarted = ready_machine().with_settings_file(path.clone());
+        restarted.handle_command(join("test-hive")).await.unwrap();
+        assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
+
+        restarted.handle_command(join("other-hive")).await.unwrap();
+        assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
     }
 }

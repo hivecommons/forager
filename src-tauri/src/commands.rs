@@ -1,6 +1,11 @@
 //! Tauri command handlers for the Forager window.
 
-use crate::core::{protocol::Command, state::ForagerState};
+use crate::core::{
+    hive::JoinedHive,
+    join::{self, HubHive, ModelChoice, RulesCheck},
+    protocol::Command,
+    state::ForagerState,
+};
 use crate::service::{get_service_state, send_command};
 use crate::setup::{self, SetupView};
 use forager_core::{
@@ -156,14 +161,13 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Leave the first-run screen. Choosing a hive and giving consent is a later
-/// screen; until it exists this goes to the main page.
+/// Leave the first-run screen for choosing a hive and giving consent.
 #[tauri::command]
 pub async fn proceed_to_consent(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         let url = window
             .url()
-            .and_then(|url| url.join("index.html").map_err(tauri::Error::InvalidUrl))
+            .and_then(|url| url.join("choose-hive.html").map_err(tauri::Error::InvalidUrl))
             .map_err(|e| format!("Navigation failed: {}", e))?;
         window
             .navigate(url)
@@ -263,4 +267,69 @@ pub async fn close_permissions_window(app: AppHandle) -> Result<(), String> {
         window.close().map_err(|e| format!("Failed to close: {}", e))?;
     }
     Ok(())
+}
+
+/// The hub Forager lists hives from unless `FORAGER_HUB_URL` names another.
+const DEFAULT_HUB: &str = "https://hive.hivecommons.dev";
+
+/// Run a hivectl call off the async runtime: hivectl is a separate process.
+async fn with_hivectl<T, F>(call: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&HivectlClient) -> Result<T, crate::core::hive::HiveError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = HivectlClient::new(None).map_err(|e| e.to_string())?;
+        call(&client).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The hub to list hives from.
+#[tauri::command]
+pub async fn default_hub() -> Result<String, String> {
+    Ok(std::env::var("FORAGER_HUB_URL").unwrap_or_else(|_| DEFAULT_HUB.to_string()))
+}
+
+/// The hub's hives with description and open work, each marked joined when
+/// hivectl already has it.
+#[tauri::command]
+pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
+    with_hivectl(move |client| join::hub_hives(client, &hub)).await
+}
+
+/// The hives joined so far, read from hivectl each time.
+#[tauri::command]
+pub async fn joined_hives() -> Result<Vec<JoinedHive>, String> {
+    with_hivectl(|client| crate::core::hive::Hive::joined_hives(client)).await
+}
+
+/// The hive's accepted models and minimum effort, set against the
+/// contributor's choice.
+#[tauri::command]
+pub async fn check_hive_rules(hive: String, model: String, effort: String) -> Result<RulesCheck, String> {
+    let choice = ModelChoice {
+        tool: join::DEFAULT_TOOL.to_string(),
+        model,
+        effort,
+    };
+    with_hivectl(move |client| join::check_hive_rules(client, &hive, &choice)).await
+}
+
+/// The consent statement and the words of its confirmation.
+#[tauri::command]
+pub async fn consent_statement() -> Result<ConsentStatement, String> {
+    Ok(ConsentStatement {
+        points: join::CONSENT_STATEMENT.iter().map(|p| p.to_string()).collect(),
+        confirmation: join::CONSENT_CONFIRMATION.to_string(),
+        tool: join::DEFAULT_TOOL.to_string(),
+    })
+}
+
+#[derive(serde::Serialize)]
+pub struct ConsentStatement {
+    points: Vec<String>,
+    confirmation: String,
+    tool: String,
 }

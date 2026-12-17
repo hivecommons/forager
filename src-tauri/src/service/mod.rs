@@ -122,6 +122,33 @@ impl Shared {
     }
 }
 
+/// What the service works through. The default joins nothing through
+/// hivectl and keeps settings in memory, as tests want.
+#[derive(Default)]
+pub struct ServiceOptions {
+    /// The way to hivectl, for joining hives.
+    pub hive: Option<Arc<dyn crate::core::hive::Hive>>,
+    /// Where Forager's settings, consent records among them, are saved.
+    pub settings_file: Option<PathBuf>,
+}
+
+impl ServiceOptions {
+    /// The running service's: hivectl from PATH and the user's settings file.
+    pub fn production() -> Self {
+        let hive = match crate::core::hive::hivectl::HivectlClient::new(None) {
+            Ok(client) => Some(Arc::new(client) as Arc<dyn crate::core::hive::Hive>),
+            Err(e) => {
+                warn!("hivectl is not available, so hives cannot be joined: {}", e);
+                None
+            }
+        };
+        Self {
+            hive,
+            settings_file: Some(crate::core::settings::settings_path()),
+        }
+    }
+}
+
 /// The background service: owns the state and the socket windows connect to.
 pub struct ForagerService {
     shared: Arc<Shared>,
@@ -133,22 +160,32 @@ pub struct ForagerService {
 impl ForagerService {
     /// Start the background service on the default socket.
     pub async fn new() -> Result<Self> {
-        Self::start(SocketConfig::new(AuthToken::new())?).await
+        Self::start_with(SocketConfig::new(AuthToken::new())?, ServiceOptions::production()).await
     }
 
     /// Start the background service on `config`'s socket. Fails with
     /// [`AlreadyRunning`], leaving the running service's socket and token
     /// alone, when another service owns it.
     pub async fn start(config: SocketConfig) -> Result<Self> {
+        Self::start_with(config, ServiceOptions::default()).await
+    }
+
+    /// Start the background service on `config`'s socket, working through
+    /// `options`.
+    pub async fn start_with(config: SocketConfig, options: ServiceOptions) -> Result<Self> {
         let socket = ServiceSocket::new(config.clone()).await?;
 
         let (shutdown_tx, _) = broadcast::channel::<()>(16);
         let (events, _) = broadcast::channel(256);
+        let mut machine = ServiceStateMachine::new(config.auth_token().clone(), shutdown_tx.clone());
+        if let Some(hive) = options.hive {
+            machine = machine.with_hive(hive);
+        }
+        if let Some(path) = options.settings_file {
+            machine = machine.with_settings_file(path);
+        }
         let shared = Arc::new(Shared {
-            state_machine: Mutex::new(ServiceStateMachine::new(
-                config.auth_token().clone(),
-                shutdown_tx.clone(),
-            )),
+            state_machine: Mutex::new(machine),
             events,
         });
 

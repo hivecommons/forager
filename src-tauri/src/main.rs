@@ -53,6 +53,11 @@ fn main() -> tauri::Result<()> {
             commands::update_settings,
             commands::join_hive,
             commands::give_consent,
+            commands::default_hub,
+            commands::list_hub_hives,
+            commands::joined_hives,
+            commands::check_hive_rules,
+            commands::consent_statement,
             commands::show_settings,
             commands::close_permissions_window,
         ])

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Forager — What Forager will do</title>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./choose-hive.css">
+  </head>
+  <body>
+    <main class="consent">
+      <h1>What Forager will do</h1>
+      <p id="for-hive">Read this before any task runs.</p>
+      <ol id="points" class="consent-points"></ol>
+
+      <form id="consent-form">
+        <div class="agree">
+          <input type="checkbox" id="agree" required>
+          <label for="agree" id="agree-label"></label>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <button class="btn btn-primary" id="btn-agree" type="submit" disabled>Agree</button>
+        <button class="btn" id="btn-back" type="button">Not now</button>
+      </form>
+    </main>
+    <script type="module" src="./consent.js"></script>
+  </body>
+</html>

@@ -14,6 +14,24 @@ pub struct HiveListing {
     pub name: String,
     pub description: Option<String>,
     pub open_work: u32,
+    /// The hive's own contributor hub, which joining registers with, when
+    /// the listing gives one.
+    #[serde(default)]
+    pub hub_url: Option<String>,
+}
+
+/// A hive hivectl has a profile for: one the contributor has joined.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct JoinedHive {
+    pub name: String,
+    #[serde(default)]
+    pub hub: String,
+    /// The hive the relay asks for work first.
+    #[serde(default)]
+    pub active: bool,
+    /// Kept, but taking no new work.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// Model admission check result.
@@ -86,8 +104,12 @@ pub trait Hive: Send + Sync {
         effort: &str,
     ) -> Result<Admission, HiveError>;
 
-    /// Join a hive on a hub.
+    /// Join a hive on a hub, adding it to hivectl's profiles.
     fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError>;
+
+    /// The hives joined so far, read from hivectl's profiles each time, so a
+    /// change made with hivectl shows here.
+    fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError>;
 
     /// Start a relay for a profile with quota reserve.
     fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;

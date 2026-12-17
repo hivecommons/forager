@@ -7,6 +7,7 @@ pub mod settings;
 pub mod state;
 pub mod hive;
 pub mod signin;
+pub mod join;
 
 pub use error::{Error, Result};
 pub use protocol::{Command, Event, PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, CommandExt, EventExt, versions_compatible, version_mismatch_event};

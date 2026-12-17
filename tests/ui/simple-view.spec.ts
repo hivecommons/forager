@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+// serve redirects the .html URL and drops its query string.
+const simpleViewUrl = '/simple-view';
+
 // A scripted service: `get_state` answers with the state below, commands
 // change it, and `window.pushState` sends a `forager://state` event.
 test.beforeEach(async ({ page }) => {
@@ -60,7 +63,7 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
-  await page.goto('/simple-view.html');
+  await page.goto(simpleViewUrl);
   await expect(page.locator('#state-label')).toHaveText('Working');
 });
 
@@ -133,7 +136,7 @@ test('announces a new attention reason and links to its action', async ({ page }
 });
 
 test('clears a startup connection error when the first state event arrives', async ({ page }) => {
-  await page.goto('/simple-view.html?failure=snapshot');
+  await page.goto(`${simpleViewUrl}?failure=snapshot`);
   await expect(page.locator('#state')).toHaveAttribute('data-kind', 'disconnected');
   await expect(page.locator('#state-label')).toHaveText('Not connected');
   await expect(page.locator('#connection-error')).toContainText('Service is starting');
@@ -143,7 +146,7 @@ test('clears a startup connection error when the first state event arrives', asy
 });
 
 test('reports failure to subscribe to state updates', async ({ page }) => {
-  await page.goto('/simple-view.html?failure=listener');
+  await page.goto(`${simpleViewUrl}?failure=listener`);
   await expect(page.locator('#state')).toHaveAttribute('data-kind', 'disconnected');
   await expect(page.locator('#connection-error')).toContainText('Listener unavailable');
   await expect(page.getByRole('checkbox', { name: 'No new tasks' })).toBeDisabled();

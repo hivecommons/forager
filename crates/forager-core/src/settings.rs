@@ -64,6 +64,12 @@ pub struct WindowSettings {
     pub last_screen: Option<String>,
 }
 
+/// The configured hivectl path, shared by the window and background service.
+/// `None` means `hivectl` on `PATH`; no setting names another path yet.
+pub fn hivectl_path() -> Option<String> {
+    None
+}
+
 /// Path to the settings file.
 pub fn settings_path() -> PathBuf {
     dirs::config_dir()

@@ -4,6 +4,7 @@ use crate::core::{
     hive::JoinedHive,
     join::{self, HubHive, ModelChoice, RulesCheck},
     protocol::Command,
+    settings::hivectl_path,
     state::ForagerState,
 };
 use crate::service::{get_service_state, send_command};
@@ -22,12 +23,6 @@ use std::sync::{
 use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
-
-/// The configured hivectl path, resolved in one place for every command.
-/// `None` means `hivectl` on `PATH`; no setting names another path yet.
-fn hivectl_path() -> Option<String> {
-    None
-}
 
 type CodeReply = oneshot::Sender<Option<String>>;
 

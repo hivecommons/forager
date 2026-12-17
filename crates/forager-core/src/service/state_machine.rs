@@ -42,7 +42,7 @@ pub struct ServiceStateMachine {
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
     outbox: Vec<Event>,
-    /// The way to hivectl. Without one, joining is recorded only here.
+    /// The client used to join hives and start relays.
     hive_client: Option<Arc<dyn Hive>>,
     /// Forager's own settings, where consent is recorded.
     settings: Settings,
@@ -490,13 +490,11 @@ impl ServiceStateMachine {
         self.hive_client.clone()
     }
 
-    /// Record the outcome of joining `hive` on `hub`, made with
-    /// [`join::join_hive`] or, without a hivectl client, taken as given.
+    /// Record a join confirmed by [`join::join_hive`].
     /// Re-checks [`Self::join_refusal`], since the state may have changed
     /// while hivectl ran.
     pub async fn finish_join(
         &mut self,
-        hub: String,
         hive: String,
         result: Option<Result<HiveRef, HiveError>>,
     ) -> Vec<Event> {
@@ -505,21 +503,19 @@ impl ServiceStateMachine {
             self.outbox.push(refusal);
             return std::mem::take(&mut self.outbox);
         }
-        let joined = match result {
-            Some(Ok(joined)) => joined,
-            Some(Err(e)) => {
+        let joined = match result.unwrap_or_else(|| {
+            Err(HiveError::SetupIncomplete(
+                "Install hivectl to join a hive.".into(),
+            ))
+        }) {
+            Ok(joined) => joined,
+            Err(e) => {
                 self.outbox.push(Event::Error {
                     code: "JOIN_FAILED".to_string(),
                     text: e.to_string(),
                 });
                 return std::mem::take(&mut self.outbox);
             }
-            None => HiveRef {
-                hub_url: hub,
-                hive_name: hive,
-                description: None,
-                open_work_count: 0,
-            },
         };
 
         // Consent is per hive and tool: joining another hive needs it again.
@@ -542,12 +538,15 @@ impl ServiceStateMachine {
         }
         let result = match self.hive_client.clone() {
             Some(client) => {
-                let (hub, hive) = (hub.clone(), hive.clone());
-                Some(tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive)).await?)
+                let hive = hive.clone();
+                Some(
+                    tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive))
+                        .await?,
+                )
             }
             None => None,
         };
-        let events = self.finish_join(hub, hive, result).await;
+        let events = self.finish_join(hive, result).await;
         self.outbox = events;
         Ok(())
     }
@@ -593,6 +592,7 @@ impl ServiceStateMachine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hive::fake::FakeHiveClient;
     use crate::protocol::AuthToken;
     use crate::service::ServiceCommand;
     use tokio::sync::broadcast;
@@ -631,6 +631,10 @@ mod tests {
         sm.state.setup.github_signin = CheckResult::Ok;
         sm.state.setup.claude_signin = CheckResult::Ok;
         sm
+    }
+
+    fn ready_machine_with_hive() -> ServiceStateMachine {
+        ready_machine().with_hive(Arc::new(FakeHiveClient::new()))
     }
 
     fn machine_with_setup() -> ServiceStateMachine {
@@ -746,21 +750,22 @@ mod tests {
 
     #[tokio::test]
     async fn start_is_refused_until_consent_is_given() {
-        let mut sm = ready_machine();
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
 
         let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert!(has_error(&events, "CONSENT_NEEDED"));
-        assert_ne!(sm.state.mode, Mode::Working);
+        assert!(!fake.is_relay_started());
 
         sm.handle_command(consent("test-hive")).await.unwrap();
         sm.handle_command(ServiceCommand::Start).await.unwrap();
-        assert_eq!(sm.state.mode, Mode::Working);
+        assert!(fake.is_relay_started());
     }
 
     #[tokio::test]
     async fn consent_is_only_for_the_joined_hive() {
-        let mut sm = ready_machine();
+        let mut sm = ready_machine_with_hive();
         let events = sm.handle_command(consent("test-hive")).await.unwrap();
         assert!(has_error(&events, "CONSENT_NOT_JOINED"));
 
@@ -771,9 +776,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn joining_goes_through_hivectl() {
-        use crate::hive::fake::FakeHiveClient;
+    async fn join_without_hivectl_is_refused() {
+        let mut sm = ready_machine();
+        let before = sm.state.clone();
 
+        let events = sm.handle_command(join("test-hive")).await.unwrap();
+
+        assert!(matches!(events.as_slice(), [Event::Error { code, text }]
+            if code == "JOIN_FAILED" && text.contains("hivectl")));
+        assert_eq!(sm.state, before);
+    }
+
+    #[tokio::test]
+    async fn joining_goes_through_hivectl() {
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = ready_machine().with_hive(fake.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
@@ -786,8 +801,6 @@ mod tests {
 
     #[tokio::test]
     async fn failed_join_is_reported_and_changes_nothing() {
-        use crate::hive::{fake::FakeHiveClient, HiveError};
-
         let fake = Arc::new(FakeHiveClient::new());
         fake.set_fail("join", HiveError::Other("hub refused".into()));
         let mut sm = ready_machine().with_hive(fake);
@@ -801,12 +814,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
 
-        let mut sm = ready_machine().with_settings_file(path.clone());
+        let mut sm = ready_machine_with_hive().with_settings_file(path.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
         sm.handle_command(consent("test-hive")).await.unwrap();
         assert!(path.exists());
 
-        let mut restarted = ready_machine().with_settings_file(path.clone());
+        let mut restarted = ready_machine_with_hive().with_settings_file(path.clone());
         restarted.handle_command(join("test-hive")).await.unwrap();
         assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
 
@@ -816,11 +829,7 @@ mod tests {
 
     #[tokio::test]
     async fn switching_hives_while_working_is_refused() {
-        let mut sm = ready_machine();
-        sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
-        sm.handle_command(ServiceCommand::Start).await.unwrap();
-        assert_eq!(sm.state.mode, Mode::Working);
+        let mut sm = working_machine().await;
 
         let events = sm.handle_command(join("other-hive")).await.unwrap();
         assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
@@ -838,10 +847,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_join_finishing_after_work_started_is_refused() {
-        let mut sm = ready_machine();
-        sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
-        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        let mut sm = working_machine().await;
 
         let joined = HiveRef {
             hub_url: "https://hub.example.com".into(),
@@ -849,16 +855,35 @@ mod tests {
             description: None,
             open_work_count: 0,
         };
-        let events = sm.finish_join("https://hub.example.com".into(), "other-hive".into(), Some(Ok(joined))).await;
+        let events = sm.finish_join("other-hive".into(), Some(Ok(joined))).await;
         assert!(has_error(&events, "SWITCH_WHILE_WORKING"));
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
     }
 
     /// A machine joined to "test-hive" with consent, working through `fake`.
-    async fn consenting_machine(fake: Arc<crate::hive::fake::FakeHiveClient>) -> ServiceStateMachine {
+    async fn consenting_machine(fake: Arc<FakeHiveClient>) -> ServiceStateMachine {
         let mut sm = ready_machine().with_hive(fake);
         sm.handle_command(join("test-hive")).await.unwrap();
         sm.handle_command(consent("test-hive")).await.unwrap();
+        sm
+    }
+
+    async fn working_machine() -> ServiceStateMachine {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+
+        let mut status = fake.get_relay_status();
+        status.status = "working".into();
+        status.idle_reason = None;
+        status.current_task = Some(crate::hive::RelayTask {
+            repository: "example/repo".into(),
+            issue_or_pr: "#1".into(),
+            started_at: "2026-12-17T00:00:00Z".into(),
+        });
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
         sm
     }
 
@@ -923,7 +948,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_idle_no_new_tasks_drain_does_not_hold_the_hive() {
-        let mut sm = ready_machine();
+        let mut sm = ready_machine_with_hive();
         sm.handle_command(join("test-hive")).await.unwrap();
         sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true }).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Draining);

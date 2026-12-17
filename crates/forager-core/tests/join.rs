@@ -233,6 +233,27 @@ fn hivectl_client(script: &Path) -> HivectlClient {
 }
 
 #[test]
+fn a_lazy_client_joins_after_hivectl_becomes_available() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = HivectlClient::lazy(Some(dir.path().join("hivectl").display().to_string()));
+
+    assert!(matches!(
+        join_hive(&client, HUB, "test-hive"),
+        Err(HiveError::HivectlNotFound(_))
+    ));
+
+    // Probe the fixture once it is installed before retrying with the original client.
+    hivectl_client(&stand_in_hivectl(dir.path()));
+    let joined = join_hive(&client, HUB, "test-hive").unwrap();
+
+    assert_eq!(joined.hive_name, "test-hive");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("profiles")).unwrap(),
+        format!("test-hive {HUB}\n")
+    );
+}
+
+#[test]
 fn joins_are_shared_with_hivectl_both_ways() {
     let dir = scratch_dir("shared");
     let script = stand_in_hivectl(&dir);

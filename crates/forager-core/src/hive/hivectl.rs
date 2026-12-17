@@ -129,14 +129,22 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
 }
 
 impl HivectlClient {
-    /// Create a new hivectl client.
+    /// Create a client that resolves the executable each time a command runs.
+    pub fn lazy(hivectl_path: Option<String>) -> Self {
+        Self {
+            hivectl_path: auth::hivectl_program(hivectl_path.as_deref()).to_owned(),
+        }
+    }
+
+    /// Create a hivectl client and verify that the executable responds.
     pub fn new(hivectl_path: Option<String>) -> Result<Self, HiveError> {
-        let path = hivectl_path.unwrap_or_else(|| "hivectl".to_string());
+        let client = Self::lazy(hivectl_path);
+        let path = &client.hivectl_path;
 
         // Verify hivectl exists and answers `version`, with `-o json` or,
         // for older versions, without it.
         let probe = |args: &[&str]| {
-            run_hivectl(&path, args, HIVECTL_TIMEOUT).map_err(|e| {
+            run_hivectl(path, args, HIVECTL_TIMEOUT).map_err(|e| {
                 HiveError::HivectlNotFound(match e {
                     RunError::Spawn(e) | RunError::Io(e) => format!("{}: {}", path, e),
                     RunError::TimedOut => format!(
@@ -158,7 +166,7 @@ impl HivectlClient {
             }
         }
 
-        Ok(Self { hivectl_path: path })
+        Ok(client)
     }
 
     /// Run a hivectl command with `-o json` and parse its reply. hivectl
@@ -182,7 +190,15 @@ impl HivectlClient {
         let command = || format!("hivectl {}", args.join(" "));
         let output = match run_hivectl(&self.hivectl_path, args, HIVECTL_TIMEOUT) {
             Ok(output) => output,
-            Err(RunError::Spawn(e) | RunError::Io(e)) => return Err(HiveError::Io(e.to_string())),
+            Err(RunError::Spawn(e)) => {
+                let details = format!("{}: {e}", self.hivectl_path);
+                return Err(if e.kind() == std::io::ErrorKind::NotFound {
+                    HiveError::HivectlNotFound(details)
+                } else {
+                    HiveError::Io(details)
+                });
+            }
+            Err(RunError::Io(e)) => return Err(HiveError::Io(e.to_string())),
             Err(RunError::TimedOut) => {
                 return Err(HiveError::HivectlFailed {
                     command: command(),

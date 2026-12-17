@@ -134,16 +134,24 @@ mod tests {
     use super::*;
     use crate::core::protocol::AuthToken;
     use crate::service::{
-        ForagerService, socket::SocketConfig, state_machine::ServiceStateMachine,
+        ForagerService, ServiceOptions, socket::SocketConfig, state_machine::ServiceStateMachine,
     };
     use tokio::time::{Duration, timeout};
 
     #[tokio::test]
     async fn concurrent_commands_get_their_own_replies() {
         let dir = tempfile::tempdir().unwrap();
-        let service = ForagerService::start(SocketConfig::in_dir(dir.path(), AuthToken::new()))
-            .await
-            .unwrap();
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(std::sync::Arc::new(
+                    crate::core::hive::fake::FakeHiveClient::new(),
+                )),
+                ..ServiceOptions::default()
+            },
+        )
+        .await
+        .unwrap();
         let mut watcher = ServiceClient::connect(dir.path()).await.unwrap();
         let starter = ServiceClient::connect(dir.path()).await.unwrap();
         let joiner = ServiceClient::connect(dir.path()).await.unwrap();

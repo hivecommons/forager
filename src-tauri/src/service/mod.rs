@@ -6,7 +6,9 @@ pub mod socket;
 pub use crate::core::service::{ServiceCommand, state_machine};
 
 use crate::core::{
+    hive::hivectl::HivectlClient,
     protocol::{AuthToken, Command, Event},
+    settings::{hivectl_path, settings_path},
     state::ForagerState,
 };
 use crate::service::client::ServiceClient;
@@ -110,7 +112,7 @@ impl Shared {
         };
         let result = match client {
             Some(client) => {
-                let (hub, hive) = (hub.clone(), hive.clone());
+                let hive = hive.clone();
                 match tokio::task::spawn_blocking(move || {
                     crate::core::join::join_hive(client.as_ref(), &hub, &hive)
                 })
@@ -128,7 +130,7 @@ impl Shared {
             None => None,
         };
         let mut sm = self.state_machine.lock().await;
-        let events = sm.finish_join(hub, hive, result).await;
+        let events = sm.finish_join(hive, result).await;
         self.publish(&sm, events)
     }
 
@@ -189,18 +191,11 @@ pub struct ServiceOptions {
 }
 
 impl ServiceOptions {
-    /// The running service's: hivectl from PATH and the user's settings file.
+    /// Use the same hivectl path as the window and resolve it when commands run.
     pub fn production() -> Self {
-        let hive = match crate::core::hive::hivectl::HivectlClient::new(None) {
-            Ok(client) => Some(Arc::new(client) as Arc<dyn crate::core::hive::Hive>),
-            Err(e) => {
-                warn!("hivectl is not available, so hives cannot be joined: {}", e);
-                None
-            }
-        };
         Self {
-            hive,
-            settings_file: Some(crate::core::settings::settings_path()),
+            hive: Some(Arc::new(HivectlClient::lazy(hivectl_path()))),
+            settings_file: Some(settings_path()),
         }
     }
 }
@@ -470,7 +465,14 @@ mod tests {
     }
 
     async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {
-        ForagerService::start(SocketConfig::in_dir(dir, AuthToken::new())).await
+        ForagerService::start_with(
+            SocketConfig::in_dir(dir, AuthToken::new()),
+            ServiceOptions {
+                hive: Some(Arc::new(crate::core::hive::fake::FakeHiveClient::new())),
+                ..ServiceOptions::default()
+            },
+        )
+        .await
     }
 
     fn join(hive: &str) -> Command {

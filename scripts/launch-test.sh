@@ -10,6 +10,11 @@ cleanup() {
   kill "${pids[@]}" 2>/dev/null || true
   # The app starts the service as a process of its own.
   pkill -f -- "^$app --service" 2>/dev/null || true
+  # Keep the app's own output for the credential scan when asked to.
+  if [[ -n ${FORAGER_TEST_LOGS:-} && -f $work/app.log ]]; then
+    mkdir -p "$FORAGER_TEST_LOGS"
+    cp "$work/app.log" "$FORAGER_TEST_LOGS/launch-test-app.log"
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT

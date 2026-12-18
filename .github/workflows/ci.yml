@@ -93,3 +93,8 @@ jobs:
         run: npx playwright install --with-deps webkit
       - name: Run accessibility tests
         run: npm run test:a11y
+      - name: Scan interface snapshots for credentials
+        if: always()
+        run: |
+          ./scripts/credential-scan.sh --self-test
+          ./scripts/credential-scan.sh playwright-report test-results

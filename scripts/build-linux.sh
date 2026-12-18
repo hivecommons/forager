@@ -44,19 +44,24 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
   --cap-drop=ALL --security-opt=no-new-privileges \
   --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
   --volume "$root:/workspace:Z" --workdir /workspace "$image" \
-  bash -euc '
+  bash -euo pipefail -c '
     npm ci --no-audit --no-fund
     npm run build
     cargo build --locked --release -p forager --features custom-protocol
     mode=${1:-}
     if [[ -n $mode ]]; then
+      # Keep every test log so the credential scan can read it afterwards.
+      logs=target/test-logs
+      rm -rf "$logs" && mkdir -p "$logs"
       if [[ $mode == --coverage ]]; then
         cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
-          --remap-path-prefix --lcov --output-path target/lcov.info
+          --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
       else
-        cargo test --locked --release --workspace --features forager/custom-protocol
+        cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
       fi
-      npm test
-      ./scripts/launch-test.sh
+      npm test 2>&1 | tee "$logs/npm-test.log"
+      FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"
+      ./scripts/credential-scan.sh --self-test
+      ./scripts/credential-scan.sh "$logs"
     fi
   ' -- "$@"

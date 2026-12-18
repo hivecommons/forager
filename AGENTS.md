@@ -11,6 +11,10 @@ frontend in `ui`.
 - Run `./scripts/build-linux.sh --test` to build and run the Rust workspace
   and frontend test suites. Linux CI runs this command on pull requests with
   `CONTAINER_ENGINE=docker`.
+- Test runs end with `./scripts/credential-scan.sh` over the logs kept in
+  `target/test-logs/` (and, in the accessibility job, over the Playwright
+  report and snapshots). Anything shaped like a token or key fails the
+  build, so never print credentials, even fake ones, from a test.
 - Install Podman or Docker on the build host. The script prefers Podman when
   available. Running the app requires a Linux desktop with WebKitGTK 4.1.
 

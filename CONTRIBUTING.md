@@ -21,6 +21,11 @@ With Podman or Docker installed, run:
 Set `CONTAINER_ENGINE=docker` to select Docker. CI runs the same script on
 every pull request.
 
+Test runs keep their logs in `target/test-logs/` and finish with
+`./scripts/credential-scan.sh` over them; a log carrying anything shaped like
+a token or key fails the build. Run `./scripts/credential-scan.sh --self-test`
+to check the scanner itself.
+
 ## Code style
 
 Formatting defaults live in `.editorconfig`; please use an editor that

@@ -424,16 +424,21 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
             use tauri_plugin_notification::NotificationExt;
             while let Ok(event) = events.recv().await {
                 if let Event::Notice { reason } = event {
-                    if notify::is_login_notice(&reason) {
-                        let shown = app_handle
-                            .notification()
-                            .builder()
-                            .title("Forager needs you to sign in")
-                            .body(notify::notification_body(&reason))
-                            .show();
-                        if let Err(e) = shown {
-                            warn!("Cannot show the login notification: {}", e);
-                        }
+                    let title = if notify::is_login_notice(&reason) {
+                        "Forager needs you to sign in"
+                    } else if notify::is_hand_back_notice(&reason) {
+                        "Forager handed your paused task back"
+                    } else {
+                        continue;
+                    };
+                    let shown = app_handle
+                        .notification()
+                        .builder()
+                        .title(title)
+                        .body(notify::notification_body(&reason))
+                        .show();
+                    if let Err(e) = shown {
+                        warn!("Cannot show the notification: {}", e);
                     }
                 }
             }

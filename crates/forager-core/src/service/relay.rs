@@ -19,6 +19,36 @@ pub struct Observation {
     pub hold_deadline: Option<Instant>,
 }
 
+/// How long before the hive's hold deadline Forager hands a paused task
+/// back, so the hive never has to take it back itself
+/// (docs/hive-changes/paused-state-and-hand-back.md, "Fallback until it
+/// lands").
+pub const HAND_BACK_MARGIN: Duration = Duration::from_secs(5 * 60);
+
+/// How long a pause may last when the hive reports no hold deadline (it has
+/// no paused state): the task is handed back before the 30-minute lease and
+/// progress watchdog would fail it.
+pub const UNHELD_PAUSE_LIMIT: Duration = Duration::from_secs(25 * 60);
+
+/// Whether a task paused at `paused_at` must be handed back at `now`: a
+/// margin before the hive's `hold_deadline` when it reports one, otherwise
+/// once the pause has lasted [`UNHELD_PAUSE_LIMIT`].
+pub fn hand_back_due(paused_at: Instant, hold_deadline: Option<Instant>, now: Instant) -> bool {
+    match hold_deadline {
+        Some(deadline) => now + HAND_BACK_MARGIN >= deadline,
+        None => now >= paused_at + UNHELD_PAUSE_LIMIT,
+    }
+}
+
+/// What handing a paused task back did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandBack {
+    /// The hive released the task at once.
+    pub handed_back: bool,
+    /// The relay stopped, so it takes no new work.
+    pub stopped: bool,
+}
+
 /// The result of checking on a running relay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Poll {
@@ -170,6 +200,36 @@ impl Relay {
         };
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
         Ok(Some(observe(&status, verdict, now_unix())))
+    }
+
+    /// Whether the contributor's pause holds the task's agent frozen.
+    pub fn is_paused(&self) -> bool {
+        self.contributor_paused
+    }
+
+    /// Give a paused task back to the hive before its hold runs out, then
+    /// stop the relay so it takes no new task while nobody is there. A
+    /// hand-back that fails still stops the relay — hivectl's stop hands
+    /// the task back first, or leaves it to the lease — so the agent never
+    /// stays frozen on a task past the hive's limit. The pause is over once
+    /// either went through; when both failed it stays, for the next poll to
+    /// try again.
+    pub fn hand_back(&mut self, hive: &dyn Hive) -> HandBack {
+        let handed_back = match hive.relay_hand_back(&self.profile) {
+            Ok(()) => true,
+            Err(e) => {
+                log_warning(&format!("could not hand the paused task back: {e}"));
+                false
+            }
+        };
+        let stopped = self.stop(hive);
+        if handed_back || stopped {
+            self.contributor_paused = false;
+        }
+        HandBack {
+            handed_back,
+            stopped,
+        }
     }
 
     /// Continue the paused task, the way Resume does: the same task runs
@@ -404,6 +464,7 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
         "login_expired" => Some(Reason::login_expired(expired_login(status))),
         "model_not_accepted" => Some(Reason::model_not_accepted()),
         "user_paused" | "paused" => Some(Reason::paused()),
+        "handed_back" => Some(Reason::handed_back()),
         _ => None,
     });
     from_idle.or_else(|| readiness_says("quota-held").then(Reason::quota_reserve_reached))
@@ -709,5 +770,65 @@ mod tests {
 
         hive.set_fail("relay_stop", crate::hive::HiveError::Other("boom".into()));
         assert!(!relay.stop(&hive));
+    }
+
+    #[test]
+    fn a_pause_is_handed_back_a_margin_before_the_hives_hold_deadline() {
+        let paused_at = Instant::now();
+        let deadline = paused_at + Duration::from_secs(60 * 60);
+        let at = |minutes: u64| paused_at + Duration::from_secs(minutes * 60);
+        assert!(!hand_back_due(paused_at, Some(deadline), at(54)));
+        assert!(hand_back_due(paused_at, Some(deadline), at(55)));
+        assert!(hand_back_due(paused_at, Some(deadline), at(61)));
+    }
+
+    #[test]
+    fn without_a_hold_deadline_a_pause_is_handed_back_after_25_minutes() {
+        let paused_at = Instant::now();
+        let at = |minutes: u64| paused_at + Duration::from_secs(minutes * 60);
+        assert!(!hand_back_due(paused_at, None, at(24)));
+        assert!(hand_back_due(paused_at, None, at(25)));
+    }
+
+    #[test]
+    fn handing_back_releases_the_task_and_stops_the_relay() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        relay.pause(&hive).unwrap();
+        assert!(relay.is_paused());
+
+        let outcome = relay.hand_back(&hive);
+        assert_eq!(
+            outcome,
+            HandBack {
+                handed_back: true,
+                stopped: true
+            }
+        );
+        assert!(!relay.is_paused());
+        let status = hive.get_relay_status();
+        assert_eq!(status.status, "stopped");
+        assert!(status.current_task.is_none());
+    }
+
+    #[test]
+    fn a_hand_back_that_fails_entirely_keeps_the_pause_for_a_retry() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        relay.pause(&hive).unwrap();
+        hive.set_fail("relay_hand_back", crate::hive::HiveError::Other("boom".into()));
+        hive.set_fail("relay_stop", crate::hive::HiveError::Other("boom".into()));
+
+        let outcome = relay.hand_back(&hive);
+        assert!(!outcome.handed_back && !outcome.stopped);
+        assert!(relay.is_paused());
+    }
+
+    #[test]
+    fn a_relay_that_handed_its_task_back_says_so() {
+        let hive = FakeHiveClient::new();
+        let mut status = hive.get_relay_status();
+        status.idle_reason = Some("handed_back".into());
+        assert_eq!(status_reason(&status), Some(Reason::handed_back()));
     }
 }

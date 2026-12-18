@@ -25,6 +25,13 @@ test("an expired login names which one", () => {
   assert.match(reasonText({ LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } }), /^GitHub login expired/);
 });
 
+test("a long pause handed back says why nothing runs and how to go on", () => {
+  const handedBack = state('{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":null}');
+  assert.deepEqual(relayStatusLines(handedBack), [
+    "Paused too long; the task was handed back to the hive. Click Start to take a new task.",
+  ]);
+});
+
 test("a newer release is announced", () => {
   const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);

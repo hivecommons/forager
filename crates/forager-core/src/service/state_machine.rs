@@ -10,14 +10,18 @@ use crate::{
 };
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
-use crate::service::notify::LoginExpiryNotifier;
-use crate::service::relay::{Observation, Poll, Relay};
+use crate::service::notify::{self, LoginExpiryNotifier};
+use crate::service::relay::{self, HandBack, Observation, Poll, Relay};
 use crate::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 use tracing::{debug, warn};
+
+/// The clock the hold timer reads; tests swap in one they move by hand.
+pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// What Start must still do once its checks have run.
 pub enum StartPlan {
@@ -60,6 +64,11 @@ pub struct ServiceStateMachine {
     relay: Option<Relay>,
     /// Announces an expired login once.
     login_notifier: LoginExpiryNotifier,
+    /// When the contributor last paused the relay, for handing a paused
+    /// task back before the hive's hold limit.
+    paused_at: Option<Instant>,
+    /// The clock the hold timer reads.
+    clock: Clock,
 }
 
 impl ServiceStateMachine {
@@ -78,7 +87,15 @@ impl ServiceStateMachine {
             settings_file: None,
             relay: None,
             login_notifier: LoginExpiryNotifier::default(),
+            paused_at: None,
+            clock: Arc::new(Instant::now),
         }
+    }
+
+    /// Read time from `clock` for the hold timer, so a test can move it.
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Join hives through `client`, so they are hivectl's profiles.
@@ -277,6 +294,7 @@ impl ServiceStateMachine {
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.state.hold_deadline = None;
+        self.paused_at = None;
         self.broadcast_state().await;
         StartPlan::Done(std::mem::take(&mut self.outbox))
     }
@@ -410,11 +428,79 @@ impl ServiceStateMachine {
             }
             Err(e) => warn!("Checking the relay failed: {}", e),
         }
+        // Checked even when the status could not be read: the hive's hold
+        // limit passes whether or not hivectl answers.
+        self.hand_back_if_due().await;
         if self.state != before {
             self.broadcast_state().await;
         }
         self.announce_expired_login();
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Hand a paused task back to the hive once the pause comes close to
+    /// the hive's hold limit (or has lasted 25 minutes on a hive that
+    /// reports none), and stop the relay, so the hive holds nothing for the
+    /// contributor and nothing runs. The window says why, and a notice
+    /// tells the contributor. A hand-back that fails entirely keeps the
+    /// pause, and the next poll tries again.
+    async fn hand_back_if_due(&mut self) {
+        let Some(paused_at) = self.paused_at else {
+            return;
+        };
+        if !self.relay.as_ref().is_some_and(Relay::is_paused) {
+            return;
+        }
+        if !relay::hand_back_due(paused_at, self.state.hold_deadline, (self.clock)()) {
+            return;
+        }
+        let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
+            return;
+        };
+        let handed = tokio::task::spawn_blocking(move || {
+            let handed = relay.hand_back(client.as_ref());
+            (relay, handed)
+        })
+        .await;
+        let (relay, outcome) = match handed {
+            Ok(handed) => handed,
+            Err(e) => {
+                warn!("Handing the paused task back failed: {}", e);
+                return;
+            }
+        };
+        let HandBack {
+            handed_back,
+            stopped,
+        } = outcome;
+        if !handed_back && !stopped {
+            warn!("Cannot hand the paused task back; will try again");
+            self.relay = Some(relay);
+            return;
+        }
+        if stopped {
+            if let Some(view) = &mut self.state.relay {
+                view.status = RelayStatus::Stopped;
+            }
+        } else {
+            // A relay whose stop failed may still run: it stays supervised.
+            self.relay = Some(relay);
+        }
+        let task = self
+            .state
+            .task
+            .as_ref()
+            .map(|t| format!("{} {}", t.repository, t.issue_or_pr));
+        self.paused_at = None;
+        self.before_no_new_tasks = None;
+        self.quitting = false;
+        self.state.mode = Mode::Idle;
+        self.state.reason = Some(Reason::handed_back());
+        self.state.task = None;
+        self.state.hold_deadline = None;
+        self.outbox.push(Event::Notice {
+            reason: notify::hand_back_notice(task.as_deref(), handed_back),
+        });
     }
 
     /// Queue a notice when a login has newly expired.
@@ -465,6 +551,7 @@ impl ServiceStateMachine {
             match paused {
                 Ok((relay, Ok(observation))) => {
                     self.relay = Some(relay);
+                    self.paused_at = Some((self.clock)());
                     // The mode is set before the observation is applied, so
                     // the pause the contributor chose is the one shown.
                     self.state.mode = Mode::Paused;
@@ -1605,6 +1692,149 @@ mod tests {
         sm.poll_relay().await;
         assert_eq!(sm.state.mode, Mode::Idle);
         assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    /// A clock the test moves by hand, starting now.
+    fn manual_clock() -> (Clock, Arc<std::sync::Mutex<std::time::Instant>>) {
+        let now = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+        let read = now.clone();
+        (Arc::new(move || *read.lock().unwrap()), now)
+    }
+
+    fn advance(now: &std::sync::Mutex<std::time::Instant>, minutes: u64) {
+        *now.lock().unwrap() += std::time::Duration::from_secs(minutes * 60);
+    }
+
+    fn hand_back_notices(events: &[Event]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Notice { reason } if notify::is_hand_back_notice(reason) => {
+                    Some(reason.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A working machine whose hold timer reads a clock the test moves.
+    async fn paused_machine(
+        fake: Arc<FakeHiveClient>,
+    ) -> (ServiceStateMachine, Arc<std::sync::Mutex<std::time::Instant>>) {
+        let (clock, now) = manual_clock();
+        let mut sm = working_machine(fake.clone()).await.with_clock(clock);
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(fake.is_relay_paused());
+        (sm, now)
+    }
+
+    #[tokio::test]
+    async fn a_long_pause_is_handed_back_before_the_hives_hold_limit() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, now) = paused_machine(fake.clone()).await;
+        // The fake hive holds a paused task for an hour.
+        assert!(sm.state.hold_deadline.is_some());
+
+        // Well before the limit the pause is left alone.
+        advance(&now, 50);
+        let events = sm.poll_relay().await;
+        assert!(hand_back_notices(&events).is_empty(), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(fake.get_relay_status().current_task.is_some());
+
+        // Five minutes before it, the task goes back to the hive.
+        advance(&now, 6);
+        let events = sm.poll_relay().await;
+        let notices = hand_back_notices(&events);
+        assert_eq!(notices.len(), 1, "{events:?}");
+        assert!(notices[0].contains("hivecommons/forager #70"), "{notices:?}");
+        assert!(notices[0].contains("handed back to the hive"), "{notices:?}");
+
+        // The hive holds no task for the contributor, nothing runs, and
+        // the window says why.
+        let status = fake.get_relay_status();
+        assert!(status.current_task.is_none());
+        assert_eq!(status.status, "stopped");
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.reason, Some(Reason::handed_back()));
+        assert!(sm.state.task.is_none());
+        assert!(sm.state.hold_deadline.is_none());
+        assert_eq!(sm.state.relay.as_ref().unwrap().status, RelayStatus::Stopped);
+        assert!(events.contains(&Event::State(sm.state.clone())));
+
+        // The relay is no longer supervised: later polls read nothing and
+        // notify nothing again.
+        let asked = fake.relay_status_names().len();
+        advance(&now, 30);
+        assert!(sm.poll_relay().await.is_empty());
+        assert_eq!(fake.relay_status_names().len(), asked);
+    }
+
+    #[tokio::test]
+    async fn without_a_hold_deadline_a_pause_is_handed_back_after_25_minutes() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, now) = paused_machine(fake.clone()).await;
+        // A hive without the paused state reports no hold deadline.
+        let mut status = fake.get_relay_status();
+        status.current_task.as_mut().unwrap().hold_deadline = None;
+        fake.set_relay_status(status);
+
+        advance(&now, 20);
+        sm.poll_relay().await;
+        assert!(sm.state.hold_deadline.is_none());
+        assert_eq!(sm.state.mode, Mode::Paused);
+
+        advance(&now, 6);
+        let events = sm.poll_relay().await;
+        assert_eq!(hand_back_notices(&events).len(), 1, "{events:?}");
+        assert_eq!(sm.state.reason, Some(Reason::handed_back()));
+        assert!(fake.get_relay_status().current_task.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_pause_resumed_in_time_is_never_handed_back() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, now) = paused_machine(fake.clone()).await;
+        advance(&now, 30);
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+
+        advance(&now, 60);
+        let events = sm.poll_relay().await;
+        assert!(hand_back_notices(&events).is_empty(), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert!(fake.get_relay_status().current_task.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_hand_back_that_fails_keeps_the_pause_and_says_nothing_yet() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, now) = paused_machine(fake.clone()).await;
+        fake.set_fail("relay_hand_back", HiveError::Other("hivectl refused".into()));
+        fake.set_fail("relay_stop", HiveError::Other("hivectl refused".into()));
+
+        advance(&now, 56);
+        let events = sm.poll_relay().await;
+        assert!(hand_back_notices(&events).is_empty(), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(sm.relay.as_ref().is_some_and(Relay::is_paused));
+    }
+
+    #[tokio::test]
+    async fn a_hand_back_that_only_stops_the_relay_says_the_lease_still_holds_it() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, now) = paused_machine(fake.clone()).await;
+        fake.set_fail("relay_hand_back", HiveError::Other("no hand-back frame".into()));
+
+        advance(&now, 56);
+        let events = sm.poll_relay().await;
+        let notices = hand_back_notices(&events);
+        assert_eq!(notices.len(), 1, "{events:?}");
+        assert!(notices[0].contains("lease runs out"), "{notices:?}");
+        assert_eq!(fake.get_relay_status().status, "stopped");
+        assert_eq!(sm.state.reason, Some(Reason::handed_back()));
+        assert!(sm.relay.is_none());
     }
 
     #[tokio::test]

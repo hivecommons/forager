@@ -15,6 +15,7 @@ export interface RelayState {
 const REASON_TEXT: Record<string, string> = {
   Paused: "Paused by you",
   NoWork: "No work available from the hive",
+  HandedBack: "Paused too long; the task was handed back to the hive",
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",
   ModelNotAccepted: "Chosen model not accepted by this hive",

@@ -11,6 +11,9 @@ pub enum Reason {
     Paused { action: String },
     /// No work available from the hive.
     NoWork { action: String },
+    /// A pause lasted too long, so the paused task was handed back to the
+    /// hive before its hold ran out.
+    HandedBack { action: String },
     /// Quota reserve reached; waiting for reset.
     QuotaReserveReached { action: String },
     /// Quota cannot be measured; not starting work.
@@ -49,6 +52,7 @@ impl Reason {
         match self {
             Reason::Paused { .. } => "PAUSED",
             Reason::NoWork { .. } => "NO_WORK",
+            Reason::HandedBack { .. } => "HANDED_BACK",
             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
             Reason::LoginExpired { .. } => "LOGIN_EXPIRED",
@@ -68,6 +72,7 @@ impl Reason {
         match self {
             Reason::Paused { .. } => "Paused by you",
             Reason::NoWork { .. } => "No work available from the hive",
+            Reason::HandedBack { .. } => "Paused too long; the task was handed back to the hive",
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
             Reason::LoginExpired { which, .. } => match which {
@@ -99,6 +104,7 @@ impl Reason {
         match self {
             Reason::Paused { action } => Some(action),
             Reason::NoWork { action } => Some(action),
+            Reason::HandedBack { action } => Some(action),
             Reason::QuotaReserveReached { action } => Some(action),
             Reason::QuotaUnmeasurable { action } => Some(action),
             Reason::LoginExpired { action, .. } => Some(action),
@@ -124,6 +130,13 @@ impl Reason {
     pub fn no_work() -> Self {
         Reason::NoWork {
             action: "Wait for work to become available".to_string(),
+        }
+    }
+
+    /// Create a HandedBack reason with default action.
+    pub fn handed_back() -> Self {
+        Reason::HandedBack {
+            action: "Click Start to take a new task".to_string(),
         }
     }
 

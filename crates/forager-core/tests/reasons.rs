@@ -7,6 +7,7 @@ fn every_idle_cause_has_reason_code() {
     let reasons = vec![
         Reason::paused(),
         Reason::no_work(),
+        Reason::handed_back(),
         Reason::quota_reserve_reached(),
         Reason::quota_unmeasurable(),
         Reason::login_expired(LoginType::Github),
@@ -41,6 +42,7 @@ fn reason_codes_are_stable() {
     let reasons = vec![
         (Reason::paused(), "PAUSED"),
         (Reason::no_work(), "NO_WORK"),
+        (Reason::handed_back(), "HANDED_BACK"),
         (Reason::quota_reserve_reached(), "QUOTA_RESERVE_REACHED"),
         (Reason::quota_unmeasurable(), "QUOTA_UNMEASURABLE"),
         (Reason::login_expired(LoginType::Github), "LOGIN_EXPIRED"),

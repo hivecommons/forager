@@ -78,6 +78,7 @@ impl Reason {
             Reason::HiveTooOld { .. } => "Hive version too old for Forager",
             Reason::FeatureMissing { what, .. } => match what.as_str() {
                 "relay_control" => "This hivectl cannot start or control relays yet",
+                "relay_pause" => "This hivectl cannot pause a running relay yet",
                 "paused_state" => "Hive cannot hold paused tasks; long pauses will hand back early",
                 "hand_back" => "Hive cannot hand back tasks immediately; will wait for lease expiry",
                 "login_hold" => "Hive does not report expired logins; may not notify promptly",
@@ -171,6 +172,10 @@ impl Reason {
             what: what.to_string(),
             action: match what {
                 "relay_control" => "Update hivectl to a release with relay control (hivecommons/hive#24535)".to_string(),
+                "relay_pause" => {
+                    "Update hivectl to a release with relay pause, or stop the relay instead"
+                        .to_string()
+                }
                 "paused_state" => "Long pauses will hand the task back after ~25 minutes".to_string(),
                 "hand_back" => "Tasks will be handed back when their lease expires".to_string(),
                 "login_hold" => "Check manually if work has stopped due to expired login".to_string(),

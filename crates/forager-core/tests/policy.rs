@@ -103,6 +103,7 @@ fn a_task_in_flight_at_the_reserve_finishes_but_no_new_one_starts() {
         repository: "owner/repo".into(),
         issue_or_pr: "#7".into(),
         started_at: "2026-12-16T10:00:00Z".into(),
+        hold_deadline: None,
     });
     let fake = fake_with(working);
     let caps = fake.capabilities().unwrap();

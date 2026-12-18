@@ -132,6 +132,8 @@ pub enum CheckResult {
 pub struct Capabilities {
     /// hivectl supports relay control verbs (start, stop, pause, resume, drain, hand-back, status) with JSON output.
     pub hivectl_relay_control: bool,
+    /// hivectl can pause a running relay's agent and resume it (`relay.pause`).
+    pub hivectl_relay_pause: bool,
     /// hivectl supports machine-readable output for mutating commands.
     pub hivectl_json_output: bool,
     /// hivectl includes relays in its listings.
@@ -176,6 +178,7 @@ impl Capabilities {
     pub fn check(&self, cap: Capability) -> CapabilityCheck {
         let (present, fallback) = match cap {
             Capability::RelayControl => (self.hivectl_relay_control, "relay control via signals only"),
+            Capability::RelayPause => (self.hivectl_relay_pause, "stop or drain instead"),
             Capability::PausedState => (self.hive_paused_state, "hand-back at ~25 minutes"),
             Capability::HandBack => (self.hive_hand_back, "hand-back at lease expiry"),
             Capability::LoginHold => (self.hive_login_hold, "no login expiry notification"),
@@ -190,6 +193,7 @@ impl Capabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     RelayControl,
+    RelayPause,
     PausedState,
     HandBack,
     LoginHold,

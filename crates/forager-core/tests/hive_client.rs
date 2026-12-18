@@ -269,6 +269,7 @@ fn relay_status_maps_to_reasons_correctly() {
             repository: "owner/repo".to_string(),
             issue_or_pr: "#123".to_string(),
             started_at: "2026-12-16T10:00:00Z".to_string(),
+            hold_deadline: None,
         }),
         isolation: Some("podman".to_string()),
         version: Some("1.2.0".to_string()),
@@ -382,6 +383,7 @@ fn capability_check_returns_fallback_for_missing_optional_features() {
 fn full_capabilities_meet_minimum_and_have_all_optional() {
     let caps = Capabilities {
         hivectl_relay_control: true,
+        hivectl_relay_pause: true,
         hivectl_json_output: true,
         hivectl_relays_in_list: true,
         hivectl_version_caps: true,

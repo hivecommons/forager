@@ -5,7 +5,7 @@ use crate::hive::{Hive, HiveError, RelayStatus};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{self, Capabilities, Mode, QuotaView, RelayView, TaskView};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// What the window shows for one relay status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,8 @@ pub struct Observation {
     pub relay: RelayView,
     pub task: Option<TaskView>,
     pub quota: Option<QuotaView>,
+    /// When the hive takes the paused task back, when it reports one.
+    pub hold_deadline: Option<Instant>,
 }
 
 /// The result of checking on a running relay.
@@ -44,6 +46,12 @@ pub struct Relay {
     /// own quota hold while it lasts; only the contributor's choice does,
     /// through [`Relay::release`].
     contributor_held: bool,
+    /// The contributor paused the relay, freezing the current task's agent.
+    /// Forager's poll neither drains nor resumes a relay while it lasts;
+    /// only the contributor's choice does, through [`Relay::resume`].
+    contributor_paused: bool,
+    /// hivectl advertised `relay.pause`, so the agent can be frozen.
+    can_pause: bool,
 }
 
 impl Relay {
@@ -71,6 +79,8 @@ impl Relay {
             reserve_percent,
             held_for_quota: false,
             contributor_held: false,
+            contributor_paused: false,
+            can_pause: capabilities.hivectl_relay_pause,
         };
         let status = match hive.relay_status(profile) {
             Ok(status) => status,
@@ -121,17 +131,50 @@ impl Relay {
     /// Take new work again, the way turning "no new tasks" off or going
     /// back to work does. A relay Forager itself holds for the quota stays
     /// held: the poll releases that hold once the quota allows a task
-    /// again. Without a contributor's drain to undo, there is nothing to
-    /// do.
+    /// again. A relay the contributor paused stays paused: `hivectl relay
+    /// resume` would unfreeze the task's agent, which only Resume may do.
+    /// Without a contributor's drain to undo, there is nothing to do.
     pub fn release(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
         if !self.contributor_held {
             return Ok(());
         }
         self.contributor_held = false;
-        if self.held_for_quota {
+        if self.held_for_quota || self.contributor_paused {
             return Ok(());
         }
         hive.relay_resume(&self.profile)
+    }
+
+    /// Whether hivectl advertised `relay.pause`: without it a pause cannot
+    /// be made, so it must be refused rather than faked.
+    pub fn can_pause(&self) -> bool {
+        self.can_pause
+    }
+
+    /// Pause the relay: the current task's agent stops (no new tool calls
+    /// or output) and the relay takes no new work. `hivectl relay pause`
+    /// answers once the agent has stopped — within its ten-second limit —
+    /// so a pause that returns has actually happened. The hold is
+    /// remembered, so Forager's own poll neither drains nor resumes the
+    /// relay while it lasts; only the contributor's choice does, through
+    /// [`Relay::resume`]. Returns what the relay is doing once paused.
+    pub fn pause(&mut self, hive: &dyn Hive) -> Result<Observation, HiveError> {
+        hive.relay_pause(&self.profile)?;
+        self.contributor_paused = true;
+        let status = hive.relay_status(&self.profile)?;
+        let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
+        Ok(observe(&status, verdict, now_unix()))
+    }
+
+    /// Continue the paused task, the way Resume does: the same task runs
+    /// on. Without a contributor's pause to undo, there is nothing to do.
+    pub fn resume(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        if !self.contributor_paused {
+            return Ok(());
+        }
+        hive.relay_resume(&self.profile)?;
+        self.contributor_paused = false;
+        Ok(())
     }
 
     /// Stop the relay, as a quit does: hivectl hands the task it holds
@@ -160,17 +203,23 @@ impl Relay {
             return self.stop_for(hive, Reason::runtime_missing());
         }
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
-        if !verdict.allows_new_task() && !self.held_for_quota {
+        if !verdict.allows_new_task() && !self.held_for_quota && !self.contributor_paused {
             // A relay that holds by itself has nothing to drain; draining
             // is idempotent, so a relay that does not is held here. A relay
             // that cannot be held is stopped rather than left open to work.
+            // A paused relay takes no new work already: the contributor's
+            // pause is not disturbed.
             if let Err(e) = hive.relay_drain(&self.profile) {
                 log_warning(&format!("could not hold the relay for quota: {e}"));
                 let reason = verdict.reason().unwrap_or_else(Reason::quota_unmeasurable);
                 return self.stop_for(hive, reason);
             }
             self.held_for_quota = true;
-        } else if verdict.allows_new_task() && self.held_for_quota && !self.contributor_held {
+        } else if verdict.allows_new_task()
+            && self.held_for_quota
+            && !self.contributor_held
+            && !self.contributor_paused
+        {
             match hive.relay_resume(&self.profile) {
                 Ok(()) => self.held_for_quota = false,
                 Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
@@ -295,6 +344,15 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
         QuotaVerdict::Unreadable => None,
     };
 
+    // The hive's deadline for taking a paused task back, as a point on the
+    // clock Forager can compare against, when the relay reports one.
+    let hold_deadline = status
+        .current_task
+        .as_ref()
+        .and_then(|task| task.hold_deadline.as_deref())
+        .and_then(rfc3339_unix)
+        .map(|deadline| Instant::now() + Duration::from_secs(deadline.saturating_sub(now)));
+
     Observation {
         mode,
         reason,
@@ -306,6 +364,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
         },
         task,
         quota,
+        hold_deadline,
     }
 }
 
@@ -348,6 +407,35 @@ fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// An RFC 3339 UTC timestamp, whole seconds in the `Z` zone, for seconds
+/// since the Unix epoch — the inverse of [`rfc3339_unix`].
+pub fn unix_rfc3339(unix: u64) -> String {
+    let days = (unix / 86_400) as i64;
+    let secs = unix % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+/// The civil date for days since the Unix epoch (Howard Hinnant's
+/// algorithm).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
 /// Seconds since the Unix epoch for an RFC 3339 time such as
@@ -411,6 +499,16 @@ mod tests {
         );
         assert_eq!(rfc3339_unix("not a time"), None);
         assert_eq!(rfc3339_unix("2026-13-01T00:00:00Z"), None);
+    }
+
+    #[test]
+    fn unix_times_format_as_rfc3339_and_back() {
+        for unix in [0, 1, 86_399, 86_400, 1_797_415_200, 4_102_444_799] {
+            let text = unix_rfc3339(unix);
+            assert_eq!(rfc3339_unix(&text), Some(unix), "{text}");
+        }
+        assert_eq!(unix_rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(unix_rfc3339(1_797_415_200), "2026-12-16T10:00:00Z");
     }
 
     fn started(hive: &FakeHiveClient) -> Relay {
@@ -478,6 +576,71 @@ mod tests {
 
         relay.release(&hive).unwrap();
         assert_eq!(hive.get_relay_status().status, "ready");
+    }
+
+    #[test]
+    fn a_contributors_pause_is_kept_by_the_poll_but_undone_by_resume() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        assert!(relay.can_pause());
+
+        // A task in flight, which the pause freezes.
+        let mut working = hive.get_relay_status();
+        working.status = "working".into();
+        working.current_task = Some(crate::hive::RelayTask {
+            repository: "owner/repo".into(),
+            issue_or_pr: "#7".into(),
+            started_at: "2026-12-16T10:00:00Z".into(),
+            hold_deadline: None,
+        });
+        hive.set_relay_status(working);
+
+        let seen = relay.pause(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "paused");
+        assert_eq!(seen.mode, Mode::Paused);
+        assert_eq!(
+            seen.task.as_ref().map(|t| t.issue_or_pr.clone()),
+            Some("#7".into())
+        );
+        assert!(
+            seen.hold_deadline.is_some(),
+            "the hive's hold deadline is read"
+        );
+
+        // The poll neither drains nor resumes a relay the contributor
+        // paused, not even when the quota runs out or resets.
+        with_quota_left(&hive, 10);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "paused");
+        with_quota_left(&hive, 90);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "paused");
+
+        // A drain on top ("no new tasks") is released without resuming:
+        // the pause survives until Resume.
+        relay.hold(&hive).unwrap();
+        relay.release(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "paused");
+
+        // Resume continues the same task.
+        relay.resume(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "working");
+        assert!(hive.get_relay_status().current_task.is_some());
+
+        // Without a pause to undo, resume touches nothing.
+        relay.resume(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "working");
+    }
+
+    #[test]
+    fn a_relay_started_without_relay_pause_cannot_pause() {
+        let hive = FakeHiveClient::new();
+        let mut caps = hive.capabilities().unwrap();
+        caps.hivectl_relay_pause = false;
+        hive.set_capabilities(caps);
+        let caps = hive.capabilities().unwrap();
+        let relay = Relay::start(&hive, &caps, "test-hive", 20).unwrap().0;
+        assert!(!relay.can_pause());
     }
 
     #[test]

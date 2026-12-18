@@ -115,6 +115,9 @@ pub struct RelayTask {
     pub repository: String,
     pub issue_or_pr: String,
     pub started_at: String,
+    /// When the hive takes a paused task back, when the relay reports one.
+    #[serde(default)]
+    pub hold_deadline: Option<String>,
 }
 
 /// Capabilities of hivectl and the hive.
@@ -169,10 +172,15 @@ pub trait Hive: Send + Sync {
     /// for, or a named relay).
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;
 
-    /// Pause the relay saved as `name`.
+    /// Pause the relay saved as `name`: the current task's agent stops (no
+    /// new tool calls or output) and the relay takes no new work. The call
+    /// answers once the agent has stopped, within the ten seconds
+    /// docs/hive-changes/hivectl-relay-control.md allows, so a pause never
+    /// fakes an agent it could not stop.
     fn relay_pause(&self, name: &str) -> Result<(), HiveError>;
 
-    /// Resume the relay saved as `name`.
+    /// Resume the relay saved as `name`: the paused task continues, or a
+    /// drain is undone and the relay takes work again.
     fn relay_resume(&self, name: &str) -> Result<(), HiveError>;
 
     /// Drain the relay saved as `name` (finish current task, take no new

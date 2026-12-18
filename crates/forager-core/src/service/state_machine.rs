@@ -267,13 +267,16 @@ impl ServiceStateMachine {
                 reserve: self.settings.quota_reserve_percent,
             };
         }
-        // A relay Forager already supervises goes back to work: release the
-        // contributor's drain, so it takes tasks again.
+        // A relay Forager already supervises goes back to work: continue
+        // the task a pause froze, release the contributor's drain, so it
+        // takes tasks again.
+        self.resume_relay().await;
         self.release_relay().await;
         self.before_no_new_tasks = None;
         self.quitting = false;
         self.state.mode = Mode::Working;
         self.state.reason = None;
+        self.state.hold_deadline = None;
         self.broadcast_state().await;
         StartPlan::Done(std::mem::take(&mut self.outbox))
     }
@@ -349,6 +352,7 @@ impl ServiceStateMachine {
         self.state.relay = Some(observation.relay);
         self.state.task = observation.task;
         self.state.quota = observation.quota;
+        self.state.hold_deadline = observation.hold_deadline;
         if self.before_no_new_tasks.is_none() && !self.quitting && self.state.mode != Mode::Paused {
             self.state.mode = observation.mode;
             self.state.reason = observation.reason;
@@ -436,11 +440,65 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
+        // A relay Forager supervises is paused through hivectl — the call
+        // answers once the task's agent has stopped, within its ten-second
+        // limit — so the pause the window shows is one the relay made.
+        // Without a relay there is no agent activity to stop: the mode
+        // change is the whole pause.
+        if let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) {
+            if !relay.can_pause() {
+                // A hivectl without `relay.pause` is told so in plain
+                // language, rather than a pause being faked.
+                self.relay = Some(relay);
+                let reason = Reason::feature_missing("relay_pause");
+                self.outbox.push(Event::Error {
+                    code: reason.code().to_string(),
+                    text: reason.text().to_string(),
+                });
+                return Ok(());
+            }
+            let paused = tokio::task::spawn_blocking(move || {
+                let paused = relay.pause(client.as_ref());
+                (relay, paused)
+            })
+            .await;
+            match paused {
+                Ok((relay, Ok(observation))) => {
+                    self.relay = Some(relay);
+                    // The mode is set before the observation is applied, so
+                    // the pause the contributor chose is the one shown.
+                    self.state.mode = Mode::Paused;
+                    self.state.reason = Some(Reason::paused());
+                    self.apply_observation(observation);
+                    self.broadcast_state().await;
+                }
+                Ok((relay, Err(e))) => {
+                    // The agent was not stopped, so no pause is shown.
+                    self.relay = Some(relay);
+                    warn!("Cannot pause the relay: {}", e);
+                    self.outbox.push(Event::Error {
+                        code: "RELAY_PAUSE_FAILED".to_string(),
+                        text: format!(
+                            "The relay's task could not be paused and is still running: {e}"
+                        ),
+                    });
+                }
+                Err(e) => {
+                    warn!("Pausing the relay failed: {}", e);
+                    self.outbox.push(Event::Error {
+                        code: "RELAY_PAUSE_FAILED".to_string(),
+                        text: format!(
+                            "The relay's task could not be paused and is still running: {e}"
+                        ),
+                    });
+                }
+            }
+            return Ok(());
+        }
+
         self.state.mode = Mode::Paused;
         self.state.reason = Some(Reason::paused());
         self.broadcast_state().await;
-
-        // In real implementation: hivectl relay pause
         Ok(())
     }
 
@@ -503,10 +561,13 @@ impl ServiceStateMachine {
             self.before_no_new_tasks = None;
             if finish_first && self.relay.is_some() {
                 // Drain the relay: the task running finishes, no new one
-                // starts, and the poll stops the relay once it is done.
+                // starts, and the poll stops the relay once it is done. A
+                // paused task is continued first — a frozen task never
+                // finishes, so the quit would never complete.
                 self.quitting = true;
                 self.state.mode = Mode::Draining;
                 self.state.reason = Some(Reason::no_work());
+                self.resume_relay().await;
                 self.hold_relay().await;
             } else {
                 // Stop at once. A quit that finishes first without a relay
@@ -588,6 +649,33 @@ impl ServiceStateMachine {
                 });
             }
             Err(e) => warn!("Releasing the relay's drain failed: {}", e),
+        }
+    }
+
+    /// Continue the task a pause froze, the way Resume or going back to
+    /// work does. Without a relay there is nothing to continue; a resume
+    /// that fails says so, and the next poll shows what the relay is really
+    /// doing.
+    async fn resume_relay(&mut self) {
+        let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
+            return;
+        };
+        let resumed = tokio::task::spawn_blocking(move || {
+            let resumed = relay.resume(client.as_ref());
+            (relay, resumed)
+        })
+        .await;
+        match resumed {
+            Ok((relay, Ok(()))) => self.relay = Some(relay),
+            Ok((relay, Err(e))) => {
+                self.relay = Some(relay);
+                warn!("Cannot continue the paused task: {}", e);
+                self.outbox.push(Event::Error {
+                    code: "RELAY_RESUME_FAILED".to_string(),
+                    text: format!("The paused task could not be continued: {e}"),
+                });
+            }
+            Err(e) => warn!("Resuming the relay failed: {}", e),
         }
     }
 
@@ -1167,6 +1255,7 @@ mod tests {
             repository: "hivecommons/forager".into(),
             issue_or_pr: "#70".into(),
             started_at: "2026-12-17T10:00:00Z".into(),
+            hold_deadline: None,
         });
         fake.set_relay_status(relay_status);
     }
@@ -1349,6 +1438,147 @@ mod tests {
         let events = sm.poll_relay().await;
         assert!(events.is_empty());
         assert_eq!(sm.state.mode, Mode::Idle);
+    }
+
+    #[tokio::test]
+    async fn pause_pauses_the_relay_and_resume_continues_the_task() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        let task = sm.state.task.clone().unwrap();
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
+        assert!(fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "paused");
+        // The paused task stays, with the hive's deadline for handing it back.
+        assert_eq!(
+            sm.state.task.as_ref().map(|t| t.issue_or_pr.clone()),
+            Some(task.issue_or_pr.clone())
+        );
+        assert!(
+            sm.state.hold_deadline.is_some(),
+            "the hold deadline is read from the relay's status"
+        );
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+
+        // A poll while paused keeps the pause and the task.
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(sm.state.task.is_some());
+
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "working");
+        // The same task continues.
+        assert_eq!(
+            sm.state.task.as_ref().map(|t| t.issue_or_pr.clone()),
+            Some(task.issue_or_pr)
+        );
+        assert!(sm.state.hold_deadline.is_none());
+    }
+
+    #[tokio::test]
+    async fn pause_without_relay_pause_is_refused_in_plain_language() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut caps = fake.capabilities().unwrap();
+        caps.hivectl_relay_pause = false;
+        fake.set_capabilities(caps);
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        with_task(&fake, "working");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(has_error(&events, "FEATURE_MISSING"), "{events:?}");
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, Event::Error { text, .. } if text.contains("cannot pause"))));
+        // No pause is faked: the relay still works and the mode says so.
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "working");
+    }
+
+    #[tokio::test]
+    async fn a_pause_that_fails_is_reported_and_not_faked() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        fake.set_fail("relay_pause", HiveError::Other("hivectl refused".into()));
+        let mut sm = working_machine(fake.clone()).await;
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(has_error(&events, "RELAY_PAUSE_FAILED"), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert!(!fake.is_relay_paused());
+        assert!(
+            sm.state.task.is_some(),
+            "the task is still shown as running"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_resume_that_fails_is_reported_and_the_poll_show_the_pause_again() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Paused);
+
+        fake.set_fail("relay_resume", HiveError::Other("hivectl refused".into()));
+        let events = sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(has_error(&events, "RELAY_RESUME_FAILED"), "{events:?}");
+
+        // The window does not keep showing work the relay is not doing:
+        // the next poll reports the pause again.
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(sm.state.task.is_some());
+    }
+
+    #[tokio::test]
+    async fn turning_no_new_tasks_off_keeps_a_paused_relay_paused() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert_eq!(fake.get_relay_status().status, "paused");
+
+        toggle_no_new_tasks(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        // The relay itself is still paused: releasing the drain must not
+        // unfreeze the task's agent — only Resume continues it.
+        assert!(fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "paused");
+
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_eq!(fake.get_relay_status().status, "working");
+    }
+
+    #[tokio::test]
+    async fn a_finish_first_quit_continues_a_paused_task_so_it_can_finish() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(fake.is_relay_paused());
+
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+        // The paused task runs again so the quit can finish; no new one
+        // starts.
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "draining");
+        assert!(sm.state.task.is_some());
+
+        // Once the task is done, the relay is stopped and the service idle.
+        let mut relay_status = fake.get_relay_status();
+        relay_status.current_task = None;
+        fake.set_relay_status(relay_status);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(fake.get_relay_status().status, "stopped");
     }
 
     #[tokio::test]

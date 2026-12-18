@@ -22,6 +22,12 @@ pub struct HivectlClient {
 /// not hold it forever.
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long `hivectl relay pause` may take. The contract targets the
+/// agent's activity stopped within ten seconds
+/// (docs/hive-changes/hivectl-relay-control.md), so a pause that takes
+/// longer is a pause that did not happen: it must not be shown as one.
+const RELAY_PAUSE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How long, after hivectl exits, its pipes may stay open before the output
 /// read so far is taken as the whole. A process hivectl started (such as a
 /// detached `hivectl relay supervise`) can inherit the pipes and hold them
@@ -231,8 +237,13 @@ impl HivectlClient {
     /// the error for the contributor to read. Tokens are never passed on
     /// the command line.
     fn run_raw(&self, args: &[&str]) -> Result<String, HiveError> {
+        self.run_raw_within(HIVECTL_TIMEOUT, args)
+    }
+
+    /// [`Self::run_raw`] with a call-specific `limit`.
+    fn run_raw_within(&self, limit: Duration, args: &[&str]) -> Result<String, HiveError> {
         let command = || format!("hivectl {}", args.join(" "));
-        let output = match run_hivectl(&self.hivectl_path, args, HIVECTL_TIMEOUT) {
+        let output = match run_hivectl(&self.hivectl_path, args, limit) {
             Ok(output) => output,
             Err(RunError::Spawn(e)) => {
                 let details = format!("{}: {e}", self.hivectl_path);
@@ -247,7 +258,7 @@ impl HivectlClient {
                 return Err(HiveError::HivectlFailed {
                     command: command(),
                     code: -1,
-                    stderr: format!("timed out after {}s", HIVECTL_TIMEOUT.as_secs()),
+                    stderr: format!("timed out after {}s", limit.as_secs()),
                 });
             }
         };
@@ -269,6 +280,11 @@ impl HivectlClient {
     /// Run a hivectl command that changes state, where only success matters.
     fn run_checked(&self, args: &[&str]) -> Result<(), HiveError> {
         self.run_raw(args).map(|_| ())
+    }
+
+    /// [`Self::run_checked`] with a call-specific `limit`.
+    fn run_checked_within(&self, limit: Duration, args: &[&str]) -> Result<(), HiveError> {
+        self.run_raw_within(limit, args).map(|_| ())
     }
 
     /// Whether version `found` is at least `minimum`, comparing the numeric
@@ -431,7 +447,10 @@ impl Hive for HivectlClient {
     }
 
     fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
-        self.run_checked(&["relay", "pause", name, "-o", "json"])
+        // The pause answers once the agent has stopped, which the contract
+        // targets within ten seconds; past the limit the agent was not
+        // stopped, so the pause is reported as failed rather than faked.
+        self.run_checked_within(RELAY_PAUSE_TIMEOUT, &["relay", "pause", name, "-o", "json"])
     }
 
     fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
@@ -507,6 +526,10 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
     // promises to advertise when the group lands; a hivectl without it
     // cannot start a relay, so Start refuses with a missing-feature reason.
     capabilities.hivectl_relay_control = has("relay.start");
+    // Pausing is its own dotted name: a hivectl that starts and stops
+    // relays may still be too old to freeze a task's agent, and a pause it
+    // cannot make must be refused, not faked.
+    capabilities.hivectl_relay_pause = has("relay.pause");
     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
     // hivectl always lists `ai_login.claude`; whether it can run here (the
@@ -555,6 +578,7 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
                 repository: field(&["repository", "repo"]),
                 issue_or_pr,
                 started_at: field(&["started_at"]),
+                hold_deadline: text(task.get("hold_deadline")),
             }
         });
 
@@ -925,6 +949,7 @@ mod tests {
         assert!(caps.claude_signin_in_container);
         // Today's hivectl has no relay verbs: Start must refuse, not guess.
         assert!(!caps.hivectl_relay_control);
+        assert!(!caps.hivectl_relay_pause);
         assert!(!caps.meets_minimum());
 
         // Once hivecommons/hive#24535 lands, `relay.start` appears and the
@@ -935,6 +960,17 @@ mod tests {
         .unwrap();
         let caps = parse_capabilities(&with_relay);
         assert!(caps.hivectl_relay_control);
+        assert!(caps.hivectl_relay_pause);
+
+        // `relay.pause` is its own gate: a hivectl that only starts relays
+        // cannot pause one, and Pause must say so rather than fake it.
+        let without_pause: Value = serde_json::from_str(
+            r#"{"schema":"hive.capabilities/v1","features":["relay.start","relay.drain","github.sign_in_stdin","profiles.preserve_unknown"]}"#,
+        )
+        .unwrap();
+        let caps = parse_capabilities(&without_pause);
+        assert!(caps.hivectl_relay_control);
+        assert!(!caps.hivectl_relay_pause);
     }
 
     #[test]
@@ -968,7 +1004,44 @@ mod tests {
         let task = status.current_task.as_ref().unwrap();
         assert_eq!((task.repository.as_str(), task.issue_or_pr.as_str()), ("owner/repo", "#123"));
         assert_eq!(task.started_at, "2026-12-16T10:00:00Z");
+        assert_eq!(task.hold_deadline, None);
         assert!(status.quota.is_none());
         assert_eq!(status.idle_reason, None);
+
+        // A paused task carries the hive's deadline for handing it back.
+        let paused: Value = serde_json::from_str(
+            r#"{"schema":"hive.relay.status/v1","name":"bees","state":"paused","reason":"user_paused",
+                "task":{"id":"ct-1","repo":"owner/repo","number":123,"kind":"issue",
+                        "started_at":"2026-12-16T10:00:00Z","paused_at":"2026-12-16T10:02:00Z",
+                        "hold_deadline":"2026-12-16T11:02:00Z"}}"#,
+        )
+        .unwrap();
+        let status = parse_relay_status(&paused);
+        assert_eq!(status.status, "paused");
+        assert_eq!(status.idle_reason.as_deref(), Some("user_paused"));
+        let task = status.current_task.as_ref().unwrap();
+        assert_eq!(task.hold_deadline.as_deref(), Some("2026-12-16T11:02:00Z"));
+    }
+
+    /// `hivectl relay pause` is bounded at ten seconds: a pause that cannot
+    /// stop the agent in time is a failure, so it is never shown as taken.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_pause_that_hangs_fails_at_ten_seconds() {
+        let path = fake_hivectl(
+            "pause-hang",
+            r#"[ "$1 $2" = "relay pause" ] && exec sleep 30
+            echo '{"schema":"hive.result/v1"}'"#,
+        );
+        let client = client_for(path);
+        let started = Instant::now();
+        match client.relay_pause("bees") {
+            Err(HiveError::HivectlFailed { command, stderr, .. }) => {
+                assert_eq!(command, "hivectl relay pause bees -o json");
+                assert_eq!(stderr, "timed out after 10s");
+            }
+            other => panic!("expected a failed pause, got {:?}", other),
+        }
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }

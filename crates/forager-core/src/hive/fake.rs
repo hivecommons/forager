@@ -6,6 +6,17 @@ use crate::hive::{
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// How long the fake hive holds a paused task, matching the default
+/// `task_pause_max_hold_s` of docs/hive-changes/paused-state-and-hand-back.md.
+const MAX_HOLD_SECONDS: u64 = 3600;
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
 
 /// Scripted fake hive client for deterministic tests.
 pub struct FakeHiveClient {
@@ -37,6 +48,7 @@ impl Default for FakeState {
         Self {
             capabilities: Capabilities {
                 hivectl_relay_control: true,
+                hivectl_relay_pause: true,
                 hivectl_json_output: true,
                 hivectl_relays_in_list: true,
                 hivectl_version_caps: true,
@@ -338,37 +350,56 @@ impl Hive for FakeHiveClient {
     }
 
     fn relay_pause(&self, _name: &str) -> Result<(), HiveError> {
-        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_pause") {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("relay_pause") {
             return Err(err.clone());
         }
 
-        self.inner.lock().unwrap().relay_paused = true;
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        // The hive holds a paused task for up to an hour by default
+        // (docs/hive-changes/paused-state-and-hand-back.md), so the task
+        // carries a hold deadline an hour out.
+        let hold_deadline = unix_now() + MAX_HOLD_SECONDS;
+        state.relay_paused = true;
+        let mut status = state.relay_status.clone();
         status.status = "paused".to_string();
-        self.inner.lock().unwrap().relay_status = status;
+        status.idle_reason = Some("user_paused".to_string());
+        if let Some(task) = status.current_task.as_mut() {
+            task.hold_deadline = Some(crate::service::relay::unix_rfc3339(hold_deadline));
+        }
+        state.relay_status = status;
         Ok(())
     }
 
     fn relay_resume(&self, _name: &str) -> Result<(), HiveError> {
-        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_resume") {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("relay_resume") {
             return Err(err.clone());
         }
 
-        self.inner.lock().unwrap().relay_paused = false;
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        state.relay_paused = false;
+        let mut status = state.relay_status.clone();
         status.status = "working".to_string();
-        self.inner.lock().unwrap().relay_status = status;
+        status.idle_reason = None;
+        if let Some(task) = status.current_task.as_mut() {
+            task.hold_deadline = None;
+        }
+        state.relay_status = status;
         Ok(())
     }
 
     fn relay_drain(&self, _name: &str) -> Result<(), HiveError> {
-        if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_drain") {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("relay_drain") {
             return Err(err.clone());
         }
 
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
-        status.status = "draining".to_string();
-        self.inner.lock().unwrap().relay_status = status;
+        // Draining is idempotent, and a paused relay already takes no new
+        // work, so a drain leaves the pause in place.
+        let mut status = state.relay_status.clone();
+        if !state.relay_paused {
+            status.status = "draining".to_string();
+        }
+        state.relay_status = status;
         Ok(())
     }
 
@@ -416,6 +447,7 @@ mod tests {
         let client = FakeHiveClient::new();
         let caps = client.capabilities().unwrap();
         assert!(caps.hivectl_relay_control);
+        assert!(caps.hivectl_relay_pause);
         assert!(caps.hive_paused_state);
         assert!(caps.meets_minimum());
     }
@@ -425,6 +457,7 @@ mod tests {
         let client = FakeHiveClient::minimal();
         let caps = client.capabilities().unwrap();
         assert!(!caps.hivectl_relay_control);
+        assert!(!caps.hivectl_relay_pause);
         assert!(!caps.hive_paused_state);
         assert!(!caps.meets_minimum());
     }
@@ -508,17 +541,39 @@ mod tests {
         let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "ready");
 
-        // Pause
+        // Pause: a task in flight is frozen with a hold deadline.
+        let mut status = client.get_relay_status();
+        status.current_task = Some(crate::hive::RelayTask {
+            repository: "owner/repo".into(),
+            issue_or_pr: "#7".into(),
+            started_at: "2026-12-16T10:00:00Z".into(),
+            hold_deadline: None,
+        });
+        client.set_relay_status(status);
         client.relay_pause("default").unwrap();
         assert!(client.is_relay_paused());
         let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "paused");
+        assert!(
+            status
+                .current_task
+                .as_ref()
+                .and_then(|t| t.hold_deadline.as_deref())
+                .is_some()
+        );
 
-        // Resume
+        // Resume: the same task continues without a hold deadline.
         client.relay_resume("default").unwrap();
         assert!(!client.is_relay_paused());
         let status = client.relay_status("default").unwrap();
         assert_eq!(status.status, "working");
+        assert_eq!(
+            status
+                .current_task
+                .as_ref()
+                .and_then(|t| t.hold_deadline.as_deref()),
+            None
+        );
 
         // Drain
         client.relay_drain("default").unwrap();

@@ -30,11 +30,17 @@ After the release changes are merged to `main` and manual checks pass, choose
 an unused version tag. For a test release, use a pre-release suffix such as
 `v0.1.0-test.1` (the workflow marks tags with a hyphen as pre-releases).
 
+The tag's version, without the leading `v` and any `-suffix`, must equal the
+version in `Cargo.toml` (`[workspace.package]`), `package.json` and the first
+`<release>` in `flatpak/io.github.hivecommons.Forager.metainfo.xml`. Bump all
+three in one pull request before tagging; the workflow refuses to publish
+otherwise.
+
 ```sh
 git switch main
 git pull --ff-only
 git tag -a v0.1.0-test.1 -m 'Forager test release'
-git push upstream v0.1.0-test.1
+git push origin v0.1.0-test.1
 ```
 
 Once the workflow succeeds, the GitHub release contains four assets:

@@ -144,3 +144,23 @@ fn login_type_serialization() {
     assert_eq!(github_json, "\"github\"");
     assert_eq!(claude_json, "\"claude\"");
 }
+
+#[test]
+fn relay_features_have_their_own_text_and_action() {
+    let control = Reason::feature_missing("relay_control");
+    assert_eq!(control.code(), "FEATURE_MISSING");
+    assert!(control.text().contains("start or control relays"));
+    assert!(control.action().unwrap().contains("relay control"));
+
+    let pause = Reason::feature_missing("relay_pause");
+    assert!(pause.text().contains("pause a running relay"));
+    assert!(pause.action().unwrap().contains("stop the relay"));
+}
+
+#[test]
+fn unknown_feature_falls_back_to_generic_text_and_action() {
+    let reason = Reason::feature_missing("not_a_known_feature");
+    assert_eq!(reason.code(), "FEATURE_MISSING");
+    assert_eq!(reason.text(), "Hive is missing an optional feature");
+    assert!(reason.action().unwrap().contains("Feature unavailable"));
+}

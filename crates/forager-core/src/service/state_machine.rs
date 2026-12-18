@@ -294,7 +294,11 @@ impl ServiceStateMachine {
         self.state.mode = Mode::Working;
         self.state.reason = None;
         self.state.hold_deadline = None;
-        self.paused_at = None;
+        // A resume that failed leaves the task frozen: keep the hand-back
+        // timer running, so the task still goes back before the hold limit.
+        if !self.relay.as_ref().is_some_and(Relay::is_paused) {
+            self.paused_at = None;
+        }
         self.broadcast_state().await;
         StartPlan::Done(std::mem::take(&mut self.outbox))
     }
@@ -1805,6 +1809,24 @@ mod tests {
         assert!(hand_back_notices(&events).is_empty(), "{events:?}");
         assert_eq!(sm.state.mode, Mode::Working);
         assert!(fake.get_relay_status().current_task.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_resume_that_fails_still_hands_the_task_back_in_time() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, now) = paused_machine(fake.clone()).await;
+        fake.set_fail("relay_resume", HiveError::Other("hivectl refused".into()));
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(fake.is_relay_paused());
+
+        // The task is still frozen, so it still goes back before the limit.
+        advance(&now, 56);
+        let events = sm.poll_relay().await;
+        assert_eq!(hand_back_notices(&events).len(), 1, "{events:?}");
+        assert_eq!(sm.state.reason, Some(Reason::handed_back()));
+        assert!(fake.get_relay_status().current_task.is_none());
     }
 
     #[tokio::test]

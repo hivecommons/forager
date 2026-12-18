@@ -69,6 +69,10 @@ pub struct ServiceStateMachine {
     paused_at: Option<Instant>,
     /// The clock the hold timer reads.
     clock: Clock,
+    /// A relay start runs outside the state lock (see
+    /// [`StartPlan::Relay`]); set from [`Self::begin_start`] handing one out
+    /// until [`Self::finish_start`] records it.
+    relay_starting: bool,
 }
 
 impl ServiceStateMachine {
@@ -89,6 +93,7 @@ impl ServiceStateMachine {
             login_notifier: LoginExpiryNotifier::default(),
             paused_at: None,
             clock: Arc::new(Instant::now),
+            relay_starting: false,
         }
     }
 
@@ -278,6 +283,7 @@ impl ServiceStateMachine {
                 .as_ref()
                 .map(|h| h.hive_name.clone())
                 .unwrap_or_default();
+            self.relay_starting = true;
             return StartPlan::Relay {
                 client,
                 profile,
@@ -311,6 +317,7 @@ impl ServiceStateMachine {
         started: Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError>,
     ) -> Vec<Event> {
         self.outbox.clear();
+        self.relay_starting = false;
         match started {
             Ok(Ok((relay, observation))) => {
                 self.relay = Some(relay);
@@ -607,6 +614,11 @@ impl ServiceStateMachine {
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return Ok(());
+        }
+
         if enabled && self.state.mode == Mode::Paused {
             // A frozen task cannot finish, so "no new tasks" would show a
             // paused task as finishing. Resume comes first.
@@ -658,6 +670,11 @@ impl ServiceStateMachine {
     }
 
     async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return Ok(());
+        }
+
         if matches!(
             self.state.mode,
             Mode::Working | Mode::Paused | Mode::Draining
@@ -853,6 +870,10 @@ impl ServiceStateMachine {
     /// task may be running would carry work on without the new hive's
     /// consent.
     pub fn join_refusal(&self, hive: &str) -> Option<Event> {
+        if let Some(error) = self.start_in_progress() {
+            return Some(error);
+        }
+
         // A drain that "no new tasks" started from an idle service has no
         // task to carry on.
         let idle_drain = matches!(
@@ -875,6 +896,15 @@ impl ServiceStateMachine {
             });
         }
         None
+    }
+
+    /// The error for a command that must wait for a relay start running
+    /// outside the state lock, if one is running.
+    fn start_in_progress(&self) -> Option<Event> {
+        self.relay_starting.then(|| Event::Error {
+            code: "START_IN_PROGRESS".to_string(),
+            text: "Forager is still starting the relay. Try again in a moment.".to_string(),
+        })
     }
 
     /// The way to hivectl, for running a join outside the state lock.
@@ -1927,5 +1957,111 @@ mod tests {
         assert!(!has_error(&events, "SWITCH_WHILE_WORKING"));
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "other-hive");
         assert_ne!(sm.state.setup.consent, CheckResult::Ok);
+    }
+
+    /// Run the relay start `plan` the way the service runtime does, outside
+    /// any command, and record it.
+    async fn finish_planned_start(sm: &mut ServiceStateMachine, plan: StartPlan) {
+        let StartPlan::Relay {
+            client,
+            profile,
+            reserve,
+        } = plan
+        else {
+            panic!("expected a relay start");
+        };
+        let started = tokio::task::spawn_blocking(move || {
+            let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
+            Relay::start(client.as_ref(), &capabilities, &profile, reserve)
+        })
+        .await;
+        sm.finish_start(started).await;
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_during_a_relay_start_is_refused() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        let events = sm
+            .handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert!(has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+        assert_ne!(sm.state.mode, Mode::Draining);
+
+        finish_planned_start(&mut sm, plan).await;
+        let events = sm
+            .handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert!(!has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Draining);
+        assert_eq!(fake.get_relay_status().status, "draining");
+    }
+
+    #[tokio::test]
+    async fn quit_during_a_relay_start_is_refused() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        let events = sm
+            .handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        assert!(has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+
+        finish_planned_start(&mut sm, plan).await;
+        with_task(&fake, "working");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
+        sm.handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    #[tokio::test]
+    async fn joining_during_a_relay_start_is_refused() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+        finish_planned_start(&mut sm, plan).await;
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_relay_start_lets_commands_through_again() {
+        let fake = Arc::new(FakeHiveClient::new());
+        fake.set_fail("relay_start", HiveError::Other("no container".into()));
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        finish_planned_start(&mut sm, plan).await;
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(!has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+    }
+
+    #[tokio::test]
+    async fn finishing_a_join_during_a_relay_start_is_refused() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake).await;
+        let plan = sm.begin_start().await;
+        let joined = HiveRef {
+            hub_url: "https://hub.example.com".into(),
+            hive_name: "other-hive".into(),
+            description: None,
+            open_work_count: 0,
+        };
+        let events = sm.finish_join("other-hive".into(), Some(Ok(joined))).await;
+        assert!(has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+        finish_planned_start(&mut sm, plan).await;
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+        assert_eq!(sm.state.setup.consent, CheckResult::Ok);
     }
 }

@@ -84,10 +84,39 @@ pub async fn start(app: &AppHandle) {
 
 /// Show a state on every status surface.
 pub fn show(app: &AppHandle, state: &ForagerState) {
-    let surface = status::surface(state);
-    // Take what is needed and let go of the lock before touching the
-    // desktop: tray and window calls wait on the main thread, which itself
-    // takes the lock when the tray menu reopens the window.
+    let (tray, previous) = put_on_surfaces(app, &status::surface(state));
+    if tray.is_none() {
+        if let Some(notice) = status::fallback_notice(previous, state) {
+            if let Err(e) = app
+                .notification()
+                .builder()
+                .title(notice.title)
+                .body(notice.body)
+                .show()
+            {
+                warn!("Could not show a notification: {}", e);
+            }
+        }
+    }
+}
+
+/// Show that the service connection is lost, so no state is arriving to
+/// show. Every surface says "Not connected" until one does again.
+pub fn show_disconnected(app: &AppHandle) {
+    put_on_surfaces(app, &status::disconnected());
+}
+
+/// Write a surface to the kept state, the window title and the tray.
+/// Returns the tray's handles, and the kind shown before this call (the
+/// tray icon only changes when the kind does).
+///
+/// Take what is needed and let go of the lock before touching the
+/// desktop: tray and window calls wait on the main thread, which itself
+/// takes the lock when the tray menu reopens the window.
+fn put_on_surfaces(
+    app: &AppHandle,
+    surface: &forager_core::status::StatusSurface,
+) -> (Option<(TrayIcon<Wry>, MenuItem<Wry>)>, Option<StatusKind>) {
     let (tray, previous) = {
         let surfaces = app.state::<StatusSurfaces>();
         let mut surfaces = surfaces.0.lock().expect("status surfaces");
@@ -105,28 +134,14 @@ pub fn show(app: &AppHandle, state: &ForagerState) {
         let _ = window.set_title(&surface.title);
     }
 
-    match tray {
-        Some((icon_handle, summary)) => {
-            if previous != Some(surface.kind) {
-                let _ = icon_handle.set_icon(Some(icon(surface.kind)));
-            }
-            let _ = icon_handle.set_tooltip(Some(&surface.summary));
-            let _ = summary.set_text(&surface.summary);
+    if let Some((icon_handle, summary)) = &tray {
+        if previous != Some(surface.kind) {
+            let _ = icon_handle.set_icon(Some(icon(surface.kind)));
         }
-        None => {
-            if let Some(notice) = status::fallback_notice(previous, state) {
-                if let Err(e) = app
-                    .notification()
-                    .builder()
-                    .title(notice.title)
-                    .body(notice.body)
-                    .show()
-                {
-                    warn!("Could not show a notification: {}", e);
-                }
-            }
-        }
+        let _ = icon_handle.set_tooltip(Some(&surface.summary));
+        let _ = summary.set_text(&surface.summary);
     }
+    (tray, previous)
 }
 
 /// Whether the desktop has a status notifier host for a tray icon.
@@ -180,8 +195,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
     Ok(Tray { icon, summary })
 }
 
-/// Show the main window, making it again if it was closed.
-fn open_window(app: &AppHandle) {
+/// Show the main window, making it again if it was closed. Public for the
+/// single-instance plugin: a second launch lands here, in the first
+/// process, instead of adding a second tray icon.
+pub fn open_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();

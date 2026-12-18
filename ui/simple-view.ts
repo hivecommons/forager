@@ -50,7 +50,7 @@ function renderDetails(): void {
 
 function render(): void {
   if (!state) return;
-  const kind = statusKind(state.mode);
+  const kind = statusKind(state.mode, state.task !== null);
   byId("state").dataset.kind = kind;
   byId("state-mark").textContent = KIND_MARK[kind];
   byId("state-label").textContent = modeLabel(state.mode);

@@ -72,13 +72,18 @@ test("running times read in words", () => {
 });
 
 test("working, paused, idle and needs-attention are told apart in words and kind", () => {
-  const kinds = new Set(MODES.map(statusKind));
+  const kinds = new Set(MODES.map((mode) => statusKind(mode, true)));
   assert.deepEqual([...kinds].sort(), ["attention", "idle", "paused", "working"]);
   assert.equal(new Set(MODES.map(modeLabel)).size, MODES.length);
   // The same words forager-core puts in the window title.
   assert.equal(windowTitle("Working"), "Forager — Working");
   assert.equal(windowTitle("NeedsAttention"), "Forager — Needs attention");
   assert.equal(windowTitle("Draining"), "Forager — Finishing the current task");
+});
+
+test("draining with nothing to finish shows the idle kind", () => {
+  assert.equal(statusKind("Draining", true), "working");
+  assert.equal(statusKind("Draining", false), "idle");
 });
 
 test("the why line gives the reason, or a plain line for idle", () => {
@@ -120,9 +125,9 @@ test("Pause resumes when paused and waits for a relay", () => {
 
 test("status surfaces agree with the shared Rust and TypeScript fixture", () => {
   const rows = JSON.parse(readFileSync(new URL("../tests/fixtures/status-modes.json", import.meta.url), "utf8"));
-  assert.deepEqual(rows.map((row: { mode: Mode }) => row.mode).sort(), [...MODES].sort());
-  for (const { mode, kind, label } of rows) {
-    assert.equal(statusKind(mode), kind);
+  assert.deepEqual([...new Set(rows.map((row: { mode: Mode }) => row.mode))].sort(), [...MODES].sort());
+  for (const { mode, task, kind, label } of rows) {
+    assert.equal(statusKind(mode, task), kind);
     assert.equal(modeLabel(mode), label);
   }
 });

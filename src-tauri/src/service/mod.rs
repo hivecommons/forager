@@ -377,8 +377,14 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
                         }
                     }
                 }
+                // The connection is lost: without this, the tray would
+                // keep the last state's icon while no state arrives.
+                crate::tray::show_disconnected(&app_handle);
             }
-            Err(e) => warn!("Cannot connect to the service: {}", e),
+            Err(e) => {
+                warn!("Cannot connect to the service: {}", e);
+                crate::tray::show_disconnected(&app_handle);
+            }
         }
         tokio::time::sleep(tokio::time::Duration::from_secs(1)).await;
     }

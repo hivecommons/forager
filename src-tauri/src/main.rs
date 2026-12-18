@@ -10,7 +10,23 @@ mod tray;
 use tauri::{Manager, RunEvent, WebviewWindowBuilder, webview::PageLoadEvent};
 
 fn main() -> tauri::Result<()> {
-    let app = tauri::Builder::default()
+    // The background service is this same executable, started again with
+    // `--service` by the window process. It must not take part in
+    // single-instance detection: the window process that spawned it
+    // already holds the name, and the plugin exits any process that finds
+    // the name taken.
+    let service_mode = std::env::args().any(|arg| arg == "--service");
+
+    let mut builder = tauri::Builder::default();
+    if !service_mode {
+        // Registered first, as the plugin asks: a second launch ends in
+        // this callback, in the first process, rather than leaving a
+        // second process with a second tray icon behind the first.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::open_window(app);
+        }));
+    }
+    let app = builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

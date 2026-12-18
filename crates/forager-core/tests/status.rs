@@ -1,11 +1,12 @@
 //! Tests for the status surfaces: the tray icon, window title and
-//! notifications tell working, paused, idle and needs-attention apart.
+//! notifications tell working, paused, idle, needs-attention and a lost
+//! service connection apart.
 
 use forager_core::reason::{LoginType, Reason};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::state::{ForagerState, Mode, TaskView};
 use forager_core::status::{
-    ICON_SIZE, StatusKind, fallback_notice, icon_rgba, mode_label, surface,
+    ICON_SIZE, StatusKind, disconnected, fallback_notice, icon_rgba, mode_label, surface,
 };
 use std::collections::HashSet;
 
@@ -16,14 +17,29 @@ fn state(mode: Mode) -> ForagerState {
     }
 }
 
+fn with_task(mut state: ForagerState) -> ForagerState {
+    state.task = Some(TaskView {
+        repository: "example-org/example-repo".to_string(),
+        issue_or_pr: "#123".to_string(),
+        elapsed_seconds: 60,
+        progress: None,
+    });
+    state
+}
+
 #[test]
-fn every_mode_maps_to_one_of_four_kinds() {
-    assert_eq!(StatusKind::of(Mode::Working), StatusKind::Working);
-    assert_eq!(StatusKind::of(Mode::Draining), StatusKind::Working);
-    assert_eq!(StatusKind::of(Mode::Paused), StatusKind::Paused);
-    assert_eq!(StatusKind::of(Mode::Idle), StatusKind::Idle);
+fn every_mode_maps_to_one_kind_whether_or_not_a_task_runs() {
+    assert_eq!(StatusKind::of(Mode::Working, true), StatusKind::Working);
+    assert_eq!(StatusKind::of(Mode::Working, false), StatusKind::Working);
+    assert_eq!(StatusKind::of(Mode::Draining, true), StatusKind::Working);
+    // Draining is entered from idle and paused too, with nothing to
+    // finish: the ring, not the working disc.
+    assert_eq!(StatusKind::of(Mode::Draining, false), StatusKind::Idle);
+    assert_eq!(StatusKind::of(Mode::Paused, true), StatusKind::Paused);
+    assert_eq!(StatusKind::of(Mode::Paused, false), StatusKind::Paused);
+    assert_eq!(StatusKind::of(Mode::Idle, false), StatusKind::Idle);
     assert_eq!(
-        StatusKind::of(Mode::NeedsAttention),
+        StatusKind::of(Mode::NeedsAttention, false),
         StatusKind::NeedsAttention
     );
 }
@@ -59,13 +75,25 @@ fn icons_differ_in_shape_not_only_colour() {
 #[test]
 fn the_icon_for_a_state_follows_its_mode() {
     assert_eq!(
-        icon_rgba(surface(&state(Mode::Draining)).kind),
+        icon_rgba(surface(&with_task(state(Mode::Draining))).kind),
         icon_rgba(StatusKind::Working)
+    );
+    assert_eq!(
+        icon_rgba(surface(&state(Mode::Draining)).kind),
+        icon_rgba(StatusKind::Idle)
     );
     assert_eq!(
         icon_rgba(surface(&state(Mode::Paused)).kind),
         icon_rgba(StatusKind::Paused)
     );
+}
+
+#[test]
+fn a_lost_service_connection_has_its_own_surface() {
+    let surface = disconnected();
+    assert_eq!(surface.kind, StatusKind::Disconnected);
+    assert_eq!(surface.title, "Forager — Not connected");
+    assert_eq!(surface.summary, "Forager: Not connected");
 }
 
 #[test]
@@ -157,19 +185,21 @@ fn status_surfaces_agree_with_shared_fixture() {
     #[derive(serde::Deserialize)]
     struct Row {
         mode: Mode,
+        task: bool,
         kind: String,
         label: String,
     }
     let rows: Vec<Row> =
         serde_json::from_str(include_str!("../../../tests/fixtures/status-modes.json"))
             .expect("shared status fixture");
-    assert_eq!(rows.len(), 5);
+    assert_eq!(rows.len(), 7);
     for row in rows {
-        let kind = match StatusKind::of(row.mode) {
+        let kind = match StatusKind::of(row.mode, row.task) {
             StatusKind::Working => "working",
             StatusKind::Paused => "paused",
             StatusKind::Idle => "idle",
             StatusKind::NeedsAttention => "attention",
+            StatusKind::Disconnected => "disconnected",
         };
         assert_eq!(kind, row.kind);
         assert_eq!(mode_label(row.mode), row.label);

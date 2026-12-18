@@ -1,7 +1,9 @@
 [
-  { "mode": "Working", "kind": "working", "label": "Working" },
-  { "mode": "Draining", "kind": "working", "label": "Finishing the current task" },
-  { "mode": "Paused", "kind": "paused", "label": "Paused" },
-  { "mode": "Idle", "kind": "idle", "label": "Idle" },
-  { "mode": "NeedsAttention", "kind": "attention", "label": "Needs attention" }
+  { "mode": "Working", "task": true, "kind": "working", "label": "Working" },
+  { "mode": "Working", "task": false, "kind": "working", "label": "Working" },
+  { "mode": "Draining", "task": true, "kind": "working", "label": "Finishing the current task" },
+  { "mode": "Draining", "task": false, "kind": "idle", "label": "Finishing the current task" },
+  { "mode": "Paused", "task": false, "kind": "paused", "label": "Paused" },
+  { "mode": "Idle", "task": false, "kind": "idle", "label": "Idle" },
+  { "mode": "NeedsAttention", "task": false, "kind": "attention", "label": "Needs attention" }
 ]

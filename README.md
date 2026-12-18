@@ -74,9 +74,12 @@ and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
 
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
-with an AppIndicator extension), Forager shows the same four states as a tray
+with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the
-window or hides the icon. Without a tray, the window title carries the state
+window or hides the icon. If the background service connection is lost, the
+tray and the window title say "Not connected" until it returns. Launching
+Forager again opens the running one's window rather than adding a second
+icon. Without a tray, the window title carries the state
 (`Forager — Paused`) and a desktop notification says when Forager comes to
 need attention. Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
 desktop that has one. Forager checks for a tray once, when the window

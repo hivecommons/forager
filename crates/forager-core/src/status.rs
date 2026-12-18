@@ -4,32 +4,42 @@
 
 use crate::state::{ForagerState, Mode};
 
-/// The four states a contributor can tell apart on every status surface.
+/// The states a contributor can tell apart on every status surface. The
+/// first four come from a service mode; [`StatusKind::Disconnected`] is
+/// shown while the service connection itself is lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatusKind {
     Working,
     Paused,
     Idle,
     NeedsAttention,
+    Disconnected,
 }
 
 impl StatusKind {
     /// Every kind, for exhaustive tests and icon generation.
-    pub const ALL: [StatusKind; 4] = [
+    pub const ALL: [StatusKind; 5] = [
         StatusKind::Working,
         StatusKind::Paused,
         StatusKind::Idle,
         StatusKind::NeedsAttention,
+        StatusKind::Disconnected,
     ];
 
-    /// The kind a service mode shows as. Draining still runs a task, so it
-    /// shows as working; its label says it takes no new task.
-    pub fn of(mode: Mode) -> Self {
-        match mode {
-            Mode::Working | Mode::Draining => StatusKind::Working,
-            Mode::Paused => StatusKind::Paused,
-            Mode::Idle => StatusKind::Idle,
-            Mode::NeedsAttention => StatusKind::NeedsAttention,
+    /// The kind a service mode shows as, given whether a task is running.
+    /// Draining still runs a task, so it shows as working while one does;
+    /// its label says it takes no new task. The state machine also enters
+    /// Draining from Idle or Paused, where nothing runs and nothing new
+    /// will, so without a task it shows the idle ring. Working keeps the
+    /// working disc without a task too: the relay is live and takes the
+    /// next task between two.
+    pub fn of(mode: Mode, task_running: bool) -> Self {
+        match (mode, task_running) {
+            (Mode::Working, _) | (Mode::Draining, true) => StatusKind::Working,
+            (Mode::Draining, false) => StatusKind::Idle,
+            (Mode::Paused, _) => StatusKind::Paused,
+            (Mode::Idle, _) => StatusKind::Idle,
+            (Mode::NeedsAttention, _) => StatusKind::NeedsAttention,
         }
     }
 }
@@ -59,7 +69,7 @@ pub struct StatusSurface {
 
 /// The status surfaces for a state snapshot.
 pub fn surface(state: &ForagerState) -> StatusSurface {
-    let kind = StatusKind::of(state.mode);
+    let kind = StatusKind::of(state.mode, state.task.is_some());
     let label = mode_label(state.mode);
     let detail = match (&state.task, &state.reason) {
         (Some(task), _) if kind == StatusKind::Working => {
@@ -79,6 +89,17 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
     }
 }
 
+/// What every status surface shows while the service connection is lost.
+/// Not a service state: the window process shows it when it cannot read
+/// one. The Simple View uses the same words (`Not connected`).
+pub fn disconnected() -> StatusSurface {
+    StatusSurface {
+        kind: StatusKind::Disconnected,
+        title: "Forager — Not connected".to_string(),
+        summary: "Forager: Not connected".to_string(),
+    }
+}
+
 /// A desktop notification to raise.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -90,7 +111,7 @@ pub struct Notice {
 /// one when Forager comes to need attention, none while it stays there and
 /// none for the first state seen, which the opening window already shows.
 pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Option<Notice> {
-    let entered = StatusKind::of(state.mode) == StatusKind::NeedsAttention
+    let entered = StatusKind::of(state.mode, state.task.is_some()) == StatusKind::NeedsAttention
         && previous.is_some_and(|kind| kind != StatusKind::NeedsAttention);
     if !entered {
         return None;
@@ -112,10 +133,10 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
 pub const ICON_SIZE: u32 = 32;
 
 /// The tray icon for a kind, as `ICON_SIZE`² RGBA pixels. Each kind has its
-/// own shape as well as its own colour, so the four can be told apart
+/// own shape as well as its own colour, so the five can be told apart
 /// without colour vision: a filled disc (working), a disc with two bars
-/// (paused), a ring (idle) and a disc with an exclamation mark (needs
-/// attention).
+/// (paused), a ring (idle), a disc with an exclamation mark (needs
+/// attention) and a disc with a cross (disconnected).
 pub fn icon_rgba(kind: StatusKind) -> Vec<u8> {
     const CLEAR: [u8; 4] = [0, 0, 0, 0];
     const MARK: [u8; 4] = [255, 255, 255, 255];
@@ -124,6 +145,7 @@ pub fn icon_rgba(kind: StatusKind) -> Vec<u8> {
         StatusKind::Paused => [0x15, 0x65, 0xc0, 0xff],
         StatusKind::Idle => [0x75, 0x75, 0x75, 0xff],
         StatusKind::NeedsAttention => [0xc6, 0x28, 0x28, 0xff],
+        StatusKind::Disconnected => [0x42, 0x42, 0x42, 0xff],
     };
     let size = ICON_SIZE as usize;
     let centre = ICON_SIZE as f32 / 2.0;
@@ -161,6 +183,15 @@ pub fn icon_rgba(kind: StatusKind) -> Vec<u8> {
                     let column = (14..18).contains(&x);
                     let mark = column && ((6..19).contains(&y) || (21..25).contains(&y));
                     match (in_disc, mark) {
+                        (true, true) => MARK,
+                        (true, false) => fill,
+                        _ => CLEAR,
+                    }
+                }
+                StatusKind::Disconnected => {
+                    // A cross: the disc's two diagonals.
+                    let cross = (fx - fy).abs() <= 1.75 || (fx + fy).abs() <= 1.75;
+                    match (in_disc, cross) {
                         (true, true) => MARK,
                         (true, false) => fill,
                         _ => CLEAR,

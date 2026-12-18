@@ -56,11 +56,16 @@ export const KIND_MARK: Record<StatusKind, string> = {
   disconnected: "×",
 };
 
-export function statusKind(mode: Mode): StatusKind {
+/// The kind a service mode shows as, given whether a task is running.
+/// Draining with nothing to finish (it is entered from idle and paused
+/// too) shows the idle ring; see forager-core's `StatusKind::of`, which
+/// this matches.
+export function statusKind(mode: Mode, taskRunning: boolean): StatusKind {
   switch (mode) {
     case "Working":
-    case "Draining":
       return "working";
+    case "Draining":
+      return taskRunning ? "working" : "idle";
     case "Paused":
       return "paused";
     case "Idle":
@@ -147,7 +152,7 @@ export function announcement(previous: SimpleState | null, state: SimpleState): 
   const why = whyLine(state);
   if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why) return null;
   let text = `Forager: ${modeLabel(state.mode)}.`;
-  if (state.task && statusKind(state.mode) === "working") {
+  if (state.task && statusKind(state.mode, state.task !== null) === "working") {
     text += ` ${state.task.repository} ${taskText(state.task)}.`;
   }
   return why ? `${text} ${why}` : text;

@@ -40,6 +40,19 @@ pub enum StartPlan {
     },
 }
 
+/// Run the blocking relay launch for a start plan.
+pub(super) async fn start_relay(
+    client: Arc<dyn Hive>,
+    profile: String,
+    reserve: u8,
+) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
+    tokio::task::spawn_blocking(move || {
+        let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
+        Relay::start(client.as_ref(), &capabilities, &profile, reserve)
+    })
+    .await
+}
+
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
@@ -359,11 +372,7 @@ impl ServiceStateMachine {
                 profile,
                 reserve,
             } => {
-                let started = tokio::task::spawn_blocking(move || {
-                    let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
-                    Relay::start(client.as_ref(), &capabilities, &profile, reserve)
-                })
-                .await;
+                let started = start_relay(client, profile, reserve).await;
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
@@ -868,7 +877,8 @@ impl ServiceStateMachine {
 
     /// Why joining `hive` must wait, if it must: switching hives while a
     /// task may be running would carry work on without the new hive's
-    /// consent.
+    /// consent. A relay start running outside the state lock also holds a
+    /// join back, so the start's hive and consent are not replaced under it.
     pub fn join_refusal(&self, hive: &str) -> Option<Event> {
         if let Some(error) = self.start_in_progress() {
             return Some(error);
@@ -1970,11 +1980,7 @@ mod tests {
         else {
             panic!("expected a relay start");
         };
-        let started = tokio::task::spawn_blocking(move || {
-            let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
-            Relay::start(client.as_ref(), &capabilities, &profile, reserve)
-        })
-        .await;
+        let started = start_relay(client, profile, reserve).await;
         sm.finish_start(started).await;
     }
 

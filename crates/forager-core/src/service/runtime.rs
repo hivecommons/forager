@@ -4,7 +4,7 @@ use super::{
     ServiceCommand,
     client::{self, ServiceClient},
     socket::{self, ServiceSocket, SocketConfig},
-    state_machine::{ServiceStateMachine, StartPlan},
+    state_machine::{ServiceStateMachine, StartPlan, start_relay},
 };
 use crate::{
     hive::hivectl::HivectlClient,
@@ -42,7 +42,7 @@ impl Shared {
     /// Handle a command, publishing observer events and returning only the
     /// requester's terminal reply. Hold the lock through publication to keep
     /// observers in command order.
-    pub async fn handle(&self, cmd: ServiceCommand) -> Event {
+    pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
         let cmd = match cmd {
             ServiceCommand::JoinHive { hub, hive } => return self.join(hub, hive).await,
             ServiceCommand::Start => return self.start().await,
@@ -67,7 +67,21 @@ impl Shared {
     /// window waits for an ordinary reply, so it runs without the state
     /// lock, the way joins do: other windows keep their answers, and the
     /// outcome is recorded when hivectl is done.
-    async fn start(&self) -> Event {
+    async fn start(self: &Arc<Self>) -> Event {
+        // A window may disappear while hivectl is running. The service must
+        // still record the launch and clear relay_starting even if the caller
+        // drops its request future.
+        let shared = Arc::clone(self);
+        match tokio::spawn(async move { shared.start_and_publish().await }).await {
+            Ok(event) => event,
+            Err(e) => Event::Error {
+                code: "RELAY_START_FAILED".into(),
+                text: e.to_string(),
+            },
+        }
+    }
+
+    async fn start_and_publish(&self) -> Event {
         let _one_at_a_time = self.starting.lock().await;
         let plan = {
             let mut sm = self.state_machine.lock().await;
@@ -82,13 +96,7 @@ impl Shared {
                 client,
                 profile,
                 reserve,
-            } => {
-                tokio::task::spawn_blocking(move || {
-                    let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
-                    super::relay::Relay::start(client.as_ref(), &capabilities, &profile, reserve)
-                })
-                .await
-            }
+            } => start_relay(client, profile, reserve).await,
         };
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_start(started).await;
@@ -671,6 +679,84 @@ mod tests {
             "unexpected reply: {reply:?}"
         );
         assert!(service.get_state().await.relay.is_some());
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_start_request_still_records_the_relay() {
+        let dir = tempdir().unwrap();
+        let hive = SlowStart {
+            inner: crate::hive::fake::FakeHiveClient::new(),
+            delay: Duration::from_millis(500),
+        };
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(Arc::new(hive)),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        service
+            .shared
+            .handle(ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                hive: "test-hive".into(),
+            })
+            .await;
+        service
+            .shared
+            .handle(ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            })
+            .await;
+
+        let shared = service.shared.clone();
+        let starting = tokio::spawn(async move { shared.handle(ServiceCommand::Start).await });
+        timeout(Duration::from_secs(2), async {
+            loop {
+                let refusal = service
+                    .shared
+                    .state_machine
+                    .lock()
+                    .await
+                    .join_refusal("test-hive");
+                if matches!(refusal, Some(Event::Error { code, .. }) if code == "START_IN_PROGRESS") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("relay start did not begin");
+        starting.abort();
+        assert!(starting.await.unwrap_err().is_cancelled());
+        timeout(Duration::from_secs(3), async {
+            while service.get_state().await.relay.is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("cancelled request left the relay start unrecorded");
+        assert!(
+            service
+                .shared
+                .state_machine
+                .lock()
+                .await
+                .join_refusal("test-hive")
+                .is_none()
+        );
         service.shutdown().await.unwrap();
     }
 

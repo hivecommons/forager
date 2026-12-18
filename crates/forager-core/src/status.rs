@@ -110,9 +110,16 @@ pub struct Notice {
 /// The notification to raise when there is no tray icon to show the state:
 /// one when Forager comes to need attention, none while it stays there and
 /// none for the first state seen, which the opening window already shows.
+///
+/// `previous` is the kind of the last state read from the service.
+/// `Disconnected` says nothing about that state, so it counts as no
+/// previous state: coming back to needs-attention after a lost connection
+/// is not news.
 pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Option<Notice> {
     let entered = StatusKind::of(state.mode, state.task.is_some()) == StatusKind::NeedsAttention
-        && previous.is_some_and(|kind| kind != StatusKind::NeedsAttention);
+        && previous.is_some_and(|kind| {
+            kind != StatusKind::NeedsAttention && kind != StatusKind::Disconnected
+        });
     if !entered {
         return None;
     }

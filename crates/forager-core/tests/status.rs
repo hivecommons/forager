@@ -165,6 +165,16 @@ fn notifies_once_on_entering_needs_attention() {
 }
 
 #[test]
+fn a_lost_connection_is_not_a_previous_state() {
+    // NeedsAttention -> Not connected -> NeedsAttention (a service restart),
+    // or a failed first connect followed by NeedsAttention: no notice.
+    assert_eq!(
+        fallback_notice(Some(StatusKind::Disconnected), &state(Mode::NeedsAttention)),
+        None
+    );
+}
+
+#[test]
 fn other_transitions_raise_no_notice() {
     for kind in StatusKind::ALL {
         for mode in [Mode::Working, Mode::Draining, Mode::Paused, Mode::Idle] {

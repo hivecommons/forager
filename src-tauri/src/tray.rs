@@ -35,8 +35,12 @@ struct Surfaces {
     /// Set once the desktop has been asked for a tray.
     started: bool,
     tray: Option<Tray>,
-    /// The kind last shown, to notice transitions.
+    /// The kind last shown, to change the tray icon only when it changes.
     last: Option<StatusKind>,
+    /// The kind of the last state read from the service. A lost connection
+    /// leaves it alone, so the no-tray notification sees the real
+    /// transition across a disconnect rather than one from "Not connected".
+    last_connected: Option<StatusKind>,
     /// The window title last shown, for a window opened again.
     title: Option<String>,
 }
@@ -107,8 +111,8 @@ pub fn show_disconnected(app: &AppHandle) {
 }
 
 /// Write a surface to the kept state, the window title and the tray.
-/// Returns the tray's handles, and the kind shown before this call (the
-/// tray icon only changes when the kind does).
+/// Returns the tray's handles, and the kind of the last service state seen
+/// before this call (`Disconnected` surfaces are not counted).
 ///
 /// Take what is needed and let go of the lock before touching the
 /// desktop: tray and window calls wait on the main thread, which itself
@@ -117,7 +121,7 @@ fn put_on_surfaces(
     app: &AppHandle,
     surface: &forager_core::status::StatusSurface,
 ) -> (Option<(TrayIcon<Wry>, MenuItem<Wry>)>, Option<StatusKind>) {
-    let (tray, previous) = {
+    let (tray, previous, previous_connected) = {
         let surfaces = app.state::<StatusSurfaces>();
         let mut surfaces = surfaces.0.lock().expect("status surfaces");
         surfaces.title = Some(surface.title.clone());
@@ -125,7 +129,15 @@ fn put_on_surfaces(
             .tray
             .as_ref()
             .map(|tray| (tray.icon.clone(), tray.summary.clone()));
-        (tray, surfaces.last.replace(surface.kind))
+        let previous_connected = surfaces.last_connected;
+        if surface.kind != StatusKind::Disconnected {
+            surfaces.last_connected = Some(surface.kind);
+        }
+        (
+            tray,
+            surfaces.last.replace(surface.kind),
+            previous_connected,
+        )
     };
 
     // The title is set whether or not there is a tray: it costs nothing and
@@ -141,7 +153,7 @@ fn put_on_surfaces(
         let _ = icon_handle.set_tooltip(Some(&surface.summary));
         let _ = summary.set_text(&surface.summary);
     }
-    (tray, previous)
+    (tray, previous_connected)
 }
 
 /// Whether the desktop has a status notifier host for a tray icon.

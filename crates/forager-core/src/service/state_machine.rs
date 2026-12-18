@@ -338,7 +338,7 @@ impl ServiceStateMachine {
     /// Run the relay start `plan` asks for and record its outcome, the way
     /// a Start handled inside one command does (Resume, "no new tasks"
     /// turned off). The window's own Start runs this part outside the state
-    /// lock, in the app's `Shared::start`.
+    /// lock, in the service runtime's `Shared::start`.
     async fn run_start_plan(&mut self, plan: StartPlan) {
         match plan {
             // The refusal, or the plain change to Working, is in the events.

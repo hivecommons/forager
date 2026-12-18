@@ -1,6 +1,6 @@
 //! Unix socket communication with token authentication.
 
-use crate::core::protocol::{
+use crate::protocol::{
     AuthToken, Command, CommandExt, Event, EventExt, PROTOCOL_VERSION, version_mismatch_event,
     versions_compatible,
 };
@@ -140,8 +140,8 @@ impl ServiceSocket {
         config.cleanup().await?;
         config.write_token().await?;
 
-        let listener = UnixListener::bind(&config.socket_path)
-            .context("Failed to bind Unix socket")?;
+        let listener =
+            UnixListener::bind(&config.socket_path).context("Failed to bind Unix socket")?;
 
         #[cfg(unix)]
         {
@@ -210,7 +210,11 @@ pub async fn handle_client(
     let hello: Command = match Command::from_line(&line) {
         Ok(cmd) => cmd,
         Err(e) => {
-            send(&mut wr, &error_event("invalid_hello", &format!("Invalid hello message: {}", e))).await?;
+            send(
+                &mut wr,
+                &error_event("invalid_hello", &format!("Invalid hello message: {}", e)),
+            )
+            .await?;
             return Ok(());
         }
     };
@@ -218,7 +222,11 @@ pub async fn handle_client(
     let (version, token) = match hello {
         Command::Hello { version, token } => (version, token),
         _ => {
-            send(&mut wr, &error_event("expected_hello", "First message must be hello")).await?;
+            send(
+                &mut wr,
+                &error_event("expected_hello", "First message must be hello"),
+            )
+            .await?;
             return Ok(());
         }
     };
@@ -229,7 +237,11 @@ pub async fn handle_client(
     }
 
     if !auth_token.verify(&token) {
-        send(&mut wr, &error_event("auth_failed", "Invalid authentication token")).await?;
+        send(
+            &mut wr,
+            &error_event("auth_failed", "Invalid authentication token"),
+        )
+        .await?;
         return Ok(());
     }
 
@@ -320,7 +332,6 @@ async fn send<W: tokio::io::AsyncWrite + Unpin>(wr: &mut W, event: &Event) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::protocol::AuthToken;
     use tempfile::tempdir;
 
     #[tokio::test]
@@ -340,7 +351,9 @@ mod tests {
         let config = SocketConfig::in_dir(&dir.path().join("forager"), AuthToken::new());
         config.ensure_dir().await.unwrap();
 
-        let metadata = fs::metadata(config.socket_path().parent().unwrap()).await.unwrap();
+        let metadata = fs::metadata(config.socket_path().parent().unwrap())
+            .await
+            .unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;

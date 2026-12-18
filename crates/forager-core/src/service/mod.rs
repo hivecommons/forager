@@ -1,31 +1,56 @@
-//! What the background service does with the relay: start and supervise it
-//! within the quota reserve, and say when a newer Forager is out.
+//! Background service, relay supervision, and the local Unix socket channel.
 
+#[cfg(unix)]
+pub mod client;
 pub mod notify;
 pub mod policy;
 pub mod relay;
+#[cfg(unix)]
+mod runtime;
+#[cfg(unix)]
+pub mod socket;
 pub mod state_machine;
 pub mod update_check;
+
+#[cfg(unix)]
+pub use runtime::{
+    ForagerService, ServiceOptions, Shared, ensure_service_running, get_service_state, send_command,
+};
 
 use crate::{protocol::Command, state::SetupPrerequisites};
 
 /// Commands sent from window to service (internal representation).
 #[derive(Debug, Clone)]
 pub enum ServiceCommand {
-    Hello { version: u32, token: String },
+    Hello {
+        version: u32,
+        token: String,
+    },
     GetState,
     Start,
     Pause,
     Resume,
-    SetNoNewTasks { enabled: bool },
-    Quit { finish_first: bool },
+    SetNoNewTasks {
+        enabled: bool,
+    },
+    Quit {
+        finish_first: bool,
+    },
     UpdateSettings {
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,
     },
-    JoinHive { hub: String, hive: String },
-    GiveConsent { hive: String, tool: String },
-    UpdateSetup { checks: SetupPrerequisites },
+    JoinHive {
+        hub: String,
+        hive: String,
+    },
+    GiveConsent {
+        hive: String,
+        tool: String,
+    },
+    UpdateSetup {
+        checks: SetupPrerequisites,
+    },
     Shutdown,
 }
 

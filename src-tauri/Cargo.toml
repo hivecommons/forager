@@ -17,22 +17,15 @@ tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 # A second launch opens the first one's window instead of a second tray icon.
 tauri-plugin-single-instance = "2"
-tokio = { version = "1", features = ["rt", "macros", "fs", "process", "sync", "time", "signal", "net", "io-util", "rt-multi-thread"] }
+tokio = { version = "1", features = ["rt", "macros", "fs", "process", "sync", "time", "signal", "io-util", "rt-multi-thread"] }
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 dirs = "5"
-libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
 # Asks the session bus whether the desktop has a tray (status notifier host).
 zbus = "5"
-
-[dev-dependencies]
-forager-core = { path = "../crates/forager-core", features = ["test-support"] }
-tempfile = "3"
-tokio-test = "0.4"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

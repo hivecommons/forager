@@ -3,8 +3,8 @@
 //! The window never runs a service of its own. It reads the token the running
 //! service wrote, connects to that service's socket and says hello.
 
-use crate::core::protocol::{Command, CommandExt, Event, EventExt, PROTOCOL_VERSION};
-use crate::core::state::ForagerState;
+use crate::protocol::{Command, CommandExt, Event, EventExt, PROTOCOL_VERSION};
+use crate::state::ForagerState;
 use anyhow::{Context, Result, anyhow};
 use std::path::Path;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -137,7 +137,7 @@ pub async fn send_command_in(dir: &Path, cmd: Command) -> Result<ForagerState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::protocol::AuthToken;
+    use crate::protocol::AuthToken;
     use crate::service::{
         ForagerService, ServiceOptions, socket::SocketConfig, state_machine::ServiceStateMachine,
     };
@@ -149,9 +149,7 @@ mod tests {
         let service = ForagerService::start_with(
             SocketConfig::in_dir(dir.path(), AuthToken::new()),
             ServiceOptions {
-                hive: Some(std::sync::Arc::new(
-                    crate::core::hive::fake::FakeHiveClient::new(),
-                )),
+                hive: Some(std::sync::Arc::new(crate::hive::fake::FakeHiveClient::new())),
                 ..ServiceOptions::default()
             },
         )

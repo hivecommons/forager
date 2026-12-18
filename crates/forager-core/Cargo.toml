@@ -14,7 +14,7 @@ serde_json = "1.0"
 serde_yaml_ng = "0.10"
 thiserror = "1.0"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
-tokio = { version = "1", features = ["rt", "macros", "fs", "process", "io-util", "sync", "time", "signal"] }
+tokio = { version = "1", features = ["rt", "macros", "fs", "process", "io-util", "sync", "time", "signal", "net"] }
 rand = "0.8"
 hex = "0.4"
 dirs = "5"
@@ -22,10 +22,13 @@ toml = "0.8"
 anyhow = "1"
 tracing = "0.1"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # Integration tests build the library without cfg(test).
 forager-core = { path = ".", features = ["test-support"] }
 pretty_assertions = "1"
 tokio-test = "0.4"
 tempfile = "3"
-tokio = { version = "1", features = ["net", "test-util"] }
+tokio = { version = "1", features = ["test-util"] }

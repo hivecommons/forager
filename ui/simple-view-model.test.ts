@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import {
   announcement,
   fields,
@@ -115,4 +116,13 @@ test("Pause resumes when paused and waits for a relay", () => {
   assert.deepEqual(pauseControl(working()), { label: "Pause", disabled: false });
   assert.deepEqual(pauseControl({ ...working(), mode: "Paused" }), { label: "Resume", disabled: false });
   assert.deepEqual(pauseControl({ ...working(), relay: null }), { label: "Pause", disabled: true });
+});
+
+test("status surfaces agree with the shared Rust and TypeScript fixture", () => {
+  const rows = JSON.parse(readFileSync(new URL("../tests/fixtures/status-modes.json", import.meta.url), "utf8"));
+  assert.deepEqual(rows.map((row: { mode: Mode }) => row.mode).sort(), [...MODES].sort());
+  for (const { mode, kind, label } of rows) {
+    assert.equal(statusKind(mode), kind);
+    assert.equal(modeLabel(mode), label);
+  }
 });

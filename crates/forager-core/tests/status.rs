@@ -151,3 +151,27 @@ fn a_notice_without_a_reason_says_to_open_forager() {
         fallback_notice(Some(StatusKind::Idle), &state(Mode::NeedsAttention)).expect("a notice");
     assert_eq!(notice.body, "Open Forager to see what it needs.");
 }
+
+#[test]
+fn status_surfaces_agree_with_shared_fixture() {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        mode: Mode,
+        kind: String,
+        label: String,
+    }
+    let rows: Vec<Row> =
+        serde_json::from_str(include_str!("../../../tests/fixtures/status-modes.json"))
+            .expect("shared status fixture");
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let kind = match StatusKind::of(row.mode) {
+            StatusKind::Working => "working",
+            StatusKind::Paused => "paused",
+            StatusKind::Idle => "idle",
+            StatusKind::NeedsAttention => "attention",
+        };
+        assert_eq!(kind, row.kind);
+        assert_eq!(mode_label(row.mode), row.label);
+    }
+}

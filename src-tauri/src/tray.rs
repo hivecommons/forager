@@ -22,6 +22,7 @@ const STATUS_NOTIFIER_WATCHER: &str = "org.kde.StatusNotifierWatcher";
 /// Set to any value to behave as if the desktop had no tray.
 const NO_TRAY_ENV: &str = "FORAGER_NO_TRAY";
 
+const MENU_STATUS: &str = "status";
 const MENU_OPEN: &str = "open";
 const MENU_HIDE: &str = "hide-status-icon";
 
@@ -158,7 +159,7 @@ fn icon(kind: StatusKind) -> Image<'static> {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
-    let summary = MenuItem::with_id(app, "status", "Forager", false, None::<&str>)?;
+    let summary = MenuItem::with_id(app, MENU_STATUS, "Forager", false, None::<&str>)?;
     let open = MenuItem::with_id(app, MENU_OPEN, "Open Forager", true, None::<&str>)?;
     // Closes this window process only; the background service, and any
     // task, keep running.

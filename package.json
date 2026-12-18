@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.10.0",
-    "@playwright/test": "1.50.0",
+    "@playwright/test": "1.55.1",
     "axe-core": "4.10.0",
     "serve": "14.2.8",
     "typescript": "5.9.3"

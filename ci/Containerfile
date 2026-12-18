@@ -13,6 +13,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && rm -f /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
+        dbus \
         flatpak-builder \
         libayatana-appindicator3-dev \
         librsvg2-dev \

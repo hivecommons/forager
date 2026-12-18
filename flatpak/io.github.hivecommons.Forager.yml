@@ -1,7 +1,8 @@
 app-id: io.github.hivecommons.Forager
-runtime: org.freedesktop.Platform
-runtime-version: '24.08'
-sdk: org.freedesktop.Sdk
+# GNOME's Freedesktop-based runtime provides WebKitGTK 4.1 for Tauri.
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
 command: forager
 finish-args:
   # Allow talking to the Flatpak portal to spawn host commands
@@ -44,12 +45,12 @@ modules:
       - install -Dm644 io.github.hivecommons.Forager.desktop /app/share/applications/io.github.hivecommons.Forager.desktop
       - install -Dm644 io.github.hivecommons.Forager.metainfo.xml /app/share/metainfo/io.github.hivecommons.Forager.metainfo.xml
       - install -Dm644 icons/icon.png /app/share/icons/hicolor/256x256/apps/io.github.hivecommons.Forager.png
-      - for size in 16 32 48 64 128 256; do
-          install -Dm644 icons/icon.png /app/share/icons/hicolor/${size}x${size}/apps/io.github.hivecommons.Forager.png;
-        done
+      - install -Dm644 icons/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.hivecommons.Forager.svg
+      - install -Dm755 tray-libs/*.so* -t /app/lib
+      - install -Dm644 tray-licenses/* -t /app/share/licenses/forager
     sources:
       - type: file
-        path: ../src-tauri/target/release/forager
+        path: ../target/release/forager
         dest-filename: forager
       - type: file
         path: io.github.hivecommons.Forager.desktop
@@ -57,3 +58,10 @@ modules:
         path: io.github.hivecommons.Forager.metainfo.xml
       - type: dir
         path: icons
+        dest: icons
+      - type: dir
+        path: ../target/flatpak-tray/libs
+        dest: tray-libs
+      - type: dir
+        path: ../target/flatpak-tray/licenses
+        dest: tray-licenses

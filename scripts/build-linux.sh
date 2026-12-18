@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage ) ]]; then
-  echo "Usage: $0 [--test|--coverage]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak ) ]]; then
+  echo "Usage: $0 [--test|--coverage|--flatpak]" >&2
   exit 2
 fi
 
@@ -49,7 +49,7 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
     npm run build
     cargo build --locked --release -p forager --features custom-protocol
     mode=${1:-}
-    if [[ -n $mode ]]; then
+    if [[ $mode == --test || $mode == --coverage ]]; then
       # Keep every test log so the credential scan can read it afterwards.
       logs=target/test-logs
       rm -rf "$logs" && mkdir -p "$logs"
@@ -65,3 +65,12 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
       ./scripts/credential-scan.sh "$logs"
     fi
   ' -- "$@"
+
+if [[ $mode == --flatpak ]]; then
+    # Flatpak-builder uses bubblewrap to create nested sandboxes. Only the
+    # packaging invocation needs this access (on CI, a disposable runner).
+    "$engine" run --rm "${run_args[@]}" --user "$build_user" \
+      --privileged --env HOME=/tmp \
+      --volume "$root:/workspace:Z" --workdir /workspace "$image" \
+      dbus-run-session -- ./scripts/package-flatpak.sh
+fi

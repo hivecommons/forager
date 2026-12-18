@@ -90,6 +90,8 @@ process starts.
 
 ## More documentation
 
+- [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
+  and publish tagged releases.
 - [Permissions](docs/permissions.md): what Forager requests beyond the
   standard app sandbox, and why.
 - [Hive change proposals](docs/hive-changes/README.md): the changes Forager

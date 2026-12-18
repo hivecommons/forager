@@ -603,6 +603,15 @@ impl ServiceStateMachine {
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
+        if enabled && self.state.mode == Mode::Paused {
+            // A frozen task cannot finish, so "no new tasks" would show a
+            // paused task as finishing. Resume comes first.
+            self.outbox.push(Event::Error {
+                code: "NO_NEW_TASKS_WHILE_PAUSED".to_string(),
+                text: "Resume first: a paused task cannot finish, so \"No new tasks\" cannot start while paused.".to_string(),
+            });
+            return Ok(());
+        }
         if enabled {
             if self.state.mode != Mode::Draining {
                 self.before_no_new_tasks = Some((self.state.mode, self.state.reason.take()));
@@ -1118,16 +1127,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_new_tasks_round_trip_leaves_paused_service_paused() {
+    async fn no_new_tasks_is_refused_while_paused() {
         let mut sm = machine_with_setup();
         sm.state.setup.consent = CheckResult::Ok;
         sm.state.mode = Mode::Working;
         sm.handle_command(ServiceCommand::Pause).await.unwrap();
-        let paused_reason = sm.state.reason.clone();
-        assert_eq!(paused_reason, Some(Reason::paused()));
-        toggle_no_new_tasks(&mut sm).await;
+        let events = sm
+            .handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert!(
+            has_error(&events, "NO_NEW_TASKS_WHILE_PAUSED"),
+            "{events:?}"
+        );
         assert_eq!(sm.state.mode, Mode::Paused);
-        assert_eq!(sm.state.reason, paused_reason);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
     }
 
     #[tokio::test]
@@ -1650,18 +1664,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn turning_no_new_tasks_off_keeps_a_paused_relay_paused() {
+    async fn no_new_tasks_while_paused_leaves_the_relay_paused() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         let mut sm = working_machine(fake.clone()).await;
         sm.handle_command(ServiceCommand::Pause).await.unwrap();
         assert_eq!(fake.get_relay_status().status, "paused");
 
-        toggle_no_new_tasks(&mut sm).await;
+        let events = sm
+            .handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert!(
+            has_error(&events, "NO_NEW_TASKS_WHILE_PAUSED"),
+            "{events:?}"
+        );
+        sm.poll_relay().await;
         assert_eq!(sm.state.mode, Mode::Paused);
-        // The relay itself is still paused: releasing the drain must not
-        // unfreeze the task's agent — only Resume continues it.
         assert!(fake.is_relay_paused());
         assert_eq!(fake.get_relay_status().status, "paused");
+        assert_eq!(
+            crate::status::surface(&sm.state).kind,
+            crate::status::StatusKind::Paused
+        );
 
         sm.handle_command(ServiceCommand::Resume).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Working);

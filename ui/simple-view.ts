@@ -65,7 +65,7 @@ function render(): void {
   button.disabled = pause.disabled;
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
-  checkbox.disabled = false;
+  checkbox.disabled = state.mode === "Paused";
   checkbox.checked = state.mode === "Draining";
 
   const action = byId<HTMLAnchorElement>("attention-action");

@@ -181,6 +181,14 @@ test('No new tasks follows service updates into and out of draining', async ({ p
   await expect(noNew).not.toBeChecked();
 });
 
+test('No new tasks cannot be chosen while paused', async ({ page }) => {
+  const noNew = page.getByRole('checkbox', { name: 'No new tasks' });
+  await push(page, { mode: 'Paused' });
+  await expect(noNew).toBeDisabled();
+  await push(page, { mode: 'Working' });
+  await expect(noNew).toBeEnabled();
+});
+
 test('No new tasks reflects the command response rather than the requested setting', async ({ page }) => {
   await page.evaluate(() => {
     const { core } = (window as unknown as {

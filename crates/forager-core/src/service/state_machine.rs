@@ -469,7 +469,11 @@ impl ServiceStateMachine {
                     // the pause the contributor chose is the one shown.
                     self.state.mode = Mode::Paused;
                     self.state.reason = Some(Reason::paused());
-                    self.apply_observation(observation);
+                    if let Some(observation) = observation {
+                        self.apply_observation(observation);
+                    } else if let Some(view) = &mut self.state.relay {
+                        view.status = RelayStatus::Paused;
+                    }
                     self.broadcast_state().await;
                 }
                 Ok((relay, Err(e))) => {
@@ -1477,6 +1481,28 @@ mod tests {
             Some(task.issue_or_pr)
         );
         assert!(sm.state.hold_deadline.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_successful_pause_is_shown_when_its_status_read_fails() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        let task = sm.state.task.clone();
+        let quota = sm.state.quota.clone();
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(fake.is_relay_paused());
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
+        assert_eq!(sm.state.relay.as_ref().unwrap().status, RelayStatus::Paused);
+        assert_eq!(sm.state.task, task);
+        assert_eq!(sm.state.quota, quota);
+        assert!(sm.state.hold_deadline.is_none());
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
     }
 
     #[tokio::test]

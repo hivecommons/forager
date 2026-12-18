@@ -157,13 +157,19 @@ impl Relay {
     /// so a pause that returns has actually happened. The hold is
     /// remembered, so Forager's own poll neither drains nor resumes the
     /// relay while it lasts; only the contributor's choice does, through
-    /// [`Relay::resume`]. Returns what the relay is doing once paused.
-    pub fn pause(&mut self, hive: &dyn Hive) -> Result<Observation, HiveError> {
+    /// [`Relay::resume`]. Returns the post-pause observation when available.
+    pub fn pause(&mut self, hive: &dyn Hive) -> Result<Option<Observation>, HiveError> {
         hive.relay_pause(&self.profile)?;
         self.contributor_paused = true;
-        let status = hive.relay_status(&self.profile)?;
+        let status = match hive.relay_status(&self.profile) {
+            Ok(status) => status,
+            Err(e) => {
+                log_warning(&format!("could not read the paused relay's status: {e}"));
+                return Ok(None);
+            }
+        };
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
-        Ok(observe(&status, verdict, now_unix()))
+        Ok(Some(observe(&status, verdict, now_unix())))
     }
 
     /// Continue the paused task, the way Resume does: the same task runs
@@ -174,6 +180,19 @@ impl Relay {
         }
         hive.relay_resume(&self.profile)?;
         self.contributor_paused = false;
+        if self.held_for_quota {
+            // Resume clears the drain too. If restoring it fails, let the
+            // poll retry the quota hold and stop the relay if it can't drain.
+            self.held_for_quota = match hive.relay_drain(&self.profile) {
+                Ok(()) => true,
+                Err(e) => {
+                    log_warning(&format!(
+                        "could not restore the quota hold after resume: {e}"
+                    ));
+                    false
+                }
+            };
+        }
         Ok(())
     }
 
@@ -595,7 +614,7 @@ mod tests {
         });
         hive.set_relay_status(working);
 
-        let seen = relay.pause(&hive).unwrap();
+        let seen = relay.pause(&hive).unwrap().unwrap();
         assert_eq!(hive.get_relay_status().status, "paused");
         assert_eq!(seen.mode, Mode::Paused);
         assert_eq!(
@@ -630,6 +649,44 @@ mod tests {
         // Without a pause to undo, resume touches nothing.
         relay.resume(&hive).unwrap();
         assert_eq!(hive.get_relay_status().status, "working");
+    }
+
+    #[test]
+    fn resuming_a_paused_relay_restores_its_quota_hold() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        with_quota_left(&hive, 10);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "draining");
+
+        relay.pause(&hive).unwrap();
+        relay.resume(&hive).unwrap();
+        assert!(!hive.is_relay_paused());
+        assert_eq!(hive.get_relay_status().status, "draining");
+
+        with_quota_left(&hive, 90);
+        relay.poll(&hive).unwrap();
+        assert_eq!(hive.get_relay_status().status, "working");
+    }
+
+    #[test]
+    fn a_quota_hold_that_cannot_be_restored_is_retried_by_the_poll() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        with_quota_left(&hive, 10);
+        relay.poll(&hive).unwrap();
+        relay.pause(&hive).unwrap();
+        hive.set_fail("relay_drain", HiveError::Other("hivectl refused".into()));
+
+        relay.resume(&hive).unwrap();
+        assert!(!hive.is_relay_paused());
+        assert!(matches!(
+            relay.poll(&hive).unwrap(),
+            Poll::Stopped {
+                relay_stopped: true,
+                ..
+            }
+        ));
     }
 
     #[test]

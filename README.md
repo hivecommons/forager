@@ -48,6 +48,12 @@ unavailable. After a browser sign-in, hivectl keeps the GitHub token in
 `~/.config/hive/gh/hosts.yml`; Forager only checks that the file exists, so the
 sign-in still counts after a restart. [GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
 
+## Hive hub
+
+Forager lists the hives on `https://hive.hivecommons.dev` unless
+`FORAGER_HUB_URL` names another hub. Set it at launch to point Forager at a
+different hub, such as a self-hosted one.
+
 ## When Forager refuses to start work
 
 Forager starts the relay with your quota reserve and holds new tasks once

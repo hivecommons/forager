@@ -67,9 +67,19 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
   ' -- "$@"
 
 if [[ $mode == --flatpak ]]; then
+    flatpak_args=()
+    if [[ $engine == docker && $build_user != 0:0 ]]; then
+      # Docker, unlike Podman's keep-id, adds no /etc/passwd entry for the
+      # build UID, and dbus-daemon refuses to start without one.
+      passwd_file=$(mktemp)
+      trap 'rm -f "$passwd_file"' EXIT
+      "$engine" run --rm --entrypoint cat "$image" /etc/passwd > "$passwd_file"
+      echo "builder:x:${build_user%%:*}:${build_user##*:}:Forager build:/tmp:/bin/bash" >> "$passwd_file"
+      flatpak_args+=(--volume "$passwd_file:/etc/passwd:ro")
+    fi
     # Flatpak-builder uses bubblewrap to create nested sandboxes. Only the
     # packaging invocation needs this access (on CI, a disposable runner).
-    "$engine" run --rm "${run_args[@]}" --user "$build_user" \
+    "$engine" run --rm "${run_args[@]}" "${flatpak_args[@]}" --user "$build_user" \
       --privileged --env HOME=/tmp \
       --volume "$root:/workspace:Z" --workdir /workspace "$image" \
       dbus-run-session -- ./scripts/package-flatpak.sh

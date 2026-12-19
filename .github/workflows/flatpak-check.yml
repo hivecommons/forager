@@ -1,0 +1,28 @@
+name: Flatpak packaging check
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/build-linux.sh'
+      - 'scripts/package-flatpak.sh'
+      - 'flatpak/**'
+      - 'ci/Containerfile'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/flatpak-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    name: Build Flatpak (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and package in the pinned image
+        env:
+          CONTAINER_ENGINE: docker
+        run: ./scripts/build-linux.sh --flatpak

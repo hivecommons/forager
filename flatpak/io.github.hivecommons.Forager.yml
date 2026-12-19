@@ -4,6 +4,9 @@ runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
 command: forager
+# The GNOME SDK ships no appstream-compose, so flatpak-builder cannot run it
+# in the sandbox; the metainfo is still installed unchanged.
+appstream-compose: false
 finish-args:
   # Allow talking to the Flatpak portal to spawn host commands
   - --talk-name=org.freedesktop.Flatpak

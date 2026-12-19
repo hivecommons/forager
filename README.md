@@ -66,14 +66,16 @@ stops, a relay when:
 
 The window shows the reason in each case.
 
-Until [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535)
-lands, hivectl has no `relay start`, `pause`, `resume` or `drain` verbs, and
-`relay status` reports no quota. Forager codes against
+The relay verbs Forager drives (`relay start`, `pause`, `resume`, `drain`,
+`hand-back` and `stop`) landed in hive
+([hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535),
+closed). They reach you with a hivectl release that includes them; an older
+hivectl lacks them. Forager codes against
 [the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
-fails safe: with today's hivectl, Start stops with "This hivectl cannot start
-or control relays yet", and once the verbs exist it will stop with "Cannot
-measure quota; not starting work" until the relay's status reports the quota.
-No one should expect tasks to run through Forager before both land.
+fails safe: with a hivectl that predates the verbs, Start stops with "This
+hivectl cannot start or control relays yet", and when the relay's status does
+not report the quota it stops with "Cannot measure quota; not starting work".
+Run `hivectl capabilities` to see which relay verbs your hivectl has.
 
 ## Seeing what Forager is doing
 

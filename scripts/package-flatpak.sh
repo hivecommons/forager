@@ -39,7 +39,11 @@ flatpak build-bundle --arch="$arch" --runtime-repo="$flathub" \
 
 # Verify that the actual bundle installs and its executable and tray library
 # resolve their dependencies against the runtime (without the SDK).
-flatpak --user install --noninteractive --bundle "$out/$bundle"
+if ! flatpak --user install --noninteractive --bundle "$out/$bundle"; then
+    # Surface which socket or path flatpak could not reach.
+    flatpak --verbose --user install --noninteractive --bundle "$out/$bundle" 2>&1 | tail -60 || true
+    exit 1
+fi
 # shellcheck disable=SC2016 # Expand the dependency check inside the Flatpak.
 flatpak run --command=sh "$app" -ec '
     dependencies=$(ldd /app/bin/forager && ldd /app/lib/libayatana-appindicator3.so.1)

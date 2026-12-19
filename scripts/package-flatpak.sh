@@ -37,9 +37,11 @@ bundle="Forager-$arch.flatpak"
 flatpak build-bundle --arch="$arch" --runtime-repo="$flathub" \
     "$work/repo" "$out/$bundle" "$app" stable
 
-# Verify that the actual bundle installs and its executable and tray library
-# resolve their dependencies against the runtime (without the SDK).
-flatpak --user install --noninteractive --bundle "$out/$bundle"
+# Verify that the installed app's executable and tray library resolve their
+# dependencies against the runtime (without the SDK). Install from the local
+# repo: a bundle install needs a helper socket the packaging container lacks.
+flatpak --user remote-add --if-not-exists --no-gpg-verify forager-local "$work/repo"
+flatpak --user install --noninteractive forager-local "$app//stable"
 # shellcheck disable=SC2016 # Expand the dependency check inside the Flatpak.
 flatpak run --command=sh "$app" -ec '
     dependencies=$(ldd /app/bin/forager && ldd /app/lib/libayatana-appindicator3.so.1)

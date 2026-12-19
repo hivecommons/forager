@@ -137,6 +137,30 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn a_server_error_is_reported_not_treated_as_no_release() {
+        let (url, _server) = serve_once(500, "", r#"{"message":"boom"}"#).await;
+        assert!(matches!(
+            latest_release_at(&url).await,
+            Err(HiveError::HttpFailed(message)) if message.contains("500")
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_body_is_a_parse_error() {
+        let (url, _server) = serve_once(200, "", "not json").await;
+        assert!(matches!(
+            latest_release_at(&url).await,
+            Err(HiveError::JsonParseFailed(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_tag_that_is_not_a_version_is_ignored() {
+        let (url, _server) = serve_once(200, "", r#"{"tag_name":"nightly"}"#).await;
+        assert_eq!(latest_release_at(&url).await.unwrap(), None);
+    }
+
     #[test]
     fn newer_means_a_higher_version() {
         assert!(is_newer("0.2.0", "0.1.0"));

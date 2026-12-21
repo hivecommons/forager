@@ -332,7 +332,9 @@ impl ServiceStateMachine {
         self.outbox.clear();
         self.relay_starting = false;
         match started {
-            Ok(Ok((relay, observation))) => {
+            Ok(Ok((mut relay, observation))) => {
+                // The reserve may have changed while the relay started.
+                relay.set_reserve_percent(self.settings.quota_reserve_percent);
                 self.relay = Some(relay);
                 self.before_no_new_tasks = None;
                 self.quitting = false;

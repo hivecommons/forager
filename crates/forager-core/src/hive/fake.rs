@@ -40,6 +40,8 @@ struct FakeState {
     relay_paused: bool,
     github_signed_in: bool,
     should_fail: HashMap<String, HiveError>, // operation -> error
+    /// How long an operation takes before it answers, as hivectl does when busy.
+    delays: HashMap<String, std::time::Duration>,
     join_calls: usize,
 }
 
@@ -104,6 +106,7 @@ impl Default for FakeState {
             relay_paused: false,
             github_signed_in: false,
             should_fail: HashMap::new(),
+            delays: HashMap::new(),
             join_calls: 0,
         }
     }
@@ -186,6 +189,12 @@ impl FakeHiveClient {
     /// Make an operation fail with a specific error.
     pub fn set_fail(&self, operation: &str, error: HiveError) {
         self.inner.lock().unwrap().should_fail.insert(operation.to_string(), error);
+    }
+
+    /// Make an operation take `delay` before it answers (`Duration::ZERO`
+    /// clears it). Only `relay_status` honours it so far.
+    pub fn set_delay(&self, operation: &str, delay: std::time::Duration) {
+        self.inner.lock().unwrap().delays.insert(operation.to_string(), delay);
     }
 
     /// Add a profile the way `hivectl hives add` run outside Forager would.
@@ -341,6 +350,12 @@ impl Hive for FakeHiveClient {
     }
 
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
+        // Sleep without the lock, so a slow read does not stall the fake's
+        // other operations.
+        let delay = self.inner.lock().unwrap().delays.get("relay_status").copied();
+        if let Some(delay) = delay {
+            std::thread::sleep(delay);
+        }
         let mut state = self.inner.lock().unwrap();
         if let Some(err) = state.should_fail.get("relay_status") {
             return Err(err.clone());

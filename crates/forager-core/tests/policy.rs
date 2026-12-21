@@ -484,3 +484,26 @@ fn a_relay_start_that_fails_is_stopped_again() {
     // hivectl's detached supervisor may still bring the relay up.
     assert_eq!(fake.get_relay_status().status, "stopped");
 }
+
+#[test]
+fn a_fractional_quota_reading_is_read_in_whole_percents() {
+    let status = parse_relay_status(&serde_json::json!({
+        "state": "ready",
+        "reason": "no_work",
+        "isolation": { "runtime": "podman" },
+        "quota": { "source": "file", "left_percent": 42.5, "reserve_percent": 19.2 }
+    }));
+    let quota = status
+        .quota
+        .as_ref()
+        .expect("a fractional quota reading was dropped");
+    assert_eq!(quota.left_percent, Some(42));
+    assert_eq!(quota.reserve_percent, Some(20));
+    assert_eq!(
+        quota_verdict(status.quota.as_ref(), RESERVE),
+        QuotaVerdict::Above {
+            left_percent: 42,
+            reserve_percent: 20
+        }
+    );
+}

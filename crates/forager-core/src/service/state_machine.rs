@@ -23,6 +23,32 @@ use tracing::{debug, warn};
 /// The clock the hold timer reads; tests swap in one they move by hand.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
+/// A relay taken out of the state machine to be polled.
+pub struct PollPlan {
+    client: Arc<dyn Hive>,
+    relay: Relay,
+}
+
+/// What polling a relay found.
+pub struct PolledRelay {
+    client: Arc<dyn Hive>,
+    outcome: Result<(Relay, Result<Poll, HiveError>), tokio::task::JoinError>,
+}
+
+impl PollPlan {
+    /// Poll the relay through hivectl, off the async threads.
+    pub async fn run(self) -> PolledRelay {
+        let PollPlan { client, mut relay } = self;
+        let poll_client = client.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            let poll = relay.poll(poll_client.as_ref());
+            (relay, poll)
+        })
+        .await;
+        PolledRelay { client, outcome }
+    }
+}
+
 /// What Start must still do once its checks have run.
 pub enum StartPlan {
     /// Nothing: a check refused the Start, or there is no relay to start.
@@ -412,16 +438,27 @@ impl ServiceStateMachine {
     /// Check on the supervised relay: hold or release new work by the quota
     /// and stop a relay outside a container. Returns the events to publish.
     pub async fn poll_relay(&mut self) -> Vec<Event> {
-        self.outbox.clear();
-        let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
+        let Some(plan) = self.begin_poll() else {
             return Vec::new();
         };
-        let stop_client = client.clone();
-        let polled = tokio::task::spawn_blocking(move || {
-            let poll = relay.poll(client.as_ref());
-            (relay, poll)
-        })
-        .await;
+        let polled = plan.run().await;
+        self.finish_poll(polled).await
+    }
+
+    /// Take the relay to poll it. The caller runs the plan without holding
+    /// the machine, then hands the outcome to `finish_poll`.
+    pub fn begin_poll(&mut self) -> Option<PollPlan> {
+        self.outbox.clear();
+        let (Some(client), Some(relay)) = (self.hive_client.clone(), self.relay.take()) else {
+            return None;
+        };
+        Some(PollPlan { client, relay })
+    }
+
+    /// Record what a poll found and return the events to publish.
+    pub async fn finish_poll(&mut self, polled: PolledRelay) -> Vec<Event> {
+        let stop_client = polled.client;
+        let polled = polled.outcome;
         let before = self.state.clone();
         match polled {
             Ok((relay, Ok(Poll::Running(observation)))) => {

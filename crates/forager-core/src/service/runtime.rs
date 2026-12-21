@@ -31,6 +31,10 @@ pub struct Shared {
     /// Held while hivectl starts a relay, so starts run one at a time
     /// without holding the state lock.
     starting: Mutex<()>,
+    /// Held while a relay poll has the relay out of the state machine, so
+    /// commands that use the relay wait for it, and windows that only
+    /// connect do not.
+    polling: Mutex<()>,
 }
 
 impl Shared {
@@ -48,6 +52,7 @@ impl Shared {
             ServiceCommand::Start => return self.start().await,
             other => other,
         };
+        let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
@@ -84,6 +89,7 @@ impl Shared {
     async fn start_and_publish(&self) -> Event {
         let _one_at_a_time = self.starting.lock().await;
         let plan = {
+            let _not_while_polling = self.polling.lock().await;
             let mut sm = self.state_machine.lock().await;
             sm.begin_start().await
         };
@@ -98,6 +104,7 @@ impl Shared {
                 reserve,
             } => start_relay(client, profile, reserve).await,
         };
+        let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_start(started).await;
         self.publish(&sm, events)
@@ -171,9 +178,16 @@ impl Shared {
     }
 
     /// Check on the supervised relay and publish what changed.
+    /// hivectl runs without the state lock, so windows can connect meanwhile.
     pub async fn poll_relay(&self) {
+        let _one_at_a_time = self.polling.lock().await;
+        let plan = self.state_machine.lock().await.begin_poll();
+        let Some(plan) = plan else {
+            return;
+        };
+        let polled = plan.run().await;
         let mut sm = self.state_machine.lock().await;
-        let events = sm.poll_relay().await;
+        let events = sm.finish_poll(polled).await;
         if !events.is_empty() {
             self.publish(&sm, events);
         }
@@ -301,6 +315,7 @@ impl ForagerService {
             events,
             joining: Mutex::new(()),
             starting: Mutex::new(()),
+            polling: Mutex::new(()),
         });
 
         let supervised = shared.clone();
@@ -688,6 +703,137 @@ mod tests {
             matches!(&reply, Event::Reply(state) if state.relay.is_some()),
             "unexpected reply: {reply:?}"
         );
+        assert!(service.get_state().await.relay.is_some());
+        service.shutdown().await.unwrap();
+    }
+
+    /// A hive whose relay status read takes `delay` once `slow` is set, as
+    /// hivectl does when it is busy.
+    struct SlowStatus {
+        inner: crate::hive::fake::FakeHiveClient,
+        delay: std::time::Duration,
+        slow: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl crate::hive::Hive for SlowStatus {
+        fn capabilities(&self) -> Result<crate::state::Capabilities, crate::hive::HiveError> {
+            self.inner.capabilities()
+        }
+        fn hubs_hives(
+            &self,
+            hub: &str,
+        ) -> Result<Vec<crate::hive::HiveListing>, crate::hive::HiveError> {
+            self.inner.hubs_hives(hub)
+        }
+        fn check_model(
+            &self,
+            hive: &str,
+            tool: &str,
+            model: &str,
+            effort: &str,
+        ) -> Result<crate::hive::Admission, crate::hive::HiveError> {
+            self.inner.check_model(hive, tool, model, effort)
+        }
+        fn join(
+            &self,
+            hub: &str,
+            hive: &str,
+        ) -> Result<crate::state::HiveRef, crate::hive::HiveError> {
+            self.inner.join(hub, hive)
+        }
+        fn joined_hives(&self) -> Result<Vec<crate::hive::JoinedHive>, crate::hive::HiveError> {
+            self.inner.joined_hives()
+        }
+        fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::hive::HiveError> {
+            self.inner.hive_version(hive)
+        }
+        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_start(profile, reserve)
+        }
+        fn relay_status(
+            &self,
+            name: &str,
+        ) -> Result<crate::hive::RelayStatus, crate::hive::HiveError> {
+            if self.slow.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(self.delay);
+            }
+            self.inner.relay_status(name)
+        }
+        fn relay_pause(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_pause(name)
+        }
+        fn relay_resume(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_resume(name)
+        }
+        fn relay_drain(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_drain(name)
+        }
+        fn relay_hand_back(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_hand_back(name)
+        }
+        fn relay_stop(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_stop(name)
+        }
+        fn github_sign_in(&self, token: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.github_sign_in(token)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_relay_poll_does_not_block_other_windows() {
+        let dir = tempdir().unwrap();
+        let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hive = SlowStatus {
+            inner: crate::hive::fake::FakeHiveClient::new(),
+            delay: Duration::from_secs(6),
+            slow: slow.clone(),
+        };
+        let options = ServiceOptions {
+            hive: Some(Arc::new(hive)),
+            settings_file: None,
+        };
+        let service =
+            ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+                .await
+                .unwrap();
+
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        for cmd in [
+            ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                hive: "test-hive".into(),
+            },
+            ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            },
+            ServiceCommand::Start,
+        ] {
+            service.shared.handle(cmd).await;
+        }
+        assert!(service.get_state().await.relay.is_some());
+
+        slow.store(true, std::sync::atomic::Ordering::SeqCst);
+        let shared = service.shared.clone();
+        let polling = tokio::spawn(async move { shared.poll_relay().await });
+
+        // While hivectl runs, another window connects and is answered.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let other = timeout(Duration::from_secs(2), ServiceClient::connect(dir.path()))
+            .await
+            .expect("another window could not connect during a relay poll")
+            .unwrap();
+        assert!(other.state().relay.is_some());
+
+        polling.await.unwrap();
+        // The poll gave the relay back: commands that use it still work.
         assert!(service.get_state().await.relay.is_some());
         service.shutdown().await.unwrap();
     }

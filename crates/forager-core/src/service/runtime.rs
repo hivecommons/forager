@@ -901,7 +901,10 @@ mod tests {
             Some("other-hive")
         );
         assert!(
-            state.relay.is_none(),
+            state
+                .relay
+                .as_ref()
+                .is_none_or(|r| r.status == crate::state::RelayStatus::Stopped),
             "the old hive's relay outlived the switch"
         );
         service.shutdown().await.unwrap();

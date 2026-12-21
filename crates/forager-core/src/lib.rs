@@ -7,6 +7,7 @@ pub mod settings;
 pub mod state;
 pub mod status;
 pub mod hive;
+pub mod host;
 pub mod signin;
 pub mod join;
 pub mod service;

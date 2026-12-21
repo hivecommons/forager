@@ -7,7 +7,7 @@ use crate::hive::{
 use crate::version::version_at_least;
 use serde_json::Value;
 use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -90,7 +90,7 @@ enum RunError {
 /// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
-    let mut child = Command::new(program)
+    let mut child = crate::host::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -447,7 +447,7 @@ impl Hive for HivectlClient {
     }
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
-        auth::store_github_sign_in(Command::new(&self.hivectl_path), token)
+        auth::store_github_sign_in(crate::host::command(&self.hivectl_path), token)
     }
 }
 
@@ -779,7 +779,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            match Command::new(&path).arg("--probe").status() {
+            match std::process::Command::new(&path).arg("--probe").status() {
                 Ok(_) => break,
                 Err(e)
                     if e.kind() == std::io::ErrorKind::ExecutableFileBusy

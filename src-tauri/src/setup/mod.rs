@@ -90,7 +90,10 @@ fn missing(fix: &str) -> CheckResult {
 async fn command_output(program: &str, args: &[&str]) -> Option<std::process::Output> {
     timeout(
         Duration::from_secs(10),
-        Command::new(program).args(args).kill_on_drop(true).output(),
+        Command::from(forager_core::host::command(program))
+            .args(args)
+            .kill_on_drop(true)
+            .output(),
     )
     .await
     .ok()?

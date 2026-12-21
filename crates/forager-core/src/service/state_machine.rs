@@ -424,7 +424,7 @@ impl ServiceStateMachine {
                 }
             }
             Ok((
-                _,
+                relay,
                 Ok(Poll::Stopped {
                     reason,
                     relay_stopped,
@@ -435,11 +435,14 @@ impl ServiceStateMachine {
                 self.state.reason = Some(reason);
                 self.state.task = None;
                 // A relay whose stop failed may still take work: it must not
-                // be shown as stopped.
+                // be shown as stopped, and it stays supervised, so the next
+                // poll holds or stops it again.
                 if relay_stopped {
                     if let Some(view) = &mut self.state.relay {
                         view.status = RelayStatus::Stopped;
                     }
+                } else {
+                    self.relay = Some(relay);
                 }
             }
             Ok((relay, Err(e))) => {

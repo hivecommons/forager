@@ -189,7 +189,10 @@ impl Relay {
     /// relay while it lasts; only the contributor's choice does, through
     /// [`Relay::resume`]. Returns the post-pause observation when available.
     pub fn pause(&mut self, hive: &dyn Hive) -> Result<Option<Observation>, HiveError> {
-        hive.relay_pause(&self.profile)?;
+        if let Err(e) = hive.relay_pause(&self.profile) {
+            self.withdraw_pause(hive);
+            return Err(e);
+        }
         self.contributor_paused = true;
         let status = match hive.relay_status(&self.profile) {
             Ok(status) => status,
@@ -200,6 +203,30 @@ impl Relay {
         };
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
         Ok(Some(observe(&status, verdict, now_unix())))
+    }
+
+    /// Take back a pause request that did not complete. hivectl writes the
+    /// request before it waits and leaves it standing when the wait runs out,
+    /// or when Forager's limit kills hivectl first, so the relay could still
+    /// freeze the agent after Forager said the task keeps running. `hivectl
+    /// relay resume` withdraws it. It also clears a drain, so Forager's own
+    /// quota hold is put back.
+    fn withdraw_pause(&mut self, hive: &dyn Hive) {
+        if let Err(e) = hive.relay_resume(&self.profile) {
+            log_warning(&format!("could not withdraw the pause request: {e}"));
+            return;
+        }
+        if self.held_for_quota {
+            self.held_for_quota = match hive.relay_drain(&self.profile) {
+                Ok(()) => true,
+                Err(e) => {
+                    log_warning(&format!(
+                        "could not restore the quota hold after withdrawing the pause: {e}"
+                    ));
+                    false
+                }
+            };
+        }
     }
 
     /// Whether the contributor's pause holds the task's agent frozen.
@@ -280,6 +307,12 @@ impl Relay {
     fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus) -> Poll {
         if policy::isolation(&status).is_none() {
             return self.stop_for(hive, Reason::runtime_missing());
+        }
+        // A pause the relay reports is one Resume must undo, even when
+        // Forager did not record it: one made with hivectl directly, or a
+        // failed pause whose request could not be withdrawn.
+        if status.status == "paused" {
+            self.contributor_paused = true;
         }
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
         if !verdict.allows_new_task() && !self.held_for_quota && !self.contributor_paused {

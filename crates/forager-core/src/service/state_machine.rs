@@ -2223,4 +2223,45 @@ mod tests {
             Some("test-hive")
         );
     }
+
+    #[tokio::test]
+    async fn a_pause_that_fails_is_withdrawn() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        fake.set_fail(
+            "relay_pause",
+            HiveError::HivectlFailed {
+                command: "hivectl relay pause test-hive -o json".into(),
+                code: -1,
+                stderr: "timed out after 10s".into(),
+            },
+        );
+        // hivectl wrote the pause request before it timed out, and the
+        // request stands: the relay freezes the agent anyway.
+        fake.set_relay_paused(true);
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(has_error(&events, "RELAY_PAUSE_FAILED"), "{events:?}");
+        assert!(
+            !fake.is_relay_paused(),
+            "the standing pause request was not withdrawn"
+        );
+        assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn resume_continues_a_pause_forager_did_not_make() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        // The relay reports a pause Forager did not record: one made with
+        // hivectl directly, or a request Forager could not withdraw.
+        fake.set_relay_paused(true);
+        with_task(&fake, "paused");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "working");
+    }
 }

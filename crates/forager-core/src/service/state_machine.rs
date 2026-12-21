@@ -965,6 +965,29 @@ impl ServiceStateMachine {
             }
         };
 
+        // A relay works for the hive it was started for. Choosing another
+        // hive stops it first, so it takes no more work for the old hive
+        // under the new hive's name; `join_refusal` has made sure no task
+        // runs. A relay that cannot be stopped keeps the old hive.
+        let switching = self
+            .state
+            .hive
+            .as_ref()
+            .is_some_and(|current| !current.hive_name.eq_ignore_ascii_case(&joined.hive_name));
+        if switching {
+            if let (Some(client), Some(relay)) = (self.hive_client.clone(), self.relay.take()) {
+                self.finish_quit(relay, client).await;
+                let stop_failed = self
+                    .outbox
+                    .iter()
+                    .any(|event| matches!(event, Event::Error { code, .. } if code == "RELAY_STOP_FAILED"));
+                if stop_failed {
+                    self.broadcast_state().await;
+                    return std::mem::take(&mut self.outbox);
+                }
+            }
+        }
+
         // Consent is per hive and tool: joining another hive needs it again.
         self.state.setup.consent = if self.settings.has_consent(&joined.hive_name, DEFAULT_TOOL) {
             CheckResult::Ok

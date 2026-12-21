@@ -15,3 +15,12 @@ normally include as a git submodule):
 To update the copy, take the same files from a newer shared-modules commit
 and record the new commit here. `scripts/update-flathub-manifest.sh` copies
 this directory next to the rendered manifest, so the two stay in sync.
+
+## Local change
+
+The three CMake modules (ayatana-ido, libayatana-indicator and
+libayatana-appindicator) additionally pass `-DCMAKE_INSTALL_LIBDIR=lib`.
+Without it a CMake that defaults to `lib64` installs into `/app/lib64`, where
+the later modules' pkg-config lookups, the `/lib/pkgconfig` cleanup rules and
+`scripts/check-flathub-manifest.sh` (which expect `/app/lib`) cannot find it.
+Re-apply this when updating the copy.

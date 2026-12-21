@@ -2070,4 +2070,24 @@ mod tests {
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
         assert_eq!(sm.state.setup.consent, CheckResult::Ok);
     }
+
+    #[tokio::test]
+    async fn a_reserve_raised_during_a_relay_start_applies_to_that_relay() {
+        // The fake relay has 80% left against a 20% reserve.
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        sm.handle_command(ServiceCommand::UpdateSettings {
+            quota_reserve_percent: Some(90),
+            start_at_login: None,
+        })
+        .await
+        .unwrap();
+        finish_planned_start(&mut sm, plan).await;
+        assert_eq!(sm.relay.as_ref().map(Relay::reserve_percent), Some(90));
+
+        sm.poll_relay().await;
+        assert_eq!(fake.get_relay_status().status, "draining");
+        assert_eq!(sm.state.reason, Some(Reason::quota_reserve_reached()));
+    }
 }

@@ -73,6 +73,14 @@ struct RunOutput {
     stderr: String,
 }
 
+/// Whether a failed call means hivectl is missing on the host. Inside Flatpak
+/// the spawned program is `flatpak-spawn`, which always starts, so a missing
+/// host program shows as a failed exit with this message on stderr rather
+/// than as a spawn error.
+fn host_program_missing(in_flatpak: bool, stderr: &str) -> bool {
+    in_flatpak && stderr.contains("No such file or directory")
+}
+
 /// Why a hivectl call produced no output.
 enum RunError {
     /// The program could not be started.
@@ -269,6 +277,13 @@ impl HivectlClient {
         }
 
         if !output.status.success() {
+            if host_program_missing(crate::host::in_flatpak(), &output.stderr) {
+                return Err(HiveError::HivectlNotFound(format!(
+                    "{}: {}",
+                    self.hivectl_path,
+                    output.stderr.trim()
+                )));
+            }
             return Err(HiveError::HivectlFailed {
                 command: command(),
                 code: output.status.code().unwrap_or(-1),
@@ -695,6 +710,14 @@ mod tests {
             Err(HiveError::HivectlNotFound(_)) => {}
             _ => panic!("Expected HivectlNotFound"),
         }
+    }
+
+    #[test]
+    fn missing_host_program_is_detected_only_inside_flatpak() {
+        let stderr = "Failed to execute child process \"hivectl\" (No such file or directory)";
+        assert!(host_program_missing(true, stderr));
+        assert!(!host_program_missing(false, stderr));
+        assert!(!host_program_missing(true, "boom"));
     }
 
     #[test]

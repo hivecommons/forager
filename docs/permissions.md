@@ -28,7 +28,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - Profile creation, listing, and switching
 - Relay start, stop, pause, resume, status, drain
 - hivectl version and capability queries
-- Inside the Flatpak, spawns hivectl on the host through the Flatpak portal (org.freedesktop.Flatpak)
+- Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)
 
 ---
 

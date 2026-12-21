@@ -24,7 +24,10 @@ flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
 files=$work/build/files
 test -x "$files/bin/forager"
 test -f "$files/share/applications/$app.desktop"
-test -f "$files/share/metainfo/$app.metainfo.xml"
+# flatpak-builder's cleanup stage may move the metainfo to the legacy
+# share/appdata/<id>.appdata.xml name, which flatpak still exports; accept both.
+test -f "$files/share/metainfo/$app.metainfo.xml" ||
+    test -f "$files/share/appdata/$app.appdata.xml"
 test -f "$files/share/icons/hicolor/256x256/apps/$app.png"
 test -f "$files/share/icons/hicolor/scalable/apps/$app.svg"
 test -f "$files/lib/libayatana-appindicator3.so.1"

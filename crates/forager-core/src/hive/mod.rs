@@ -84,6 +84,21 @@ pub struct RelayStatus {
     pub quota: Option<RelayQuota>,
 }
 
+/// A percentage hivectl may print with a fraction (`42.5`, from a quota
+/// reading file), as a whole percent from 0 to 100, rounded down: Forager
+/// never counts more quota left than the reading says.
+fn percent_rounded_down<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let value = <Option<f64> as serde::Deserialize>::deserialize(d)?;
+    Ok(value.map(|v| v.clamp(0.0, 100.0).floor() as u8))
+}
+
+/// Like [`percent_rounded_down`], rounded up: Forager never holds back less
+/// than the reserve says.
+fn percent_rounded_up<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let value = <Option<f64> as serde::Deserialize>::deserialize(d)?;
+    Ok(value.map(|v| v.clamp(0.0, 100.0).ceil() as u8))
+}
+
 /// The quota reading a relay reports in its status.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct RelayQuota {
@@ -96,10 +111,10 @@ pub struct RelayQuota {
     #[serde(default)]
     pub state: Option<String>,
     /// Quota left in the tightest window, in percent.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "percent_rounded_down")]
     pub left_percent: Option<u8>,
     /// The reserve the relay holds back, in percent.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "percent_rounded_up")]
     pub reserve_percent: Option<u8>,
     /// Seconds until the window that is below the reserve resets.
     #[serde(default)]

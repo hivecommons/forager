@@ -2156,4 +2156,48 @@ mod tests {
         assert!(sm.save_settings().is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
     }
+
+    #[tokio::test]
+    async fn choosing_another_hive_stops_the_relay_started_for_the_old_one() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        // A ready relay with no task: the mode is Idle, so the switch is allowed.
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(fake.get_relay_status().status, "ready");
+
+        sm.handle_command(join("other-hive")).await.unwrap();
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("other-hive")
+        );
+        assert_eq!(fake.get_relay_status().status, "stopped");
+        assert!(sm.relay.is_none());
+
+        sm.handle_command(consent("other-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            sm.relay.as_ref().map(|r| r.profile()),
+            Some("other-hive")
+        );
+    }
+
+    #[tokio::test]
+    async fn choosing_another_hive_is_refused_when_the_old_relay_cannot_stop() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        fake.set_fail("relay_stop", HiveError::Other("hivectl refused".into()));
+
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "RELAY_STOP_FAILED"), "{events:?}");
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(
+            sm.relay.as_ref().map(|r| r.profile()),
+            Some("test-hive")
+        );
+    }
 }

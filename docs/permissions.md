@@ -12,6 +12,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Details:**
 - Runs podman/docker commands to start/stop relay containers
+- Detects the runtime through its socket at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker), read-only
 - Monitors container health and resource usage
 - No direct host filesystem access from containers
 
@@ -27,6 +28,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - Profile creation, listing, and switching
 - Relay start, stop, pause, resume, status, drain
 - hivectl version and capability queries
+- Inside the Flatpak, spawns hivectl on the host through the Flatpak portal (org.freedesktop.Flatpak)
 
 ---
 
@@ -87,6 +89,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - Task completed or handed back
 - Update available
 - Forager needs attention, when the desktop has no tray to show it
+- Talks to org.freedesktop.Notifications on the session bus
 
 ---
 
@@ -110,7 +113,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 **Reason:** If you enable 'Start at login', Forager creates an autostart entry so the background service launches when you log in — without opening the window. You can disable this anytime in Settings.
 
 **Details:**
-- Creates ~/.config/autostart/forager.desktop (XDG) or uses Flatpak Background portal
+- Creates ~/.config/autostart/forager.desktop (XDG) or uses the Flatpak Background portal (org.freedesktop.portal.Background)
 - Service starts with --service flag, no window
 - Respects your start-at-login setting
 

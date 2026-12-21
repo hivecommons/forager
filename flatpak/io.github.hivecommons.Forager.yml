@@ -24,10 +24,6 @@ finish-args:
   - --talk-name=org.freedesktop.Notifications
   # Tray icon showing working, paused, idle or needs attention
   - --talk-name=org.kde.StatusNotifierWatcher
-  # D-Bus for system integration
-  - --talk-name=org.freedesktop.secrets
-  # Access to the host's D-Bus for systemd/user services
-  - --system-talk-name=org.freedesktop.systemd1
   # Allow the app to be started at login via the Background portal
   - --talk-name=org.freedesktop.portal.Background
 

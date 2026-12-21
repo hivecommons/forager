@@ -2070,4 +2070,23 @@ mod tests {
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
         assert_eq!(sm.state.setup.consent, CheckResult::Ok);
     }
+
+    #[tokio::test]
+    async fn a_relay_whose_stop_fails_during_a_poll_stays_supervised() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        // Below the reserve, the relay can be neither held nor stopped.
+        fake.set_fail("relay_drain", HiveError::Other("hivectl refused".into()));
+        fake.set_fail("relay_stop", HiveError::Other("hivectl refused".into()));
+        with_quota(&fake, Some(10));
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert!(sm.relay.is_some(), "a relay that may still take work was forgotten");
+
+        // The next poll still reads its status, and tries the stop again.
+        let asked = fake.relay_status_names().len();
+        sm.poll_relay().await;
+        assert!(fake.relay_status_names().len() > asked);
+    }
 }

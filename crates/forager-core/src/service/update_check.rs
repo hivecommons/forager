@@ -2,7 +2,7 @@
 //! only says so; it never updates itself.
 
 use crate::hive::HiveError;
-use crate::service::policy::compare_versions;
+use crate::version::compare_versions;
 use reqwest::{Client, StatusCode, redirect::Policy};
 use std::time::Duration;
 

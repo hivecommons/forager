@@ -4,6 +4,7 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
+use crate::version::version_at_least;
 use serde_json::Value;
 use std::io::Read;
 use std::process::{Command, ExitStatus, Stdio};
@@ -287,30 +288,6 @@ impl HivectlClient {
         self.run_raw_within(limit, args).map(|_| ())
     }
 
-    /// Whether version `found` is at least `minimum`, comparing the numeric
-    /// `major.minor.patch` components (a leading `v` and any `-pre` or
-    /// `+build` suffix are ignored; missing components count as 0). A
-    /// version that does not start with a number does not meet any minimum.
-    fn version_meets_minimum(found: &str, minimum: &str) -> bool {
-        match (parse_version(found), parse_version(minimum)) {
-            (Some(found), Some(minimum)) => found >= minimum,
-            _ => false,
-        }
-    }
-}
-
-/// Parse the numeric components of a version such as `v1.10.0-rc1`.
-fn parse_version(version: &str) -> Option<[u64; 3]> {
-    let version = version.trim();
-    let version = version.strip_prefix('v').unwrap_or(version);
-    let core = version.split(['-', '+']).next()?;
-    let mut parts = [0u64; 3];
-    let mut count = 0;
-    for (slot, part) in parts.iter_mut().zip(core.split('.')) {
-        *slot = part.parse().ok()?;
-        count += 1;
-    }
-    (count > 0 && core.split('.').count() <= 3).then_some(parts)
 }
 
 impl Hive for HivectlClient {
@@ -326,7 +303,7 @@ impl Hive for HivectlClient {
             .to_string();
 
         // Check minimum version
-        if !Self::version_meets_minimum(&hivectl_version, MIN_HIVECTL_VERSION) {
+        if !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
             return Err(HiveError::HivectlTooOld {
                 found: hivectl_version.clone(),
                 minimum: MIN_HIVECTL_VERSION.to_string(),
@@ -722,25 +699,31 @@ mod tests {
 
     #[test]
     fn version_comparison() {
-        assert!(HivectlClient::version_meets_minimum("0.1.0", "0.1.0"));
-        assert!(HivectlClient::version_meets_minimum("0.2.0", "0.1.0"));
-        assert!(HivectlClient::version_meets_minimum("1.0.0", "0.1.0"));
-        assert!(!HivectlClient::version_meets_minimum("0.0.9", "0.1.0"));
+        assert!(version_at_least("0.1.0", "0.1.0"));
+        assert!(version_at_least("0.2.0", "0.1.0"));
+        assert!(version_at_least("1.0.0", "0.1.0"));
+        assert!(!version_at_least("0.0.9", "0.1.0"));
     }
 
     #[test]
     fn version_comparison_is_numeric() {
-        assert!(HivectlClient::version_meets_minimum("1.10.0", "1.9.0"));
-        assert!(!HivectlClient::version_meets_minimum("1.9.0", "1.10.0"));
-        assert!(HivectlClient::version_meets_minimum("0.10.0", "0.9.5"));
-        assert!(HivectlClient::version_meets_minimum(
-            "v6.261.0-2-g5c43ffade",
-            "0.1.0"
-        ));
-        assert!(HivectlClient::version_meets_minimum("0.1", "0.1.0"));
-        assert!(!HivectlClient::version_meets_minimum("0.10.0", "0.10.1"));
-        assert!(!HivectlClient::version_meets_minimum("unknown", "0.1.0"));
-        assert!(!HivectlClient::version_meets_minimum("", "0.1.0"));
+        assert!(version_at_least("1.10.0", "1.9.0"));
+        assert!(!version_at_least("1.9.0", "1.10.0"));
+        assert!(version_at_least("0.10.0", "0.9.5"));
+        assert!(version_at_least("v6.261.0-2-g5c43ffade", "0.1.0"));
+        assert!(version_at_least("0.1", "0.1.0"));
+        assert!(!version_at_least("0.10.0", "0.10.1"));
+        assert!(!version_at_least("unknown", "0.1.0"));
+        assert!(!version_at_least("", "0.1.0"));
+    }
+
+    /// The hivectl floor reads versions as the hive API floor does, so a
+    /// four-part version is compared rather than refused.
+    #[test]
+    fn version_comparison_accepts_four_parts() {
+        assert!(version_at_least("6.260.3.1", MIN_HIVECTL_VERSION));
+        assert!(version_at_least("1.2.3.4", "1.2.3"));
+        assert!(!version_at_least("1.2.3.4", "1.2.4"));
     }
 
     /// Fake token bodies for the leak tests, built by concatenation so the

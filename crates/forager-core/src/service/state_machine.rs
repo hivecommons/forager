@@ -126,7 +126,17 @@ impl ServiceStateMachine {
     pub fn with_settings_file(mut self, path: PathBuf) -> Self {
         self.settings = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                warn!("Ignoring unreadable settings {}: {}", path.display(), e);
+                // Kept aside, so the next save does not destroy what is left.
+                let kept = crate::settings::with_suffix(&path, ".unreadable");
+                warn!(
+                    "Ignoring unreadable settings {}: {}; kept as {}",
+                    path.display(),
+                    e,
+                    kept.display()
+                );
+                if let Err(e) = std::fs::rename(&path, &kept) {
+                    warn!("Cannot keep the unreadable settings: {}", e);
+                }
                 Settings::new()
             }),
             Err(_) => Settings::new(),
@@ -140,7 +150,7 @@ impl ServiceStateMachine {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(path, serde_json::to_string_pretty(&self.settings)?)?;
+            crate::settings::write_atomically(path, &serde_json::to_string_pretty(&self.settings)?)?;
         }
         Ok(())
     }
@@ -2091,5 +2101,37 @@ mod tests {
         let asked = fake.relay_status_names().len();
         sm.poll_relay().await;
         assert!(fake.relay_status_names().len() > asked);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_settings_file_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let broken = "{\n  \"quota_reserve_percent\": 50,\n  \"consent_rec";
+        std::fs::write(&path, broken).unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        assert_eq!(sm.settings.quota_reserve_percent, 20);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("settings.json.unreadable")).unwrap(),
+            broken
+        );
+    }
+
+    #[tokio::test]
+    async fn a_save_that_cannot_finish_leaves_the_old_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (tx, _rx) = broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        sm.settings.quota_reserve_percent = 50;
+        sm.save_settings().unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+
+        // A directory stands where the temporary file goes.
+        std::fs::create_dir(dir.path().join("settings.json.tmp")).unwrap();
+        sm.settings.quota_reserve_percent = 60;
+        assert!(sm.save_settings().is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
     }
 }

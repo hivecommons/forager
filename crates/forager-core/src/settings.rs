@@ -96,8 +96,34 @@ pub fn save_settings(settings: &Settings) -> crate::error::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let content = serde_json::to_string_pretty(settings)?;
-    std::fs::write(&path, content)?;
+    write_atomically(&path, &content)?;
     Ok(())
+}
+
+/// `path` with `suffix` added to its file name: `settings.json` and
+/// `.tmp` give `settings.json.tmp`.
+pub fn with_suffix(path: &std::path::Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Replace `path` with `contents` in one step: write a temporary file next
+/// to it, flush it to disk, then rename it over `path`. A crash or a full
+/// disk part of the way leaves the old file whole.
+pub fn write_atomically(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let temporary = with_suffix(path, ".tmp");
+    let result = (|| {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result
 }
 
 #[cfg(test)]

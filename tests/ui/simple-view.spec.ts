@@ -23,13 +23,19 @@ test.beforeEach(async ({ page }) => {
       },
       quota: { tool: 'Claude Code', percent_remaining: 62, reserve_percent: 20, window_reset_seconds: null },
     };
-    const handlers: ((event: { payload: unknown }) => void)[] = [];
+    const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
+    const emit = (name: string, payload: unknown) => {
+      for (const handler of handlers.get(name) ?? []) handler({ payload });
+    };
     const commands: string[] = [];
     Object.assign(window, {
       commands,
       pushState(next: Record<string, unknown>) {
         state = { ...state, ...next };
-        for (const handler of handlers) handler({ payload: state });
+        emit('forager://state', state);
+      },
+      dropConnection() {
+        emit('forager://disconnected', null);
       },
       __TAURI__: {
         core: {
@@ -54,9 +60,9 @@ test.beforeEach(async ({ page }) => {
           },
         },
         event: {
-          async listen(_event: string, handler: (event: { payload: unknown }) => void) {
+          async listen(event: string, handler: (event: { payload: unknown }) => void) {
             if (failure === 'listener') throw new Error('Listener unavailable');
-            handlers.push(handler);
+            handlers.set(event, [...(handlers.get(event) ?? []), handler]);
             return () => {};
           },
         },
@@ -143,6 +149,25 @@ test('clears a startup connection error when the first state event arrives', asy
   await push(page, {});
   await expect(page.locator('#state')).toHaveAttribute('data-kind', 'working');
   await expect(page.locator('#connection-error')).toBeEmpty();
+});
+
+test('shows a lost service connection instead of the last state', async ({ page }) => {
+  await page.evaluate(() => (window as unknown as { dropConnection(): void }).dropConnection());
+  await expect(page.locator('#state')).toHaveAttribute('data-kind', 'disconnected');
+  await expect(page.locator('#state-label')).toHaveText('Not connected');
+  await expect(page).toHaveTitle('Forager — Not connected');
+  await expect(page.locator('#connection-error')).toHaveText(
+    'Forager lost its connection to the background service. This window updates again when the service is back.',
+  );
+  await expect(page.locator('#details')).toBeEmpty();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: 'No new tasks' })).toBeDisabled();
+
+  // The next state from the service brings the page back.
+  await push(page, {});
+  await expect(page.locator('#state-label')).toHaveText('Working');
+  await expect(page.locator('#connection-error')).toBeEmpty();
+  await expect(field(page, 'repository')).toHaveText('example-org/example-repo');
 });
 
 test('reports failure to subscribe to state updates', async ({ page }) => {

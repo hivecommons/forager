@@ -101,6 +101,27 @@ function showDisconnected(message: string): void {
   byId("connection-error").textContent = message;
 }
 
+// The service connection was lost: what was shown is no longer known, so it
+// is cleared, the controls are disabled and the running time stops counting.
+// The next state from the service brings the page back.
+function disconnect(): void {
+  if (state === null && byId("state").dataset.kind === "disconnected") return;
+  state = null;
+  shown = null;
+  byId("details").replaceChildren();
+  byId("why").textContent = "";
+  byId("attention-action").hidden = true;
+  const button = byId<HTMLButtonElement>("btn-pause");
+  button.textContent = "Pause";
+  button.disabled = true;
+  const checkbox = byId<HTMLInputElement>("no-new-tasks");
+  checkbox.checked = false;
+  checkbox.disabled = true;
+  showDisconnected(
+    "Forager lost its connection to the background service. This window updates again when the service is back.",
+  );
+}
+
 async function send(command: string, args?: Record<string, unknown>): Promise<void> {
   byId("error").textContent = "";
   try {
@@ -122,6 +143,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   try {
     await listen<SimpleState>("forager://state", receive);
+    await listen<null>("forager://disconnected", disconnect);
   } catch (err) {
     showDisconnected(`Forager could not subscribe to background service updates: ${err}`);
     return;

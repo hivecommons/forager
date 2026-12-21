@@ -40,11 +40,14 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
                     }
                 }
                 // The connection is lost: without this, the tray would
-                // keep the last state's icon while no state arrives.
+                // keep the last state's icon while no state arrives, and the
+                // window its last state, the running time still counting.
+                let _ = app_handle.emit("forager://disconnected", ());
                 crate::tray::show_disconnected(&app_handle);
             }
             Err(e) => {
                 warn!("Cannot connect to the service: {}", e);
+                let _ = app_handle.emit("forager://disconnected", ());
                 crate::tray::show_disconnected(&app_handle);
             }
         }

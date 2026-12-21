@@ -1034,4 +1034,23 @@ mod tests {
         }
         assert!(started.elapsed() < Duration::from_secs(20));
     }
+
+    #[test]
+    fn a_relay_start_asks_hivectl_to_answer_within_forager_limit() {
+        let path = fake_hivectl(
+            "start-args",
+            r#"[ "$1 $2" = "relay start" ] && { echo "$*" >&2; exit 1; }
+            echo '{"schema":"hive.result/v1"}'"#,
+        );
+        let client = client_for(path);
+        match client.relay_start("bees", 20) {
+            Err(HiveError::HivectlFailed { stderr, .. }) => {
+                assert_eq!(
+                    stderr.trim(),
+                    "relay start bees --quota-reserve 20 --wait 100s -o json"
+                );
+            }
+            other => panic!("expected hivectl's arguments back, got {other:?}"),
+        }
+    }
 }

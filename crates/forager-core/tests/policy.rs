@@ -1,6 +1,7 @@
 //! Running the relay within the quota reserve (issue #14): the quota rules,
 //! the hive's version floor, isolation and relay status mapping.
 
+use forager_core::hive::HiveError;
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::parse_relay_status;
 use forager_core::hive::{Hive, RelayQuota, RelayStatus, RelayTask};
@@ -465,4 +466,21 @@ fn the_documented_status_object_is_read() {
         quota_verdict(unprovisioned.quota.as_ref(), RESERVE),
         QuotaVerdict::Unreadable
     );
+}
+
+#[test]
+fn a_relay_start_that_fails_is_stopped_again() {
+    let fake = FakeHiveClient::new();
+    fake.set_fail(
+        "relay_start",
+        HiveError::HivectlFailed {
+            command: "hivectl relay start test-hive".into(),
+            code: -1,
+            stderr: "timed out after 110s".into(),
+        },
+    );
+    let capabilities = fake.capabilities().unwrap();
+    assert!(Relay::start(&fake, &capabilities, "test-hive", RESERVE).is_err());
+    // hivectl's detached supervisor may still bring the relay up.
+    assert_eq!(fake.get_relay_status().status, "stopped");
 }

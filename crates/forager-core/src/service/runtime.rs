@@ -32,8 +32,8 @@ pub struct Shared {
     /// without holding the state lock.
     starting: Mutex<()>,
     /// Held while a relay poll has the relay out of the state machine, so
-    /// commands that use the relay wait for it, and windows that only
-    /// connect do not.
+    /// every command (a join's recording step included) waits for it, and
+    /// windows that only connect do not.
     polling: Mutex<()>,
 }
 
@@ -141,6 +141,9 @@ impl Shared {
             }
             None => None,
         };
+        // Recording a join may stop the old hive's relay, so it must not
+        // run while a poll has the relay out of the state machine.
+        let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_join(hive, result).await;
         self.publish(&sm, events)
@@ -178,7 +181,8 @@ impl Shared {
     }
 
     /// Check on the supervised relay and publish what changed.
-    /// hivectl runs without the state lock, so windows can connect meanwhile.
+    /// The status read runs without the state lock, so windows can connect
+    /// meanwhile; stopping or handing back a relay afterwards still holds it.
     pub async fn poll_relay(&self) {
         let _one_at_a_time = self.polling.lock().await;
         let plan = self.state_machine.lock().await.begin_poll();
@@ -835,6 +839,71 @@ mod tests {
         polling.await.unwrap();
         // The poll gave the relay back: commands that use it still work.
         assert!(service.get_state().await.relay.is_some());
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn joining_another_hive_during_a_poll_still_stops_the_old_relay() {
+        let dir = tempdir().unwrap();
+        let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hive = SlowStatus {
+            inner: crate::hive::fake::FakeHiveClient::new(),
+            delay: Duration::from_secs(2),
+            slow: slow.clone(),
+        };
+        let options = ServiceOptions {
+            hive: Some(Arc::new(hive)),
+            settings_file: None,
+        };
+        let service =
+            ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+                .await
+                .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        for cmd in [
+            ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                hive: "test-hive".into(),
+            },
+            ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            },
+            ServiceCommand::Start,
+        ] {
+            service.shared.handle(cmd).await;
+        }
+        assert!(service.get_state().await.relay.is_some());
+
+        slow.store(true, std::sync::atomic::Ordering::SeqCst);
+        let shared = service.shared.clone();
+        let polling = tokio::spawn(async move { shared.poll_relay().await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        service
+            .shared
+            .handle(ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                hive: "other-hive".into(),
+            })
+            .await;
+        polling.await.unwrap();
+
+        let state = service.get_state().await;
+        assert_eq!(
+            state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("other-hive")
+        );
+        assert!(
+            state.relay.is_none(),
+            "the old hive's relay outlived the switch"
+        );
         service.shutdown().await.unwrap();
     }
 

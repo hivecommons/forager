@@ -23,6 +23,17 @@ pub struct HivectlClient {
 /// not hold it forever.
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long `hivectl relay start` may take. hivectl waits up to
+/// `RELAY_START_WAIT` for the relay's first status (on a first run that
+/// covers pulling the contributor image); the call gets a little longer, so
+/// hivectl reports its own outcome before it is killed. Both stay under the
+/// 120 s a window waits for Start (`START_REPLY_TIMEOUT` in
+/// service/client.rs).
+const RELAY_START_TIMEOUT: Duration = Duration::from_secs(110);
+
+/// The `--wait` Forager passes to `hivectl relay start`.
+const RELAY_START_WAIT: &str = "100s";
+
 /// How long `hivectl relay pause` may take. The contract targets the
 /// agent's activity stopped within ten seconds
 /// (docs/hive-changes/hivectl-relay-control.md), so a pause that takes
@@ -405,15 +416,20 @@ impl Hive for HivectlClient {
         // work itself once quota left falls to the reserve. Until hivectl
         // prints its `hive.result/v1` object, exit code 0 is success and the
         // stderr text explains a refusal.
-        self.run_checked(&[
-            "relay",
-            "start",
-            profile,
-            "--quota-reserve",
-            &reserve_percent.to_string(),
-            "-o",
-            "json",
-        ])
+        self.run_checked_within(
+            RELAY_START_TIMEOUT,
+            &[
+                "relay",
+                "start",
+                profile,
+                "--quota-reserve",
+                &reserve_percent.to_string(),
+                "--wait",
+                RELAY_START_WAIT,
+                "-o",
+                "json",
+            ],
+        )
     }
 
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {

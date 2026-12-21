@@ -102,8 +102,18 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        hive.relay_start(profile, reserve_percent)
-            .map_err(|e| e.to_reason())?;
+        if let Err(e) = hive.relay_start(profile, reserve_percent) {
+            // hivectl starts the relay under a detached supervisor, which
+            // keeps bringing it up after hivectl stopped waiting or was
+            // killed. Stop it, so no relay runs that Forager does not
+            // supervise.
+            if let Err(stop) = hive.relay_stop(profile) {
+                log_warning(&format!(
+                    "could not stop the relay after a failed start: {stop}"
+                ));
+            }
+            return Err(e.to_reason());
+        }
         let mut relay = Relay {
             profile: profile.to_string(),
             reserve_percent,

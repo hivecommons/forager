@@ -947,4 +947,69 @@ mod tests {
         let dir = tempdir().unwrap();
         assert!(ServiceClient::connect(dir.path()).await.is_err());
     }
+
+    #[tokio::test]
+    async fn observers_see_the_state_a_failed_command_leaves() {
+        use crate::hive::fake::FakeHiveClient;
+        let dir = tempdir().unwrap();
+        let fake = Arc::new(FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(fake.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        service
+            .shared
+            .handle(ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                hive: "test-hive".into(),
+            })
+            .await;
+        service
+            .shared
+            .handle(ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            })
+            .await;
+        service.shared.handle(ServiceCommand::Start).await;
+        fake.set_fail(
+            "relay_drain",
+            crate::hive::HiveError::Other("hivectl refused".into()),
+        );
+
+        let mut events = service.subscribe();
+        let reply = service
+            .shared
+            .handle(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await;
+        assert!(
+            matches!(&reply, Event::Error { code, .. } if code == "RELAY_DRAIN_FAILED"),
+            "{reply:?}"
+        );
+        let mut last = None;
+        while let Ok(event) = events.try_recv() {
+            if let Event::State(state) = event {
+                last = Some(state.mode);
+            }
+        }
+        assert_eq!(last, Some(crate::state::Mode::NeedsAttention));
+        assert_eq!(
+            service.get_state().await.mode,
+            crate::state::Mode::NeedsAttention
+        );
+        service.shutdown().await.unwrap();
+    }
 }

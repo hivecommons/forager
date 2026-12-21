@@ -142,9 +142,16 @@ impl Shared {
     /// Send a command's observer events and pick out its terminal reply.
     fn publish(&self, sm: &ServiceStateMachine, events: Vec<Event>) -> Event {
         let mut snapshot = None;
+        let mut reply = None;
         for event in events {
             match event {
-                Event::Error { .. } | Event::VersionMismatch { .. } => return event,
+                // The first error is the requester's reply. The states and
+                // notices after it are still published: a command that fails
+                // part of the way (a drain or a stop hivectl refused) changes
+                // the state too, and observers must see that.
+                error @ (Event::Error { .. } | Event::VersionMismatch { .. }) => {
+                    reply.get_or_insert(error);
+                }
                 Event::State(state) => {
                     if self.events.receiver_count() != 0 {
                         let _ = self.events.send(Event::State(state.clone()));
@@ -154,10 +161,13 @@ impl Shared {
                 notice @ Event::Notice { .. } => {
                     let _ = self.events.send(notice);
                 }
-                reply @ Event::Reply(_) => return reply,
+                answer @ Event::Reply(_) => {
+                    reply.get_or_insert(answer);
+                }
             }
         }
-        Event::Reply(snapshot.unwrap_or_else(|| sm.current_state().clone()))
+        reply
+            .unwrap_or_else(|| Event::Reply(snapshot.unwrap_or_else(|| sm.current_state().clone())))
     }
 
     /// Check on the supervised relay and publish what changed.

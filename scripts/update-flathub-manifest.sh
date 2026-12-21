@@ -70,7 +70,10 @@ with open(packaged, encoding="utf-8") as f:
         if in_args and stripped.startswith("- --"):
             grant = stripped[2:]
             if grant.startswith(("--talk-name=", "--system-talk-name=", "--filesystem=")):
-                grants.append(grant)
+                # Portals are reached without a bus-name grant, and Flathub's
+                # linter rejects one (finish-args-portal-talk-name).
+                if not grant.startswith("--talk-name=org.freedesktop.portal."):
+                    grants.append(grant)
 
 flathub_grants = [
     arg

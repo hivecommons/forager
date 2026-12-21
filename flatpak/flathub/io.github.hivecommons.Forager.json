@@ -1,0 +1,73 @@
+{
+  "app-id": "io.github.hivecommons.Forager",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "sdk": "org.gnome.Sdk",
+  "command": "forager",
+  "appstream-compose": false,
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.node24",
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "finish-args": [
+    "--talk-name=org.freedesktop.Flatpak",
+    "--filesystem=xdg-run/podman:ro",
+    "--filesystem=xdg-run/docker:ro",
+    "--filesystem=~/.config/hive:ro",
+    "--share=network",
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--talk-name=org.freedesktop.Notifications",
+    "--talk-name=org.kde.StatusNotifierWatcher",
+    "--talk-name=org.freedesktop.portal.Background"
+  ],
+  "build-options": {
+    "append-path": "/usr/lib/sdk/node24/bin:/usr/lib/sdk/rust-stable/bin"
+  },
+  "cleanup": [
+    "/include",
+    "/lib/pkgconfig",
+    "/man",
+    "/share/doc",
+    "/share/man",
+    "*.la",
+    "*.a"
+  ],
+  "modules": [
+    "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
+    {
+      "name": "forager",
+      "buildsystem": "simple",
+      "build-options": {
+        "env": {
+          "HOME": "/run/build/forager",
+          "CARGO_HOME": "/run/build/forager/cargo",
+          "XDG_CACHE_HOME": "/run/build/forager/flatpak-node/cache",
+          "npm_config_offline": "true",
+          "npm_config_cache": "/run/build/forager/flatpak-node/npm-cache"
+        }
+      },
+      "build-commands": [
+        "npm ci --offline --ignore-scripts --no-audit --no-fund",
+        "npm run build",
+        "cargo build --offline --locked --release -p forager --features custom-protocol",
+        "install -Dm755 target/release/forager /app/bin/forager",
+        "install -Dm644 flatpak/io.github.hivecommons.Forager.desktop /app/share/applications/io.github.hivecommons.Forager.desktop",
+        "install -Dm644 flatpak/io.github.hivecommons.Forager.metainfo.xml /app/share/metainfo/io.github.hivecommons.Forager.metainfo.xml",
+        "install -Dm644 flatpak/icons/icon.png /app/share/icons/hicolor/256x256/apps/io.github.hivecommons.Forager.png",
+        "install -Dm644 flatpak/icons/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.hivecommons.Forager.svg"
+      ],
+      "sources": [
+        {
+          "type": "git",
+          "url": "https://github.com/hivecommons/forager.git",
+          "tag": "v0.1.0",
+          "commit": "SET-BY-scripts/update-flathub-manifest.sh"
+        },
+        "cargo-sources.json",
+        "node-sources.json"
+      ]
+    }
+  ]
+}

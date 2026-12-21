@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak ) ]]; then
-  echo "Usage: $0 [--test|--coverage|--flatpak]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak && $mode != --flathub ) ]]; then
+  echo "Usage: $0 [--test|--coverage|--flatpak|--flathub]" >&2
   exit 2
 fi
 
@@ -40,11 +40,12 @@ if [[ $mode == --coverage ]]; then
   build_args+=(--build-arg INSTALL_COVERAGE=true)
 fi
 image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfile" "$root/ci")
-"$engine" run --rm "${run_args[@]}" --user "$build_user" \
-  --cap-drop=ALL --security-opt=no-new-privileges \
-  --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
-  --volume "$root:/workspace:Z" --workdir /workspace "$image" \
-  bash -euo pipefail -c '
+if [[ $mode != --flathub ]]; then
+  "$engine" run --rm "${run_args[@]}" --user "$build_user" \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
+    --volume "$root:/workspace:Z" --workdir /workspace "$image" \
+    bash -euo pipefail -c '
     npm ci --no-audit --no-fund
     npm run build
     cargo build --locked --release -p forager --features custom-protocol
@@ -65,8 +66,9 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
       ./scripts/credential-scan.sh "$logs"
     fi
   ' -- "$@"
+fi
 
-if [[ $mode == --flatpak ]]; then
+if [[ $mode == --flatpak || $mode == --flathub ]]; then
     flatpak_args=()
     if [[ $engine == docker && $build_user != 0:0 ]]; then
       # Docker, unlike Podman's keep-id, adds no /etc/passwd entry for the
@@ -78,9 +80,12 @@ if [[ $mode == --flatpak ]]; then
       flatpak_args+=(--volume "$passwd_file:/etc/passwd:ro")
     fi
     # Flatpak-builder uses bubblewrap to create nested sandboxes. Only the
-    # packaging invocation needs this access (on CI, a disposable runner).
+    # packaging and Flathub-check invocations need this access (on CI, a
+    # disposable runner).
+    packaging_script=./scripts/package-flatpak.sh
+    [[ $mode == --flathub ]] && packaging_script=./scripts/check-flathub-manifest.sh
     "$engine" run --rm "${run_args[@]}" "${flatpak_args[@]}" --user "$build_user" \
       --privileged --env HOME=/tmp \
       --volume "$root:/workspace:Z" --workdir /workspace "$image" \
-      dbus-run-session -- ./scripts/package-flatpak.sh
+      dbus-run-session -- "$packaging_script"
 fi

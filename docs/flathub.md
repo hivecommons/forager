@@ -1,0 +1,135 @@
+# Forager on Flathub
+
+Flathub is Forager's permanent install source. The spike
+([docs/spikes/flatpak-host-access.md](spikes/flatpak-host-access.md)) chose it
+over a hivecommons-hosted Flatpak repository, and the owner confirmed that
+choice on issue #137 on 2026-12-21. If Flathub rejects the submission, the
+spike's fallback applies: a hosted repository, or the hivecommons Homebrew
+tap.
+
+This page covers what lives in the repository, how CI keeps it honest, and
+the exact steps for the first submission and for every later release. The
+submission itself is maintainer work: it needs write access to the
+`flathub` GitHub organisation, which contributors do not have.
+
+## Why a second manifest
+
+`flatpak/io.github.hivecommons.Forager.yml` packages the release binary that
+`scripts/package-flatpak.sh` builds in the pinned Debian image. That is what
+the GitHub-release bundles use, and testing those bundles stays on #23.
+
+Flathub does not accept prebuilt binaries: it compiles every application
+from source, with no network access during the build. So
+`flatpak/flathub/io.github.hivecommons.Forager.json` is a separate,
+Flathub-shaped manifest that:
+
+- builds the frontend with the Node 24 SDK extension and the Rust workspace
+  with the rust-stable SDK extension, both offline from vendored sources;
+- compiles the tray-icon stack (libdbusmenu, ayatana-ido,
+  libayatana-indicator, libayatana-appindicator) from source through the
+  vendored `shared-modules/` copy, instead of shipping the Debian libraries
+  the release bundle carries — the GNOME runtime includes none of them and
+  Flathub does not accept prebuilt system libraries;
+- asks for the same host-reaching grants as the release manifest. The
+  render step refuses to produce a Flathub manifest whose `talk-name` or
+  `filesystem` grants drift from the release manifest, so
+  [permissions.md](permissions.md) keeps covering both. `--share=ipc` is
+  added for X11 shared memory, which Flathub's linter requires alongside
+  `--socket=fallback-x11`.
+
+`appstream-compose` stays off, as in the release manifest: the GNOME SDK
+ships no appstream-compose, and the metainfo is installed unchanged.
+
+## The pieces
+
+- `flatpak/flathub/io.github.hivecommons.Forager.json` — the canonical
+  manifest. The `commit` field of the app source is a placeholder;
+  `scripts/update-flathub-manifest.sh` fills it in. The file cannot be
+  built as-is on purpose.
+- `flatpak/flathub/shared-modules/` — the Flathub-maintained tray-icon
+  modules, pinned to one
+  [flathub/shared-modules](https://github.com/flathub/shared-modules)
+  commit (see the README there).
+- `scripts/update-flathub-manifest.sh` — renders a complete submission into
+  `target/flathub/`: the manifest with the app source filled in, the
+  lockfiles turned into `cargo-sources.json` and `node-sources.json` by the
+  pinned [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
+  generators, and the shared modules. `--from-checkout` uses the current
+  HEAD; `<tag>` uses a release tag and that tag's lockfiles.
+- `scripts/check-flathub-manifest.sh` — builds the rendered manifest with
+  flatpak-builder inside the pinned image and verifies the installed files
+  and library dependencies. Run through `scripts/build-linux.sh --flathub`.
+
+The Playwright browsers are left out of the npm sources: they belong to the
+test suites, not the packaged app.
+
+## What CI does
+
+The [Flathub manifest check](../.github/workflows/flathub-check.yml)
+workflow runs on pull requests that touch the manifest, the scripts, the
+lockfiles or the container image. It renders the manifest from the current
+checkout, lints it with Flathub's own `flatpak-builder-lint`, and builds it
+from source in the pinned container. A green run means the manifest
+Flathub will be asked to build actually compiles Forager.
+
+## First submission (maintainer)
+
+Requirements are on Flathub's
+[submission page](https://docs.flathub.org/docs/for-app-authors/submission).
+In short:
+
+1. Have a passing release on `main` (`v0.1.0` or later; #23's reference
+   desktop testing should be done first).
+2. Render the submission from that tag:
+
+   ```sh
+   git fetch --tags
+   ./scripts/update-flathub-manifest.sh v0.1.0
+   ```
+
+   Everything Flathub needs is now in `target/flathub/` — the manifest,
+   `cargo-sources.json`, `node-sources.json` and `shared-modules/`
+   (`forager-src.tar.gz` is a CI-only artifact; do not copy it).
+3. Build and install it locally once, from that directory, with
+   [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), and
+   run the app: `flatpak run io.github.hivecommons.Forager`.
+4. Fork [flathub/flathub](https://github.com/flathub/flathub) (leaving
+   "Copy the master branch only" unchecked), branch off its `new-pr`
+   branch, copy `target/flathub/`'s contents in, and open a pull request
+   against the `new-pr` base branch titled
+   `Add io.github.hivecommons.Forager`.
+5. In the PR body, justify the permissions — Flathub reviews them
+   separately. Point at [permissions.md](permissions.md) and the spike; the
+   `--talk-name=org.freedesktop.Flatpak` grant for spawning `hivectl` on
+   the host is the one to explain in full.
+6. Answer reviewer feedback without closing the PR. `bot, build` as a PR
+   comment triggers a test build. Once accepted, the manifest is merged
+   into a new `flathub/io.github.hivecommons.Forager` repository and you
+   receive a write-access invitation (accept within a week; GitHub 2FA
+   required).
+
+The app appears on Flathub after the first official build is published,
+usually within a couple of hours of the merge.
+
+## Updating an existing app (per release)
+
+Updates are pull requests on the `flathub/io.github.hivecommons.Forager`
+repository, not the `new-pr` flow:
+
+```sh
+git fetch --tags
+./scripts/update-flathub-manifest.sh v0.1.1
+```
+
+then copy the four rendered items over the old ones in a checkout of that
+repository and open the pull request. The metainfo's `<releases>` entry for
+the new version goes in the same Forager release pull request that bumps
+the version everywhere else (see [releasing.md](releasing.md)).
+
+## Done when
+
+For #137's acceptance criteria, this is done when Forager installs from
+Flathub on Bluefin, the current Ubuntu LTS and the current Fedora
+Workstation without a terminal, and an update published on Flathub arrives
+through the software store. Until then, the GitHub-release bundles from
+[releasing.md](releasing.md) remain the install source.

@@ -58,7 +58,9 @@ flatpak run io.github.hivecommons.Forager
 ```
 
 The bundle refers to Flathub for its runtime. Flathub submission and the
-first production release are separate maintainer tasks.
+first production release are separate maintainer tasks; see
+[flathub.md](flathub.md) for the manifest, the CI check that keeps it
+buildable from source, and the submission steps.
 
 ## Handle a failed release
 

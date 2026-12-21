@@ -1,0 +1,39 @@
+name: Flathub manifest check
+
+on:
+  pull_request:
+    paths:
+      - 'flatpak/flathub/**'
+      - 'scripts/update-flathub-manifest.sh'
+      - 'scripts/check-flathub-manifest.sh'
+      - 'scripts/build-linux.sh'
+      - 'ci/Containerfile'
+      - 'Cargo.lock'
+      - 'package-lock.json'
+      - '.github/workflows/flathub-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  flathub:
+    name: Build the Flathub manifest from source (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Render the manifest and its vendored sources
+        run: |
+          ./scripts/update-flathub-manifest.sh --self-test
+          ./scripts/update-flathub-manifest.sh --from-checkout
+      - name: Lint the rendered manifest the way Flathub does
+        run: >
+          docker run --rm --volume "$PWD:/mnt:ro"
+          ghcr.io/flathub/flatpak-builder-lint@sha256:7df352e9424df9bbfdedf73d936762bb79485faeef384cf1a31aceac9f88f723
+          manifest /mnt/target/flathub/io.github.hivecommons.Forager.json
+      - name: Build from the manifest in the pinned image
+        env:
+          CONTAINER_ENGINE: docker
+        run: ./scripts/build-linux.sh --flathub

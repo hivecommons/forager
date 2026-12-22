@@ -8,10 +8,9 @@
     <p>Forager works alongside hive's command-line tools and respects your limits: quota reserve, pause, and safe quitting are built in.</p>
   </description>
   <launchable type="desktop-id">io.github.hivecommons.Forager.desktop</launchable>
-  <url type="homepage">https://hivecommons.dev/forager</url>
+  <url type="homepage">https://github.com/hivecommons/forager</url>
   <url type="bugtracker">https://github.com/hivecommons/forager/issues</url>
-  <url type="help">https://hivecommons.dev/forager/docs</url>
-  <url type="donate">https://hivecommons.dev/donate</url>
+  <url type="help">https://github.com/hivecommons/forager#readme</url>
   <developer_name>Hive Commons</developer_name>
   <project_license>Apache-2.0</project_license>
   <provides>

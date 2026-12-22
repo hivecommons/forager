@@ -82,7 +82,17 @@ In short:
 
 1. Have a passing release on `main` (`v0.1.0` or later; #23's reference
    desktop testing should be done first).
-2. Render the submission from that tag:
+2. Make the metainfo's links resolve. Flathub requires graphical
+   applications to carry at least one working screenshot, and reviewers
+   click the URLs. The homepage, bugtracker and help URLs point at this
+   repository; the screenshot still points at
+   `https://hivecommons.dev/forager/screenshot.png`, which does not exist
+   yet. Capture the Simple View, host the image at that URL (or repoint
+   [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
+   at wherever it is hosted — an image in a git repository must be linked
+   from a tag or a commit, not a branch), and confirm every `<url>` in
+   the metainfo resolves before going further.
+3. Render the submission from that tag:
 
    ```sh
    git fetch --tags
@@ -92,19 +102,19 @@ In short:
    Everything Flathub needs is now in `target/flathub/` — the manifest,
    `cargo-sources.json`, `node-sources.json` and `shared-modules/`
    (`forager-src.tar.gz` is a CI-only artifact; do not copy it).
-3. Build and install it locally once, from that directory, with
+4. Build and install it locally once, from that directory, with
    [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), and
    run the app: `flatpak run io.github.hivecommons.Forager`.
-4. Fork [flathub/flathub](https://github.com/flathub/flathub) (leaving
+5. Fork [flathub/flathub](https://github.com/flathub/flathub) (leaving
    "Copy the master branch only" unchecked), branch off its `new-pr`
    branch, copy `target/flathub/`'s contents in, and open a pull request
    against the `new-pr` base branch titled
    `Add io.github.hivecommons.Forager`.
-5. In the PR body, justify the permissions — Flathub reviews them
+6. In the PR body, justify the permissions — Flathub reviews them
    separately. Point at [permissions.md](permissions.md) and the spike; the
    `--talk-name=org.freedesktop.Flatpak` grant for spawning `hivectl` on
    the host is the one to explain in full.
-6. Answer reviewer feedback without closing the PR. `bot, build` as a PR
+7. Answer reviewer feedback without closing the PR. `bot, build` as a PR
    comment triggers a test build. Once accepted, the manifest is merged
    into a new `flathub/io.github.hivecommons.Forager` repository and you
    receive a write-access invitation (accept within a week; GitHub 2FA

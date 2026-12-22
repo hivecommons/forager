@@ -72,9 +72,10 @@ The relay verbs Forager drives (`relay start`, `pause`, `resume`, `drain`,
 closed). They reach you with a hivectl release that includes them; an older
 hivectl lacks them. Forager codes against
 [the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
-fails safe: with a hivectl that predates the verbs, Start stops with "This
-hivectl cannot start or control relays yet", and when the relay's status does
-not report the quota it stops with "Cannot measure quota; not starting work".
+fails safe: with a hivectl that predates the verbs, the first-run hivectl
+check fails and Start stops with "This hivectl cannot start or control relays
+yet", and when the relay's status does not report the quota it stops with
+"Cannot measure quota; not starting work".
 Run `hivectl capabilities` to see which relay verbs your hivectl has.
 
 ## Seeing what Forager is doing

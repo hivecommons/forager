@@ -2,6 +2,8 @@
 
 use crate::core::state::{CheckResult, SetupPrerequisites};
 use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState, GitHubStatus};
+use forager_core::hive::hivectl::parse_capabilities;
+use forager_core::Reason;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::{process::Command, time::timeout};
@@ -112,10 +114,23 @@ async fn check_container_runtime() -> CheckResult {
 }
 
 async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
-    if command_output(auth::hivectl_program(hivectl_path), &["version"]).await.is_some() {
+    let program = auth::hivectl_program(hivectl_path);
+    if command_output(program, &["version"]).await.is_none() {
+        return missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.");
+    }
+    // Start refuses a hivectl that does not list `relay.start`
+    // (`Relay::start`), so the checklist says it here, before sign-in and
+    // joining. A `capabilities` reply that cannot be read counts as not
+    // listing it: Start cannot read it either.
+    let relay_control = command_output(program, &["capabilities", "-o", "json"])
+        .await
+        .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+        .is_some_and(|report| parse_capabilities(&report).hivectl_relay_control);
+    if relay_control {
         CheckResult::Ok
     } else {
-        missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.")
+        let reason = Reason::feature_missing("relay_control");
+        missing(&format!("{}. {}", reason.text(), reason.action().unwrap_or_default()))
     }
 }
 

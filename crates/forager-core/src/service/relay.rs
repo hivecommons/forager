@@ -315,6 +315,14 @@ impl Relay {
     }
 
     fn supervise(&mut self, hive: &dyn Hive, status: RelayStatus) -> Poll {
+        // hivectl reports no isolation for a relay that is not running, so
+        // this comes before the isolation check: the relay ended by itself,
+        // which is not a missing container runtime. The stop is still asked
+        // for, as before: it does nothing to a relay that has ended, and it
+        // ends one that hivectl could not see for a moment.
+        if status.status == "stopped" {
+            return self.stop_for(hive, Reason::relay_stopped());
+        }
         if policy::isolation(&status).is_none() {
             return self.stop_for(hive, Reason::runtime_missing());
         }

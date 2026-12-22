@@ -13,12 +13,12 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Host container runtime access",
     type: "process",
-    reason: "Forager needs to start and manage containerized relays using the host's Podman or Docker. This is the core isolation mechanism — every task runs inside a container, never directly on the host.",
+    reason: "Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker installed and shows a setup error until one is. Forager itself never manages containers: starting, stopping and monitoring them belongs to hivectl and the hive relay.",
     details: [
-      "Runs podman/docker commands to start/stop relay containers",
-      "Detects the runtime through its socket at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker), read-only",
-      "Monitors container health and resource usage",
-      "No direct host filesystem access from containers",
+      "Runs podman version / docker version during setup to verify a runtime is installed — inside the Flatpak, on the host through the Flatpak portal",
+      "Checks the isolation runtime each relay reports is one of podman, docker or krun, and stops a relay that reports none (a relay outside a container must not run)",
+      "Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see \"hivectl execution\")",
+      "The Flatpak manifests request read-only access to the runtime sockets at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them — they remain from the socket-detection design in docs/spikes/flatpak-host-access.md, which the version probe replaced",
     ],
   },
   {

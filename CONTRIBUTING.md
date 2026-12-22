@@ -26,6 +26,10 @@ Test runs keep their logs in `target/test-logs/` and finish with
 a token or key fails the build. Run `./scripts/credential-scan.sh --self-test`
 to check the scanner itself.
 
+CI additionally runs a Playwright end-to-end suite over the built UI
+(`tests/ui/`) that `--test` does not cover; see
+[End-to-end tests](README.md#end-to-end-tests) for the local commands.
+
 ## Code style
 
 Formatting defaults live in `.editorconfig`; please use an editor that

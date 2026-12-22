@@ -574,6 +574,11 @@ impl ServiceStateMachine {
         if !self.relay.as_ref().is_some_and(Relay::is_paused) {
             return;
         }
+        // A paused relay that holds no task has nothing to hand back: it
+        // stays paused, taking no new work, until Resume.
+        if self.state.task.is_none() {
+            return;
+        }
         if !relay::hand_back_due(paused_at, self.state.hold_deadline, (self.clock)()) {
             return;
         }
@@ -645,8 +650,21 @@ impl ServiceStateMachine {
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
-        if self.state.mode != Mode::Working {
-            return Ok(());
+        match self.state.mode {
+            Mode::Working => {}
+            // A relay that waits for work, or needs attention, is paused
+            // too, so that it takes no new work.
+            Mode::Idle | Mode::NeedsAttention if self.relay.is_some() => {}
+            // "No new tasks" lets the running task finish, and a pause
+            // would freeze it: the contributor turns the box off first.
+            Mode::Draining => {
+                self.outbox.push(Event::Error {
+                    code: "PAUSE_WHILE_NO_NEW_TASKS".to_string(),
+                    text: "Turn off \"No new tasks\" before pausing".to_string(),
+                });
+                return Ok(());
+            }
+            _ => return Ok(()),
         }
 
         // A relay Forager supervises is paused through hivectl — the call

@@ -198,7 +198,12 @@ async function join(hub: string, hive: string): Promise<void> {
     await refreshJoined();
     say(`Joined ${hive}.`);
     render();
-    if (state.setup.consent !== "Ok") window.location.href = "consent.html";
+    if (state.setup.consent !== "Ok") {
+      window.location.href = "consent.html";
+    } else {
+      // The model and effort already chosen are checked against the new hive.
+      void checkRules();
+    }
   } catch (err) {
     say(joinFailureText(hive, err));
   }

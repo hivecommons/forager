@@ -7,14 +7,25 @@ Only after CI passes does it build and package Forager on native x86_64 and
 ARM64 GitHub-hosted runners using the pinned `ci/Containerfile` image.
 Both packaging jobs must pass before the workflow can create a release.
 
+Each packaging job then installs the bundle it produced into a throwaway
+Flatpak user installation on the runner and launches it on a virtual
+display (`scripts/flatpak-launch-test.sh`), asserting that the app stays up
+and its background service starts. The [Flatpak packaging
+check](../.github/workflows/flatpak-check.yml) runs the same smoke test on
+pull requests that change the packaging. A bundle that builds and
+checksums correctly but cannot install or launch therefore fails the
+release before any asset is published.
+
 ## Verify before tagging
 
 Run the **Flatpak release** workflow manually from Actions on `main` to run
-all checks and build both bundles without publishing a GitHub release.
-Download the two artifacts and verify the checksums. On each native Linux
-desktop, install the matching bundle and test the app, including the
-keyboard-only and screen-reader checks and the permissions documented in
-[permissions.md](permissions.md).
+all checks, build both bundles and smoke-test each installed bundle without
+publishing a GitHub release. Download the two artifacts and verify the
+checksums. On each native Linux desktop, install the matching bundle and
+test the app, including the keyboard-only and screen-reader checks and the
+permissions documented in [permissions.md](permissions.md); the automated
+smoke test only covers the "it installs and starts" floor, not the
+desktop-level checks.
 
 To build the same package locally on an x86_64 or ARM64 Linux host with
 Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.

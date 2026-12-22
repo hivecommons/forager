@@ -17,7 +17,7 @@ jobs:
   flatpak:
     name: Build Flatpak (x86_64)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,3 +26,14 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: ./scripts/build-linux.sh --flatpak
+      - name: Install and launch the produced bundle
+        env:
+          FORAGER_TEST_LOGS: target/test-logs
+        run: |
+          # Runs on the runner itself, outside the packaging container:
+          # installing a Flatpak needs the session helper the container lacks.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak xvfb
+          ./scripts/flatpak-launch-test.sh "target/flatpak-release/Forager-$(uname -m).flatpak"
+          ./scripts/credential-scan.sh --self-test
+          ./scripts/credential-scan.sh target/test-logs

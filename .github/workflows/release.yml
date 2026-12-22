@@ -44,7 +44,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +56,17 @@ jobs:
         run: |
           test "$(uname -m)" = "$ARCH"
           ./scripts/build-linux.sh --flatpak
+      - name: Install and launch the produced bundle
+        env:
+          FORAGER_TEST_LOGS: target/test-logs
+        run: |
+          # Runs on the runner itself, outside the packaging container:
+          # installing a Flatpak needs the session helper the container lacks.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak xvfb
+          ./scripts/flatpak-launch-test.sh "target/flatpak-release/Forager-$(uname -m).flatpak"
+          ./scripts/credential-scan.sh --self-test
+          ./scripts/credential-scan.sh target/test-logs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak-${{ matrix.arch }}

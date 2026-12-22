@@ -45,6 +45,13 @@ honours it. Run `cargo fmt` on Rust changes before committing.
 Use the issue templates to report bugs or propose features. Include steps to
 reproduce, what you expected, and your distribution and desktop environment.
 
+## Code of conduct
+
+By participating in this project you agree to abide by its
+[Code of Conduct](CODE_OF_CONDUCT.md). Behavioural concerns, including
+harassment, can be reported privately to
+[conduct@hivecommons.dev](mailto:conduct@hivecommons.dev).
+
 ## License
 
 By contributing you agree that your contributions are licensed under the

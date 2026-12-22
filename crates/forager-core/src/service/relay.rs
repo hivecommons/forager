@@ -178,11 +178,15 @@ impl Relay {
         if !self.contributor_held {
             return Ok(());
         }
-        self.contributor_held = false;
         if self.held_for_quota || self.contributor_paused {
+            self.contributor_held = false;
             return Ok(());
         }
-        hive.relay_resume(&self.profile)
+        // The hold is forgotten only once hivectl has lifted the drain, so
+        // a release that failed can be tried again.
+        hive.relay_resume(&self.profile)?;
+        self.contributor_held = false;
+        Ok(())
     }
 
     /// Whether hivectl advertised `relay.pause`: without it a pause cannot

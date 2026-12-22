@@ -174,7 +174,22 @@ impl ServiceStateMachine {
                 }
                 Settings::new()
             }),
-            Err(_) => Settings::new(),
+            // Only a missing file means there are no settings yet.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::new(),
+            Err(e) => {
+                // Kept aside, so the next save does not destroy what is left.
+                let kept = crate::settings::with_suffix(&path, ".unreadable");
+                warn!(
+                    "Ignoring unreadable settings {}: {}; kept as {}",
+                    path.display(),
+                    e,
+                    kept.display()
+                );
+                if let Err(e) = std::fs::rename(&path, &kept) {
+                    warn!("Cannot keep the unreadable settings: {}", e);
+                }
+                Settings::new()
+            }
         };
         self.settings_file = Some(path);
         self

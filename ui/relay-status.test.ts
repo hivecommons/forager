@@ -46,3 +46,24 @@ test("a newer release is announced", () => {
   const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
 });
+
+test("with No new tasks on, the window says so instead of telling the user to wait for work", () => {
+  // The service gives every Draining state the NoWork reason.
+  const noNewTasks = state(
+    '{"mode":"Draining","reason":{"NoWork":{"action":"Wait for work to become available"}},"relay":{"isolation":"podman"}}',
+  );
+  assert.deepEqual(relayStatusLines(noNewTasks), [
+    "Taking no new tasks; the current one will finish.",
+    "Tasks run in a podman container.",
+  ]);
+  // Any other reason is still shown.
+  assert.deepEqual(
+    relayStatusLines({ ...noNewTasks, reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } } }),
+    ["GitHub login expired. Sign in to GitHub again from the app.", "Tasks run in a podman container."],
+  );
+  // Outside Draining, NoWork keeps its own sentence.
+  assert.deepEqual(relayStatusLines({ ...noNewTasks, mode: "Idle" }), [
+    "No work available from the hive. Wait for work to become available.",
+    "Tasks run in a podman container.",
+  ]);
+});

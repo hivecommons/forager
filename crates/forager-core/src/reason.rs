@@ -37,6 +37,10 @@ pub enum Reason {
     /// The relay's status could not be read for a while, so what the window
     /// shows may be stale.
     RelayStatusUnreadable { action: String },
+    /// The service restarted (reboot, crash, update) and lending, already
+    /// set up, stopped where it stood: nothing runs until the contributor
+    /// resumes it.
+    RestartPaused { action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -67,6 +71,7 @@ impl Reason {
             Reason::SetupIncomplete { .. } => "SETUP_INCOMPLETE",
             Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
             Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
+            Reason::RestartPaused { .. } => "RESTART_PAUSED",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -102,6 +107,7 @@ impl Reason {
             Reason::RelayStatusUnreadable { .. } => {
                 "Cannot read the relay's status; the display may be stale"
             }
+            Reason::RestartPaused { .. } => "Lending is paused after a restart",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -123,6 +129,7 @@ impl Reason {
             Reason::SetupIncomplete { action } => Some(action),
             Reason::HiveUnreachable { action } => Some(action),
             Reason::RelayStatusUnreadable { action } => Some(action),
+            Reason::RestartPaused { action } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -246,6 +253,13 @@ impl Reason {
     pub fn update_available() -> Self {
         Reason::UpdateAvailable {
             action: "Update Forager from your package source".to_string(),
+        }
+    }
+
+    /// Create a RestartPaused reason with default action.
+    pub fn restart_paused() -> Self {
+        Reason::RestartPaused {
+            action: "Press Start to resume lending".to_string(),
         }
     }
 }

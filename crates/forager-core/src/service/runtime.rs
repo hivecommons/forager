@@ -308,11 +308,23 @@ impl ForagerService {
         let (events, _) = broadcast::channel(256);
         let mut machine =
             ServiceStateMachine::new(config.auth_token().clone(), shutdown_tx.clone());
-        if let Some(hive) = options.hive {
+        if let Some(hive) = options.hive.clone() {
             machine = machine.with_hive(hive);
         }
         if let Some(path) = options.settings_file {
             machine = machine.with_settings_file(path);
+        }
+        // A restart must not look like a fresh install: restore the hive
+        // hivectl still has a profile for, and ask for attention when
+        // lending was set up. hivectl runs off the async threads, the way
+        // the service's other hivectl calls do.
+        if let Some(hive) = options.hive.clone() {
+            let read = tokio::task::spawn_blocking(move || hive.joined_hives()).await;
+            match read {
+                Ok(Ok(joined)) => machine.restore_joined_hive(&joined),
+                Ok(Err(e)) => warn!("Cannot read the hives hivectl joined: {}", e),
+                Err(e) => warn!("Reading the hives hivectl joined failed: {}", e),
+            }
         }
         let shared = Arc::new(Shared {
             state_machine: Mutex::new(machine),
@@ -1071,6 +1083,92 @@ mod tests {
     async fn window_without_a_service_gets_an_error() {
         let dir = tempdir().unwrap();
         assert!(ServiceClient::connect(dir.path()).await.is_err());
+    }
+
+    /// A service restarted after lending for a hive was set up: the
+    /// profile hivectl kept, and the consent recorded in `settings`.
+    async fn restarted_service(
+        dir: &std::path::Path,
+        hive: Arc<crate::hive::fake::FakeHiveClient>,
+    ) -> ForagerService {
+        let mut recorded = crate::settings::Settings::new();
+        recorded.set_consent("test-hive", crate::join::DEFAULT_TOOL, true);
+        let settings = dir.join("settings.json");
+        std::fs::write(&settings, serde_json::to_string(&recorded).unwrap()).unwrap();
+        ForagerService::start_with(
+            SocketConfig::in_dir(dir, AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive),
+                settings_file: Some(settings),
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_restores_the_joined_hive_and_asks_to_resume() {
+        let dir = tempdir().unwrap();
+        let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        hive.add_joined_externally("test-hive", "https://hub.example.com");
+        let service = restarted_service(dir.path(), hive).await;
+
+        let state = service.get_state().await;
+        assert_eq!(
+            state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(state.setup.consent, crate::state::CheckResult::Ok);
+        assert_eq!(state.mode, crate::state::Mode::NeedsAttention);
+        assert_eq!(
+            state.reason.as_ref().map(|r| r.code()),
+            Some("RESTART_PAUSED")
+        );
+
+        // A window that connects sees the restored state, not a fresh
+        // install it would have to set up again.
+        let client = ServiceClient::connect(dir.path()).await.unwrap();
+        assert_eq!(
+            client.state().hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(client.state().mode, crate::state::Mode::NeedsAttention);
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_with_no_joined_hives_shows_a_fresh_install() {
+        let dir = tempdir().unwrap();
+        let service = restarted_service(
+            dir.path(),
+            Arc::new(crate::hive::fake::FakeHiveClient::new()),
+        )
+        .await;
+
+        let state = service.get_state().await;
+        assert_eq!(state.hive, None);
+        assert_eq!(state.mode, crate::state::Mode::Idle);
+        assert_eq!(state.reason, None);
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_that_cannot_read_hivectl_still_starts() {
+        let dir = tempdir().unwrap();
+        let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        hive.add_joined_externally("test-hive", "https://hub.example.com");
+        hive.set_fail(
+            "joined_hives",
+            crate::hive::HiveError::Other("hivectl missing".into()),
+        );
+        let service = restarted_service(dir.path(), hive).await;
+
+        let state = service.get_state().await;
+        assert_eq!(state.hive, None);
+        assert_eq!(state.mode, crate::state::Mode::Idle);
+        // The service still answers a window that connects.
+        ServiceClient::connect(dir.path()).await.unwrap();
+        service.shutdown().await.unwrap();
     }
 
     #[tokio::test]

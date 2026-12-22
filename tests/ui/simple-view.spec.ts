@@ -51,6 +51,9 @@ test.beforeEach(async ({ page }) => {
               case 'resume':
                 state = { ...state, mode: 'Working', reason: null };
                 return state;
+              case 'start_contributing':
+                state = { ...state, mode: 'Working', reason: null };
+                return state;
               case 'set_no_new_tasks':
                 state = { ...state, mode: args?.enabled ? 'Draining' : 'Working' };
                 return state;
@@ -124,20 +127,41 @@ test('announces state changes in a live region', async ({ page }) => {
   );
 });
 
-test('announces a new attention reason and links to its action', async ({ page }) => {
+test('announces a new attention reason and offers its action', async ({ page }) => {
   await push(page, {
     mode: 'NeedsAttention',
     task: null,
     reason: { LoginExpired: { which: 'github', action: 'Sign in to GitHub again from the app' } },
   });
   await expect(page.getByRole('status')).toContainText('GitHub login expired');
-  await expect(page.getByRole('link', { name: 'Open setup checklist' })).toHaveAttribute('href', 'first-run.html');
+  await page.getByRole('button', { name: 'Open setup checklist' }).click();
+  await expect(page).toHaveURL(/first-run/);
+});
+
+test('links a needed consent to the consent statement', async ({ page }) => {
   await push(page, {
+    mode: 'NeedsAttention',
+    task: null,
     reason: { ConsentNeeded: { action: 'Review and confirm the consent statement' } },
   });
   await expect(page.getByRole('status')).toContainText('Consent required before starting work');
-  await expect(page.getByRole('link', { name: 'Review consent' })).toHaveAttribute('href', 'consent.html');
-  await push(page, { mode: 'Idle', reason: null });
+  await page.getByRole('button', { name: 'Review consent' }).click();
+  await expect(page).toHaveURL(/consent/);
+});
+
+test('offers one action to resume lending after a restart', async ({ page }) => {
+  await push(page, {
+    mode: 'NeedsAttention',
+    task: null,
+    reason: { RestartPaused: { action: 'Press Start to resume lending' } },
+  });
+  await expect(page.getByRole('status')).toContainText('Lending is paused after a restart');
+  const resume = page.getByRole('button', { name: 'Resume lending' });
+  await expect(resume).toBeVisible();
+  await resume.click();
+  const commands = await page.evaluate(() => (window as unknown as { commands: string[] }).commands);
+  expect(commands).toEqual(['get_state', 'start_contributing']);
+  await expect(page.locator('#state-label')).toHaveText('Working');
   await expect(page.locator('#attention-action')).toBeHidden();
 });
 

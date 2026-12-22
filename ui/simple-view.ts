@@ -68,16 +68,20 @@ function render(): void {
   checkbox.disabled = state.mode === "Paused";
   checkbox.checked = state.mode === "Draining";
 
-  const action = byId<HTMLAnchorElement>("attention-action");
+  const action = byId<HTMLButtonElement>("attention-action");
   const reason = state.mode === "NeedsAttention" ? state.reason : null;
   action.hidden = true;
   if (reason?.ConsentNeeded) {
-    action.href = "consent.html";
+    action.dataset.action = "consent";
     action.textContent = "Review consent";
     action.hidden = false;
   } else if (reason?.SetupIncomplete || reason?.LoginExpired) {
-    action.href = "first-run.html";
+    action.dataset.action = "setup";
     action.textContent = "Open setup checklist";
+    action.hidden = false;
+  } else if (reason?.RestartPaused) {
+    action.dataset.action = "resume";
+    action.textContent = "Resume lending";
     action.hidden = false;
   }
 
@@ -134,6 +138,16 @@ async function send(command: string, args?: Record<string, unknown>): Promise<vo
 document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-pause").addEventListener("click", () => {
     void send(state?.mode === "Paused" ? "resume" : "pause");
+  });
+  byId("attention-action").addEventListener("click", () => {
+    const action = byId<HTMLButtonElement>("attention-action").dataset.action;
+    if (action === "resume") {
+      void send("start_contributing");
+    } else if (action === "consent") {
+      window.location.href = "consent.html";
+    } else if (action === "setup") {
+      window.location.href = "first-run.html";
+    }
   });
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {

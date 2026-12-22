@@ -8,7 +8,7 @@ use crate::{
         SetupChecks, SetupPrerequisites, TaskView,
     },
 };
-use crate::hive::{Hive, HiveError};
+use crate::hive::{Hive, HiveError, JoinedHive};
 use crate::join::{self, DEFAULT_TOOL};
 use crate::service::notify::{self, LoginExpiryNotifier};
 use crate::service::relay::{self, HandBack, Observation, Poll, Relay};
@@ -1073,16 +1073,36 @@ impl ServiceStateMachine {
         }
 
         // Consent is per hive and tool: joining another hive needs it again.
-        self.state.setup.consent = if self.settings.has_consent(&joined.hive_name, DEFAULT_TOOL) {
-            CheckResult::Ok
-        } else {
-            CheckResult::Missing {
-                fix: "Review and confirm the consent statement".to_string(),
-            }
-        };
+        self.state.setup.consent = consent_result(&self.settings, &joined.hive_name);
         self.state.hive = Some(joined);
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Restore what a restart left behind, so a contributor whose lending
+    /// was set up is not shown a fresh install: the hive hivectl still has
+    /// a profile for becomes the joined hive again, with the consent
+    /// recorded for it, and when consent was given the service asks for
+    /// attention — lending stopped at the restart and nothing runs until
+    /// the contributor resumes it — instead of reporting a healthy Idle.
+    /// Nothing is started here: resuming is the contributor's action, so a
+    /// reboot does not silently put an idle machine back to work.
+    pub fn restore_joined_hive(&mut self, joined: &[JoinedHive]) {
+        let Some(profile) = profile_to_restore(joined, &self.settings) else {
+            return;
+        };
+        self.state.hive = Some(HiveRef {
+            hub_url: profile.hub.clone(),
+            hive_name: profile.name.clone(),
+            description: None,
+            open_work_count: 0,
+        });
+        let consented = self.settings.has_consent(&profile.name, DEFAULT_TOOL);
+        self.state.setup.consent = consent_result(&self.settings, &profile.name);
+        if consented {
+            self.state.mode = Mode::NeedsAttention;
+            self.state.reason = Some(Reason::restart_paused());
+        }
     }
 
     async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
@@ -1141,6 +1161,33 @@ impl ServiceStateMachine {
     pub async fn broadcast_state(&mut self) {
         let event = Event::State(self.state.clone());
         self.broadcast_event(&event).await;
+    }
+}
+
+/// The profile a restarted service shows again: the one hivectl asks for
+/// work first, or else the first the contributor consented to, or else the
+/// first profile. `None` when hivectl has no profile at all.
+fn profile_to_restore<'a>(joined: &'a [JoinedHive], settings: &Settings) -> Option<&'a JoinedHive> {
+    joined
+        .iter()
+        .find(|p| p.active)
+        .or_else(|| {
+            joined
+                .iter()
+                .find(|p| settings.has_consent(&p.name, DEFAULT_TOOL))
+        })
+        .or_else(|| joined.first())
+}
+
+/// The consent check for `hive`: recorded consent shows as given, anything
+/// else asks for it again, since consent is per hive and tool.
+fn consent_result(settings: &Settings, hive: &str) -> CheckResult {
+    if settings.has_consent(hive, DEFAULT_TOOL) {
+        CheckResult::Ok
+    } else {
+        CheckResult::Missing {
+            fix: "Review and confirm the consent statement".to_string(),
+        }
     }
 }
 
@@ -1422,6 +1469,120 @@ mod tests {
 
         restarted.handle_command(join("other-hive")).await.unwrap();
         assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+    }
+
+    /// A profile as hivectl's list sends it.
+    fn profile(name: &str, hub: &str, active: bool) -> JoinedHive {
+        JoinedHive {
+            name: name.to_string(),
+            hub: hub.to_string(),
+            active,
+            disabled: false,
+        }
+    }
+
+    /// A machine restarted after lending for `hive` was set up: a profile
+    /// in hivectl and consent recorded in the settings at `path`.
+    fn restarted_machine(path: &std::path::Path, hive: &str) -> ServiceStateMachine {
+        let mut recorded = Settings::new();
+        recorded.set_consent(hive, DEFAULT_TOOL, true);
+        std::fs::write(path, serde_json::to_string(&recorded).unwrap()).unwrap();
+        ready_machine().with_settings_file(path.to_path_buf())
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_restores_the_joined_hive_and_asks_to_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        let fake = Arc::new(FakeHiveClient::new());
+        fake.add_joined_externally("test-hive", "https://hub.example.com");
+        let mut sm = restarted_machine(&path, "test-hive").with_hive(fake.clone());
+        sm.restore_joined_hive(&fake.joined_hives().unwrap());
+
+        // The joined hive is back, with the consent recorded for it, and
+        // the service says lending stopped instead of a healthy Idle.
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(sm.state.setup.consent, CheckResult::Ok);
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::restart_paused()));
+        assert!(!fake.is_relay_started());
+
+        // One action resumes: Start works again without re-picking the hive.
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(fake.is_relay_started());
+        assert!(sm.state.relay.is_some());
+        assert_ne!(sm.state.mode, Mode::NeedsAttention);
+        assert_ne!(sm.state.reason, Some(Reason::restart_paused()));
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_without_recorded_consent_restores_the_hive_but_not_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx)
+            .with_settings_file(dir.path().join("settings.json"));
+
+        // A profile hivectl kept, but no consent was ever recorded: the
+        // hive is restored, and nothing asks for attention.
+        sm.restore_joined_hive(&[profile("test-hive", "https://hub.example.com", false)]);
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_ne!(sm.state.setup.consent, CheckResult::Ok);
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.reason, None);
+    }
+
+    #[tokio::test]
+    async fn restore_prefers_the_active_profile_then_the_consented_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let hub = "https://hub.example.com";
+
+        // The active profile — the one hivectl asks for work first — wins
+        // over the one consent was recorded for.
+        let mut sm = restarted_machine(&path, "consented-hive");
+        sm.restore_joined_hive(&[
+            profile("consented-hive", hub, false),
+            profile("active-hive", hub, true),
+        ]);
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("active-hive")
+        );
+
+        // Without an active profile, the consented one wins over the first.
+        let mut sm = restarted_machine(&path, "consented-hive");
+        sm.restore_joined_hive(&[
+            profile("first-hive", hub, false),
+            profile("consented-hive", hub, false),
+        ]);
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("consented-hive")
+        );
+
+        // Without consent recorded either, the first profile is shown.
+        let mut sm = restarted_machine(&path, "gone-hive");
+        sm.restore_joined_hive(&[
+            profile("first-hive", hub, false),
+            profile("second-hive", hub, false),
+        ]);
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("first-hive")
+        );
+        assert_eq!(sm.state.mode, Mode::Idle);
+
+        // No profiles at all: the state a fresh install shows stands.
+        let before = sm.state.clone();
+        sm.restore_joined_hive(&[]);
+        assert_eq!(sm.state, before);
     }
 
     #[tokio::test]

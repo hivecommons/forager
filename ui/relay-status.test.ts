@@ -42,6 +42,13 @@ test("a long pause handed back says why nothing runs and how to go on", () => {
   ]);
 });
 
+test("a restart says lending is paused and how to resume", () => {
+  const restarted = state('{"mode":"NeedsAttention","reason":{"RestartPaused":{"action":"Press Start to resume lending"}},"relay":null}');
+  assert.deepEqual(relayStatusLines(restarted), [
+    "Lending is paused after a restart. Press Start to resume lending.",
+  ]);
+});
+
 test("a newer release is announced", () => {
   const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);

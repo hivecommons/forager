@@ -24,6 +24,7 @@ fn every_idle_cause_has_reason_code() {
         Reason::setup_incomplete(),
         Reason::update_available(),
         Reason::relay_status_unreadable(),
+        Reason::restart_paused(),
     ];
 
     for reason in reasons {
@@ -56,6 +57,7 @@ fn reason_codes_are_stable() {
         (Reason::setup_incomplete(), "SETUP_INCOMPLETE"),
         (Reason::update_available(), "UPDATE_AVAILABLE"),
         (Reason::relay_status_unreadable(), "RELAY_STATUS_UNREADABLE"),
+        (Reason::restart_paused(), "RESTART_PAUSED"),
     ];
 
     for (reason, expected_code) in reasons {

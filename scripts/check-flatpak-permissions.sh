@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Check the Flatpak manifest's finish-args against docs/permissions.md.
+# Check the Flatpak manifest's finish-args against docs/permissions.md, and
+# the autostart commandline against the manifest's `command:`.
 # - A D-Bus name (--talk-name, --system-talk-name, --own-name,
 #   --system-own-name) and a read-only filesystem path
 #   (--filesystem=PATH:ro) must be written in the document as a whole word.
@@ -8,6 +9,13 @@
 #   read-write and always fails.
 # - The display, network and GPU grants reach no host service or file and
 #   need no entry. Any other finish-arg fails.
+# - The commandline src-tauri/src/autostart.rs hands the Background portal
+#   must be [COMMAND, --service], where COMMAND is the manifest's
+#   `command:`. Inside the Flatpak the portal writes the login entry on the
+#   host itself and builds its Exec from that commandline (flatpak run
+#   --command=COMMAND APP_ID --service), so a first word that is not the
+#   manifest's command, or an absolute path from inside the sandbox, leaves
+#   an entry that cannot start the app.
 #   scripts/check-flatpak-permissions.sh [root]
 #   scripts/check-flatpak-permissions.sh --self-test
 # Exit status: 0 when every grant is documented or allowed, 1 when one is
@@ -16,6 +24,7 @@ set -euo pipefail
 
 manifest_rel=flatpak/io.github.hivecommons.Forager.yml
 doc_rel=docs/permissions.md
+autostart_rel=src-tauri/src/autostart.rs
 
 # Print the items of the manifest's finish-args list, one per line, without
 # the leading list marker and without the quotes around a quoted item. The
@@ -103,6 +112,18 @@ check() {
       status=1
     fi
   done < <(grants "$manifest")
+
+  # The manifest's `command:` is what `flatpak run --command=` starts, so
+  # it must be the first word of the autostart commandline; the tree may
+  # hold no Rust source (a self-test fixture), in which case there is
+  # nothing to compare it with.
+  local autostart=$root/$autostart_rel app_command
+  app_command=$(awk '$1 == "command:" { print $2; exit }' "$manifest")
+  if [[ -n $app_command && -f $autostart ]] &&
+     ! grep -qF "[\"$app_command\", \"--service\"]" "$autostart"; then
+    echo "$autostart_rel must hand the Background portal [\"$app_command\", \"--service\"] as its autostart command, or the login entry the portal writes on the host cannot start the app." >&2
+    status=1
+  fi
   return "$status"
 }
 
@@ -115,6 +136,7 @@ self_test() (
     cat > "$work/$manifest_rel" <<'EOF'
 app-id: io.github.hivecommons.Forager
 runtime: org.gnome.Platform
+command: forager
 finish-args:
   # Comments inside the block are not grants.
   - --talk-name=org.freedesktop.Flatpak
@@ -214,6 +236,26 @@ EOF
   sed -i 's|~/.config/hive:ro|~/.config/hive:create|' "$work/$manifest_rel"
   echo '- Creates its profile directory when it is missing (~/.config/hive:create)' >> "$work/$doc_rel"
   check "$work" || { echo 'self-test: a documented :create grant should pass' >&2; return 1; }
+  # The autostart commandline names the manifest's command and --service.
+  # The cases above ran with no Rust source in the fixture, which the check
+  # skips; with one, a matching commandline passes.
+  mkdir -p "$work/src-tauri/src"
+  printf '%s\n' 'const AUTOSTART_COMMAND: [&str; 2] = ["forager", "--service"];' \
+    > "$work/$autostart_rel"
+  write_manifest
+  check "$work" || { echo 'self-test: the autostart command naming the manifest command should pass' >&2; return 1; }
+  # A commandline naming another command fails, and the message names the
+  # command it should have named.
+  printf '%s\n' 'const AUTOSTART_COMMAND: [&str; 2] = ["forager-gui", "--service"];' \
+    > "$work/$autostart_rel"
+  if out=$(check "$work" 2>&1); then echo 'self-test: an autostart command the manifest does not name should fail' >&2; return 1; fi
+  if [[ $out != *'["forager", "--service"]'* ]]; then echo 'self-test: the message for a wrong autostart command should name the command it expects' >&2; return 1; fi
+  # A manifest that renames its command fails against the same source.
+  printf '%s\n' 'const AUTOSTART_COMMAND: [&str; 2] = ["forager", "--service"];' \
+    > "$work/$autostart_rel"
+  write_manifest
+  sed -i 's/^command: forager$/command: hiveforager/' "$work/$manifest_rel"
+  if check "$work" 2> /dev/null; then echo 'self-test: a renamed manifest command should fail the autostart check' >&2; return 1; fi
   echo 'check-flatpak-permissions self-test passed.'
 )
 

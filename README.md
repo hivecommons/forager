@@ -136,6 +136,8 @@ for it.
   the CI check that builds it, and the submission steps.
 - [Permissions](docs/permissions.md): what Forager requests beyond the
   standard app sandbox, and why.
+- [Security policy](SECURITY.md): how to report vulnerabilities privately
+  and what Forager treats as security-sensitive.
 - [Hive change proposals](docs/hive-changes/README.md): the changes Forager
   needs in hive, and what it does until each lands.
 - [Code of Conduct](CODE_OF_CONDUCT.md): the standards of behavior for

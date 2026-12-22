@@ -109,7 +109,13 @@ function showDisconnected(message: string): void {
 // is cleared, the controls are disabled and the running time stops counting.
 // The next state from the service brings the page back.
 function disconnect(): void {
-  if (state === null && byId("state").dataset.kind === "disconnected") return;
+  if (state === null && byId("state").dataset.kind === "disconnected") {
+    // Still disconnected, signalled again every second. A restart ask that
+    // resolved without the service coming back (it died again before
+    // watch_state reconnected) must not leave the recovery action disabled.
+    byId<HTMLButtonElement>("btn-restart-service").disabled = false;
+    return;
+  }
   state = null;
   shown = null;
   byId("details").replaceChildren();

@@ -185,6 +185,12 @@ test('offers restarting the service while disconnected', async ({ page }) => {
   const commands = await page.evaluate(() => (window as unknown as { commands: string[] }).commands);
   expect(commands).toEqual(['get_state', 'restart_service']);
 
+  // A restart that resolved without the service coming back — it died
+  // again before watch_state reconnected — re-offers the action on the
+  // next disconnect signal rather than leaving a disabled button behind.
+  await page.evaluate(() => (window as unknown as { dropConnection(): void }).dropConnection());
+  await expect(restart).toBeEnabled();
+
   await push(page, {});
   await expect(page.locator('#state-label')).toHaveText('Working');
   await expect(restart).toBeHidden();

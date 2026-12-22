@@ -256,6 +256,12 @@ const RELAY_POLL_INTERVAL: Duration = Duration::from_secs(15);
 /// How often the service looks for a newer Forager release.
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How long to wait before looking for a newer Forager release again, after
+/// a check that failed (`failed`) or one that got an answer.
+fn next_update_check(_failed: bool) -> Duration {
+    UPDATE_CHECK_INTERVAL
+}
+
 /// Run `tick` every `period`, from now, until the service shuts down.
 fn every<F, Fut>(period: Duration, mut shutdown: broadcast::Receiver<()>, mut tick: F)
 where
@@ -491,6 +497,23 @@ mod tests {
         };
         let svc_cmd: ServiceCommand = cmd.into();
         assert!(matches!(svc_cmd, ServiceCommand::Hello { version: 1, .. }));
+    }
+
+    #[test]
+    fn a_failed_update_check_is_tried_again_in_an_hour() {
+        // A check that got an answer is repeated daily.
+        assert_eq!(
+            next_update_check(false),
+            Duration::from_secs(24 * 60 * 60)
+        );
+        // A check that failed is tried again much sooner, so a network that
+        // is down at startup does not leave the contributor uninformed for a
+        // day, and failed checks add up within one run of the service.
+        assert_eq!(
+            next_update_check(true),
+            Duration::from_secs(60 * 60),
+            "a failed update check must be tried again in an hour"
+        );
     }
 
     async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {

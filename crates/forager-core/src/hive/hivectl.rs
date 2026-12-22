@@ -4,8 +4,9 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
-use crate::version::version_at_least;
+use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::io::Read;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -328,8 +329,12 @@ impl Hive for HivectlClient {
             .unwrap_or("unknown")
             .to_string();
 
-        // Check minimum version
-        if !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
+        // Check minimum version. A hivectl built from source has no release
+        // version: it reports `(devel)`, which cannot be read as numbers, or
+        // Go's `v0.0.0-<date>-<commit>`, which reads as 0.0.0. Neither is
+        // refused here: the capabilities document below says what it can do.
+        let released = compare_versions(&hivectl_version, "0.0.0").is_some_and(Ordering::is_gt);
+        if released && !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
             return Err(HiveError::HivectlTooOld {
                 found: hivectl_version.clone(),
                 minimum: MIN_HIVECTL_VERSION.to_string(),

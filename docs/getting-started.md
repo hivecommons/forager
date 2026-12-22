@@ -78,8 +78,10 @@ Agree — the box is never ticked for you. The statement, in plain language:
    back now.
 
 You confirm with the words *"I understand, and I agree to let an AI agent work
-for this hive on this computer."* The agreement is recorded per hive, in the
-same `~/.config/hive` directory hivectl keeps its profiles in.
+for this hive on this computer."* The agreement is recorded per hive, in Forager's own
+settings file (`~/.config/forager/settings.json`, or the app's private config
+directory in the Flatpak build), not in the `~/.config/hive` directory hivectl
+uses. To revoke it, remove that hive's entry under `consent_records` in the file.
 
 ## After you start
 

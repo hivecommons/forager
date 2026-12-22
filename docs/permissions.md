@@ -40,7 +40,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Details:**
 - Read: profiles, credentials (tokens never leave this directory), relay state
-- Write: new profiles when joining a hive, consent records
+- Write: new profiles when joining a hive (consent records are kept in Forager's own settings file, `~/.config/forager/settings.json`, not here)
 - Tokens are encrypted by hivectl; Forager never reads or writes them directly
 
 ---

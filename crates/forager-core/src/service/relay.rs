@@ -491,7 +491,9 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
 }
 
 /// The reason the relay itself gives for not working, from its idle reason
-/// or the readiness of its hive subscriptions.
+/// or the readiness of its hive subscriptions. The words are the ones
+/// `hivectl relay status` prints as `reason`, next to the earlier spellings
+/// of docs/hive-changes/hivectl-relay-control.md.
 pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
     let readiness_says = |value: &str| status.readiness.values().any(|v| v == value);
     let from_idle = status.idle_reason.as_deref().and_then(|idle| match idle {
@@ -499,15 +501,23 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
         | "no_matching_work"
         | "queue_empty"
         | "all-subscriptions-disabled"
-        | "no-repositories-selected" => Some(Reason::no_work()),
-        "quota_guard" | "provider_quota" | "quota_reserve" | "quota-held" => {
-            Some(Reason::quota_reserve_reached())
-        }
+        | "no-repositories-selected"
+        | "all_subscriptions_disabled"
+        | "no_repositories_selected" => Some(Reason::no_work()),
+        "quota_guard"
+        | "provider_quota"
+        | "quota_reserve"
+        | "quota-held"
+        | "quota_held"
+        | "budget_hold" => Some(Reason::quota_reserve_reached()),
         "quota_unmeasurable" | "unprovisioned" => Some(Reason::quota_unmeasurable()),
         "login_expired" => Some(Reason::login_expired(expired_login(status))),
         "model_not_accepted" => Some(Reason::model_not_accepted()),
-        "user_paused" | "paused" => Some(Reason::paused()),
+        "user_paused" | "paused" | "pause_requested" => Some(Reason::paused()),
         "handed_back" => Some(Reason::handed_back()),
+        // The AI tool inside the container is not ready, so the relay asks
+        // for no work until the contributor sorts it out.
+        "cli_not_ready" => Some(Reason::setup_incomplete()),
         _ => None,
     });
     from_idle.or_else(|| readiness_says("quota-held").then(Reason::quota_reserve_reached))

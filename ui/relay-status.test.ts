@@ -25,6 +25,16 @@ test("an expired login names which one", () => {
   assert.match(reasonText({ LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } }), /^GitHub login expired/);
 });
 
+test("an unreadable relay status says the display may be stale", () => {
+  const reason = JSON.parse(
+    '{"RelayStatusUnreadable":{"action":"Check that hivectl and the hive are reachable; the display recovers once the status can be read"}}',
+  );
+  assert.match(
+    reasonText(reason),
+    /^Cannot read the relay's status; the display may be stale\./,
+  );
+});
+
 test("a long pause handed back says why nothing runs and how to go on", () => {
   const handedBack = state('{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":null}');
   assert.deepEqual(relayStatusLines(handedBack), [

@@ -25,6 +25,7 @@ const REASON_TEXT: Record<string, string> = {
   ConsentNeeded: "Consent required before starting work",
   SetupIncomplete: "Setup incomplete; see checklist",
   HiveUnreachable: "Could not reach the hive",
+  RelayStatusUnreadable: "Cannot read the relay's status; the display may be stale",
   UpdateAvailable: "A newer Forager version is available",
 };
 

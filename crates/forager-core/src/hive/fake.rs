@@ -192,6 +192,11 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().should_fail.insert(operation.to_string(), error);
     }
 
+    /// Let an operation made to fail with [`Self::set_fail`] succeed again.
+    pub fn clear_fail(&self, operation: &str) {
+        self.inner.lock().unwrap().should_fail.remove(operation);
+    }
+
     /// Make an operation take `delay` before it answers (`Duration::ZERO`
     /// clears it). Only `relay_status` honours it so far.
     pub fn set_delay(&self, operation: &str, delay: std::time::Duration) {

@@ -23,6 +23,7 @@ fn every_idle_cause_has_reason_code() {
         Reason::consent_needed(),
         Reason::setup_incomplete(),
         Reason::update_available(),
+        Reason::relay_status_unreadable(),
     ];
 
     for reason in reasons {
@@ -54,6 +55,7 @@ fn reason_codes_are_stable() {
         (Reason::consent_needed(), "CONSENT_NEEDED"),
         (Reason::setup_incomplete(), "SETUP_INCOMPLETE"),
         (Reason::update_available(), "UPDATE_AVAILABLE"),
+        (Reason::relay_status_unreadable(), "RELAY_STATUS_UNREADABLE"),
     ];
 
     for (reason, expected_code) in reasons {

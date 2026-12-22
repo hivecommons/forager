@@ -34,6 +34,9 @@ pub enum Reason {
     SetupIncomplete { action: String },
     /// The hive could not be reached or gave an unreadable answer; retry.
     HiveUnreachable { action: String },
+    /// The relay's status could not be read for a while, so what the window
+    /// shows may be stale.
+    RelayStatusUnreadable { action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -63,6 +66,7 @@ impl Reason {
             Reason::ConsentNeeded { .. } => "CONSENT_NEEDED",
             Reason::SetupIncomplete { .. } => "SETUP_INCOMPLETE",
             Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
+            Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -95,6 +99,9 @@ impl Reason {
             Reason::ConsentNeeded { .. } => "Consent required before starting work",
             Reason::SetupIncomplete { .. } => "Setup incomplete; see checklist",
             Reason::HiveUnreachable { .. } => "Could not reach the hive",
+            Reason::RelayStatusUnreadable { .. } => {
+                "Cannot read the relay's status; the display may be stale"
+            }
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -115,6 +122,7 @@ impl Reason {
             Reason::ConsentNeeded { action } => Some(action),
             Reason::SetupIncomplete { action } => Some(action),
             Reason::HiveUnreachable { action } => Some(action),
+            Reason::RelayStatusUnreadable { action } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -224,6 +232,13 @@ impl Reason {
     pub fn hive_unreachable() -> Self {
         Reason::HiveUnreachable {
             action: "The hive may be down or restarting; try Start again shortly".to_string(),
+        }
+    }
+
+    /// Create a RelayStatusUnreadable reason with default action.
+    pub fn relay_status_unreadable() -> Self {
+        Reason::RelayStatusUnreadable {
+            action: "Check that hivectl and the hive are reachable; the display recovers once the status can be read".to_string(),
         }
     }
 

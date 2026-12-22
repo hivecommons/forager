@@ -23,6 +23,11 @@ use tracing::{debug, warn};
 /// The clock the hold timer reads; tests swap in one they move by hand.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
+/// How many consecutive relay polls may fail to read the status before the
+/// service asks for attention. The poll runs every 15 s, so four failures is
+/// about a minute of the display being unverifiable.
+const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
+
 /// A relay taken out of the state machine to be polled.
 pub struct PollPlan {
     client: Arc<dyn Hive>,
@@ -112,6 +117,9 @@ pub struct ServiceStateMachine {
     /// [`StartPlan::Relay`]); set from [`Self::begin_start`] handing one out
     /// until [`Self::finish_start`] records it.
     relay_starting: bool,
+    /// How many relay polls in a row could not read the status. Reset by the
+    /// first successful poll.
+    poll_failures: u32,
 }
 
 impl ServiceStateMachine {
@@ -133,6 +141,7 @@ impl ServiceStateMachine {
             paused_at: None,
             clock: Arc::new(Instant::now),
             relay_starting: false,
+            poll_failures: 0,
         }
     }
 
@@ -465,6 +474,7 @@ impl ServiceStateMachine {
                 // A quit that finishes first is done once its task is: the
                 // relay is stopped and the service goes idle.
                 let quit_done = self.quitting && observation.task.is_none();
+                self.poll_failures = 0;
                 self.apply_observation(observation);
                 if quit_done {
                     self.finish_quit(relay, stop_client).await;
@@ -480,6 +490,7 @@ impl ServiceStateMachine {
                 }),
             )) => {
                 self.quitting = false;
+                self.poll_failures = 0;
                 self.state.mode = Mode::NeedsAttention;
                 self.state.reason = Some(reason);
                 self.state.task = None;
@@ -497,8 +508,12 @@ impl ServiceStateMachine {
             Ok((relay, Err(e))) => {
                 warn!("Cannot read the relay's status: {}", e);
                 self.relay = Some(relay);
+                self.status_unreadable();
             }
-            Err(e) => warn!("Checking the relay failed: {}", e),
+            Err(e) => {
+                warn!("Checking the relay failed: {}", e);
+                self.status_unreadable();
+            }
         }
         // Checked even when the status could not be read: the hive's hold
         // limit passes whether or not hivectl answers.
@@ -508,6 +523,20 @@ impl ServiceStateMachine {
         }
         self.announce_expired_login();
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Count a poll that could not read the relay's status. A few in a row
+    /// leave the display alone — a wedged read is common and short — but once
+    /// they have lasted long enough that the shown state cannot be trusted,
+    /// the service asks for attention instead of leaving an unverified
+    /// "working" on the tray. The first successful poll clears the count and
+    /// the normal display resumes.
+    fn status_unreadable(&mut self) {
+        self.poll_failures = self.poll_failures.saturating_add(1);
+        if self.poll_failures >= POLL_FAILURES_BEFORE_ATTENTION {
+            self.state.mode = Mode::NeedsAttention;
+            self.state.reason = Some(Reason::relay_status_unreadable());
+        }
     }
 
     /// Hand a paused task back to the hive once the pause comes close to
@@ -2183,6 +2212,67 @@ mod tests {
         let asked = fake.relay_status_names().len();
         sm.poll_relay().await;
         assert!(fake.relay_status_names().len() > asked);
+    }
+
+    #[tokio::test]
+    async fn persistent_status_read_failures_ask_for_attention() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+
+        // A few failed reads leave the display alone: a wedged read is
+        // common and short.
+        for _ in 0..(POLL_FAILURES_BEFORE_ATTENTION - 1) {
+            sm.poll_relay().await;
+            assert_eq!(sm.state.mode, Mode::Working);
+        }
+
+        // Once they have lasted long enough, the service asks for attention
+        // instead of showing an unverified "working".
+        let events = sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        assert!(
+            events.contains(&Event::State(sm.state.clone())),
+            "{events:?}"
+        );
+
+        // The first successful poll clears the count and the display
+        // resumes.
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_ne!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+
+        // The count restarted: one failed read is not enough to ask again.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn intermittent_status_read_failures_do_not_ask_for_attention() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+
+        // Each successful read resets the count, so reads that only
+        // sometimes fail never ask for attention.
+        for _ in 0..(POLL_FAILURES_BEFORE_ATTENTION * 2) {
+            fake.set_fail(
+                "relay_status",
+                HiveError::Other("status unavailable".into()),
+            );
+            sm.poll_relay().await;
+            fake.clear_fail("relay_status");
+            sm.poll_relay().await;
+            assert_eq!(sm.state.mode, Mode::Working);
+        }
     }
 
     #[tokio::test]

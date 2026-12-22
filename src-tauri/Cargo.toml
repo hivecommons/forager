@@ -21,6 +21,8 @@ tokio = { version = "1", features = ["rt", "macros", "fs", "process", "sync", "t
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# The rolling file under the XDG state dir both processes log to.
+tracing-appender = "0.2"
 dirs = "5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

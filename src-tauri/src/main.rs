@@ -5,11 +5,18 @@ mod setup;
 mod service;
 mod autostart;
 mod commands;
+mod logging;
 mod tray;
 
 use tauri::{Manager, RunEvent, WebviewWindowBuilder, webview::PageLoadEvent};
+use tracing::warn;
 
 fn main() -> tauri::Result<()> {
+    // Before anything else, so both this window process and the
+    // `--service` process it spawns log somewhere a desktop launch can
+    // read: without a subscriber every warn! below was a no-op.
+    logging::init();
+
     // The background service is this same executable, started again with
     // `--service` by the window process. It must not take part in
     // single-instance detection: the window process that spawned it
@@ -54,7 +61,7 @@ fn main() -> tauri::Result<()> {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = service::ensure_service_running().await {
-                    eprintln!("Failed to start service: {}", e);
+                    warn!("Failed to start service: {}", e);
                 }
                 tray::start(&handle).await;
                 service::watch_state(handle).await;

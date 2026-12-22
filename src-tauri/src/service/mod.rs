@@ -57,12 +57,9 @@ pub async fn watch_state(app_handle: tauri::AppHandle) {
 
 /// Run the service in --service mode (background process).
 pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    use tracing_subscriber::{EnvFilter, fmt};
-    fmt()
-        .with_env_filter(EnvFilter::new("forager=info,tauri=warn"))
-        .with_writer(std::io::stderr)
-        .init();
-
+    // The subscriber was installed by `main` (`logging`): the window
+    // process spawns this one with stderr on /dev/null, so the shared
+    // rolling file is the only sink either process can be read from.
     info!("Starting Forager background service");
 
     let rt = tokio::runtime::Builder::new_multi_thread()

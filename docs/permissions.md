@@ -34,13 +34,15 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 ## hive configuration directory (~/.config/hive)
 
-**Type:** filesystem
+**Type:** filesystem (read-only)
 
-**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads this to show current state and writes to it when you join a hive or change settings, so hivectl and Forager always agree.
+**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads this to show current state. The sandbox grant is read-only, so Forager never writes to this directory: profile changes are made by hivectl on the host (see the hivectl execution permission), and Forager's own settings and consent records live in its settings file, not here.
 
 **Details:**
 - Read: profiles, credentials (tokens never leave this directory), relay state
-- Write: new profiles when joining a hive, consent records
+- The Flatpak manifest grants --filesystem=~/.config/hive:ro — read-only access, no writes
+- New profiles, created when you join a hive, are written by hivectl on the host through the Flatpak portal, not through this grant
+- Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json — inside the Flatpak, ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json)
 - Tokens are encrypted by hivectl; Forager never reads or writes them directly
 
 ---

@@ -3,6 +3,7 @@
 use super::{
     ServiceCommand,
     client::{self, ServiceClient},
+    relay,
     socket::{self, ServiceSocket, SocketConfig},
     state_machine::{ServiceStateMachine, StartPlan, start_relay},
 };
@@ -149,6 +150,34 @@ impl Shared {
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_join(hive, result).await;
         self.publish(&sm, events)
+    }
+
+    /// Adopt a relay hivectl already runs for one of the contributor's
+    /// profiles, so a relay that outlived a previous service instance — its
+    /// detached supervisor kept it taking tasks — is supervised again
+    /// instead of consuming quota unsupervised. Runs once, when the service
+    /// starts, and only reads hivectl: nothing is started.
+    async fn adopt_orphaned_relay(self: &Arc<Self>) {
+        // A relay start waits for the adoption, so a Start that arrives
+        // while it runs sees the adopted relay instead of starting beside
+        // it.
+        let _one_at_a_time = self.starting.lock().await;
+        let (client, reserve) = {
+            let sm = self.state_machine.lock().await;
+            let Some(adopted) = sm.begin_adopt() else {
+                return;
+            };
+            adopted
+        };
+        let adopted =
+            tokio::task::spawn_blocking(move || relay::adopt_running(client.as_ref(), reserve))
+                .await;
+        let _not_while_polling = self.polling.lock().await;
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_adopt(adopted).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
     }
 
     /// Send a command's observer events and pick out its terminal reply.
@@ -329,6 +358,12 @@ impl ForagerService {
             let shared = supervised.clone();
             async move { shared.poll_relay().await }
         });
+
+        // A relay that outlived a previous service instance keeps taking
+        // tasks with nobody supervising it; adopt it, so no relay ever runs
+        // that Forager does not supervise.
+        let adopter = shared.clone();
+        tokio::spawn(async move { adopter.adopt_orphaned_relay().await });
 
         // The listener task owns the socket outright: nothing else locks it.
         let listener = tokio::spawn(socket::run_listener(
@@ -915,6 +950,80 @@ mod tests {
             github_signin: CheckResult::Ok,
             claude_signin: CheckResult::Ok,
         }
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_adopts_the_relay_that_outlived_it() {
+        let dir = tempdir().unwrap();
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let options = ServiceOptions {
+            hive: Some(fake.clone()),
+            settings_file: None,
+        };
+        let service =
+            ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+                .await
+                .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        for cmd in [
+            ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                hive: "test-hive".into(),
+            },
+            ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            },
+            ServiceCommand::Start,
+        ] {
+            service.shared.handle(cmd).await;
+        }
+        assert!(service.get_state().await.relay.is_some());
+        service.shutdown().await.unwrap();
+
+        // The service is gone; the relay it started keeps running under
+        // hivectl's detached supervisor, taking tasks with nobody
+        // supervising it.
+        assert!(fake.is_relay_started());
+        assert!(
+            crate::hive::Hive::joined_hives(fake.as_ref())
+                .unwrap()
+                .iter()
+                .any(|j| !j.relays.is_empty())
+        );
+
+        // A new service instance adopts it instead of showing an empty
+        // state, and starts no second relay beside it.
+        let dir = tempdir().unwrap();
+        let options = ServiceOptions {
+            hive: Some(fake.clone()),
+            settings_file: None,
+        };
+        let restarted =
+            ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+                .await
+                .unwrap();
+        timeout(Duration::from_secs(5), async {
+            while restarted.get_state().await.relay.is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the running relay was not adopted");
+        let state = restarted.get_state().await;
+        assert_eq!(
+            state.relay.as_ref().map(|r| r.isolation.as_str()),
+            Some("podman")
+        );
+        assert_eq!(fake.relay_start_calls(), 1, "a second relay was started");
+        restarted.shutdown().await.unwrap();
     }
 
     #[tokio::test]

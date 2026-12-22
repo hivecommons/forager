@@ -669,11 +669,25 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                 .ok_or_else(|| HiveError::JsonParseFailed("hives list: row without name".to_string()))?;
             let text = |key: &str| row.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let flag = |key: &str| row.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+            // The relays the row lists for the profile, by name
+            // (docs/hive-changes/hivectl-json-and-capabilities.md,
+            // "Relays in listings"); a hivectl without them lists none.
+            let relays = row
+                .get("relays")
+                .and_then(Value::as_array)
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|relay| relay.get("name").and_then(Value::as_str))
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
             Ok(JoinedHive {
                 name: name.to_string(),
                 hub: text("hub"),
                 active: flag("active"),
                 disabled: flag("disabled"),
+                relays,
             })
         })
         .collect()
@@ -696,6 +710,20 @@ mod tests {
         assert!(hives[0].active);
         assert!(hives[1].disabled);
         assert_eq!(hives[1].hub, "wss://wasps.example/contribute");
+    }
+
+    #[test]
+    fn joined_hives_parse_the_profiles_relays() {
+        // docs/hive-changes/hivectl-json-and-capabilities.md: each hive row
+        // gains "relays": [{ "name", "backend", "model", "effort" }].
+        let rows = r#"[
+          {"name":"bees","hub":"wss://bees.example/contribute","active":true,
+           "relays":[{"name":"bees","backend":"docker","model":"opus","effort":"high"}]},
+          {"name":"wasps","hub":"wss://wasps.example/contribute","active":false}
+        ]"#;
+        let hives = parse_joined_hives(rows).unwrap();
+        assert_eq!(hives[0].relays, vec!["bees".to_string()]);
+        assert!(hives[1].relays.is_empty());
     }
 
     #[test]

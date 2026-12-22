@@ -45,6 +45,12 @@ struct FakeState {
     /// How long an operation takes before it answers, as hivectl does when busy.
     delays: HashMap<String, std::time::Duration>,
     join_calls: usize,
+    /// How many times `relay start` reached hivectl (for test assertions).
+    relay_start_calls: usize,
+    /// The relays hivectl's listing shows, by profile: a relay started — in
+    /// Forager or outside it — appears there until it stops, the way
+    /// `hivectl hives list` shows it.
+    listed_relays: Vec<String>,
 }
 
 impl Default for FakeState {
@@ -112,6 +118,8 @@ impl Default for FakeState {
             should_fail: HashMap::new(),
             delays: HashMap::new(),
             join_calls: 0,
+            relay_start_calls: 0,
+            listed_relays: Vec::new(),
         }
     }
 }
@@ -219,7 +227,21 @@ impl FakeHiveClient {
             hub: hub.to_string(),
             active: false,
             disabled: false,
+            relays: Vec::new(),
         });
+    }
+
+    /// Start a relay outside Forager, the way `hivectl relay start` run by
+    /// hand — or by a Forager service that then died — leaves one running
+    /// for a profile: it appears in hivectl's listing and takes work, with
+    /// nobody supervising it.
+    pub fn start_relay_externally(&self, profile: &str) {
+        let mut state = self.inner.lock().unwrap();
+        state.relay_started = true;
+        state.listed_relays.push(profile.to_string());
+        let mut status = state.relay_status.clone();
+        status.status = "ready".to_string();
+        state.relay_status = status;
     }
 
     /// Remove a profile the way `hivectl hives remove` run outside Forager would.
@@ -230,6 +252,11 @@ impl FakeHiveClient {
     /// How many times `join` reached hivectl (for test assertions).
     pub fn join_calls(&self) -> usize {
         self.inner.lock().unwrap().join_calls
+    }
+
+    /// How many times `relay start` reached hivectl (for test assertions).
+    pub fn relay_start_calls(&self) -> usize {
+        self.inner.lock().unwrap().relay_start_calls
     }
 
     /// Get the current relay status (for test assertions).
@@ -337,6 +364,7 @@ impl Hive for FakeHiveClient {
                 hub: hub.to_string(),
                 active: first,
                 disabled: false,
+                relays: Vec::new(),
             });
         }
         Ok(hive_ref)
@@ -346,7 +374,22 @@ impl Hive for FakeHiveClient {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("joined_hives") {
             return Err(err.clone());
         }
-        Ok(self.inner.lock().unwrap().joined.clone())
+        let state = self.inner.lock().unwrap();
+        Ok(state
+            .joined
+            .iter()
+            .map(|profile| JoinedHive {
+                // A relay hivectl started for the profile appears in its
+                // listing row until it stops.
+                relays: state
+                    .listed_relays
+                    .iter()
+                    .filter(|relay| relay.eq_ignore_ascii_case(&profile.name))
+                    .cloned()
+                    .collect(),
+                ..profile.clone()
+            })
+            .collect())
     }
 
     fn hive_version(&self, _hive: &str) -> Result<Option<String>, HiveError> {
@@ -356,15 +399,19 @@ impl Hive for FakeHiveClient {
         Ok(self.inner.lock().unwrap().hive_version.clone())
     }
 
-    fn relay_start(&self, _profile: &str, _reserve_percent: u8) -> Result<(), HiveError> {
+    fn relay_start(&self, profile: &str, _reserve_percent: u8) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_start") {
             return Err(err.clone());
         }
 
-        self.inner.lock().unwrap().relay_started = true;
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        let mut state = self.inner.lock().unwrap();
+        state.relay_started = true;
+        state.relay_start_calls += 1;
+        // hivectl's listing shows the relay from now on.
+        state.listed_relays.push(profile.to_string());
+        let mut status = state.relay_status.clone();
         status.status = "ready".to_string();
-        self.inner.lock().unwrap().relay_status = status;
+        state.relay_status = status;
         Ok(())
     }
 
@@ -437,27 +484,37 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_hand_back(&self, _name: &str) -> Result<(), HiveError> {
+    fn relay_hand_back(&self, name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_hand_back") {
             return Err(err.clone());
         }
 
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        let mut state = self.inner.lock().unwrap();
+        // The relay stops, so hivectl's listing no longer shows it.
+        state
+            .listed_relays
+            .retain(|relay| !relay.eq_ignore_ascii_case(name));
+        let mut status = state.relay_status.clone();
         status.status = "stopped".to_string();
         status.current_task = None;
         status.idle_reason = Some("handed_back".to_string());
-        self.inner.lock().unwrap().relay_status = status;
+        state.relay_status = status;
         Ok(())
     }
 
-    fn relay_stop(&self, _name: &str) -> Result<(), HiveError> {
+    fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_stop") {
             return Err(err.clone());
         }
 
-        let mut status = self.inner.lock().unwrap().relay_status.clone();
+        let mut state = self.inner.lock().unwrap();
+        // The relay stops, so hivectl's listing no longer shows it.
+        state
+            .listed_relays
+            .retain(|relay| !relay.eq_ignore_ascii_case(name));
+        let mut status = state.relay_status.clone();
         status.status = "stopped".to_string();
-        self.inner.lock().unwrap().relay_status = status;
+        state.relay_status = status;
         Ok(())
     }
 
@@ -639,5 +696,24 @@ mod tests {
         let client = FakeHiveClient::new();
         client.github_sign_in("fake-token").unwrap();
         // No direct getter, but no error means success
+    }
+
+    #[test]
+    fn a_started_relay_shows_in_the_listing_until_it_stops() {
+        let client = FakeHiveClient::new();
+        client.join("https://hub.example.com", "bees").unwrap();
+        assert!(client.joined_hives().unwrap()[0].relays.is_empty());
+
+        // A relay started outside Forager, the way one that outlived it
+        // does: the listing shows it taking work.
+        client.start_relay_externally("bees");
+        assert_eq!(
+            client.joined_hives().unwrap()[0].relays,
+            vec!["bees".to_string()]
+        );
+
+        // Once it stops, the listing no longer shows it.
+        client.relay_stop("bees").unwrap();
+        assert!(client.joined_hives().unwrap()[0].relays.is_empty());
     }
 }

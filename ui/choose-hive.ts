@@ -90,7 +90,7 @@ function renderHives(): void {
           ? `Work for ${title}`
           : `Join ${title}`;
     button.disabled = chosen || !canJoin(hive);
-    button.addEventListener("click", () => join(address, hive.name));
+    button.addEventListener("click", () => join(hub, address, hive.name));
     const restoreFocus = focusedHive === item.dataset.hiveKey;
     if (restoreFocus) focusTarget = focusedAction === "join" && !button.disabled ? button : name;
     item.append(name, description, work);
@@ -189,10 +189,10 @@ async function loadHives(): Promise<void> {
   render();
 }
 
-async function join(hub: string, hive: string): Promise<void> {
+async function join(hub: string, address: string, hive: string): Promise<void> {
   say(`Joining ${hive}…`);
   try {
-    state = await invoke<ForagerState>("join_hive", { hub, hive });
+    state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
     await refreshJoined();

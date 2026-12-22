@@ -59,7 +59,11 @@ export function reasonText(reason: Reason): string {
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelayState): string[] {
   const lines: string[] = [];
-  if (state.reason) lines.push(reasonText(state.reason));
+  // The service gives every Draining state the NoWork reason. That is not
+  // why nothing new starts, so the Simple View's Draining line is shown.
+  const noNewTasks = state.mode === "Draining" && (!state.reason || Object.keys(state.reason)[0] === "NoWork");
+  if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
+  else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
   if (state.update_available) {

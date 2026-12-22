@@ -48,7 +48,9 @@ impl Shared {
     /// observers in command order.
     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
         let cmd = match cmd {
-            ServiceCommand::JoinHive { hub, hive } => return self.join(hub, hive).await,
+            ServiceCommand::JoinHive { hub, address, hive } => {
+                return self.join(hub, address, hive).await;
+            }
             ServiceCommand::Start => return self.start().await,
             other => other,
         };
@@ -113,7 +115,7 @@ impl Shared {
     /// Join a hive. hivectl may take a while, partly over the network, so
     /// it runs without the state lock: other windows keep their answers, and
     /// the state machine re-checks the join when it is recorded.
-    async fn join(&self, hub: String, hive: String) -> Event {
+    async fn join(&self, hub: String, address: Option<String>, hive: String) -> Event {
         let _one_at_a_time = self.joining.lock().await;
         let client = {
             let sm = self.state_machine.lock().await;
@@ -126,7 +128,7 @@ impl Shared {
             Some(client) => {
                 let hive = hive.clone();
                 match tokio::task::spawn_blocking(move || {
-                    crate::join::join_hive(client.as_ref(), &hub, &hive)
+                    crate::join::join_hive_at(client.as_ref(), &hub, address.as_deref(), &hive)
                 })
                 .await
                 {
@@ -469,6 +471,7 @@ mod tests {
     fn join(hive: &str) -> Command {
         Command::JoinHive {
             hub: "https://hub.example.com".into(),
+            address: None,
             hive: hive.into(),
         }
     }
@@ -679,6 +682,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             })
             .await;
@@ -737,6 +741,7 @@ mod tests {
         for cmd in [
             ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             },
             ServiceCommand::GiveConsent {
@@ -787,6 +792,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "other-hive".into(),
             })
             .await;
@@ -835,6 +841,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             })
             .await;
@@ -1099,6 +1106,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             })
             .await;

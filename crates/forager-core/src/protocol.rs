@@ -57,8 +57,14 @@ pub enum Command {
     AllowNewTasks,
     /// Quit the service.
     Quit { finish_first: bool },
-    /// Join a hive on a hub.
-    JoinHive { hub: String, hive: String },
+    /// Join a hive on a hub. `address` is the hive's own address when the
+    /// hive was picked from the hub's list; an older window does not send it.
+    JoinHive {
+        hub: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        address: Option<String>,
+        hive: String,
+    },
     /// Set quota reserve percentage.
     SetReserve { percent: u8 },
     /// Give consent for a hive and tool.

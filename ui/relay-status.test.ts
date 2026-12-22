@@ -47,6 +47,27 @@ test("a newer release is announced", () => {
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
 });
 
+test("with No new tasks on, the window says so instead of telling the user to wait for work", () => {
+  // The service gives every Draining state the NoWork reason.
+  const noNewTasks = state(
+    '{"mode":"Draining","reason":{"NoWork":{"action":"Wait for work to become available"}},"relay":{"isolation":"podman"}}',
+  );
+  assert.deepEqual(relayStatusLines(noNewTasks), [
+    "Taking no new tasks; the current one will finish.",
+    "Tasks run in a podman container.",
+  ]);
+  // Any other reason is still shown.
+  assert.deepEqual(
+    relayStatusLines({ ...noNewTasks, reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } } }),
+    ["GitHub login expired. Sign in to GitHub again from the app.", "Tasks run in a podman container."],
+  );
+  // Outside Draining, NoWork keeps its own sentence.
+  assert.deepEqual(relayStatusLines({ ...noNewTasks, mode: "Idle" }), [
+    "No work available from the hive. Wait for work to become available.",
+    "Tasks run in a podman container.",
+  ]);
+});
+
 test("a missing feature is named by what is missing", () => {
   const noRelayControl = state(
     '{"mode":"NeedsAttention","reason":{"FeatureMissing":{"what":"relay_control","action":"Update hivectl to a release with relay control (hivecommons/hive#24535)"}},"relay":null}',

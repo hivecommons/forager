@@ -28,6 +28,8 @@ pub struct FakeHiveClient {
 struct FakeState {
     capabilities: Capabilities,
     hives: Vec<HiveListing>,
+    /// When set, the only address that answers `hubs_hives`.
+    listing_hub: Option<String>,
     admissions: HashMap<String, Admission>, // key: "hive:tool:model:effort"
     joined_hive: Option<HiveRef>,
     /// hivectl's profiles, as `hives list` would show them.
@@ -80,6 +82,7 @@ impl Default for FakeState {
                     ..HiveListing::default()
                 },
             ],
+            listing_hub: None,
             admissions: HashMap::new(),
             joined_hive: None,
             joined: Vec::new(),
@@ -154,6 +157,12 @@ impl FakeHiveClient {
     /// Set hive listings.
     pub fn set_hives(&self, hives: Vec<HiveListing>) {
         self.inner.lock().unwrap().hives = hives;
+    }
+
+    /// Answer `hubs_hives` only for `hub`. Any other address gets an error,
+    /// as a hive does when it is asked for a hub's list.
+    pub fn set_listing_hub(&self, hub: &str) {
+        self.inner.lock().unwrap().listing_hub = Some(hub.to_string());
     }
 
     /// Set admission response for a specific check.
@@ -259,11 +268,15 @@ impl Hive for FakeHiveClient {
         Ok(self.inner.lock().unwrap().capabilities.clone())
     }
 
-    fn hubs_hives(&self, _hub: &str) -> Result<Vec<HiveListing>, HiveError> {
+    fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("hubs_hives") {
             return Err(err.clone());
         }
-        Ok(self.inner.lock().unwrap().hives.clone())
+        let state = self.inner.lock().unwrap();
+        if state.listing_hub.as_deref().is_some_and(|only| only != hub) {
+            return Err(HiveError::HttpFailed(format!("{hub} has no hive list: HTTP 404")));
+        }
+        Ok(state.hives.clone())
     }
 
     fn check_model(

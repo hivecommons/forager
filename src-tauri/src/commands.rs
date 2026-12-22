@@ -345,10 +345,15 @@ pub async fn update_settings(
     }
 }
 
-/// Join a hive by slug.
+/// Join a hive by slug. `hub` is the hub the hive was listed on and
+/// `address` is the hive's own address.
 #[tauri::command]
-pub async fn join_hive(hub: String, hive: String) -> Result<ForagerState, String> {
-    send_command(Command::JoinHive { hub, hive }).await
+pub async fn join_hive(
+    hub: String,
+    address: Option<String>,
+    hive: String,
+) -> Result<ForagerState, String> {
+    send_command(Command::JoinHive { hub, address, hive }).await
 }
 
 /// Give consent for a hive/tool combination.

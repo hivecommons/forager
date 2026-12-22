@@ -183,6 +183,31 @@ fn joining_a_hive_under_another_profile_name_runs_no_hives_add() {
     assert_eq!(joined.hive_name, "hosted-bluefin-nmq5");
 }
 
+/// The window joins a hive picked from a hub's list with two addresses: the
+/// hub the list came from, and the hive's own address. Only the hub answers
+/// for the list; the hive's address does not.
+#[test]
+fn joining_from_a_hub_list_under_another_profile_name_runs_no_hives_add() {
+    const BLUEFIN: &str = "wss://bluefin.example/contribute";
+
+    // A hive hivectl does not have yet is registered at its own address.
+    let client = FakeHiveClient::new();
+    client.set_hives(vec![bluefin_listing()]);
+    client.set_listing_hub(HUB);
+    let joined = join::join_hive_at(&client, HUB, Some(BLUEFIN), "bluefin").unwrap();
+    assert_eq!(client.join_calls(), 1);
+    assert_eq!(joined.hub_url, BLUEFIN);
+
+    // A hive hivectl already has, under a name of its own, is used as it is.
+    let client = FakeHiveClient::new();
+    client.set_hives(vec![bluefin_listing()]);
+    client.set_listing_hub(HUB);
+    client.add_joined_externally("hosted-bluefin-nmq5", "https://bluefin.example");
+    let joined = join::join_hive_at(&client, HUB, Some(BLUEFIN), "bluefin").unwrap();
+    assert_eq!(client.join_calls(), 0, "hives add was run for a hive hivectl already has");
+    assert_eq!(joined.hive_name, "hosted-bluefin-nmq5");
+}
+
 #[test]
 fn a_profile_on_a_shared_hub_is_matched_by_name() {
     let client = FakeHiveClient::new();

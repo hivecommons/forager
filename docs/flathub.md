@@ -31,8 +31,8 @@ Flathub-shaped manifest that:
   the release bundle carries — the GNOME runtime includes none of them and
   Flathub does not accept prebuilt system libraries;
 - asks for the same host-reaching grants as the release manifest. The
-  render step refuses to produce a Flathub manifest whose `talk-name` or
-  `filesystem` grants drift from the release manifest, so
+  render step refuses to produce a Flathub manifest whose `talk-name`,
+  `own-name` or `filesystem` grants drift from the release manifest, so
   [permissions.md](permissions.md) keeps covering both, except the
   `org.freedesktop.portal.*` bus names: portals need no grant and Flathub's
   linter rejects one (`finish-args-portal-talk-name`). `--share=ipc` is

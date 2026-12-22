@@ -69,7 +69,9 @@ with open(packaged, encoding="utf-8") as f:
             continue
         if in_args and stripped.startswith("- --"):
             grant = stripped[2:]
-            if grant.startswith(("--talk-name=", "--system-talk-name=", "--filesystem=")):
+            if grant.startswith(
+                ("--talk-name=", "--system-talk-name=", "--own-name=", "--system-own-name=", "--filesystem=")
+            ):
                 # Portals are reached without a bus-name grant, and Flathub's
                 # linter rejects one (finish-args-portal-talk-name).
                 if not grant.startswith("--talk-name=org.freedesktop.portal."):
@@ -78,14 +80,16 @@ with open(packaged, encoding="utf-8") as f:
 flathub_grants = [
     arg
     for arg in manifest.get("finish-args", [])
-    if arg.startswith(("--talk-name=", "--system-talk-name=", "--filesystem="))
+    if arg.startswith(
+        ("--talk-name=", "--system-talk-name=", "--own-name=", "--system-own-name=", "--filesystem=")
+    )
 ]
 if set(grants) != set(flathub_grants):
     sys.exit(
         "the Flathub manifest and %s disagree on host-reaching grants:\n"
         "  only in the release manifest: %s\n"
         "  only in the Flathub manifest: %s\n"
-        "Keep the two manifests' talk-name and filesystem grants identical; "
+        "Keep the two manifests' talk-name, own-name and filesystem grants identical; "
         "docs/permissions.md documents them."
         % (
             packaged,

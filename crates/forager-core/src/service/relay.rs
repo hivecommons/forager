@@ -4,7 +4,7 @@
 use crate::hive::{Hive, HiveError, RelayStatus};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
-use crate::state::{self, Capabilities, Mode, QuotaView, RelayView, TaskView};
+use crate::state::{self, Capabilities, HiveRef, Mode, QuotaView, RelayView, TaskView};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// What the window shows for one relay status.
@@ -89,7 +89,7 @@ pub struct Relay {
 impl Relay {
     /// A relay Forager will supervise for `profile`, judging the quota
     /// against `reserve_percent` held back.
-    fn open(capabilities: &Capabilities, profile: &str, reserve_percent: u8) -> Self {
+    fn new(capabilities: &Capabilities, profile: &str, reserve_percent: u8) -> Self {
         Relay {
             profile: profile.to_string(),
             reserve_percent: reserve_percent.min(100),
@@ -104,12 +104,22 @@ impl Relay {
     /// adoption both make: it runs in a container, its quota can be read,
     /// and it is held to the reserve. A relay that fails a check is
     /// stopped — before it takes a task — so no relay runs that Forager
-    /// does not supervise.
-    fn first_observation(&mut self, hive: &dyn Hive) -> Result<Observation, Reason> {
+    /// does not supervise. An `adopted` relay that reports itself draining
+    /// was drained by the contributor — "no new tasks", or a quit that
+    /// finishes first — before the service was lost: that drain is kept as
+    /// the contributor's, so the window shows it and can release it.
+    fn first_observation(
+        &mut self,
+        hive: &dyn Hive,
+        adopted: bool,
+    ) -> Result<Observation, Reason> {
         let status = match hive.relay_status(&self.profile) {
             Ok(status) => status,
             Err(e) => return Err(self.stop_reason(hive, e.to_reason())),
         };
+        if adopted && status.status == "draining" {
+            self.contributor_held = true;
+        }
         if policy::isolation(&status).is_none() {
             return Err(self.stop_reason(hive, Reason::runtime_missing()));
         }
@@ -153,8 +163,8 @@ impl Relay {
             }
             return Err(e.to_reason());
         }
-        let mut relay = Relay::open(capabilities, profile, reserve_percent);
-        let observation = relay.first_observation(hive)?;
+        let mut relay = Relay::new(capabilities, profile, reserve_percent);
+        let observation = relay.first_observation(hive, false)?;
         Ok((relay, observation))
     }
 
@@ -162,24 +172,29 @@ impl Relay {
     /// Forager service started and lost uncleanly — its detached supervisor
     /// kept it taking tasks — or one started with hivectl by hand. The
     /// relay is restored into Forager's supervision, so polls, quota
-    /// checks, pause deadlines and quit-draining resume, instead of a
-    /// second relay being started beside it. `Ok(None)` when hivectl's
-    /// listing shows no relay for the profile, or cannot show relays at
-    /// all. A relay that cannot be supervised — its status unreadable,
-    /// outside a container, its quota unreadable — is stopped, the way a
-    /// failed start is.
+    /// checks and pause deadlines resume, instead of a second relay being
+    /// started beside it. A drain the contributor chose before the service
+    /// was lost is kept, as "no new tasks"; a quit that was waiting for its
+    /// task to finish is not resumed. `Ok(None)` when hivectl's listing
+    /// shows no relay for the profile, cannot be read, or cannot show
+    /// relays at all. A relay that cannot be supervised — a hive below the
+    /// version floor, status unreadable, outside a container, quota
+    /// unreadable — is stopped, the way a failed start is.
     pub fn adopt(
         hive: &dyn Hive,
         capabilities: &Capabilities,
         profile: &str,
         reserve_percent: u8,
     ) -> Result<Option<(Relay, Observation)>, Reason> {
-        if !listing_shows_a_relay(capabilities, hive, profile)? {
+        if !listing_shows_a_relay(capabilities, hive, profile) {
             return Ok(None);
         }
-        let mut relay = Relay::open(capabilities, profile, reserve_percent);
-        let observation = relay.first_observation(hive)?;
-        Ok(Some((relay, observation)))
+        adopt_profile(hive, capabilities, profile, reserve_percent).map(Some)
+    }
+
+    /// Whether the relay is held by the contributor's drain.
+    pub fn contributor_held(&self) -> bool {
+        self.contributor_held
     }
 
     /// The hivectl profile the relay runs for.
@@ -429,33 +444,65 @@ fn log_warning(message: &str) {
     tracing::warn!("{message}");
 }
 
-/// Whether hivectl's listing shows a relay running for `profile`: the
-/// `hivectl_relays_in_list` capability. Without it — or without the relay
-/// control verbs, without which Forager can neither supervise nor stop a
-/// relay — the listing cannot be trusted to show one, so nothing is
-/// adopted and an older installation keeps today's behavior.
-fn listing_shows_a_relay(
-    capabilities: &Capabilities,
-    hive: &dyn Hive,
-    profile: &str,
-) -> Result<bool, Reason> {
-    if !capabilities.hivectl_relay_control || !capabilities.hivectl_relays_in_list {
-        return Ok(false);
-    }
-    Ok(hive
-        .joined_hives()
-        .map_err(|e| e.to_reason())?
-        .iter()
-        .any(|joined| joined.name.eq_ignore_ascii_case(profile) && !joined.relays.is_empty()))
+/// Whether hivectl can list relays and control them: the listing can only
+/// be trusted to show a relay when it has the `hivectl_relays_in_list`
+/// capability, and Forager can neither supervise nor stop a relay without
+/// the relay control verbs. Without both, nothing is adopted and an older
+/// installation keeps today's behavior.
+fn can_list_relays(capabilities: &Capabilities) -> bool {
+    capabilities.hivectl_relay_control && capabilities.hivectl_relays_in_list
 }
+
+/// Whether hivectl's listing shows a relay running for `profile`. Reading
+/// the listing is best effort, as at startup: a listing that cannot be read
+/// shows no relay, so a Start on a host whose listing is broken still
+/// starts its relay.
+fn listing_shows_a_relay(capabilities: &Capabilities, hive: &dyn Hive, profile: &str) -> bool {
+    if !can_list_relays(capabilities) {
+        return false;
+    }
+    match hive.joined_hives() {
+        Ok(profiles) => profiles
+            .iter()
+            .any(|joined| joined.name.eq_ignore_ascii_case(profile) && !joined.relays.is_empty()),
+        Err(e) => {
+            log_warning(&format!("could not read hivectl's hive list: {e}"));
+            false
+        }
+    }
+}
+
+/// Supervise the relay that runs for `profile`: refuse a hive below the
+/// version floor, as Start does, and enforce the checks of the first
+/// observation. A relay that fails one is stopped.
+fn adopt_profile(
+    hive: &dyn Hive,
+    capabilities: &Capabilities,
+    profile: &str,
+    reserve_percent: u8,
+) -> Result<(Relay, Observation), Reason> {
+    let mut relay = Relay::new(capabilities, profile, reserve_percent);
+    let version = match hive.hive_version(profile) {
+        Ok(version) => version,
+        Err(e) => return Err(relay.stop_reason(hive, e.to_reason())),
+    };
+    if let Err(reason) = policy::check_hive_version(version.as_deref()) {
+        return Err(relay.stop_reason(hive, reason));
+    }
+    let observation = relay.first_observation(hive, true)?;
+    Ok((relay, observation))
+}
+
+/// A relay adopted at startup, with the hive its profile belongs to.
+pub type AdoptedRelay = (Relay, Observation, HiveRef);
 
 /// Adopt a relay hivectl already runs for one of the contributor's
 /// profiles: one that outlived the Forager service that started it — its
 /// detached supervisor kept it taking tasks from the hive while nothing
-/// enforced the quota reserve, the pause hold deadlines or the
-/// drain-on-quit behavior. The first profile whose listing shows a relay
-/// is adopted, the way a Start on it would adopt; `Ok(None)` when no
-/// profile's listing shows a relay.
+/// enforced the quota reserve or the pause hold deadlines. The first
+/// profile whose listing shows a relay is adopted; `Ok(None)` when no
+/// profile's listing shows a relay. Only one relay is adopted, as Forager
+/// supervises a single relay: a relay for another profile is not touched.
 ///
 /// Reading hivectl here is best effort: when its capabilities or its
 /// listing cannot be read there is no relay to find, and the window's own
@@ -466,7 +513,7 @@ fn listing_shows_a_relay(
 pub fn adopt_running(
     hive: &dyn Hive,
     reserve_percent: u8,
-) -> Result<Option<(Relay, Observation)>, Reason> {
+) -> Result<Option<AdoptedRelay>, Reason> {
     let capabilities = match hive.capabilities() {
         Ok(capabilities) => capabilities,
         Err(e) => {
@@ -474,7 +521,7 @@ pub fn adopt_running(
             return Ok(None);
         }
     };
-    if !capabilities.hivectl_relay_control || !capabilities.hivectl_relays_in_list {
+    if !can_list_relays(&capabilities) {
         return Ok(None);
     }
     let profiles = match hive.joined_hives() {
@@ -490,9 +537,15 @@ pub fn adopt_running(
     else {
         return Ok(None);
     };
-    let mut relay = Relay::open(&capabilities, &profile.name, reserve_percent);
-    let observation = relay.first_observation(hive)?;
-    Ok(Some((relay, observation)))
+    let (relay, observation) =
+        adopt_profile(hive, &capabilities, &profile.name, reserve_percent)?;
+    let hive_ref = HiveRef {
+        hub_url: profile.hub,
+        hive_name: profile.name,
+        description: None,
+        open_work_count: 0,
+    };
+    Ok(Some((relay, observation, hive_ref)))
 }
 
 /// Turn a relay status, judged by `verdict`, into Forager's mode, reason and
@@ -1083,10 +1136,11 @@ mod tests {
 
         hive.join("https://hub.example.com", "test-hive").unwrap();
         hive.start_relay_externally("test-hive");
-        let (relay, observation) = adopt_running(&hive, 20)
+        let (relay, observation, hive_ref) = adopt_running(&hive, 20)
             .unwrap()
             .expect("the running relay is adopted");
         assert_eq!(relay.profile(), "test-hive");
+        assert_eq!(hive_ref.hive_name, "test-hive");
         assert_eq!(observation.relay.status, state::RelayStatus::Ready);
         assert_eq!(hive.relay_start_calls(), 0);
     }
@@ -1114,5 +1168,43 @@ mod tests {
             },
         );
         assert!(matches!(adopt_running(&hive, 20), Ok(None)));
+    }
+
+    #[test]
+    fn a_relay_whose_hive_version_cannot_be_checked_is_stopped_not_adopted() {
+        let hive = FakeHiveClient::new();
+        hive.join("https://hub.example.com", "test-hive").unwrap();
+        hive.start_relay_externally("test-hive");
+        hive.set_fail(
+            "hive_version",
+            HiveError::HivectlFailed {
+                command: "hivectl version".into(),
+                code: 1,
+                stderr: "unreadable".into(),
+            },
+        );
+        let caps = hive.capabilities().unwrap();
+        assert!(Relay::adopt(&hive, &caps, "test-hive", 20).is_err());
+        assert_eq!(hive.get_relay_status().status, "stopped");
+    }
+
+    #[test]
+    fn an_unreadable_listing_adopts_nothing_instead_of_failing() {
+        let hive = FakeHiveClient::new();
+        hive.join("https://hub.example.com", "test-hive").unwrap();
+        hive.start_relay_externally("test-hive");
+        let caps = hive.capabilities().unwrap();
+        hive.set_fail(
+            "joined_hives",
+            HiveError::HivectlFailed {
+                command: "hivectl hives list -o json".into(),
+                code: 1,
+                stderr: "wedged".into(),
+            },
+        );
+        assert!(matches!(
+            Relay::adopt(&hive, &caps, "test-hive", 20),
+            Ok(None)
+        ));
     }
 }

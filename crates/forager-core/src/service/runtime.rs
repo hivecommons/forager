@@ -163,7 +163,7 @@ impl Shared {
         // it.
         let _one_at_a_time = self.starting.lock().await;
         let (client, reserve) = {
-            let sm = self.state_machine.lock().await;
+            let mut sm = self.state_machine.lock().await;
             let Some(adopted) = sm.begin_adopt() else {
                 return;
             };
@@ -360,8 +360,8 @@ impl ForagerService {
         });
 
         // A relay that outlived a previous service instance keeps taking
-        // tasks with nobody supervising it; adopt it, so no relay ever runs
-        // that Forager does not supervise.
+        // tasks with nobody supervising it; adopt it, so no relay Forager can find runs
+        // unsupervised.
         let adopter = shared.clone();
         tokio::spawn(async move { adopter.adopt_orphaned_relay().await });
 

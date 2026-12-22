@@ -22,6 +22,12 @@ labels: bug
 
 ## Actual behavior
 
+## What the app showed
+
+- State (working, paused, idle, needs attention, not connected):
+- Reason text or code, if one was shown (see [docs/troubleshooting.md](/docs/troubleshooting.md) for the codes):
+- Log files attached (`~/.local/state/forager/forager.log.<date>`, see [diagnostics](/docs/troubleshooting.md#diagnostics)):
+
 ## Environment
 
 - Forager version:

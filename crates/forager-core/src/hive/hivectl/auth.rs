@@ -507,6 +507,33 @@ mod tests {
         );
     }
 
+    /// hivectl says on stderr why it refused a sign-in. The contributor is
+    /// shown that, and never the token.
+    #[test]
+    fn a_refused_github_handoff_reports_what_hivectl_said() {
+        let mut command = std::process::Command::new("sh");
+        command.args([
+            "-c",
+            "cat >/dev/null; echo 'Error: the GitHub token for octocat is missing the scope(s) read:org' >&2; exit 1",
+        ]);
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert!(
+            error.to_string().contains("missing the scope(s) read:org"),
+            "the cause hivectl printed is missing from the error: {error}"
+        );
+
+        // A refusal that echoes the token back is reported without it.
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "cat >&2; exit 1"]);
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert_eq!(error.to_string(), "token leaked in command line or output");
+
+        // A hivectl that cannot be started says why.
+        let command = std::process::Command::new("/nonexistent/forager-test/hivectl");
+        let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
+        assert!(error.to_string().contains("os error 2"), "{error}");
+    }
+
     #[test]
     fn finds_the_hivectl_config_dir_like_hivectl_does() {
         let home = Some(PathBuf::from("/home/fixture"));

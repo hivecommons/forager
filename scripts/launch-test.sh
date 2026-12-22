@@ -49,4 +49,16 @@ done
 sleep 5
 kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
 pgrep -f -- "^$app --service" > /dev/null || fail 'the background service exited.'
+
+# The service has no window, so nothing but itself ends its process: after
+# its shutdown signal it must be gone (or waiting to be reaped) within ten
+# seconds.
+service_pid=$(pgrep -f -- "^$app --service" | head -n 1)
+kill -INT "$service_pid"
+for _ in {1..10}; do
+  sleep 1
+  state=$(awk '{print $3}' "/proc/$service_pid/stat" 2>/dev/null || true)
+  [[ -z $state || $state == Z ]] && service_exited=1 && break
+done
+[[ ${service_exited:-} ]] || fail 'the background service did not exit after its shutdown signal.'
 echo 'Launch test passed.'

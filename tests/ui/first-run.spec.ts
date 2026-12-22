@@ -12,8 +12,24 @@ const relay = { hive_name: 'example-hive', status: 'working', isolation: 'podman
 const open = async (page: Page, service: { relay: typeof relay | null } | 'down') => {
   await page.addInitScript((service) => {
     const commands: string[] = [];
+    const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
     Object.assign(window, {
       commands,
+      // The app's `forager://state` event, with a state that has the relay given.
+      pushRelay(next: unknown) {
+        for (const handler of handlers.get('forager://state') ?? []) {
+          handler({
+            payload: {
+              mode: next ? 'Working' : 'Idle',
+              reason: null,
+              hive: { hub_url: 'https://hub.example', hive_name: 'example-hive' },
+              relay: next,
+              task: null,
+              quota: null,
+            },
+          });
+        }
+      },
       __TAURI__: {
         core: {
           async invoke(command: string) {
@@ -43,6 +59,12 @@ const open = async (page: Page, service: { relay: typeof relay | null } | 'down'
             }
           },
         },
+        event: {
+          async listen(event: string, handler: (event: { payload: unknown }) => void) {
+            handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+            return () => {};
+          },
+        },
       },
     });
   }, service);
@@ -59,6 +81,10 @@ const stateWasRead = (page: Page) =>
     .toContain('get_state');
 
 const simpleViewLink = (page: Page) => page.getByRole('link', { name: 'See what Forager is doing' });
+
+// The app sends the page a `forager://state` event: the service's state has changed.
+const pushRelay = (page: Page, next: typeof relay | null) =>
+  page.evaluate((next) => (window as unknown as { pushRelay(next: unknown): void }).pushRelay(next), next);
 
 test('a window opened while a relay runs links to what Forager is doing, even with a failing check', async ({ page }) => {
   await open(page, { relay });
@@ -82,4 +108,25 @@ test('a service that does not answer leaves the link hidden and the checklist as
 
   await expect(simpleViewLink(page)).toBeHidden();
   await expect(page.locator('#continue-hint')).toHaveText('Fix the following to continue: GitHub Sign-In');
+});
+
+test('a relay that starts while the checklist is open brings up the link to what Forager is doing', async ({ page }) => {
+  await open(page, { relay: null });
+  await stateWasRead(page);
+  await expect(simpleViewLink(page)).toBeHidden();
+
+  await pushRelay(page, relay);
+
+  await expect(simpleViewLink(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
+});
+
+test('a state without a relay that arrives while the checklist is open takes the link away', async ({ page }) => {
+  await open(page, { relay });
+  await expect(simpleViewLink(page)).toBeVisible();
+
+  await pushRelay(page, null);
+
+  await expect(simpleViewLink(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
 });

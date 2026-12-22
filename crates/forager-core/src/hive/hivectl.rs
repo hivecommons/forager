@@ -4,8 +4,9 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
-use crate::version::version_at_least;
+use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::io::Read;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -328,8 +329,12 @@ impl Hive for HivectlClient {
             .unwrap_or("unknown")
             .to_string();
 
-        // Check minimum version
-        if !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
+        // Check minimum version. A hivectl built from source has no release
+        // version: it reports `(devel)`, which cannot be read as numbers, or
+        // Go's `v0.0.0-<date>-<commit>`, which reads as 0.0.0. Neither is
+        // refused here: the capabilities document below says what it can do.
+        let released = compare_versions(&hivectl_version, "0.0.0").is_some_and(Ordering::is_gt);
+        if released && !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
             return Err(HiveError::HivectlTooOld {
                 found: hivectl_version.clone(),
                 minimum: MIN_HIVECTL_VERSION.to_string(),
@@ -1091,6 +1096,55 @@ mod tests {
                 );
             }
             other => panic!("expected hivectl's arguments back, got {other:?}"),
+        }
+    }
+
+    /// A hivectl built from source reports `(devel)` as its version. Its
+    /// capabilities document says what it can do, so the version floor must
+    /// not refuse it. A version that can be read and is below the floor is
+    /// still refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_hivectl_without_a_release_version_is_judged_by_its_capabilities() {
+        let below_floor = client_for(fake_hivectl(
+            "below-floor-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"0.0.5"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match below_floor.capabilities() {
+            Err(HiveError::HivectlTooOld { found, .. }) => assert_eq!(found, "0.0.5"),
+            other => panic!("expected hivectl 0.0.5 to be refused as too old, got {other:?}"),
+        }
+
+        let source_built = client_for(fake_hivectl(
+            "devel-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"(devel)"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match source_built.capabilities() {
+            Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
+            Err(error) => panic!("a hivectl that reports relay.start was refused: {error}"),
+        }
+
+        // Go stamps a build from a checkout without a usable tag as
+        // `v0.0.0-<date>-<commit>`: that is no release either.
+        let untagged = client_for(fake_hivectl(
+            "untagged-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"v0.0.0-20261221000000-abcdef123456"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match untagged.capabilities() {
+            Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
+            Err(error) => panic!("an untagged hivectl that reports relay.start was refused: {error}"),
         }
     }
 }

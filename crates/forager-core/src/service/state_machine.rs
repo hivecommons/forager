@@ -106,6 +106,10 @@ pub struct ServiceStateMachine {
     settings_file: Option<PathBuf>,
     /// The relay Forager started through hivectl and supervises.
     relay: Option<Relay>,
+    /// A copy of the relay the poll took out, so a poll whose task crashes
+    /// with the relay inside it cannot orphan the still-running relay: the
+    /// copy re-adopts it, and the next poll keeps supervising it.
+    relay_backup: Option<Relay>,
     /// Announces an expired login once.
     login_notifier: LoginExpiryNotifier,
     /// When the contributor last paused the relay, for handing a paused
@@ -137,6 +141,7 @@ impl ServiceStateMachine {
             settings: Settings::new(),
             settings_file: None,
             relay: None,
+            relay_backup: None,
             login_notifier: LoginExpiryNotifier::default(),
             paused_at: None,
             clock: Arc::new(Instant::now),
@@ -461,6 +466,9 @@ impl ServiceStateMachine {
         let (Some(client), Some(relay)) = (self.hive_client.clone(), self.relay.take()) else {
             return None;
         };
+        // A copy stays behind, so a poll that crashes with the relay inside
+        // it cannot orphan the still-running relay (see `finish_poll`).
+        self.relay_backup = Some(relay.clone());
         Some(PollPlan { client, relay })
     }
 
@@ -469,6 +477,9 @@ impl ServiceStateMachine {
         let stop_client = polled.client;
         let polled = polled.outcome;
         let before = self.state.clone();
+        // The copy `begin_poll` left behind. Only a poll whose task crashed
+        // still needs it; every other outcome brings the relay itself back.
+        let backup = self.relay_backup.take();
         match polled {
             Ok((relay, Ok(Poll::Running(observation)))) => {
                 // A quit that finishes first is done once its task is: the
@@ -512,7 +523,20 @@ impl ServiceStateMachine {
             }
             Err(e) => {
                 warn!("Checking the relay failed: {}", e);
-                self.status_unreadable();
+                // The poll's task crashed with the relay inside it, so the
+                // relay value is gone. Re-adopt the still-running relay from
+                // the copy taken when the poll began — hivectl's detached
+                // supervisor keeps it up — so the next poll keeps
+                // supervising it instead of forgetting it forever. And a
+                // crash of the check itself is not a wedged read that may
+                // clear up on its own: the display cannot be trusted, so
+                // attention is asked at once rather than counted toward
+                // four.
+                if let Some(relay) = backup {
+                    self.relay = Some(relay);
+                }
+                self.state.mode = Mode::NeedsAttention;
+                self.state.reason = Some(Reason::relay_supervision_crashed());
             }
         }
         // Checked even when the status could not be read: the hive's hold
@@ -2273,6 +2297,113 @@ mod tests {
             sm.poll_relay().await;
             assert_eq!(sm.state.mode, Mode::Working);
         }
+    }
+
+    /// A hive whose status read panics once told to, as a crash inside
+    /// Forager's own poll path does: the poll's blocking task dies with the
+    /// relay inside it.
+    struct PanickingPoll {
+        inner: FakeHiveClient,
+        crash: std::sync::atomic::AtomicBool,
+    }
+
+    impl crate::hive::Hive for PanickingPoll {
+        fn relay_status(&self, name: &str) -> Result<crate::hive::RelayStatus, HiveError> {
+            if self.crash.load(std::sync::atomic::Ordering::Relaxed) {
+                panic!("the status read crashed");
+            }
+            self.inner.relay_status(name)
+        }
+        fn capabilities(&self) -> Result<crate::state::Capabilities, HiveError> {
+            self.inner.capabilities()
+        }
+        fn hubs_hives(
+            &self,
+            hub: &str,
+        ) -> Result<Vec<crate::hive::HiveListing>, HiveError> {
+            self.inner.hubs_hives(hub)
+        }
+        fn check_model(
+            &self,
+            hive: &str,
+            tool: &str,
+            model: &str,
+            effort: &str,
+        ) -> Result<crate::hive::Admission, HiveError> {
+            self.inner.check_model(hive, tool, model, effort)
+        }
+        fn join(&self, hub: &str, hive: &str) -> Result<crate::state::HiveRef, HiveError> {
+            self.inner.join(hub, hive)
+        }
+        fn joined_hives(&self) -> Result<Vec<crate::hive::JoinedHive>, HiveError> {
+            self.inner.joined_hives()
+        }
+        fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
+            self.inner.hive_version(hive)
+        }
+        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), HiveError> {
+            self.inner.relay_start(profile, reserve)
+        }
+        fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_pause(name)
+        }
+        fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_resume(name)
+        }
+        fn relay_drain(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_drain(name)
+        }
+        fn relay_hand_back(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_hand_back(name)
+        }
+        fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_stop(name)
+        }
+        fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
+            self.inner.github_sign_in(token)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_crashed_poll_re_adopts_the_relay_and_asks_for_attention_at_once() {
+        let hive = Arc::new(PanickingPoll {
+            inner: FakeHiveClient::new(),
+            crash: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut sm = ready_machine().with_hive(hive.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        with_task(&hive.inner, "working");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
+
+        // The poll's task crashes with the relay inside it.
+        hive.crash.store(true, std::sync::atomic::Ordering::Relaxed);
+        let events = sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
+        assert!(
+            events.contains(&Event::State(sm.state.clone())),
+            "{events:?}"
+        );
+
+        // The still-running relay was re-adopted, not orphaned: the next
+        // poll still finds it, and the crash repeats without supervision
+        // stopping or the mode sinking back to the last shown one.
+        assert!(sm.relay.is_some(), "the supervised relay was orphaned");
+        sm.poll_relay().await;
+        assert!(sm.relay.is_some(), "the supervised relay was orphaned");
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
+
+        // Once a check succeeds again, supervision and the display recover.
+        hive.crash.store(false, std::sync::atomic::Ordering::Relaxed);
+        let asked = hive.inner.relay_status_names().len();
+        sm.poll_relay().await;
+        assert!(hive.inner.relay_status_names().len() > asked);
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_ne!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
     }
 
     #[tokio::test]

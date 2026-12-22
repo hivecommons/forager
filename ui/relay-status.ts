@@ -26,6 +26,7 @@ const REASON_TEXT: Record<string, string> = {
   SetupIncomplete: "Setup incomplete; see checklist",
   HiveUnreachable: "Could not reach the hive",
   RelayStatusUnreadable: "Cannot read the relay's status; the display may be stale",
+  RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   UpdateAvailable: "A newer Forager version is available",
 };
 

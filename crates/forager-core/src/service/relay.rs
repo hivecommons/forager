@@ -63,8 +63,10 @@ pub enum Poll {
     },
 }
 
-/// A relay Forager started and supervises.
-#[derive(Debug)]
+/// A relay Forager started and supervises. Cloned for the copy a poll leaves
+/// behind, so a poll that crashes with the relay inside it cannot orphan the
+/// still-running relay.
+#[derive(Debug, Clone)]
 pub struct Relay {
     profile: String,
     reserve_percent: u8,

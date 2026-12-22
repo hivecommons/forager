@@ -35,6 +35,16 @@ test("an unreadable relay status says the display may be stale", () => {
   );
 });
 
+test("a crashed relay check says the display may be stale", () => {
+  const reason = JSON.parse(
+    '{"RelaySupervisionCrashed":{"action":"The display recovers once a check succeeds; restart Forager if it keeps happening"}}',
+  );
+  assert.match(
+    reasonText(reason),
+    /^Checking the relay crashed; the display may be stale\./,
+  );
+});
+
 test("a long pause handed back says why nothing runs and how to go on", () => {
   const handedBack = state('{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":null}');
   assert.deepEqual(relayStatusLines(handedBack), [

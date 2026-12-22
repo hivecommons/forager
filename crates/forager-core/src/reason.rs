@@ -37,6 +37,10 @@ pub enum Reason {
     /// The relay's status could not be read for a while, so what the window
     /// shows may be stale.
     RelayStatusUnreadable { action: String },
+    /// Forager's own check on the relay crashed, so what the window shows
+    /// may be stale. The relay stays supervised; the display recovers once a
+    /// check succeeds again.
+    RelaySupervisionCrashed { action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -67,6 +71,7 @@ impl Reason {
             Reason::SetupIncomplete { .. } => "SETUP_INCOMPLETE",
             Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
             Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
+            Reason::RelaySupervisionCrashed { .. } => "RELAY_SUPERVISION_CRASHED",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -102,6 +107,9 @@ impl Reason {
             Reason::RelayStatusUnreadable { .. } => {
                 "Cannot read the relay's status; the display may be stale"
             }
+            Reason::RelaySupervisionCrashed { .. } => {
+                "Checking the relay crashed; the display may be stale"
+            }
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -123,6 +131,7 @@ impl Reason {
             Reason::SetupIncomplete { action } => Some(action),
             Reason::HiveUnreachable { action } => Some(action),
             Reason::RelayStatusUnreadable { action } => Some(action),
+            Reason::RelaySupervisionCrashed { action } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -239,6 +248,13 @@ impl Reason {
     pub fn relay_status_unreadable() -> Self {
         Reason::RelayStatusUnreadable {
             action: "Check that hivectl and the hive are reachable; the display recovers once the status can be read".to_string(),
+        }
+    }
+
+    /// Create a RelaySupervisionCrashed reason with default action.
+    pub fn relay_supervision_crashed() -> Self {
+        Reason::RelaySupervisionCrashed {
+            action: "The display recovers once a check succeeds; restart Forager if it keeps happening".to_string(),
         }
     }
 

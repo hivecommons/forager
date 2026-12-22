@@ -96,6 +96,24 @@ need attention. Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
 desktop that has one. Forager checks for a tray once, when the window
 process starts.
 
+## Logs
+
+Both Forager processes — the window and the `--service` background process —
+write diagnostic logs as daily-rotated `forager.log.<date>` files under the XDG
+state dir. For a binary run from a checkout that is `~/.local/state/forager`;
+the Flatpak runs both processes in its sandbox, where the state dir is the
+app's own, `~/.var/app/io.github.hivecommons.Forager/state/forager`. About a
+week of daily files is kept; older ones are removed. Nothing leaves the
+machine.
+
+The background service runs with its stderr discarded, so these files are the
+only readable record of service-side failures — service startup errors, socket
+accept errors, the lost-connection warnings behind a tray or title that says
+"Not connected", and update-check failures. If the directory cannot be
+written, say on a read-only home, logs go to stderr instead. When reporting a
+bug, attach the log file for the day it happened; the bug report template asks
+for it.
+
 ## More documentation
 
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles

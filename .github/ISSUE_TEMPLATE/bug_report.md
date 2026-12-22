@@ -23,3 +23,5 @@ labels: bug
 - Forager version:
 - Linux distribution and version:
 - Desktop environment / display server:
+- Log file for the day of the bug, from `~/.local/state/forager` (Flatpak:
+  `~/.var/app/io.github.hivecommons.Forager/state/forager`):

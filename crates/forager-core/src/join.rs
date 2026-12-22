@@ -277,6 +277,17 @@ pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, Hi
     }
 }
 
+/// [`join_hive`] for a hive picked from a hub's list: `hub` is the hub the
+/// list came from and `address` is the hive's own address.
+pub fn join_hive_at(
+    client: &dyn Hive,
+    hub: &str,
+    address: Option<&str>,
+    hive: &str,
+) -> Result<HiveRef, HiveError> {
+    join_hive(client, address.unwrap_or(hub), hive)
+}
+
 fn find_joined(client: &dyn Hive, hub: &str, hive: &str) -> Result<Option<JoinedHive>, HiveError> {
     let profiles = client.joined_hives()?;
     let listings = client.hubs_hives(hub).unwrap_or_default();

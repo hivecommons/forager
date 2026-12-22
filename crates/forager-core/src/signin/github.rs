@@ -23,6 +23,7 @@ pub const VERIFICATION_URL: &str = "https://github.com/login/device";
 const SCOPES: &str = "repo read:org workflow";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const RESPONSE_ERROR: &str = "GitHub did not return a valid sign-in response.";
+const UNREACHABLE: &str = "Could not reach GitHub for sign-in.";
 const EXPIRED: &str = "The GitHub sign-in code expired. Start sign-in again.";
 
 #[derive(Deserialize)]
@@ -103,7 +104,17 @@ async fn poll_token(
     ];
     loop {
         sleep(interval).await;
-        let reply: TokenResponse = post(client, endpoint, &params).await?;
+        let reply: TokenResponse = match post(client, endpoint, &params).await {
+            Ok(reply) => reply,
+            // A poll that could not reach GitHub is made again, five seconds
+            // slower (RFC 8628, section 3.5). The code's expiry in
+            // `authorize_at` ends the retries.
+            Err(UNREACHABLE) => {
+                interval += Duration::from_secs(5);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         match (reply.access_token, reply.error.as_deref()) {
             (Some(token), None) if !token.is_empty() && !token.chars().any(char::is_whitespace) => {
                 return Ok(token);
@@ -128,7 +139,7 @@ async fn post<T: DeserializeOwned>(
         .form(params)
         .send()
         .await
-        .map_err(|_| "Could not reach GitHub for sign-in.")?;
+        .map_err(|_| UNREACHABLE)?;
     // OAuth polling errors can carry a non-success status with a JSON body.
     if response.status().is_redirection() || response.status().is_server_error() {
         return Err(RESPONSE_ERROR);

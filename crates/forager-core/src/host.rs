@@ -34,6 +34,17 @@ pub(crate) fn command_for(program: &OsStr, in_flatpak: bool) -> Command {
     }
 }
 
+/// A command that runs `program` on the host with `env` added to the
+/// program's environment.
+pub fn command_with_env(program: impl AsRef<OsStr>, env: &[(&str, &str)]) -> Command {
+    command_with_env_for(program.as_ref(), env, in_flatpak())
+}
+
+/// [`command_with_env`] with the sandbox check given, for tests.
+fn command_with_env_for(program: &OsStr, _env: &[(&str, &str)], in_flatpak: bool) -> Command {
+    command_for(program, in_flatpak)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,5 +62,25 @@ mod tests {
         assert_eq!(command.get_program(), "flatpak-spawn");
         let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(args, ["--host", "--watch-bus", "hivectl"]);
+    }
+
+    /// `flatpak-spawn --host` does not pass the sandbox's environment to the
+    /// host program, so added variables go to it as `--env=` arguments,
+    /// before the program's name.
+    #[test]
+    fn inside_flatpak_added_environment_goes_to_flatpak_spawn() {
+        let env = [("HIVE_CLIENT_NAME", "forager")];
+
+        let command = command_with_env_for(OsStr::new("hivectl"), &env, false);
+        assert_eq!(command.get_program(), "hivectl");
+        assert_eq!(command.get_args().count(), 0);
+
+        let command = command_with_env_for(OsStr::new("hivectl"), &env, true);
+        assert_eq!(command.get_program(), "flatpak-spawn");
+        let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(
+            args,
+            ["--host", "--watch-bus", "--env=HIVE_CLIENT_NAME=forager", "hivectl"]
+        );
     }
 }

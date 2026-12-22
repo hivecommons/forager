@@ -1147,4 +1147,24 @@ mod tests {
             Err(error) => panic!("an untagged hivectl that reports relay.start was refused: {error}"),
         }
     }
+
+    /// The hive records which client a contributor registered through.
+    /// hivectl reads the client's name and version from its environment
+    /// when `hives add` registers, so a join made in Forager must set them.
+    #[cfg(unix)]
+    #[test]
+    fn a_join_names_forager_as_the_registering_client() {
+        let path = fake_hivectl(
+            "join-client",
+            r#"[ "$1 $2" = "hives add" ] || exit 1
+            echo "name=$HIVE_CLIENT_NAME version=$HIVE_CLIENT_VERSION" > "$0.client""#,
+        );
+        let client = client_for(path.clone());
+        client.join("wss://hub.example/contribute", "bees").unwrap();
+        let recorded = std::fs::read_to_string(format!("{path}.client")).unwrap();
+        assert_eq!(
+            recorded.trim(),
+            format!("name=forager version={}", env!("CARGO_PKG_VERSION"))
+        );
+    }
 }

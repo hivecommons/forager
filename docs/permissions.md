@@ -49,7 +49,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** network
 
-**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists (at startup and once a day; it only shows a notice and never updates itself). All traffic is HTTPS.
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists (at startup and once a day; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. All traffic is HTTPS.
 
 **Details:**
 - GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)
@@ -57,6 +57,9 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - GET /api/contribute/check — verify model and effort against hive requirements
 - GET /api/contribute/status — check relay status
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
+- POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
+- POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in
+- https://github.com/login/device — the verification page Forager opens in your browser, where you enter the sign-in code; your browser visits it, not Forager
 - HTTPS only, no custom ports, no inbound connections
 
 ---
@@ -125,4 +128,4 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** network
 
-**Reason:** Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays a device code and hands the access token to hivectl on standard input. For Claude Code it passes the code you paste to hivectl on standard input. GitHub access tokens stay out of the webview and Forager saves no credentials.
+**Reason:** Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays a device code and hands the access token to hivectl on standard input. For Claude Code it passes the code you paste to hivectl on standard input. GitHub access tokens stay out of the webview and Forager saves no credentials. For GitHub, Forager itself calls github.com directly — the two device-flow endpoints and the verification page are listed under "Host network access" — and the browser is only sent to the verification page to enter the code.

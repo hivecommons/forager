@@ -46,3 +46,10 @@ test("a newer release is announced", () => {
   const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
 });
+
+test("a relay that stopped by itself says so and how to run it again", () => {
+  const stopped = state(
+    '{"mode":"NeedsAttention","reason":{"RelayStopped":{"action":"Click Start to run it again"}},"relay":null}',
+  );
+  assert.deepEqual(relayStatusLines(stopped), ["The relay stopped. Click Start to run it again."]);
+});

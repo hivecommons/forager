@@ -131,3 +131,29 @@ test("status surfaces agree with the shared Rust and TypeScript fixture", () => 
     assert.equal(modeLabel(mode), label);
   }
 });
+
+test("with No new tasks on, the why line says so instead of telling the user to wait for work", () => {
+  // The service gives every Draining state the NoWork reason.
+  const noNewTasks: SimpleState = {
+    ...working(),
+    mode: "Draining",
+    reason: { NoWork: { action: "Wait for work to become available" } },
+  };
+  assert.equal(whyLine(noNewTasks), "Taking no new tasks; the current one will finish.");
+  assert.equal(whyLine({ ...noNewTasks, task: null }), "Taking no new tasks; the current one will finish.");
+  assert.equal(whyLine({ ...noNewTasks, reason: null }), "Taking no new tasks; the current one will finish.");
+  assert.equal(
+    announcement(working(), noNewTasks),
+    "Forager: Finishing the current task. example-org/example-repo #123. Taking no new tasks; the current one will finish.",
+  );
+  // Any other reason is still shown.
+  assert.equal(
+    whyLine({ ...noNewTasks, reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } } }),
+    "GitHub login expired. Sign in to GitHub again from the app.",
+  );
+  // Outside Draining, NoWork keeps its own sentence.
+  assert.equal(
+    whyLine({ ...noNewTasks, mode: "Idle", task: null }),
+    "No work available from the hive. Wait for work to become available.",
+  );
+});

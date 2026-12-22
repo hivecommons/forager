@@ -30,8 +30,9 @@ const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
 
 /// How many checks for a newer Forager release in a row may fail before the
 /// state says that updates cannot be checked. One failed check is common (no
-/// network at startup); three in a row means the contributor would not hear
-/// of a newer release.
+/// network at startup). A failed check is tried again in an hour, so three
+/// in a row is about two hours without an answer: by then the contributor
+/// would not hear of a newer release.
 const UPDATE_CHECK_FAILURES_BEFORE_SHOWN: u32 = 3;
 
 /// A relay taken out of the state machine to be polled.

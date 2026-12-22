@@ -53,7 +53,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** network
 
-**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists and reads the repository's list of withdrawn releases (at startup and once a day; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. To check a stored GitHub sign-in, Forager sends that token to GitHub's API, listed below. All traffic is HTTPS.
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists and reads the repository's list of withdrawn releases (at startup and once a day, or again in an hour after a check that failed; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. To check a stored GitHub sign-in, Forager sends that token to GitHub's API, listed below. All traffic is HTTPS.
 
 **Details:**
 - GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)

@@ -92,12 +92,12 @@ const PERMISSIONS: Permission[] = [
   },
   {
     name: "Autostart (XDG autostart or Flatpak Background portal)",
-    type: "filesystem",
-    reason: "If you enable 'Start at login', Forager creates an autostart entry so the background service launches when you log in — without opening the window. You can disable this anytime in Settings.",
+    type: "ipc",
+    reason: "The Flatpak build is granted talk access to the Background portal so a future release can offer starting the background service at login. The grant is reserved but not used today: Forager never creates or removes an autostart entry, and start-at-login cannot be enabled or disabled from within the app — no Settings screen exists yet.",
     details: [
-      "Creates ~/.config/autostart/forager.desktop (XDG) or uses the Flatpak Background portal (org.freedesktop.portal.Background)",
-      "Service starts with --service flag, no window",
-      "Respects your start-at-login setting",
+      "Talks to org.freedesktop.portal.Background on the session bus (granted, reserved for the future start-at-login feature)",
+      "No ~/.config/autostart/forager.desktop entry is written; Forager launches nothing at login",
+      "No in-app control for start-at-login exists yet",
     ],
   },
   {

@@ -114,7 +114,7 @@ impl Relay {
                     "could not stop the relay after a failed start: {stop}"
                 ));
             }
-            return Err(e.to_reason());
+            return Err(start_failure(&e));
         }
         let mut relay = Relay {
             profile: profile.to_string(),
@@ -378,6 +378,22 @@ impl Relay {
             Poll::Running(_) => unreachable!("stop_for always stops the relay"),
         }
     }
+}
+
+/// Why a relay start failed. When hivectl itself failed, the reason carries
+/// what it printed, so the contributor sees the cause instead of being sent
+/// to a setup checklist with nothing missing; text that carries a token is
+/// neither shown nor logged. Any other error keeps its usual reason.
+fn start_failure(error: &HiveError) -> Reason {
+    let HiveError::HivectlFailed { stderr, .. } = error else {
+        return error.to_reason();
+    };
+    if crate::hive::hivectl::contains_token(stderr) {
+        log_warning("could not start the relay: hivectl's output carries a token and is withheld");
+        return Reason::relay_start_failed("");
+    }
+    log_warning(&format!("could not start the relay: {error}"));
+    Reason::relay_start_failed(stderr)
 }
 
 /// Relay-path warnings nothing else surfaces. Both processes run under the

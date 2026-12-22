@@ -67,7 +67,7 @@ const MIN_TOKEN_BODY: usize = 36;
 /// Whether `text` contains something that looks like a GitHub token: a
 /// prefix at a word boundary followed by at least `MIN_TOKEN_BODY` token
 /// characters.
-fn contains_token(text: &str) -> bool {
+pub(crate) fn contains_token(text: &str) -> bool {
     let bytes = text.as_bytes();
     TOKEN_PREFIXES.iter().any(|prefix| {
         // Fine-grained tokens separate their two parts with `_`.

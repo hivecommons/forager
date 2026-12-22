@@ -71,6 +71,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - Socket directory created with 0700 permissions (user-only)
 - Auth token file created with 0600 permissions
 - Lock file, so a second service leaves a running one's socket alone
+- Owns a session-bus name (dev.hivecommons.forager.SingleInstance), so starting Forager again opens the window of the Forager already running instead of a second one; the Flatpak is granted this name
 - Newline-delimited JSON protocol with versioned commands/events
 - No network exposure — local user only
 
@@ -101,6 +102,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Details:**
 - Talks to org.kde.StatusNotifierWatcher on the session bus
+- Writes the icon image under $XDG_RUNTIME_DIR/tray-icon, where the tray host reads it; the Flatpak shares that folder with the host (xdg-run/tray-icon:create)
 - Each state has its own icon shape and colour
 - The tray menu says what Forager is doing and can reopen the window
 

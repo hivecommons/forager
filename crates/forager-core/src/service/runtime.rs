@@ -498,6 +498,16 @@ mod tests {
     use tempfile::tempdir;
     use tokio::time::{Duration, timeout};
 
+    /// Wait until the adoption a starting service runs in the background has
+    /// finished. It holds the relay start back, so a join or start sent
+    /// while it runs is answered "still starting" — which these tests, that
+    /// send them right away, must not race with.
+    async fn settle_startup_adoption(service: &ForagerService) {
+        // Let the spawned adoption begin, then wait for it to let go.
+        tokio::task::yield_now().await;
+        drop(service.shared.starting.lock().await);
+    }
+
     #[test]
     fn command_conversion() {
         let cmd = Command::Hello {
@@ -509,14 +519,16 @@ mod tests {
     }
 
     async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {
-        ForagerService::start_with(
+        let service = ForagerService::start_with(
             SocketConfig::in_dir(dir, AuthToken::new()),
             ServiceOptions {
                 hive: Some(Arc::new(crate::hive::fake::FakeHiveClient::new())),
                 ..ServiceOptions::default()
             },
         )
-        .await
+        .await?;
+        settle_startup_adoption(&service).await;
+        Ok(service)
     }
 
     fn join(hive: &str) -> Command {
@@ -610,6 +622,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
 
         let path = dir.path().to_path_buf();
         let joining =
@@ -719,6 +732,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
 
         // Joined, consenting and set up, so Start runs hivectl for a relay.
         client::send_command_in(
@@ -781,6 +795,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir, AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir,
             Command::UpdateSetup {
@@ -880,6 +895,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir.path(),
             Command::UpdateSetup {
@@ -964,6 +980,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir.path(),
             Command::UpdateSetup {
@@ -1011,6 +1028,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&restarted).await;
         timeout(Duration::from_secs(5), async {
             while restarted.get_state().await.relay.is_none() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1042,6 +1060,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
 
         client::send_command_in(dir.path(), join("test-hive"))
             .await
@@ -1117,6 +1136,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
 
         client::send_command_in(dir.path(), join("test-hive"))
             .await
@@ -1271,6 +1291,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir.path(),
             Command::UpdateSetup {

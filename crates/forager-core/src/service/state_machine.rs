@@ -1753,14 +1753,19 @@ mod tests {
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = ready_machine().with_hive(fake.clone());
         orphaned_relay(&fake);
+        // The relay outlived the service in the middle of a task: an idle
+        // relay may be stopped for another hive, a working one may not.
+        with_task(&fake, "working");
 
         adopt_at_startup(&mut sm).await;
         assert!(sm.relay.is_some());
+        assert_eq!(sm.state.mode, Mode::Working);
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
 
         // The window shows the hive the relay works for; choosing another
         // while it works is refused like for any supervised relay.
-        sm.handle_command(join("other-hive")).await.unwrap();
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"), "{events:?}");
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
         assert!(sm.relay.is_some());
     }

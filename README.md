@@ -32,6 +32,20 @@ Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
 report on x86_64 and uploads it to Codecov.
 
+## Finding your Forager version
+
+Forager does not show the version it is running: the window only names a
+version when a newer release is available, the tray shows none, and the
+unbundled binary has no `--version` flag. To find the version you are
+running:
+
+- **Flatpak install**: `flatpak info io.github.hivecommons.Forager` prints
+  the version of the installed app.
+- **Built from source**: the `version` under `[workspace.package]` in
+  `Cargo.toml` is the checkout's version. Unreleased checkouts share a
+  version, so also note the commit you built from, `git rev-parse HEAD`
+  in the checkout.
+
 ## Browser sign-in
 
 Forager uses an existing GitHub CLI sign-in. Without one, it signs in to

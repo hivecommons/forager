@@ -21,5 +21,10 @@ labels: bug
 ## Environment
 
 - Forager version:
+  <!-- How to find it: with a Flatpak install, run
+       `flatpak info io.github.hivecommons.Forager` and report the Version
+       line. With the unbundled binary built from a checkout, report the
+       `version` under [workspace.package] in Cargo.toml plus the commit you
+       built from (`git rev-parse HEAD` in the checkout). -->
 - Linux distribution and version:
 - Desktop environment / display server:

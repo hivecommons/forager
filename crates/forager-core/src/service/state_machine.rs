@@ -203,6 +203,7 @@ impl ServiceStateMachine {
             reason: None,
             quota: None,
             update_available: None,
+            version_withdrawn: false,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -621,6 +622,17 @@ impl ServiceStateMachine {
         self.outbox.clear();
         if self.state.update_available.as_deref() != Some(version.as_str()) {
             self.state.update_available = Some(version);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record that the running version was withdrawn as faulty, or that it
+    /// was not. Returns the events to publish.
+    pub async fn set_version_withdrawn(&mut self, withdrawn: bool) -> Vec<Event> {
+        self.outbox.clear();
+        if self.state.version_withdrawn != withdrawn {
+            self.state.version_withdrawn = withdrawn;
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
@@ -2052,6 +2064,18 @@ mod tests {
         assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
         assert_eq!(events.len(), 1);
         assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_version_is_shown_once_and_can_clear() {
+        let mut sm = ready_machine();
+        let events = sm.set_version_withdrawn(true).await;
+        assert!(sm.state.version_withdrawn);
+        assert_eq!(events.len(), 1);
+        assert!(sm.set_version_withdrawn(true).await.is_empty());
+        let events = sm.set_version_withdrawn(false).await;
+        assert!(!sm.state.version_withdrawn);
+        assert_eq!(events.len(), 1);
     }
 
     #[tokio::test]

@@ -1,0 +1,5 @@
+# Forager versions that were published and then withdrawn as faulty.
+# One version per line; blank lines and lines starting with # are ignored.
+# The app's daily update check reads this file from main and tells
+# contributors running a listed version to install the latest release.
+# See docs/releasing.md, "Handle a failed release", before adding one.

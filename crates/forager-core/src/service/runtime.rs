@@ -206,6 +206,16 @@ impl Shared {
         }
     }
 
+    /// Show that the running version was withdrawn as faulty, or that it
+    /// was not.
+    pub async fn set_version_withdrawn(&self, withdrawn: bool) {
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.set_version_withdrawn(withdrawn).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
     /// Take a snapshot and subscribe to changes after it, under the same lock.
     pub async fn observe(&self) -> (ForagerState, broadcast::Receiver<Event>) {
         let sm = self.state_machine.lock().await;
@@ -282,8 +292,12 @@ impl ForagerService {
                 let shared = shared.clone();
                 async move {
                     match super::update_check::check().await {
-                        Ok(Some(version)) => shared.set_update_available(version).await,
-                        Ok(None) => {}
+                        Ok(update) => {
+                            if let Some(version) = update.newer {
+                                shared.set_update_available(version).await;
+                            }
+                            shared.set_version_withdrawn(update.withdrawn).await;
+                        }
                         Err(e) => warn!("Cannot check for a newer Forager release: {}", e),
                     }
                 }

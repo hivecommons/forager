@@ -73,3 +73,15 @@ before publishing.
 If a published version is faulty, mark it as a pre-release with a warning
 and direct users to the previous good release. Keep the previous bundles and
 checksums available for downgrade. Fix forward with a new patch version.
+
+Also add the faulty version to
+[`known-bad-versions`](../known-bad-versions) in the repository root and
+merge that to `main`. The app's daily update check reads that file and
+tells contributors running a listed version that it has a known problem
+and to install the latest release — which, once the faulty release is a
+pre-release, is the previous good version, and after the fix forward is
+the patch. This is how the rollback reaches installed users who never
+open the releases page: the update check only ever advertises strictly
+newer versions, so without the list it cannot tell them their version
+was withdrawn. Leave listed versions in place; the notice points at the
+latest release, so it stays correct as new releases are published.

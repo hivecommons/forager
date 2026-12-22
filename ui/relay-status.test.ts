@@ -46,3 +46,19 @@ test("a newer release is announced", () => {
   const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
 });
+
+test("a withdrawn version says to install the latest release", () => {
+  const lines = relayStatusLines(state('{"mode":"Idle","reason":null,"relay":null,"version_withdrawn":true}'));
+  assert.deepEqual(lines, ["This Forager version has a known problem; install the latest release instead."]);
+});
+
+test("a withdrawn version with a newer release names both", () => {
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"version_withdrawn":true,"update_available":"0.1.1"}'),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "This Forager version has a known problem; install the latest release instead.",
+    "Forager 0.1.1 is available. Update it from your package source.",
+  ]);
+});

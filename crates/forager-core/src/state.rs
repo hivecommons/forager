@@ -25,6 +25,10 @@ pub struct ForagerState {
     /// A newer published Forager release, by version, when there is one.
     #[serde(default)]
     pub update_available: Option<String>,
+    /// The running Forager version was published and then withdrawn as
+    /// faulty; the contributor should install the latest release.
+    #[serde(default)]
+    pub version_withdrawn: bool,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

@@ -247,6 +247,7 @@ fn forager_state_serialization() {
             window_reset_seconds: Some(7200),
         }),
         update_available: None,
+        version_withdrawn: false,
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {

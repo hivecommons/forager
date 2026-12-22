@@ -9,6 +9,7 @@ export interface RelayState {
   reason: Reason | null;
   relay: { isolation: string } | null;
   update_available?: string | null;
+  version_withdrawn?: boolean;
 }
 
 // The same sentences as Reason::text in forager-core.
@@ -48,6 +49,9 @@ export function relayStatusLines(state: RelayState): string[] {
   if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
+  if (state.version_withdrawn) {
+    lines.push("This Forager version has a known problem; install the latest release instead.");
+  }
   if (state.update_available) {
     lines.push(`Forager ${state.update_available} is available. Update it from your package source.`);
   }

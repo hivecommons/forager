@@ -43,12 +43,17 @@ no Forager state of its own: it renders what the service sends.
 
 **The background service** owns everything that must outlive the window:
 the joined hive, the supervised relay, consent records, the quota reserve
-and the current `ForagerState` snapshot. It is the only process that talks
-to hive — always through the `Hive` interface in
-`crates/forager-core/src/hive/`, which drives `hivectl` for local
-operations and hive's public HTTP endpoints for remote ones (see
-AGENTS.md). Closing the window does not stop it; quitting from the window
-sends a `Quit` command over the socket.
+and the current `ForagerState` snapshot. It is the only process that owns
+joined-hive state and relay supervision, and it reaches hive through the
+`Hive` interface in `crates/forager-core/src/hive/`, which drives
+`hivectl` for local operations and hive's public HTTP endpoints for remote
+ones (see AGENTS.md). The window process also calls `hivectl` and hive
+directly for setup-time work: capability probes, saving the GitHub
+sign-in token, listing hives and checking admission rules. Closing the
+window does not stop the service. Quitting from the window sends a `Quit`
+command over the socket, which drains and stops the relay and returns the
+service to idle; the service process, socket and token stay up until it
+is signalled (Ctrl-C).
 
 Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
 `--service` before building the Tauri app: the service mode skips the
@@ -147,12 +152,12 @@ connection gets `unexpected_hello`.
 | `Start` | Start contributing to the joined hive (starts the relay). |
 | `Pause` / `Resume` | Pause the current task's agent / resume it. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
-| `Quit` | Quit the service; `finish_first` drains before stopping. |
+| `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
-| `StartSignIn` | Start a GitHub or Claude Code sign-in flow. |
+| `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
 
 An unparseable line on an authenticated connection gets `Error` code
 `parse_error` and does not close the connection.

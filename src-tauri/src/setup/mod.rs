@@ -147,4 +147,38 @@ mod tests {
         assert_eq!(client_id_from(None, Some("build-id")), "build-id");
         assert_eq!(client_id_from(Some("launch-id".into()), Some("build-id")), "launch-id");
     }
+
+    /// A stand-in hivectl from `tests/fixtures`. The scripts are checked in
+    /// as executables, so no test writes a file and then runs it.
+    fn fake_hivectl(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    const INSTALL_HIVECTL: &str =
+        "Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.";
+    const UPDATE_HIVECTL: &str = "This hivectl cannot start or control relays yet. Update hivectl to a release with relay control (hivecommons/hive#24535)";
+
+    #[tokio::test]
+    async fn a_hivectl_without_relay_start_fails_the_hivectl_check() {
+        let hivectl = fake_hivectl("hivectl-without-relay-start");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, missing(UPDATE_HIVECTL));
+    }
+
+    #[tokio::test]
+    async fn a_hivectl_without_a_capabilities_command_fails_the_hivectl_check() {
+        let hivectl = fake_hivectl("hivectl-without-capabilities");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, missing(UPDATE_HIVECTL));
+    }
+
+    #[tokio::test]
+    async fn a_hivectl_with_relay_start_passes_the_hivectl_check() {
+        let hivectl = fake_hivectl("hivectl-with-relay-start");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, CheckResult::Ok);
+    }
+
+    #[tokio::test]
+    async fn a_hivectl_that_is_not_installed_is_still_told_to_install() {
+        let hivectl = fake_hivectl("no-such-hivectl");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, missing(INSTALL_HIVECTL));
+    }
 }

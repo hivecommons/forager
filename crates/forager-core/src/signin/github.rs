@@ -154,6 +154,8 @@ mod tests {
 
     /// Serves `replies` (status, JSON body) in order, one per connection, on a
     /// loopback listener in the test's own runtime so paused time stays exact.
+    /// A reply with status 0 is no reply: the request is read and the
+    /// connection is closed without an answer.
     async fn serve(replies: Vec<(u16, &'static str)>) -> (String, Arc<Mutex<Vec<Request>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -187,6 +189,9 @@ mod tests {
                     body: String::from_utf8_lossy(&raw[head_end..]).into_owned(),
                     at: Instant::now(),
                 });
+                if status == 0 {
+                    continue;
+                }
                 let reply = format!(
                     "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
@@ -357,5 +362,29 @@ mod tests {
         let result = authorize_at(&endpoints, "client-1", |_| Err("no window")).await;
         assert_eq!(result, Err("no window"));
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// One poll that gets no answer must not end the sign-in: the
+    /// contributor may still be typing the code. The poll is made again,
+    /// five seconds slower. The first request still fails at once.
+    #[tokio::test(start_paused = true)]
+    async fn a_poll_that_gets_no_answer_is_made_again() {
+        let (base, seen) = serve(vec![(0, "")]).await;
+        let (result, shown) = run(&base).await;
+        assert_eq!(result, Err("Could not reach GitHub for sign-in."));
+        assert_eq!(shown, None);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+
+        let (base, seen) = serve(vec![
+            (200, CODE),
+            (0, ""),
+            (200, r#"{"access_token":"gho_token"}"#),
+        ])
+        .await;
+        assert_eq!(run(&base).await.0, Ok("gho_token".to_owned()));
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(secs_between(&seen[0], &seen[1]), 1);
+        assert_eq!(secs_between(&seen[1], &seen[2]), 6);
     }
 }

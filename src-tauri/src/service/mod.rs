@@ -108,5 +108,9 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
         Ok::<(), anyhow::Error>(())
     })?;
 
-    Ok(())
+    // The service has no window and no tray, so returning from here would
+    // hand the process to Tauri's event loop, which nothing ever ends: the
+    // process would stay alive, doing nothing, until it is killed.
+    info!("Forager background service stopped");
+    std::process::exit(0);
 }

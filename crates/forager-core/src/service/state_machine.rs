@@ -476,6 +476,17 @@ impl ServiceStateMachine {
                 let quit_done = self.quitting && observation.task.is_none();
                 self.poll_failures = 0;
                 self.apply_observation(observation);
+                // A mode the contributor chose was kept while the status
+                // could not be read (see `status_unreadable`), and
+                // `apply_observation` leaves its reason alone: put back the
+                // reason that mode had.
+                if self.state.reason == Some(Reason::relay_status_unreadable()) {
+                    self.state.reason = match self.state.mode {
+                        Mode::Paused => Some(Reason::paused()),
+                        Mode::Draining => Some(Reason::no_work()),
+                        _ => None,
+                    };
+                }
                 if quit_done {
                     self.finish_quit(relay, stop_client).await;
                 } else {
@@ -530,11 +541,18 @@ impl ServiceStateMachine {
     /// they have lasted long enough that the shown state cannot be trusted,
     /// the service asks for attention instead of leaving an unverified
     /// "working" on the tray. The first successful poll clears the count and
-    /// the normal display resumes.
+    /// the normal display resumes. A pause, a "no new tasks" or a quit the
+    /// contributor chose keeps its mode, so Resume and the "no new tasks"
+    /// box still act on it; only the reason says the status is unreadable.
     fn status_unreadable(&mut self) {
         self.poll_failures = self.poll_failures.saturating_add(1);
         if self.poll_failures >= POLL_FAILURES_BEFORE_ATTENTION {
-            self.state.mode = Mode::NeedsAttention;
+            let chosen = self.state.mode == Mode::Paused
+                || self.before_no_new_tasks.is_some()
+                || self.quitting;
+            if !chosen {
+                self.state.mode = Mode::NeedsAttention;
+            }
             self.state.reason = Some(Reason::relay_status_unreadable());
         }
     }

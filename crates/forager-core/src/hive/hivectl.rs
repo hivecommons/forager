@@ -41,6 +41,14 @@ const RELAY_START_WAIT: &str = "100s";
 /// longer is a pause that did not happen: it must not be shown as one.
 const RELAY_PAUSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The environment that names Forager as the client a registration is made
+/// through (hivecommons/hive#24544). hivectl reads it when `hives add`
+/// registers; without it the hive records the join as made by hivectl.
+const REGISTERING_CLIENT: [(&str, &str); 2] = [
+    ("HIVE_CLIENT_NAME", "forager"),
+    ("HIVE_CLIENT_VERSION", env!("CARGO_PKG_VERSION")),
+];
+
 /// How long, after hivectl exits, its pipes may stay open before the output
 /// read so far is taken as the whole. A process hivectl started (such as a
 /// detached `hivectl relay supervise`) can inherit the pipes and hold them
@@ -110,7 +118,17 @@ enum RunError {
 /// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
-    let mut child = crate::host::command(program)
+    run_hivectl_with_env(program, args, &[], limit)
+}
+
+/// [`run_hivectl`] with `env` added to hivectl's environment.
+fn run_hivectl_with_env(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    limit: Duration,
+) -> Result<RunOutput, RunError> {
+    let mut child = crate::host::command_with_env(program, env)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -263,8 +281,18 @@ impl HivectlClient {
 
     /// [`Self::run_raw`] with a call-specific `limit`.
     fn run_raw_within(&self, limit: Duration, args: &[&str]) -> Result<String, HiveError> {
+        self.run_raw_with_env(limit, args, &[])
+    }
+
+    /// [`Self::run_raw_within`] with `env` added to hivectl's environment.
+    fn run_raw_with_env(
+        &self,
+        limit: Duration,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Result<String, HiveError> {
         let command = || format!("hivectl {}", args.join(" "));
-        let output = match run_hivectl(&self.hivectl_path, args, limit) {
+        let output = match run_hivectl_with_env(&self.hivectl_path, args, env, limit) {
             Ok(output) => output,
             Err(RunError::Spawn(e)) => {
                 let details = format!("{}: {e}", self.hivectl_path);
@@ -391,7 +419,9 @@ impl Hive for HivectlClient {
         // is success; the caller reads `hives list` back to confirm.
         // A hive that refuses the registration because access has not been
         // granted yet is waiting for its owner, not failing.
-        self.run_checked(&["hives", "add", hive, "--hub", hub]).map_err(|e| match e {
+        let add = ["hives", "add", hive, "--hub", hub];
+        let added = self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT);
+        added.map(|_| ()).map_err(|e| match e {
             HiveError::HivectlFailed { stderr, .. } if access_not_granted(&stderr) => HiveError::AccessPending {
                 hive: hive.to_string(),
             },

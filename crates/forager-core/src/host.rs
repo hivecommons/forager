@@ -25,13 +25,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 /// flatpak-spawn exits, so a timeout that kills flatpak-spawn also ends the
 /// program it started.
 pub(crate) fn command_for(program: &OsStr, in_flatpak: bool) -> Command {
-    if in_flatpak {
-        let mut command = Command::new("flatpak-spawn");
-        command.arg("--host").arg("--watch-bus").arg(program);
-        command
-    } else {
-        Command::new(program)
-    }
+    command_with_env_for(program, &[], in_flatpak)
 }
 
 /// A command that runs `program` on the host with `env` added to the
@@ -40,9 +34,25 @@ pub fn command_with_env(program: impl AsRef<OsStr>, env: &[(&str, &str)]) -> Com
     command_with_env_for(program.as_ref(), env, in_flatpak())
 }
 
-/// [`command_with_env`] with the sandbox check given, for tests.
-fn command_with_env_for(program: &OsStr, _env: &[(&str, &str)], in_flatpak: bool) -> Command {
-    command_for(program, in_flatpak)
+/// [`command_with_env`] with the sandbox check given, for tests. Outside
+/// Flatpak the variables are set on the command. Inside, `flatpak-spawn
+/// --host` does not pass the sandbox's environment to the host program, so
+/// each variable goes to it as an `--env=NAME=VALUE` argument, which must
+/// come before the program's name.
+fn command_with_env_for(program: &OsStr, env: &[(&str, &str)], in_flatpak: bool) -> Command {
+    if in_flatpak {
+        let mut command = Command::new("flatpak-spawn");
+        command.arg("--host").arg("--watch-bus");
+        for (name, value) in env {
+            command.arg(format!("--env={name}={value}"));
+        }
+        command.arg(program);
+        command
+    } else {
+        let mut command = Command::new(program);
+        command.envs(env.iter().copied());
+        command
+    }
 }
 
 #[cfg(test)]

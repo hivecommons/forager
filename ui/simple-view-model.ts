@@ -131,7 +131,10 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
 /// The plain-language line under the details: why nothing is running, or
 /// what Forager needs, when that is the case.
 export function whyLine(state: SimpleState): string {
-  if (state.reason) return reasonText(state.reason);
+  // The service gives every Draining state the NoWork reason. That is not
+  // why nothing new starts, so the Draining line below is shown instead.
+  const placeholder = state.mode === "Draining" && state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
+  if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {
     case "Idle":
       return "Waiting for a task from the hive.";

@@ -1093,4 +1093,53 @@ mod tests {
             other => panic!("expected hivectl's arguments back, got {other:?}"),
         }
     }
+
+    /// A hivectl built from source reports `(devel)` as its version. Its
+    /// capabilities document says what it can do, so the version floor must
+    /// not refuse it. A version that can be read and is below the floor is
+    /// still refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_hivectl_without_a_release_version_is_judged_by_its_capabilities() {
+        let below_floor = client_for(fake_hivectl(
+            "below-floor-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"0.0.5"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match below_floor.capabilities() {
+            Err(HiveError::HivectlTooOld { found, .. }) => assert_eq!(found, "0.0.5"),
+            other => panic!("expected hivectl 0.0.5 to be refused as too old, got {other:?}"),
+        }
+
+        let source_built = client_for(fake_hivectl(
+            "devel-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"(devel)"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match source_built.capabilities() {
+            Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
+            Err(error) => panic!("a hivectl that reports relay.start was refused: {error}"),
+        }
+
+        // Go stamps a build from a checkout without a usable tag as
+        // `v0.0.0-<date>-<commit>`: that is no release either.
+        let untagged = client_for(fake_hivectl(
+            "untagged-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"v0.0.0-20261221000000-abcdef123456"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match untagged.capabilities() {
+            Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
+            Err(error) => panic!("an untagged hivectl that reports relay.start was refused: {error}"),
+        }
+    }
 }

@@ -1,25 +1,61 @@
 #!/usr/bin/env bash
-# Check that every host-reaching grant in the Flatpak manifest's finish-args
-# (D-Bus names and filesystem paths) is documented in docs/permissions.md.
-# Display sockets and network are standard GUI grants documented conceptually,
-# so the check covers the grants that reach host services and files.
+# Check the Flatpak manifest's finish-args against docs/permissions.md.
+# - A D-Bus name (--talk-name, --system-talk-name, --own-name,
+#   --system-own-name) and a read-only filesystem path
+#   (--filesystem=PATH:ro) must be written in the document as a whole word.
+# - A filesystem grant that is not read-only must be written in the document
+#   with its access suffix (PATH:rw, PATH:create). One with no suffix is
+#   read-write and always fails.
+# - The display, network and GPU grants reach no host service or file and
+#   need no entry. Any other finish-arg fails.
 #   scripts/check-flatpak-permissions.sh [root]
 #   scripts/check-flatpak-permissions.sh --self-test
-# Exit status: 0 when every grant is documented, 1 when one is not,
-# 2 on usage errors.
+# Exit status: 0 when every grant is documented or allowed, 1 when one is
+# not, 2 on usage errors.
 set -euo pipefail
 
 manifest_rel=flatpak/io.github.hivecommons.Forager.yml
 doc_rel=docs/permissions.md
 
-# Print the finish-args grant lines of the manifest, one per line, without
-# the leading list marker. The block ends at the next top-level key.
+# Print the items of the manifest's finish-args list, one per line, without
+# the leading list marker and without the quotes around a quoted item. The
+# block ends at the next top-level key.
 grants() {
-  awk '
+  awk -v sq="'" '
     /^finish-args:/ { in_args = 1; next }
     in_args && /^[^ \t]/ { in_args = 0 }
-    in_args && /^[ \t]*- --/ { sub(/^[ \t]*- /, ""); print }
+    in_args && /^[ \t]*-[ \t]/ {
+      sub(/^[ \t]*-[ \t]+/, "")
+      sub(/[ \t]+$/, "")
+      first = substr($0, 1, 1)
+      if ((first == "\"" || first == sq) && length($0) > 1 && substr($0, length($0), 1) == first)
+        $0 = substr($0, 2, length($0) - 2)
+      print
+    }
   ' "$1"
+}
+
+# Succeed when the file $2 contains the text $1 as a whole word: the
+# character before it and the character after it are not a letter, a digit
+# or one of . / ~ _ -
+documents() {
+  [[ -n $1 ]] || return 1
+  want=$1 awk '
+    BEGIN { want = ENVIRON["want"]; part = "[A-Za-z0-9./~_-]" }
+    {
+      rest = $0
+      base = 0
+      while ((at = index(rest, want)) > 0) {
+        start = base + at
+        before = start > 1 ? substr($0, start - 1, 1) : ""
+        after = substr($0, start + length(want), 1)
+        if (before !~ part && after !~ part) { found = 1; exit }
+        rest = substr(rest, at + 1)
+        base = start
+      }
+    }
+    END { exit !found }
+  ' "$2"
 }
 
 check() {
@@ -32,18 +68,37 @@ check() {
   local grant name status=0
   while IFS= read -r grant; do
     case $grant in
-      --talk-name=* | --system-talk-name=*)
+      --talk-name=* | --system-talk-name=* | --own-name=* | --system-own-name=*)
         name=${grant#*=}
+        ;;
+      --filesystem=*:ro)
+        name=${grant#*=}
+        name=${name%:ro}
+        ;;
+      --filesystem=*:*)
+        name=${grant#*=}
+        if ! documents "$name" "$doc"; then
+          echo "$grant is not read-only, and $doc_rel does not document '$name'." >&2
+          status=1
+        fi
+        continue
         ;;
       --filesystem=*)
-        name=${grant#*=}
-        name=${name%%:*}
+        echo "$grant is not read-only: with no ':ro' suffix it is read-write. Add ':ro', or add ':rw' and document the path with that suffix in $doc_rel." >&2
+        status=1
+        continue
+        ;;
+      --share=network | --share=ipc | --socket=wayland | --socket=fallback-x11 | --socket=x11 | --device=dri)
+        # Display, network and GPU: these reach no host service or file.
+        continue
         ;;
       *)
+        echo "$grant is not allowed: this check only accepts documented D-Bus names and filesystem paths, and the display, network and GPU grants." >&2
+        status=1
         continue
         ;;
     esac
-    if ! grep -qF -- "$name" "$doc"; then
+    if ! documents "$name" "$doc"; then
       echo "$grant grants '$name', which $doc_rel does not document." >&2
       status=1
     fi
@@ -99,6 +154,66 @@ EOF
   write_manifest
   sed -i 's/^  - \/include/  - --talk-name=org.not.granted/' "$work/$manifest_rel"
   check "$work" || { echo 'self-test: grants outside finish-args should be ignored' >&2; return 1; }
+  # A grant of the whole host filesystem fails. It has no ':ro' suffix, so it
+  # is read-write, and the word "host" in the document's prose does not excuse it.
+  write_manifest
+  sed -i '/^cleanup:/i\  - --filesystem=host' "$work/$manifest_rel"
+  if check "$work" 2> /dev/null; then echo 'self-test: --filesystem=host should fail' >&2; return 1; fi
+  # A path is documented only as a whole word: xdg-run/podman in the
+  # document does not document all of xdg-run.
+  write_manifest
+  sed -i '/^cleanup:/i\  - --filesystem=xdg-run:ro' "$work/$manifest_rel"
+  if check "$work" 2> /dev/null; then echo 'self-test: --filesystem=xdg-run:ro should fail when only xdg-run/podman is documented' >&2; return 1; fi
+  # A documented read-only path fails once it is no longer read-only, and
+  # the message says so.
+  local suffix out
+  for suffix in '' :rw :create; do
+    write_manifest
+    sed -i "s|~/.config/hive:ro|~/.config/hive$suffix|" "$work/$manifest_rel"
+    if out=$(check "$work" 2>&1); then echo "self-test: --filesystem=~/.config/hive$suffix should fail" >&2; return 1; fi
+    if [[ $out != *'not read-only'* ]]; then echo "self-test: --filesystem=~/.config/hive$suffix should be reported as not read-only" >&2; return 1; fi
+  done
+  # Any other finish-arg fails unless it is one of the display, network and
+  # GPU grants, and the message names it.
+  local extra
+  for extra in --socket=session-bus --socket=system-bus --device=all --persist=.config; do
+    write_manifest
+    sed -i "/^cleanup:/i\\  - $extra" "$work/$manifest_rel"
+    if out=$(check "$work" 2>&1); then echo "self-test: $extra should fail" >&2; return 1; fi
+    if [[ $out != *"$extra"* ]]; then echo "self-test: the message for $extra should name it" >&2; return 1; fi
+  done
+  # A bus name the app owns is documented like one it talks to.
+  write_manifest
+  sed -i '/^cleanup:/i\  - --own-name=org.example.Owned' "$work/$manifest_rel"
+  if out=$(check "$work" 2>&1); then echo 'self-test: an undocumented --own-name should fail' >&2; return 1; fi
+  if [[ $out != *'--own-name=org.example.Owned'* ]]; then echo 'self-test: the message for --own-name should name it' >&2; return 1; fi
+  echo '- Owns its own bus name (org.example.Owned)' >> "$work/$doc_rel"
+  check "$work" || { echo 'self-test: a documented --own-name should pass' >&2; return 1; }
+  # The display, network and GPU grants pass without being documented.
+  write_manifest
+  for extra in --share=ipc --socket=fallback-x11 --socket=x11 --device=dri; do
+    sed -i "/^cleanup:/i\\  - $extra" "$work/$manifest_rel"
+  done
+  check "$work" || { echo 'self-test: the display, network and GPU grants should pass' >&2; return 1; }
+  # A quoted item, and one with more than one space after the dash, is read
+  # like any other.
+  local item
+  for item in '- "--talk-name=org.freedesktop.secrets"' "- '--filesystem=/etc:ro'" '-   --talk-name=org.freedesktop.secrets'; do
+    write_manifest
+    sed -i "/^cleanup:/i\\  $item" "$work/$manifest_rel"
+    if check "$work" 2> /dev/null; then echo "self-test: the undocumented item [$item] should fail" >&2; return 1; fi
+  done
+  # Quoted grants that are documented still pass.
+  write_manifest
+  sed -i 's|^  - --talk-name=org.kde.StatusNotifierWatcher$|  - "--talk-name=org.kde.StatusNotifierWatcher"|' "$work/$manifest_rel"
+  sed -i "s|^  - --filesystem=xdg-run/podman:ro\$|  - '--filesystem=xdg-run/podman:ro'|" "$work/$manifest_rel"
+  check "$work" || { echo 'self-test: quoted documented grants should pass' >&2; return 1; }
+  # A grant that is not read-only passes once the document names it with its
+  # access suffix.
+  write_manifest
+  sed -i 's|~/.config/hive:ro|~/.config/hive:create|' "$work/$manifest_rel"
+  echo '- Creates its profile directory when it is missing (~/.config/hive:create)' >> "$work/$doc_rel"
+  check "$work" || { echo 'self-test: a documented :create grant should pass' >&2; return 1; }
   echo 'check-flatpak-permissions self-test passed.'
 )
 

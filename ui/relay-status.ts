@@ -18,6 +18,7 @@ export interface RelayState {
   // The running version was withdrawn as faulty; `install` names the
   // version to install instead.
   known_bad?: { version: string; install: string } | null;
+  update_check_failing?: boolean;
 }
 
 // The same sentences as Reason::text in forager-core.
@@ -106,6 +107,9 @@ export function relayStatusLines(state: RelayState): string[] {
     lines.push(
       `Forager ${state.update_available} is available. Update it from your package source.`,
     );
+  }
+  if (state.update_check_failing) {
+    lines.push("Cannot check for Forager updates. Look for a newer version at your package source.");
   }
   return lines;
 }

@@ -28,6 +28,12 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 /// about a minute of the display being unverifiable.
 const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
 
+/// How many checks for a newer Forager release in a row may fail before the
+/// state says that updates cannot be checked. One failed check is common (no
+/// network at startup); three in a row means the contributor would not hear
+/// of a newer release.
+const UPDATE_CHECK_FAILURES_BEFORE_SHOWN: u32 = 3;
+
 /// A relay taken out of the state machine to be polled.
 pub struct PollPlan {
     client: Arc<dyn Hive>,
@@ -127,6 +133,9 @@ pub struct ServiceStateMachine {
     /// How many relay polls in a row could not read the status. Reset by the
     /// first successful poll.
     poll_failures: u32,
+    /// How many checks for a newer Forager release in a row have failed.
+    /// Reset by the first check that gets an answer.
+    update_check_failures: u32,
 }
 
 impl ServiceStateMachine {
@@ -150,6 +159,7 @@ impl ServiceStateMachine {
             clock: Arc::new(Instant::now),
             relay_starting: false,
             poll_failures: 0,
+            update_check_failures: 0,
         }
     }
 
@@ -694,12 +704,7 @@ impl ServiceStateMachine {
     /// Record that a newer Forager release is published. Returns the events
     /// to publish.
     pub async fn set_update_available(&mut self, version: String) -> Vec<Event> {
-        self.outbox.clear();
-        if self.state.update_available.as_deref() != Some(version.as_str()) {
-            self.state.update_available = Some(version);
-            self.broadcast_state().await;
-        }
-        std::mem::take(&mut self.outbox)
+        self.record_update_check(Ok(Some(version))).await
     }
 
     /// Record that the running Forager version was withdrawn as faulty,
@@ -715,15 +720,36 @@ impl ServiceStateMachine {
 
     /// Record how a check for a newer Forager release went: the newer
     /// version, if there is one, or the error when the check itself failed.
-    /// Returns the events to publish.
+    /// A few failed checks in a row are shown in the state, so the window
+    /// can say that updates cannot be checked; the first check that gets an
+    /// answer clears that. Returns the events to publish.
     pub async fn record_update_check(
         &mut self,
         checked: Result<Option<String>, HiveError>,
     ) -> Vec<Event> {
+        self.outbox.clear();
+        let before = self.state.clone();
         match checked {
-            Ok(Some(version)) => self.set_update_available(version).await,
-            Ok(None) | Err(_) => Vec::new(),
+            Ok(newer) => {
+                self.update_check_failures = 0;
+                self.state.update_check_failing = false;
+                if newer.is_some() {
+                    self.state.update_available = newer;
+                }
+            }
+            // A failed check says nothing about releases: one already shown
+            // stays shown.
+            Err(_) => {
+                self.update_check_failures = self.update_check_failures.saturating_add(1);
+                if self.update_check_failures >= UPDATE_CHECK_FAILURES_BEFORE_SHOWN {
+                    self.state.update_check_failing = true;
+                }
+            }
         }
+        if self.state != before {
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
     }
 
     async fn handle_pause(&mut self) -> Result<()> {

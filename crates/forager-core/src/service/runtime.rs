@@ -200,10 +200,14 @@ impl Shared {
         }
     }
 
-    /// Show that Forager `version` is published.
-    pub async fn set_update_available(&self, version: String) {
+    /// Record how a check for a newer Forager release went, and publish
+    /// what changed.
+    pub async fn record_update_check(
+        &self,
+        checked: Result<Option<String>, crate::hive::HiveError>,
+    ) {
         let mut sm = self.state_machine.lock().await;
-        let events = sm.set_update_available(version).await;
+        let events = sm.record_update_check(checked).await;
         if !events.is_empty() {
             self.publish(&sm, events);
         }
@@ -294,11 +298,11 @@ impl ForagerService {
             move || {
                 let shared = shared.clone();
                 async move {
-                    match super::update_check::check().await {
-                        Ok(Some(version)) => shared.set_update_available(version).await,
-                        Ok(None) => {}
-                        Err(e) => warn!("Cannot check for a newer Forager release: {}", e),
+                    let checked = super::update_check::check().await;
+                    if let Err(e) = &checked {
+                        warn!("Cannot check for a newer Forager release: {}", e);
                     }
+                    shared.record_update_check(checked).await;
                     match super::update_check::check_known_bad().await {
                         Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
                         Ok(None) => {}

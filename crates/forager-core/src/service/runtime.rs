@@ -1531,7 +1531,6 @@ mod tests {
             .await
             .expect("the service did not answer the newer window")
             .unwrap()
-            .unwrap()
             .unwrap();
         assert!(matches!(
             Event::from_line(&line).unwrap(),
@@ -1585,7 +1584,6 @@ mod tests {
         let line = timeout(Duration::from_secs(5), BufReader::new(rd).lines().next_line())
             .await
             .expect("the service did not answer the older window")
-            .unwrap()
             .unwrap()
             .unwrap();
         assert!(matches!(

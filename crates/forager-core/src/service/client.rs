@@ -163,6 +163,7 @@ mod tests {
                 starter.send(Command::Start),
                 joiner.send(Command::JoinHive {
                     hub: "https://hub.example.com".into(),
+                    address: None,
                     hive: "bees".into(),
                 })
             )

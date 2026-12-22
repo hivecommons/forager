@@ -257,8 +257,8 @@ impl ServiceStateMachine {
                 self.handle_update_settings(quota_reserve_percent, start_at_login)
                     .await?;
             }
-            ServiceCommand::JoinHive { hub, hive } => {
-                self.handle_join_hive(hub, hive).await?;
+            ServiceCommand::JoinHive { hub, address, hive } => {
+                self.handle_join_hive(hub, address, hive).await?;
             }
             ServiceCommand::GiveConsent { hive, tool } => {
                 self.handle_give_consent(hive, tool).await?;
@@ -1067,7 +1067,12 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
-    async fn handle_join_hive(&mut self, hub: String, hive: String) -> Result<()> {
+    async fn handle_join_hive(
+        &mut self,
+        hub: String,
+        address: Option<String>,
+        hive: String,
+    ) -> Result<()> {
         if let Some(refusal) = self.join_refusal(&hive) {
             self.outbox.push(refusal);
             return Ok(());
@@ -1076,8 +1081,10 @@ impl ServiceStateMachine {
             Some(client) => {
                 let hive = hive.clone();
                 Some(
-                    tokio::task::spawn_blocking(move || join::join_hive(client.as_ref(), &hub, &hive))
-                        .await?,
+                    tokio::task::spawn_blocking(move || {
+                        join::join_hive_at(client.as_ref(), &hub, address.as_deref(), &hive)
+                    })
+                    .await?,
                 )
             }
             None => None,
@@ -1305,6 +1312,7 @@ mod tests {
     fn join(hive: &str) -> ServiceCommand {
         ServiceCommand::JoinHive {
             hub: "https://hub.example.com".into(),
+            address: None,
             hive: hive.into(),
         }
     }

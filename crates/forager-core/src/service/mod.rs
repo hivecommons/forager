@@ -42,6 +42,7 @@ pub enum ServiceCommand {
     },
     JoinHive {
         hub: String,
+        address: Option<String>,
         hive: String,
     },
     GiveConsent {
@@ -65,7 +66,9 @@ impl From<Command> for ServiceCommand {
             Command::NoNewTasks => ServiceCommand::SetNoNewTasks { enabled: true },
             Command::AllowNewTasks => ServiceCommand::SetNoNewTasks { enabled: false },
             Command::Quit { finish_first } => ServiceCommand::Quit { finish_first },
-            Command::JoinHive { hub, hive } => ServiceCommand::JoinHive { hub, hive },
+            Command::JoinHive { hub, address, hive } => {
+                ServiceCommand::JoinHive { hub, address, hive }
+            }
             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
                 quota_reserve_percent: Some(percent),
                 start_at_login: None,

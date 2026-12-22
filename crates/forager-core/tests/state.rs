@@ -251,6 +251,7 @@ fn forager_state_serialization() {
         update_available: None,
         known_bad: None,
         relay_role: None,
+        update_check_failing: false,
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {
@@ -273,4 +274,19 @@ fn forager_state_serialization() {
     assert_eq!(state.relay, parsed.relay);
     assert_eq!(state.task, parsed.task);
     assert_eq!(state.quota, parsed.quota);
+}
+
+#[test]
+fn a_state_without_update_check_failing_still_reads() {
+    use forager_core::service::state_machine::ServiceStateMachine;
+    use forager_core::state::ForagerState;
+
+    // A service built before the field existed does not send it.
+    let mut json = serde_json::to_value(ServiceStateMachine::initial_state()).unwrap();
+    assert_eq!(
+        json.as_object_mut().unwrap().remove("update_check_failing"),
+        Some(serde_json::Value::Bool(false))
+    );
+    let parsed: ForagerState = serde_json::from_value(json).unwrap();
+    assert!(!parsed.update_check_failing);
 }

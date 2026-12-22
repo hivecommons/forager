@@ -237,3 +237,18 @@ test("a refused role says why and what to ask the hive's owner for", () => {
     'The hive refused this relay\'s agent role. This hive allows the role "reviewer", but your GitHub login has no grant for it. Ask the hive\'s owner to grant "reviewer" to your login, or clear the role to take general work.',
   );
 });
+
+test("update checks that keep failing are said in one line", () => {
+  const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":true}'));
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Cannot check for Forager updates. Look for a newer version at your package source.",
+  ]);
+});
+
+test("update checks that work, or a service that does not report them, add no line", () => {
+  assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":false}')), [
+    "Working on a task.",
+  ]);
+  assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null}')), ["Working on a task."]);
+});

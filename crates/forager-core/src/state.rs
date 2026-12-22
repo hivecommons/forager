@@ -35,6 +35,10 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
+    /// Whether the last few checks for a newer release all failed, so
+    /// nothing is known about newer releases.
+    #[serde(default)]
+    pub update_check_failing: bool,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

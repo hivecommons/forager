@@ -228,6 +228,7 @@ impl ServiceStateMachine {
             update_available: None,
             known_bad: None,
             relay_role: None,
+            update_check_failing: false,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -710,6 +711,19 @@ impl ServiceStateMachine {
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Record how a check for a newer Forager release went: the newer
+    /// version, if there is one, or the error when the check itself failed.
+    /// Returns the events to publish.
+    pub async fn record_update_check(
+        &mut self,
+        checked: Result<Option<String>, HiveError>,
+    ) -> Vec<Event> {
+        match checked {
+            Ok(Some(version)) => self.set_update_available(version).await,
+            Ok(None) | Err(_) => Vec::new(),
+        }
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
@@ -2197,6 +2211,103 @@ mod tests {
         assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
         assert_eq!(events.len(), 1);
         assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
+    }
+
+    /// An update check that could not reach GitHub.
+    fn failed_update_check() -> Result<Option<String>, HiveError> {
+        Err(HiveError::HttpFailed("error sending request".into()))
+    }
+
+    #[tokio::test]
+    async fn update_checks_that_keep_failing_are_shown_once() {
+        let mut sm = ready_machine();
+
+        // One or two failed checks say nothing: the next one may get through.
+        for _ in 0..2 {
+            let events = sm.record_update_check(failed_update_check()).await;
+            assert!(events.is_empty(), "{events:?}");
+            assert!(!sm.state.update_check_failing);
+        }
+
+        // The third in a row is published: nothing is known about newer
+        // releases any more, and the window must be able to say so.
+        let events = sm.record_update_check(failed_update_check()).await;
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+        // Nothing is guessed about a newer release.
+        assert_eq!(sm.state.update_available, None);
+
+        // Further failures change nothing, so nothing is published again.
+        let events = sm.record_update_check(failed_update_check()).await;
+        assert!(events.is_empty(), "{events:?}");
+        assert!(sm.state.update_check_failing);
+    }
+
+    #[tokio::test]
+    async fn a_successful_update_check_clears_the_failing_state() {
+        let mut sm = ready_machine();
+        for _ in 0..3 {
+            sm.record_update_check(failed_update_check()).await;
+        }
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+
+        // A check that gets through, with nothing newer published, clears it.
+        let events = sm.record_update_check(Ok(None)).await;
+        assert!(!sm.state.update_check_failing);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+
+        // The count restarted: two more failures are not enough to show it.
+        for _ in 0..2 {
+            let events = sm.record_update_check(failed_update_check()).await;
+            assert!(events.is_empty(), "{events:?}");
+        }
+        assert!(!sm.state.update_check_failing);
+        sm.record_update_check(failed_update_check()).await;
+        assert!(sm.state.update_check_failing);
+    }
+
+    #[tokio::test]
+    async fn update_checks_that_only_sometimes_fail_are_not_shown() {
+        let mut sm = ready_machine();
+        // Each check that gets through resets the count.
+        for _ in 0..4 {
+            for _ in 0..2 {
+                sm.record_update_check(failed_update_check()).await;
+            }
+            let events = sm.record_update_check(Ok(None)).await;
+            assert!(events.is_empty(), "{events:?}");
+            assert!(!sm.state.update_check_failing);
+        }
+    }
+
+    #[tokio::test]
+    async fn failing_update_checks_keep_a_release_already_shown() {
+        let mut sm = ready_machine();
+        sm.record_update_check(Ok(Some("0.2.0".into()))).await;
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        // A release already seen is still published when later checks fail.
+        for _ in 0..3 {
+            sm.record_update_check(failed_update_check()).await;
+        }
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        // A check that gets through and finds a newer release shows the
+        // release and clears the failing state in one published state.
+        let events = sm.record_update_check(Ok(Some("0.3.0".into()))).await;
+        assert!(!sm.state.update_check_failing);
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.3.0"));
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
     }
 
     #[tokio::test]

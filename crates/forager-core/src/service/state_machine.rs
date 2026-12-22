@@ -352,7 +352,11 @@ impl ServiceStateMachine {
         // the task a pause froze, release the contributor's drain, so it
         // takes tasks again.
         self.resume_relay().await;
-        self.release_relay().await;
+        if !self.release_relay().await && self.state.mode == Mode::Draining {
+            // The relay is still drained: the window keeps showing that,
+            // and turning "no new tasks" off again tries the release again.
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
+        }
         self.before_no_new_tasks = None;
         self.quitting = false;
         self.state.mode = Mode::Working;
@@ -743,9 +747,15 @@ impl ServiceStateMachine {
                 // its relay, so that takes work again; a pause keeps the
                 // drain until Resume releases it.
                 Some((mode @ (Mode::Idle | Mode::NeedsAttention), reason)) => {
-                    self.state.mode = mode;
-                    self.state.reason = reason;
-                    self.release_relay().await;
+                    if self.release_relay().await {
+                        self.state.mode = mode;
+                        self.state.reason = reason;
+                    } else {
+                        // The relay is still drained: the window keeps
+                        // showing that, and turning "no new tasks" off
+                        // again tries the release again.
+                        self.before_no_new_tasks = Some((mode, reason));
+                    }
                     self.broadcast_state().await;
                 }
                 Some((mode, reason)) => {
@@ -839,10 +849,11 @@ impl ServiceStateMachine {
     /// tasks" off, or going back to work — unless Forager itself holds it
     /// for the quota. Without a relay there is nothing to release; a
     /// release that fails says so, and the next poll shows what the relay
-    /// is really doing.
-    async fn release_relay(&mut self) {
+    /// is really doing. Returns `false` only when the release failed, so
+    /// the relay is still drained.
+    async fn release_relay(&mut self) -> bool {
         let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
-            return;
+            return true;
         };
         let released = tokio::task::spawn_blocking(move || {
             let released = relay.release(client.as_ref());
@@ -850,7 +861,10 @@ impl ServiceStateMachine {
         })
         .await;
         match released {
-            Ok((relay, Ok(()))) => self.relay = Some(relay),
+            Ok((relay, Ok(()))) => {
+                self.relay = Some(relay);
+                true
+            }
             Ok((relay, Err(e))) => {
                 self.relay = Some(relay);
                 warn!("Cannot let the relay take work again: {}", e);
@@ -858,8 +872,12 @@ impl ServiceStateMachine {
                     code: "RELAY_RESUME_FAILED".to_string(),
                     text: format!("The relay could not take new work again: {e}"),
                 });
+                false
             }
-            Err(e) => warn!("Releasing the relay's drain failed: {}", e),
+            Err(e) => {
+                warn!("Releasing the relay's drain failed: {}", e);
+                true
+            }
         }
     }
 

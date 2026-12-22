@@ -2,6 +2,68 @@
 
 A Linux desktop application for Hive contributors.
 
+## What Forager needs on the host
+
+Forager does not do hive work by itself: it drives the `hivectl`
+command-line tool for every hive interaction — joining a hive, signing in,
+starting, pausing and stopping the relay — and runs each task the relay
+takes in a container. The first-run screen checks for everything below and
+names a fix for whatever is missing.
+
+- **hivectl**, the hive command-line client. Forager looks for `hivectl` on
+  your `PATH` (there is no setting for another path yet) and refuses to
+  start work when the version it reports is below 0.1.0. Controlling
+  relays also needs a hivectl that carries the relay verbs (`relay start`,
+  `pause`, `resume`, `drain`, `hand-back`, `stop`). They landed in hive's
+  v6 line ([hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535),
+  closed) and first shipped in release v6.318.0 (2026-12-19), so any
+  current hivectl has them; run `hivectl capabilities` to see which relay
+  verbs yours reports. Where to get hivectl:
+
+  - Extract it from the hive container image. This needs no Go toolchain,
+    only Podman or Docker — the same runtime Forager needs anyway:
+
+    ```sh
+    mkdir -p ~/.local/bin
+    podman create --name hivectl-extract ghcr.io/hivecommons/hive:stable
+    podman cp hivectl-extract:/usr/local/share/hive/hivectl ~/.local/bin/hivectl
+    podman rm hivectl-extract
+    ```
+
+    Replace `podman` with `docker` to do the same with Docker, and make
+    sure `~/.local/bin` is on your `PATH`. On a host installed with hive's
+    `bin/hive-podman-setup.sh` this is already done: the installer keeps a
+    hivectl at `~/.local/bin/hivectl` (rootless) or
+    `/usr/local/bin/hivectl` (rootful) and refreshes it on every re-run.
+
+  - Build it from a hive source checkout with Go:
+
+    ```sh
+    git clone https://github.com/hivecommons/hive
+    cd hive
+    (cd src && go build -o ../bin/hivectl ./cmd/hivectl)
+    ```
+
+    then put that `bin/hivectl` on your `PATH`, or run hive's
+    `bin/hivectl-bootstrap.sh`, which extracts the binary from a release
+    image into the checkout's `./bin/hivectl` for you.
+
+  hive documents hivectl, and these routes, in
+  [its own docs](https://github.com/hivecommons/hive/blob/v6/src/docs/hivectl.md).
+
+- **A container runtime**: Podman (recommended) or Docker. The relay runs
+  each task in a container, so Forager refuses to start work without one.
+
+- **A GitHub sign-in**: an existing GitHub CLI (`gh`) sign-in, or Forager's
+  browser sign-in; see [Browser sign-in](#browser-sign-in).
+
+- **Claude Code**, installed on the host, to sign in to Claude Code; see
+  [Browser sign-in](#browser-sign-in).
+
+Inside the Flatpak, Forager spawns hivectl, `gh`, `claude` and the
+container runtime on the host through the Flatpak portal, so all of the
+above must be installed on the host itself.
+
 ## Build on Linux
 
 With Podman or Docker installed, run this from the checkout:
@@ -75,7 +137,9 @@ hivectl lacks them. Forager codes against
 fails safe: with a hivectl that predates the verbs, Start stops with "This
 hivectl cannot start or control relays yet", and when the relay's status does
 not report the quota it stops with "Cannot measure quota; not starting work".
-Run `hivectl capabilities` to see which relay verbs your hivectl has.
+Run `hivectl capabilities` to see which relay verbs your hivectl has;
+[What Forager needs on the host](#what-forager-needs-on-the-host) says where
+to get a hivectl that has them.
 
 ## Seeing what Forager is doing
 

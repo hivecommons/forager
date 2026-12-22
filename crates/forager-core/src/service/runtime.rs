@@ -975,6 +975,7 @@ mod tests {
         for cmd in [
             ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             },
             ServiceCommand::GiveConsent {

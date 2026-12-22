@@ -214,7 +214,7 @@ fn handle_token() -> String {
 fn remember_start_at_login(enabled: bool) -> Result<()> {
     let mut settings = load_settings()?;
     settings.start_at_login = enabled;
-    save_settings(&settings)
+    Ok(save_settings(&settings)?)
 }
 
 #[cfg(test)]

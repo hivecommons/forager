@@ -2391,4 +2391,76 @@ mod tests {
         assert!(!fake.is_relay_paused());
         assert_eq!(fake.get_relay_status().status, "working");
     }
+
+    #[tokio::test]
+    async fn no_new_tasks_can_be_turned_off_again_after_a_release_that_failed() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(fake.get_relay_status().status, "draining");
+
+        // hivectl cannot resume the relay, so the relay stays drained.
+        fake.set_fail("relay_resume", HiveError::Other("hivectl refused".into()));
+        let events = sm
+            .handle_command(ServiceCommand::SetNoNewTasks { enabled: false })
+            .await
+            .unwrap();
+        assert!(has_error(&events, "RELAY_RESUME_FAILED"), "{events:?}");
+        assert_eq!(fake.get_relay_status().status, "draining");
+        let shown_after_the_failure = sm.state.mode;
+
+        // hivectl works again: turning "No new tasks" off once more must
+        // let the relay take work.
+        fake.clear_fail("relay_resume");
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false })
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.get_relay_status().status,
+            "working",
+            "the relay is still drained after \"No new tasks\" was turned off again"
+        );
+        assert_eq!(sm.state.mode, Mode::Idle);
+        // While the relay was still drained, the window kept showing it.
+        assert_eq!(shown_after_the_failure, Mode::Draining);
+    }
+
+    #[tokio::test]
+    async fn no_new_tasks_can_be_turned_off_again_after_a_failed_release_with_a_task_running() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(fake.get_relay_status().status, "draining");
+
+        // hivectl cannot resume the relay, so the relay stays drained.
+        fake.set_fail("relay_resume", HiveError::Other("hivectl refused".into()));
+        let events = sm
+            .handle_command(ServiceCommand::SetNoNewTasks { enabled: false })
+            .await
+            .unwrap();
+        assert!(has_error(&events, "RELAY_RESUME_FAILED"), "{events:?}");
+        assert_eq!(fake.get_relay_status().status, "draining");
+        let shown_after_the_failure = sm.state.mode;
+
+        // hivectl works again: turning "No new tasks" off once more must
+        // let the relay take work.
+        fake.clear_fail("relay_resume");
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false })
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.get_relay_status().status,
+            "working",
+            "the relay is still drained after \"No new tasks\" was turned off again"
+        );
+        assert_eq!(sm.state.mode, Mode::Working);
+        // While the relay was still drained, the window kept showing it.
+        assert_eq!(shown_after_the_failure, Mode::Draining);
+    }
 }

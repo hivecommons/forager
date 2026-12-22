@@ -533,3 +533,54 @@ fn an_expired_github_login_is_named_as_github() {
         Some(Reason::login_expired(LoginType::Claude))
     );
 }
+
+#[test]
+fn the_reasons_hivectl_prints_are_shown_in_the_window() {
+    // The reason the window shows for the status object `hivectl relay
+    // status <name> -o json` prints for a running relay in `state` with
+    // `reason`. The quota is well above the reserve, so the reason shown is
+    // the relay's own.
+    let shown = |state: &str, reason: &str| {
+        let status = parse_relay_status(&serde_json::json!({
+            "schema": "hive.relay.status/v1",
+            "name": "test-hive",
+            "hive": "https://hub.example/test-hive",
+            "state": state,
+            "reason": reason,
+            "isolation": { "runtime": "podman", "mode": "headless" },
+            "task": null,
+            "quota": { "source": "automatic", "left_percent": 80, "reserve_percent": 20 },
+            "updated_at": "2026-12-16T10:05:00Z"
+        }));
+        observe(&status, quota_verdict(status.quota.as_ref(), RESERVE), 0).reason
+    };
+
+    let cases = [
+        // The relay's own quota guard holds it, or the contributor's budget
+        // cap does.
+        ("held", "quota_held", Reason::quota_reserve_reached()),
+        ("held", "budget_hold", Reason::quota_reserve_reached()),
+        // A pause made with hivectl, or found after Forager restarted.
+        ("paused", "pause_requested", Reason::paused()),
+        // hivectl prints the relay's idle reasons with underscores.
+        ("idle", "all_subscriptions_disabled", Reason::no_work()),
+        ("idle", "no_repositories_selected", Reason::no_work()),
+        // The AI tool in the container is not ready, so the relay asks for
+        // no work.
+        ("idle", "cli_not_ready", Reason::setup_incomplete()),
+        // Words that were understood before stay understood.
+        ("idle", "no_work", Reason::no_work()),
+        ("idle", "handed_back", Reason::handed_back()),
+        ("held", "quota_unmeasurable", Reason::quota_unmeasurable()),
+        ("held", "login_expired", Reason::login_expired(LoginType::Claude)),
+    ];
+    let not_understood: Vec<&str> = cases
+        .iter()
+        .filter(|(state, word, expected)| shown(state, word).as_ref() != Some(expected))
+        .map(|(_, word, _)| *word)
+        .collect();
+    assert!(
+        not_understood.is_empty(),
+        "reasons hivectl prints that the window does not show: {not_understood:?}"
+    );
+}

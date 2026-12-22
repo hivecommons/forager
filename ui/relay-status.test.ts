@@ -46,3 +46,39 @@ test("a newer release is announced", () => {
   const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
 });
+
+test("a missing feature is named by what is missing", () => {
+  const noRelayControl = state(
+    '{"mode":"NeedsAttention","reason":{"FeatureMissing":{"what":"relay_control","action":"Update hivectl to a release with relay control (hivecommons/hive#24535)"}},"relay":null}',
+  );
+  assert.deepEqual(relayStatusLines(noRelayControl), [
+    "This hivectl cannot start or control relays yet. Update hivectl to a release with relay control (hivecommons/hive#24535).",
+  ]);
+  assert.equal(
+    reasonText({
+      FeatureMissing: {
+        what: "relay_pause",
+        action: "Update hivectl to a release with relay pause, or stop the relay instead",
+      },
+    }),
+    "This hivectl cannot pause a running relay yet. Update hivectl to a release with relay pause, or stop the relay instead.",
+  );
+  // The same sentences as Reason::text in forager-core, one for each `what`.
+  const sentences: Record<string, string> = {
+    relay_control: "This hivectl cannot start or control relays yet",
+    relay_pause: "This hivectl cannot pause a running relay yet",
+    paused_state: "Hive cannot hold paused tasks; long pauses will hand back early",
+    hand_back: "Hive cannot hand back tasks immediately; will wait for lease expiry",
+    login_hold: "Hive does not report expired logins; may not notify promptly",
+    quota_hold: "Hive admits tools with unmeasurable quota; Forager will not use them",
+    hub_descriptions: "Hub does not provide hive descriptions",
+  };
+  for (const [what, sentence] of Object.entries(sentences)) {
+    assert.equal(reasonText({ FeatureMissing: { what, action: "Read the notes" } }), `${sentence}. Read the notes.`);
+  }
+  // A `what` this page does not know keeps the general sentence.
+  assert.equal(
+    reasonText({ FeatureMissing: { what: "something_new", action: "Feature unavailable; some behaviour may differ" } }),
+    "Hive is missing an optional feature. Feature unavailable; some behaviour may differ.",
+  );
+});

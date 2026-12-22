@@ -10,7 +10,7 @@
   <launchable type="desktop-id">io.github.hivecommons.Forager.desktop</launchable>
   <url type="homepage">https://github.com/hivecommons/forager</url>
   <url type="bugtracker">https://github.com/hivecommons/forager/issues</url>
-  <url type="help">https://github.com/hivecommons/forager#readme</url>
+  <url type="help">https://github.com/hivecommons/forager/blob/main/docs/getting-started.md</url>
   <developer_name>Hive Commons</developer_name>
   <project_license>Apache-2.0</project_license>
   <provides>

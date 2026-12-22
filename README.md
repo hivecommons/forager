@@ -98,6 +98,8 @@ process starts.
 
 ## More documentation
 
+- [Getting started](docs/getting-started.md): what the first launch checks,
+  joining a hive, and the statement you agree to before any task runs.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
   and publish tagged releases.
 - [Forager on Flathub](docs/flathub.md): the from-source Flathub manifest,

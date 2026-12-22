@@ -149,7 +149,7 @@ pub async fn sign_in_github(
             async {
                 progress
                     .send(SignInEvent::GithubStarted { attempt_id })
-                    .map_err(|_| "Could not start GitHub sign-in in this window.")?;
+                    .map_err(|e| format!("Could not start GitHub sign-in in this window: {e}"))?;
                 let client_id = setup::github_client_id();
                 if !auth::AuthCapabilities::detect_with(hivectl_path().as_deref())
                     .await
@@ -161,7 +161,13 @@ pub async fn sign_in_github(
                 let token = github::authorize(&client_id, |code| {
                     progress
                         .send(SignInEvent::DeviceCode { code: code.into() })
-                        .map_err(|_| "Could not display the GitHub sign-in code.")?;
+                        .map_err(|e| {
+                            // forager-core's callback takes a fixed
+                            // `&'static str` error, so the wording stays;
+                            // the cause is only logged.
+                            tracing::warn!("Could not display the GitHub sign-in code: {e}");
+                            "Could not display the GitHub sign-in code."
+                        })?;
                     open_browser(&app, github::VERIFICATION_URL)
                 })
                 .await?;
@@ -172,10 +178,10 @@ pub async fn sign_in_github(
                 tokio::task::spawn_blocking(move || {
                     HivectlClient::new(hivectl_path())
                         .and_then(|client| client.github_sign_in(&token))
-                        .map_err(|_| "hivectl could not save the GitHub sign-in.")
+                        .map_err(|e| format!("hivectl could not save the GitHub sign-in: {e}"))
                 })
                 .await
-                .map_err(|_| "hivectl could not save the GitHub sign-in.")??;
+                .map_err(|e| format!("hivectl could not save the GitHub sign-in: {e}"))??;
                 Ok(())
             },
         )
@@ -236,9 +242,13 @@ pub fn submit_claude_code(
 }
 
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), &'static str> {
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|_| "Could not open the browser for sign-in.")
+    app.opener().open_url(url, None::<&str>).map_err(|e| {
+        // The sign-in callbacks in forager-core take a fixed `&'static str`
+        // error, so the wording stays; the cause is only logged, for the
+        // window process's log sink.
+        tracing::warn!("Could not open the browser for sign-in: {e}");
+        "Could not open the browser for sign-in."
+    })
 }
 
 /// Open the permissions screen in a new window.

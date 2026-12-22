@@ -24,7 +24,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 /// --watch-bus program`: `--watch-bus` ends the host process when
 /// flatpak-spawn exits, so a timeout that kills flatpak-spawn also ends the
 /// program it started.
-fn command_for(program: &OsStr, in_flatpak: bool) -> Command {
+pub(crate) fn command_for(program: &OsStr, in_flatpak: bool) -> Command {
     if in_flatpak {
         let mut command = Command::new("flatpak-spawn");
         command.arg("--host").arg("--watch-bus").arg(program);

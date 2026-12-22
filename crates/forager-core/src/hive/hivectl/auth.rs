@@ -140,19 +140,36 @@ fn contributor_config_dir(
 }
 
 /// The command that prints the stored sign-in file `path` on the host, when
-/// the file has to be read there.
+/// the file has to be read there. Inside the Flatpak sandbox a `~/.config/hive`
+/// that the host created after Forager started is not visible, so the file is
+/// read with `cat` on the host. Outside Flatpak there is no such command.
 fn hosts_file_command(path: &Path, in_flatpak: bool) -> Option<std::process::Command> {
-    let _ = (path, in_flatpak);
-    None
+    if !in_flatpak {
+        return None;
+    }
+    let mut cat = crate::host::command_for(std::ffi::OsStr::new("cat"), true);
+    cat.arg(path);
+    Some(cat)
 }
 
-/// The bytes of the stored sign-in file `path`.
+/// The bytes of the stored sign-in file `path`: printed by `host_cat` when
+/// there is one, read directly otherwise. A host command that exits with an
+/// error means the file is not there (`NotFound`). One that cannot be started,
+/// or does not finish in 10 seconds, means the file could not be read.
 async fn read_hosts_file(
     path: &Path,
     host_cat: Option<std::process::Command>,
 ) -> std::io::Result<Vec<u8>> {
-    let _ = host_cat;
-    tokio::fs::read(path).await
+    let Some(cat) = host_cat else {
+        return tokio::fs::read(path).await;
+    };
+    let mut cat = Command::from(cat);
+    match timeout(Duration::from_secs(10), cat.kill_on_drop(true).output()).await {
+        Ok(Ok(output)) if output.status.success() => Ok(output.stdout),
+        Ok(Ok(_)) => Err(ErrorKind::NotFound.into()),
+        Ok(Err(error)) => Err(std::io::Error::other(error)),
+        Err(_) => Err(ErrorKind::TimedOut.into()),
+    }
 }
 
 async fn github_status_with(
@@ -161,7 +178,9 @@ async fn github_status_with(
     user_url: &str,
 ) -> GitHubStatus {
     if let Some(dir) = config_dir {
-        match tokio::fs::read(dir.join("gh").join("hosts.yml")).await {
+        let hosts = dir.join("gh").join("hosts.yml");
+        let host_cat = hosts_file_command(&hosts, crate::host::in_flatpak());
+        match read_hosts_file(&hosts, host_cat).await {
             Ok(data) => {
                 return if verify_stored_github_sign_in(&data, user_url)
                     .await

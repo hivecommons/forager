@@ -736,12 +736,17 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
-        if matches!(
+        // A supervised relay is stopped whatever mode the window last
+        // showed for it: a ready relay with no task in flight rests in
+        // Idle but still takes work until it is stopped, so a quit that
+        // skips it leaves it running unsupervised.
+        let busy = matches!(
             self.state.mode,
             Mode::Working | Mode::Paused | Mode::Draining
-        ) {
+        );
+        if busy || self.relay.is_some() {
             self.before_no_new_tasks = None;
-            if finish_first && self.relay.is_some() {
+            if finish_first && busy && self.relay.is_some() {
                 // Drain the relay: the task running finishes, no new one
                 // starts, and the poll stops the relay once it is done. A
                 // paused task is continued first — a frozen task never
@@ -753,8 +758,9 @@ impl ServiceStateMachine {
                 self.hold_relay().await;
             } else {
                 // Stop at once. A quit that finishes first without a relay
-                // is done at once too: there is no task to wait for and
-                // nothing to stop, so it must not linger in Draining.
+                // — or without a task that could finish — is done at once
+                // too: there is no task to wait for and nothing to drain,
+                // so it must not linger in Draining.
                 self.quitting = false;
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
@@ -2100,6 +2106,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    #[tokio::test]
+    async fn quit_stops_a_relay_that_is_ready_but_idle() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        finish_planned_start(&mut sm, plan).await;
+        // A started relay with no task in flight rests in Idle: it is
+        // still supervised and still takes work, so a quit must stop it.
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert!(sm.relay.is_some());
+        sm.handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert!(sm.relay.is_none());
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    #[tokio::test]
+    async fn quit_that_finishes_first_stops_an_idle_relay_at_once() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        finish_planned_start(&mut sm, plan).await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        // No task is running, so there is nothing to wait for: the relay
+        // is stopped now, not left draining until the next poll.
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert!(sm.relay.is_none());
         assert_eq!(fake.get_relay_status().status, "stopped");
     }
 

@@ -113,3 +113,10 @@ test("a missing feature is named by what is missing", () => {
     "Hive is missing an optional feature. Feature unavailable; some behaviour may differ.",
   );
 });
+
+test("a relay that could not be started says so and shows what hivectl said", () => {
+  const failed = state(
+    '{"mode":"NeedsAttention","reason":{"RelayStartFailed":{"action":"Error: no such host"}},"relay":null}',
+  );
+  assert.deepEqual(relayStatusLines(failed), ["The relay could not be started. Error: no such host."]);
+});

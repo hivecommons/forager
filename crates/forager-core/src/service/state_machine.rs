@@ -2391,4 +2391,74 @@ mod tests {
         assert!(!fake.is_relay_paused());
         assert_eq!(fake.get_relay_status().status, "working");
     }
+
+    #[tokio::test]
+    async fn no_new_tasks_is_shown_again_once_the_status_can_be_read() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+
+        // The status cannot be read for about a minute: the window says so.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        let shown_during_the_outage = sm.state.mode;
+
+        // The status can be read again: "No new tasks" is shown as before.
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(
+            sm.state.mode,
+            Mode::Draining,
+            "\"No new tasks\" is not shown again after the status could be read"
+        );
+        assert_eq!(sm.state.reason, Some(Reason::no_work()));
+        // The box stayed ticked while the status could not be read.
+        assert_eq!(shown_during_the_outage, Mode::Draining);
+    }
+
+    #[tokio::test]
+    async fn a_paused_task_can_be_resumed_while_the_status_cannot_be_read() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (mut sm, _now) = paused_machine(fake.clone()).await;
+
+        // The status cannot be read for about a minute, then it can again:
+        // the pause is shown as before.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
+
+        // It cannot be read again. Resume still continues the frozen task.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(
+            !fake.is_relay_paused(),
+            "Resume was ignored while the status could not be read: the task is still frozen"
+        );
+        assert_eq!(sm.state.mode, Mode::Working);
+    }
 }

@@ -99,6 +99,66 @@ EOF
   write_manifest
   sed -i 's/^  - \/include/  - --talk-name=org.not.granted/' "$work/$manifest_rel"
   check "$work" || { echo 'self-test: grants outside finish-args should be ignored' >&2; return 1; }
+  # A grant of the whole host filesystem fails. It has no ':ro' suffix, so it
+  # is read-write, and the word "host" in the document's prose does not excuse it.
+  write_manifest
+  sed -i '/^cleanup:/i\  - --filesystem=host' "$work/$manifest_rel"
+  if check "$work" 2> /dev/null; then echo 'self-test: --filesystem=host should fail' >&2; return 1; fi
+  # A path is documented only as a whole word: xdg-run/podman in the
+  # document does not document all of xdg-run.
+  write_manifest
+  sed -i '/^cleanup:/i\  - --filesystem=xdg-run:ro' "$work/$manifest_rel"
+  if check "$work" 2> /dev/null; then echo 'self-test: --filesystem=xdg-run:ro should fail when only xdg-run/podman is documented' >&2; return 1; fi
+  # A documented read-only path fails once it is no longer read-only, and
+  # the message says so.
+  local suffix out
+  for suffix in '' :rw :create; do
+    write_manifest
+    sed -i "s|~/.config/hive:ro|~/.config/hive$suffix|" "$work/$manifest_rel"
+    if out=$(check "$work" 2>&1); then echo "self-test: --filesystem=~/.config/hive$suffix should fail" >&2; return 1; fi
+    if [[ $out != *'not read-only'* ]]; then echo "self-test: --filesystem=~/.config/hive$suffix should be reported as not read-only" >&2; return 1; fi
+  done
+  # Any other finish-arg fails unless it is one of the display, network and
+  # GPU grants, and the message names it.
+  local extra
+  for extra in --socket=session-bus --socket=system-bus --device=all --persist=.config; do
+    write_manifest
+    sed -i "/^cleanup:/i\\  - $extra" "$work/$manifest_rel"
+    if out=$(check "$work" 2>&1); then echo "self-test: $extra should fail" >&2; return 1; fi
+    if [[ $out != *"$extra"* ]]; then echo "self-test: the message for $extra should name it" >&2; return 1; fi
+  done
+  # A bus name the app owns is documented like one it talks to.
+  write_manifest
+  sed -i '/^cleanup:/i\  - --own-name=org.example.Owned' "$work/$manifest_rel"
+  if out=$(check "$work" 2>&1); then echo 'self-test: an undocumented --own-name should fail' >&2; return 1; fi
+  if [[ $out != *'--own-name=org.example.Owned'* ]]; then echo 'self-test: the message for --own-name should name it' >&2; return 1; fi
+  echo '- Owns its own bus name (org.example.Owned)' >> "$work/$doc_rel"
+  check "$work" || { echo 'self-test: a documented --own-name should pass' >&2; return 1; }
+  # The display, network and GPU grants pass without being documented.
+  write_manifest
+  for extra in --share=ipc --socket=fallback-x11 --socket=x11 --device=dri; do
+    sed -i "/^cleanup:/i\\  - $extra" "$work/$manifest_rel"
+  done
+  check "$work" || { echo 'self-test: the display, network and GPU grants should pass' >&2; return 1; }
+  # A quoted item, and one with more than one space after the dash, is read
+  # like any other.
+  local item
+  for item in '- "--talk-name=org.freedesktop.secrets"' "- '--filesystem=/etc:ro'" '-   --talk-name=org.freedesktop.secrets'; do
+    write_manifest
+    sed -i "/^cleanup:/i\\  $item" "$work/$manifest_rel"
+    if check "$work" 2> /dev/null; then echo "self-test: the undocumented item [$item] should fail" >&2; return 1; fi
+  done
+  # Quoted grants that are documented still pass.
+  write_manifest
+  sed -i 's|^  - --talk-name=org.kde.StatusNotifierWatcher$|  - "--talk-name=org.kde.StatusNotifierWatcher"|' "$work/$manifest_rel"
+  sed -i "s|^  - --filesystem=xdg-run/podman:ro\$|  - '--filesystem=xdg-run/podman:ro'|" "$work/$manifest_rel"
+  check "$work" || { echo 'self-test: quoted documented grants should pass' >&2; return 1; }
+  # A grant that is not read-only passes once the document names it with its
+  # access suffix.
+  write_manifest
+  sed -i 's|~/.config/hive:ro|~/.config/hive:create|' "$work/$manifest_rel"
+  echo '- Creates its profile directory when it is missing (~/.config/hive:create)' >> "$work/$doc_rel"
+  check "$work" || { echo 'self-test: a documented :create grant should pass' >&2; return 1; }
   echo 'check-flatpak-permissions self-test passed.'
 )
 

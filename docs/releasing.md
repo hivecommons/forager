@@ -26,6 +26,13 @@ already proved that each bundle installs and starts, so focus on the
 keyboard-only and screen-reader checks and the permissions documented in
 [permissions.md](permissions.md).
 
+Upgrade over a running service as well. With the previous version's window
+closed on a desktop without a StatusNotifierItem host, its background
+service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
+Install the new bundle over it and start Forager: the new window must
+replace that older service — it hands any running task back first — and
+connect, showing the service's state rather than "Not connected".
+
 To build the same package locally on an x86_64 or ARM64 Linux host with
 Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.
 The packaging step runs Flatpak Builder in a privileged container so that

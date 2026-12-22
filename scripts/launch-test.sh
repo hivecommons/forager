@@ -49,11 +49,55 @@ done
 sleep 5
 kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
 pgrep -f -- "^$app --service" > /dev/null || fail 'the background service exited.'
+service_pid=$(pgrep -f -- "^$app --service" | head -n 1)
+
+# A newer Forager window replaces a running service: its Hello makes the
+# service hand its task back, let go of the socket and end its process, so
+# the new window can start its own.
+proto=$(grep -o "^pub const PROTOCOL_VERSION: u32 = [0-9]\+" \
+  "$(dirname -- "$0")/../crates/forager-core/src/protocol.rs" | grep -o "[0-9]\+$") \
+  || fail 'cannot read the protocol version.'
+reply=$(node -e '
+  const net = require("net");
+  const fs = require("fs");
+  const dir = process.env.XDG_RUNTIME_DIR + "/forager";
+  const token = fs.readFileSync(dir + "/token", "utf8").trim();
+  const hello = JSON.stringify({type: "Hello", version: Number(process.argv[1]) + 1, token});
+  const sock = net.connect(dir + "/socket", () => sock.write(hello + "\n"));
+  const give_up = setTimeout(() => {
+    process.stderr.write("no answer from the service\n");
+    process.exit(1);
+  }, 10000);
+  sock.on("data", data => {
+    process.stdout.write(data.toString());
+    clearTimeout(give_up);
+    sock.destroy();
+  });
+  sock.on("error", error => {
+    process.stderr.write(String(error) + "\n");
+    process.exit(1);
+  });
+' "$proto") || fail 'the service did not answer a newer window.'
+[[ $reply == *VersionMismatch* ]] || fail "the service did not refuse a newer window: $reply"
+for _ in {1..10}; do
+  sleep 1
+  state=$(awk '{print $3}' "/proc/$service_pid/stat" 2>/dev/null || true)
+  [[ -z $state || $state == Z ]] && taken_over=1 && break
+done
+[[ ${taken_over:-} ]] || fail 'the service did not exit after a newer window took it over.'
+[[ ! -e $XDG_RUNTIME_DIR/forager/socket ]] || fail 'the service did not give its socket to the new window.'
 
 # The service has no window, so nothing but itself ends its process: after
 # its shutdown signal it must be gone (or waiting to be reaped) within ten
 # seconds.
-service_pid=$(pgrep -f -- "^$app --service" | head -n 1)
+"$app" --service > /dev/null 2>&1 &
+service_pid=$!
+for _ in {1..30}; do
+  sleep 1
+  kill -0 "$service_pid" 2>/dev/null || fail 'the replacement service exited.'
+  [[ -S $XDG_RUNTIME_DIR/forager/socket ]] && replacement_up=1 && break
+done
+[[ ${replacement_up:-} ]] || fail 'the replacement service did not start.'
 kill -INT "$service_pid"
 for _ in {1..10}; do
   sleep 1

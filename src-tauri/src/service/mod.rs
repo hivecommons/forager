@@ -164,10 +164,17 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
         let mut sigterm =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = sigterm.recv() => {}
+            signal = tokio::signal::ctrl_c() => {
+                signal?;
+                info!("Shutdown signal received");
+            }
+            _ = sigterm.recv() => {
+                info!("Shutdown signal received");
+            }
+            _ = service.stopped() => {
+                info!("A newer Forager window is taking over; stopping");
+            }
         }
-        info!("Shutdown signal received");
 
         service.shutdown_gracefully().await?;
         Ok::<(), anyhow::Error>(())

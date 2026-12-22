@@ -16,7 +16,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, Notify, broadcast};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
@@ -25,6 +25,12 @@ pub struct Shared {
     state_machine: Mutex<ServiceStateMachine>,
     /// Observer events, in the order the commands were handled.
     events: broadcast::Sender<Event>,
+    /// What stops the service: Ctrl-C's signal, or a newer Forager window
+    /// taking the socket over.
+    shutdown_tx: broadcast::Sender<()>,
+    /// Notified once the service has stopped itself, so the process
+    /// running it (`--service` mode) can end.
+    stopped: Notify,
     /// Held while hivectl joins a hive, so joins run one at a time without
     /// holding the state lock.
     joining: Mutex<()>,
@@ -248,6 +254,21 @@ impl Shared {
             self.publish(&sm, events);
         }
     }
+
+    /// A newer Forager window is taking over: hand the current task back
+    /// and stop the relay, as a quit the contributor chose does, so the
+    /// relay does not keep running without supervision.
+    pub async fn hand_back_for_takeover(self: &Arc<Self>) {
+        self.handle(ServiceCommand::Quit { finish_first: false }).await;
+    }
+
+    /// Let go of the socket so a newer Forager window can start its own
+    /// service: stop accepting clients and remove the socket, the way
+    /// Ctrl-C's shutdown does, minus the signal.
+    pub fn stop(&self) {
+        let _ = self.shutdown_tx.send(());
+        self.stopped.notify_one();
+    }
 }
 
 /// What the service works through. The default joins nothing through
@@ -380,6 +401,8 @@ impl ForagerService {
         let shared = Arc::new(Shared {
             state_machine: Mutex::new(machine),
             events,
+            shutdown_tx: shutdown_tx.clone(),
+            stopped: Notify::new(),
             joining: Mutex::new(()),
             starting: Mutex::new(()),
             polling: Mutex::new(()),
@@ -472,6 +495,12 @@ impl ForagerService {
         }
         self.shutdown().await
     }
+
+    /// Wait until the service stopped itself: a newer Forager window has
+    /// taken the socket over. Ctrl-C stops it from outside instead.
+    pub async fn stopped(&self) {
+        self.shared.stopped.notified().await;
+    }
 }
 
 /// Read the running service's state over its socket (window mode).
@@ -490,17 +519,43 @@ pub async fn send_command(cmd: Command) -> Result<ForagerState, String> {
         .map_err(|e| e.to_string())
 }
 
+/// How long to wait for a replaced service to let go of its socket after
+/// it answered: it stops its listener and removes its files, which is
+/// quick.
+const RELEASE_WAIT: Duration = Duration::from_secs(2);
+
+/// How long to wait for a service given its shutdown signal to let go.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
 /// Ensure the background service is running (window mode). The calling
 /// executable must support starting the service with `--service`.
+///
+/// A service this window cannot talk to — one from an older Forager — is
+/// replaced: it hands its task back and lets go of the socket, and this
+/// window starts the current service in its place.
 pub async fn ensure_service_running() -> Result<()> {
     static STARTUP: Mutex<()> = Mutex::const_new(());
     let _starting = STARTUP.lock().await;
     let config = SocketConfig::new(AuthToken::new())?;
     let socket_path = config.socket_path();
 
-    if tokio::net::UnixStream::connect(socket_path).await.is_ok() {
-        info!("Service already running");
-        return Ok(());
+    // Say Hello rather than just connecting: an older service accepts the
+    // connection and then refuses this window, so a bare connect cannot
+    // tell a usable service from one that has to be replaced.
+    match client::say_hello(&socket::default_dir()).await {
+        client::HelloOutcome::Running => {
+            info!("Service already running");
+            return Ok(());
+        }
+        client::HelloOutcome::NotRunning => {}
+        client::HelloOutcome::Older { pid, uid } => {
+            replace_older_service(&config, pid, uid).await?;
+        }
+        client::HelloOutcome::Unusable(reason) => {
+            return Err(anyhow::anyhow!(
+                "The Forager service is running but cannot be used: {reason}"
+            ));
+        }
     }
 
     info!("Starting background service");
@@ -523,6 +578,49 @@ pub async fn ensure_service_running() -> Result<()> {
     }
 
     Err(anyhow::anyhow!("Service failed to start within timeout"))
+}
+
+/// Replace the older service the window's Hello found. A service from this
+/// build or later retires on its own once a newer window has said Hello —
+/// it answered only after handing its task back — so waiting briefly is
+/// enough. An older build never lets go by itself: it needs its shutdown
+/// signal, which every build takes the way Ctrl-C does.
+async fn replace_older_service(
+    config: &SocketConfig,
+    pid: Option<i32>,
+    uid: Option<u32>,
+) -> Result<()> {
+    info!("Replacing an older Forager service");
+    if socket::wait_until_free(config, RELEASE_WAIT).await {
+        return Ok(());
+    }
+
+    // Only the process the socket itself named, and only this user's: the
+    // kernel reported both, and a signal is the one thing that cannot be
+    // taken back.
+    let Some(pid) = pid.filter(|pid| *pid > 0) else {
+        return Err(anyhow::anyhow!(
+            "An older Forager service is running and cannot be replaced automatically; \
+             stop it (logging out ends it) and start Forager again"
+        ));
+    };
+    if uid != Some(unsafe { libc::getuid() }) {
+        return Err(anyhow::anyhow!(
+            "An older Forager service is running as another user and cannot be replaced"
+        ));
+    }
+    if unsafe { libc::kill(pid, libc::SIGINT) } != 0 {
+        return Err(anyhow::anyhow!(
+            "Cannot stop the older Forager service: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    if socket::wait_until_free(config, STOP_WAIT).await {
+        return Ok(());
+    }
+    Err(anyhow::anyhow!(
+        "The older Forager service did not stop; start Forager again"
+    ))
 }
 
 #[cfg(test)]
@@ -1406,6 +1504,101 @@ mod tests {
             service.get_state().await.mode,
             crate::state::Mode::NeedsAttention
         );
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_newer_window_hello_hands_back_and_retires_the_service() {
+        use crate::protocol::{CommandExt, EventExt, PROTOCOL_VERSION};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let dir = tempdir().unwrap();
+        let (service, _hive) = service_with_relay(dir.path()).await;
+
+        // A newer window says Hello, the way its startup check does.
+        let stream = tokio::net::UnixStream::connect(service.socket_path())
+            .await
+            .unwrap();
+        let (rd, mut wr) = stream.into_split();
+        let hello = Command::Hello {
+            version: PROTOCOL_VERSION + 1,
+            token: service.auth_token().to_string(),
+        };
+        wr.write_all(hello.to_line().unwrap().as_bytes())
+            .await
+            .unwrap();
+        let line = timeout(Duration::from_secs(5), BufReader::new(rd).lines().next_line())
+            .await
+            .expect("the service did not answer the newer window")
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            Event::from_line(&line).unwrap(),
+            Event::VersionMismatch { .. }
+        ));
+
+        // The task was handed back before the answer...
+        let state = service.get_state().await;
+        assert_eq!(state.mode, crate::state::Mode::Idle);
+        assert!(
+            state
+                .relay
+                .as_ref()
+                .is_none_or(|r| r.status == crate::state::RelayStatus::Stopped),
+            "the retired service's relay outlived the takeover"
+        );
+        // ...and the socket is free for the new window's own service.
+        let replaced = timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(service) = start_in(dir.path()).await {
+                    return service;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the retired service kept the socket");
+        replaced.shutdown().await.unwrap();
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hello_from_an_older_window_is_refused_without_retiring() {
+        use crate::protocol::{CommandExt, EventExt, PROTOCOL_VERSION};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+
+        let stream = tokio::net::UnixStream::connect(service.socket_path())
+            .await
+            .unwrap();
+        let (rd, mut wr) = stream.into_split();
+        let hello = Command::Hello {
+            version: PROTOCOL_VERSION - 1,
+            token: service.auth_token().to_string(),
+        };
+        wr.write_all(hello.to_line().unwrap().as_bytes())
+            .await
+            .unwrap();
+        let line = timeout(Duration::from_secs(5), BufReader::new(rd).lines().next_line())
+            .await
+            .expect("the service did not answer the older window")
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            Event::from_line(&line).unwrap(),
+            Event::VersionMismatch { .. }
+        ));
+
+        // The service is still the one on the socket: a second service is
+        // refused, and the window's own connection still works.
+        assert!(start_in(dir.path())
+            .await
+            .is_err_and(|e| e.is::<socket::AlreadyRunning>()));
+        ServiceClient::connect(dir.path()).await.unwrap();
         service.shutdown().await.unwrap();
     }
 }

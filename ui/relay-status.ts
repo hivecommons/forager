@@ -29,6 +29,18 @@ const REASON_TEXT: Record<string, string> = {
   UpdateAvailable: "A newer Forager version is available",
 };
 
+// FeatureMissing says which feature is missing: one sentence for each `what`,
+// as in Reason::text. Any other `what` gets the FeatureMissing sentence above.
+const FEATURE_TEXT: Record<string, string> = {
+  relay_control: "This hivectl cannot start or control relays yet",
+  relay_pause: "This hivectl cannot pause a running relay yet",
+  paused_state: "Hive cannot hold paused tasks; long pauses will hand back early",
+  hand_back: "Hive cannot hand back tasks immediately; will wait for lease expiry",
+  login_hold: "Hive does not report expired logins; may not notify promptly",
+  quota_hold: "Hive admits tools with unmeasurable quota; Forager will not use them",
+  hub_descriptions: "Hub does not provide hive descriptions",
+};
+
 /// The reason's sentence and suggested action, as one line.
 export function reasonText(reason: Reason): string {
   const [code, detail] = Object.entries(reason)[0] ?? [];
@@ -38,7 +50,9 @@ export function reasonText(reason: Reason): string {
       ? detail?.which === "github"
         ? "GitHub login expired"
         : "Claude Code login expired"
-      : (REASON_TEXT[code] ?? code);
+      : code === "FeatureMissing"
+        ? (FEATURE_TEXT[detail?.what ?? ""] ?? REASON_TEXT.FeatureMissing)
+        : (REASON_TEXT[code] ?? code);
   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
 }
 

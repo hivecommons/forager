@@ -11,6 +11,12 @@ on:
       - 'Cargo.lock'
       - 'package-lock.json'
       - '.github/workflows/flathub-check.yml'
+  # What this build downloads (the GNOME runtime and SDK, the image's Debian
+  # packages, the pinned images) can change or be withdrawn with no pull
+  # request here, so also build main once a week: Mondays at 05:17 UTC.
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read

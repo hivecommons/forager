@@ -36,6 +36,16 @@ version in `Cargo.toml` (`[workspace.package]`), `package.json` and the first
 three in one pull request before tagging; the workflow refuses to publish
 otherwise.
 
+Each new metainfo `<release>` entry must also carry a short, user-facing
+description of what changed in that version, written in the same pull
+request. Flathub and GNOME Software render that description as the app's
+"What's New", and it is the only channel through which release notes reach
+people installing or updating Forager. Write it in plain words for the
+person applying the update — name the visible changes such as new features,
+fixes and behaviour differences — and leave out internal milestone terms
+(spike, gate, CI details) and commit-level detail. A sentence or two is
+enough; an entry without a description ships an empty "What's New".
+
 ```sh
 git switch main
 git pull --ff-only

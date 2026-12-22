@@ -41,6 +41,14 @@ const RELAY_START_WAIT: &str = "100s";
 /// longer is a pause that did not happen: it must not be shown as one.
 const RELAY_PAUSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The environment that names Forager as the client a registration is made
+/// through (hivecommons/hive#24544). hivectl reads it when `hives add`
+/// registers; without it the hive records the join as made by hivectl.
+const REGISTERING_CLIENT: [(&str, &str); 2] = [
+    ("HIVE_CLIENT_NAME", "forager"),
+    ("HIVE_CLIENT_VERSION", env!("CARGO_PKG_VERSION")),
+];
+
 /// How long, after hivectl exits, its pipes may stay open before the output
 /// read so far is taken as the whole. A process hivectl started (such as a
 /// detached `hivectl relay supervise`) can inherit the pipes and hold them
@@ -110,7 +118,17 @@ enum RunError {
 /// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
-    let mut child = crate::host::command(program)
+    run_hivectl_with_env(program, args, &[], limit)
+}
+
+/// [`run_hivectl`] with `env` added to hivectl's environment.
+fn run_hivectl_with_env(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    limit: Duration,
+) -> Result<RunOutput, RunError> {
+    let mut child = crate::host::command_with_env(program, env)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -263,8 +281,18 @@ impl HivectlClient {
 
     /// [`Self::run_raw`] with a call-specific `limit`.
     fn run_raw_within(&self, limit: Duration, args: &[&str]) -> Result<String, HiveError> {
+        self.run_raw_with_env(limit, args, &[])
+    }
+
+    /// [`Self::run_raw_within`] with `env` added to hivectl's environment.
+    fn run_raw_with_env(
+        &self,
+        limit: Duration,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Result<String, HiveError> {
         let command = || format!("hivectl {}", args.join(" "));
-        let output = match run_hivectl(&self.hivectl_path, args, limit) {
+        let output = match run_hivectl_with_env(&self.hivectl_path, args, env, limit) {
             Ok(output) => output,
             Err(RunError::Spawn(e)) => {
                 let details = format!("{}: {e}", self.hivectl_path);
@@ -391,7 +419,9 @@ impl Hive for HivectlClient {
         // is success; the caller reads `hives list` back to confirm.
         // A hive that refuses the registration because access has not been
         // granted yet is waiting for its owner, not failing.
-        self.run_checked(&["hives", "add", hive, "--hub", hub]).map_err(|e| match e {
+        let add = ["hives", "add", hive, "--hub", hub];
+        let added = self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT);
+        added.map(|_| ()).map_err(|e| match e {
             HiveError::HivectlFailed { stderr, .. } if access_not_granted(&stderr) => HiveError::AccessPending {
                 hive: hive.to_string(),
             },
@@ -1174,5 +1204,25 @@ mod tests {
             Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
             Err(error) => panic!("an untagged hivectl that reports relay.start was refused: {error}"),
         }
+    }
+
+    /// The hive records which client a contributor registered through.
+    /// hivectl reads the client's name and version from its environment
+    /// when `hives add` registers, so a join made in Forager must set them.
+    #[cfg(unix)]
+    #[test]
+    fn a_join_names_forager_as_the_registering_client() {
+        let path = fake_hivectl(
+            "join-client",
+            r#"[ "$1 $2" = "hives add" ] || exit 1
+            echo "name=$HIVE_CLIENT_NAME version=$HIVE_CLIENT_VERSION" > "$0.client""#,
+        );
+        let client = client_for(path.clone());
+        client.join("wss://hub.example/contribute", "bees").unwrap();
+        let recorded = std::fs::read_to_string(format!("{path}.client")).unwrap();
+        assert_eq!(
+            recorded.trim(),
+            format!("name=forager version={}", env!("CARGO_PKG_VERSION"))
+        );
     }
 }

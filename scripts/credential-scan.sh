@@ -116,6 +116,44 @@ self_test() {
     echo 'credential-scan self-test: a clean log was reported as a leak.' >&2
     return 1
   fi
+  # A token directly after a terminal colour code is still found.
+  mkdir "$work/colour"
+  printf 'token=\033[0mghp_%s\n' "$body" > "$work/colour/relay.log"
+  status=0
+  scan "$work/colour" > /dev/null 2>&1 || status=$?
+  if (( status != 1 )); then
+    echo "credential-scan self-test: a token after a colour code was not found (exit $status)." >&2
+    return 1
+  fi
+  # A NUL byte in a log does not hide the rest of the file.
+  mkdir "$work/nul"
+  printf 'ghp_%s started\n\0\n' "$body" > "$work/nul/relay.log"
+  status=0
+  scan "$work/nul" > /dev/null 2>&1 || status=$?
+  if (( status != 1 )); then
+    echo "credential-scan self-test: a token in a file with a NUL byte was not found (exit $status)." >&2
+    return 1
+  fi
+  # A single file named on the command line is reported by its path, and
+  # its token is masked like any other.
+  local report
+  report=$(scan "$work/planted/relay.log" 2>&1) || true
+  if [[ $report == *"$body"* || $report != *"$work/planted/relay.log:1: github-token: "* ]]; then
+    echo 'credential-scan self-test: the report for a single file showed the token or left out the file name.' >&2
+    return 1
+  fi
+  # A grep error is an error, not a clean result. An unusable pattern makes
+  # grep exit with status 2; the subshell keeps it out of the real patterns.
+  status=0
+  (
+    pattern_names+=(unusable-pattern)
+    pattern_regexes+=('[')
+    scan "$work/clean" > /dev/null 2>&1
+  ) || status=$?
+  if (( status != 2 )); then
+    echo "credential-scan self-test: a grep error was not reported as an error (exit $status)." >&2
+    return 1
+  fi
   echo 'credential-scan self-test passed.'
 }
 

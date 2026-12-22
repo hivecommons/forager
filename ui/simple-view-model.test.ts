@@ -27,7 +27,8 @@ const working = (): SimpleState =>
     "quota": { "tool": "Claude Code", "percent_remaining": 62, "reserve_percent": 20, "window_reset_seconds": null }
   }`);
 
-const value = (state: SimpleState, key: string, since = 0) => fields(state, since).find((f) => f.key === key)?.value;
+const value = (state: SimpleState, key: string, since = 0) =>
+  fields(state, since).find((f) => f.key === key)?.value;
 
 test("a running task shows its hive, repository, task, running time and progress", () => {
   const state = working();
@@ -90,16 +91,29 @@ test("the why line gives the reason, or a plain line for idle", () => {
   const state = { ...working(), mode: "Idle" as Mode, task: null };
   assert.equal(whyLine(state), "Waiting for a task from the hive.");
   state.reason = { QuotaReserveReached: { action: "Work will resume after your quota resets" } };
-  assert.equal(whyLine(state), "Quota reserve reached; waiting for reset. Work will resume after your quota resets.");
+  assert.equal(
+    whyLine(state),
+    "Quota reserve reached; waiting for reset. Work will resume after your quota resets.",
+  );
   assert.equal(whyLine(working()), "");
 });
 
 test("state changes are announced once, clock ticks are not", () => {
   const first = working();
   assert.equal(announcement(null, first), "Forager: Working. example-org/example-repo #123.");
-  assert.equal(announcement(first, { ...working(), task: { ...first.task!, elapsed_seconds: 2000 } }), null);
-  const paused: SimpleState = { ...working(), mode: "Paused", reason: { Paused: { action: "Click Resume to continue" } } };
-  assert.equal(announcement(first, paused), "Forager: Paused. Paused by you. Click Resume to continue.");
+  assert.equal(
+    announcement(first, { ...working(), task: { ...first.task!, elapsed_seconds: 2000 } }),
+    null,
+  );
+  const paused: SimpleState = {
+    ...working(),
+    mode: "Paused",
+    reason: { Paused: { action: "Click Resume to continue" } },
+  };
+  assert.equal(
+    announcement(first, paused),
+    "Forager: Paused. Paused by you. Click Resume to continue.",
+  );
   const needsAttention: SimpleState = {
     ...working(),
     mode: "NeedsAttention",
@@ -119,13 +133,21 @@ test("state changes are announced once, clock ticks are not", () => {
 
 test("Pause resumes when paused and waits for a relay", () => {
   assert.deepEqual(pauseControl(working()), { label: "Pause", disabled: false });
-  assert.deepEqual(pauseControl({ ...working(), mode: "Paused" }), { label: "Resume", disabled: false });
+  assert.deepEqual(pauseControl({ ...working(), mode: "Paused" }), {
+    label: "Resume",
+    disabled: false,
+  });
   assert.deepEqual(pauseControl({ ...working(), relay: null }), { label: "Pause", disabled: true });
 });
 
 test("status surfaces agree with the shared Rust and TypeScript fixture", () => {
-  const rows = JSON.parse(readFileSync(new URL("../tests/fixtures/status-modes.json", import.meta.url), "utf8"));
-  assert.deepEqual([...new Set(rows.map((row: { mode: Mode }) => row.mode))].sort(), [...MODES].sort());
+  const rows = JSON.parse(
+    readFileSync(new URL("../tests/fixtures/status-modes.json", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(
+    [...new Set(rows.map((row: { mode: Mode }) => row.mode))].sort(),
+    [...MODES].sort(),
+  );
   for (const { mode, task, kind, label } of rows) {
     assert.equal(statusKind(mode, task), kind);
     assert.equal(modeLabel(mode), label);

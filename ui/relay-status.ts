@@ -49,7 +49,9 @@ export function relayStatusLines(state: RelayState): string[] {
   else if (state.mode === "Working") lines.push("Working on a task.");
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
   if (state.update_available) {
-    lines.push(`Forager ${state.update_available} is available. Update it from your package source.`);
+    lines.push(
+      `Forager ${state.update_available} is available. Update it from your package source.`,
+    );
   }
   return lines;
 }

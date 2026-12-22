@@ -224,8 +224,12 @@ async function handleContinue(): Promise<void> {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("btn-github-signin")?.addEventListener("click", () => handleSignIn("github"));
-  document.getElementById("btn-claude-signin")?.addEventListener("click", () => handleSignIn("claude"));
+  document
+    .getElementById("btn-github-signin")
+    ?.addEventListener("click", () => handleSignIn("github"));
+  document
+    .getElementById("btn-claude-signin")
+    ?.addEventListener("click", () => handleSignIn("claude"));
   document.getElementById("btn-recheck")?.addEventListener("click", async (event) => {
     const button = event.currentTarget as HTMLButtonElement;
     button.disabled = true;

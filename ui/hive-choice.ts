@@ -126,7 +126,11 @@ export function markJoined(hives: HubHive[], joined: JoinedHive[], hub: string):
 export function rulesSummary(check: RulesCheck): string {
   const listed = check.accepted_models.join(", ");
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
-  const acceptance = listed ? `This hive accepts: ${models}.` : check.can_start ? "This hive accepts this setup." : "";
+  const acceptance = listed
+    ? `This hive accepts: ${models}.`
+    : check.can_start
+      ? "This hive accepts this setup."
+      : "";
   const effort = check.min_effort ? `Minimum effort: ${check.min_effort}.` : "";
   return [acceptance, effort].filter(Boolean).join(" ");
 }

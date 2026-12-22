@@ -119,9 +119,15 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
     {
       key: "elapsed",
       label: "Running for",
-      value: task ? formatElapsed(task.elapsed_seconds + (state.mode === "Paused" ? 0 : sinceSnapshot)) : "—",
+      value: task
+        ? formatElapsed(task.elapsed_seconds + (state.mode === "Paused" ? 0 : sinceSnapshot))
+        : "—",
     },
-    { key: "progress", label: "Progress", value: task ? (task.progress ?? "No progress reported yet") : "—" },
+    {
+      key: "progress",
+      label: "Progress",
+      value: task ? (task.progress ?? "No progress reported yet") : "—",
+    },
     { key: "tool", label: "AI tool", value: state.quota?.tool ?? "—" },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
     { key: "quota", label: "Quota", value: quotaText(state.quota) },
@@ -148,9 +154,11 @@ export function whyLine(state: SimpleState): string {
 /// snapshot that only moves the clock on.
 export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
   const sameTask =
-    previous?.task?.repository === state.task?.repository && previous?.task?.issue_or_pr === state.task?.issue_or_pr;
+    previous?.task?.repository === state.task?.repository &&
+    previous?.task?.issue_or_pr === state.task?.issue_or_pr;
   const why = whyLine(state);
-  if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why) return null;
+  if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why)
+    return null;
   let text = `Forager: ${modeLabel(state.mode)}.`;
   if (state.task && statusKind(state.mode, state.task !== null) === "working") {
     text += ` ${state.task.repository} ${taskText(state.task)}.`;

@@ -295,6 +295,13 @@ pub async fn get_state() -> Result<ForagerState, String> {
     get_service_state().await
 }
 
+/// Start the background service again: the recovery action the window
+/// offers while disconnected from it.
+#[tauri::command]
+pub async fn restart_service() -> Result<(), String> {
+    crate::service::restart_service().await.map_err(|e| e.to_string())
+}
+
 /// Start contributing to the joined hive.
 #[tauri::command]
 pub async fn start_contributing(signin: State<'_, SignInState>) -> Result<ForagerState, String> {

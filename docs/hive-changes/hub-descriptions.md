@@ -1,6 +1,6 @@
 # Hub listing: a short description and open work for each hive
 
-**Hive issue:** [hivecommons/hive#24543](https://github.com/hivecommons/hive/issues/24543)
+**Hive issue:** [hivecommons/hive#24543](https://github.com/hivecommons/hive/issues/24543) — landed (issue closed)
 
 **Design-table row:** "A short description of each hive, and how much open
 work it has, in the hub's listing".
@@ -47,7 +47,7 @@ on and whether it has anything to do, before they lend their quota to it.
 Today a client must show bare project names and make one request per hive to
 find out which have work.
 
-## Fallback until it lands
+## Fallback it replaced
 
 Forager shows each hive's project name and organisation, and fetches open work
 from each hive's `/api/contribute/status` in turn, showing "unknown" for any

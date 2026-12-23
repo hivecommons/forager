@@ -24,6 +24,7 @@ const NO_TRAY_ENV: &str = "FORAGER_NO_TRAY";
 
 const MENU_STATUS: &str = "status";
 const MENU_OPEN: &str = "open";
+const MENU_RESTART: &str = "restart-service";
 const MENU_HIDE: &str = "hide-status-icon";
 
 /// The status surfaces of this window process, kept as app state.
@@ -50,6 +51,9 @@ struct Tray {
     /// The tray menu's first, read-only, item: what Forager is doing. Linux
     /// tray hosts do not show tooltips, so the state is also written here.
     summary: MenuItem<Wry>,
+    /// The menu item that starts the background service again, enabled
+    /// only while the service connection is lost.
+    restart: MenuItem<Wry>,
 }
 
 impl StatusSurfaces {
@@ -120,7 +124,7 @@ pub fn show_disconnected(app: &AppHandle) {
 fn put_on_surfaces(
     app: &AppHandle,
     surface: &forager_core::status::StatusSurface,
-) -> (Option<(TrayIcon<Wry>, MenuItem<Wry>)>, Option<StatusKind>) {
+) -> (Option<(TrayIcon<Wry>, MenuItem<Wry>, MenuItem<Wry>)>, Option<StatusKind>) {
     let (tray, previous, previous_connected) = {
         let surfaces = app.state::<StatusSurfaces>();
         let mut surfaces = surfaces.0.lock().expect("status surfaces");
@@ -128,7 +132,7 @@ fn put_on_surfaces(
         let tray = surfaces
             .tray
             .as_ref()
-            .map(|tray| (tray.icon.clone(), tray.summary.clone()));
+            .map(|tray| (tray.icon.clone(), tray.summary.clone(), tray.restart.clone()));
         let previous_connected = surfaces.last_connected;
         if surface.kind != StatusKind::Disconnected {
             surfaces.last_connected = Some(surface.kind);
@@ -146,12 +150,15 @@ fn put_on_surfaces(
         let _ = window.set_title(&surface.title);
     }
 
-    if let Some((icon_handle, summary)) = &tray {
+    if let Some((icon_handle, summary, restart)) = &tray {
         if previous != Some(surface.kind) {
             let _ = icon_handle.set_icon(Some(icon(surface.kind)));
         }
         let _ = icon_handle.set_tooltip(Some(&surface.summary));
         let _ = summary.set_text(&surface.summary);
+        // Restarting is the disconnected state's recovery action, so it is
+        // the only state that offers it.
+        let _ = restart.set_enabled(surface.kind == StatusKind::Disconnected);
     }
     (tray, previous_connected)
 }
@@ -188,10 +195,13 @@ fn icon(kind: StatusKind) -> Image<'static> {
 fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
     let summary = MenuItem::with_id(app, MENU_STATUS, "Forager", false, None::<&str>)?;
     let open = MenuItem::with_id(app, MENU_OPEN, "Open Forager", true, None::<&str>)?;
+    // The disconnected state's recovery action; enabled only then (see
+    // `put_on_surfaces`).
+    let restart = MenuItem::with_id(app, MENU_RESTART, "Restart service", false, None::<&str>)?;
     // Closes this window process only; the background service, and any
     // task, keep running.
     let hide = MenuItem::with_id(app, MENU_HIDE, "Hide status icon", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&summary, &open, &hide])?;
+    let menu = Menu::with_items(app, &[&summary, &open, &restart, &hide])?;
     let icon = TrayIconBuilder::with_id("forager-status")
         .icon(icon(StatusKind::Idle))
         .tooltip("Forager")
@@ -199,12 +209,19 @@ fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
         .on_menu_event(|app, event| {
             if event.id() == MENU_OPEN {
                 open_window(app);
+            } else if event.id() == MENU_RESTART {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = crate::service::restart_service().await {
+                        warn!("Could not restart the background service: {}", e);
+                    }
+                });
             } else if event.id() == MENU_HIDE {
                 app.exit(0);
             }
         })
         .build(app)?;
-    Ok(Tray { icon, summary })
+    Ok(Tray { icon, summary, restart })
 }
 
 /// Show the main window, making it again if it was closed. Public for the

@@ -387,6 +387,22 @@ impl ForagerService {
         }
         Ok(())
     }
+
+    /// The path a termination signal takes: stop the relay — hivectl hands
+    /// the task it holds back first — then release the socket. A service
+    /// killed by a signal without this leaves its relay running
+    /// unsupervised, so neither the quota holds nor the isolation stops
+    /// the poll enforces keep being enforced. A relay that cannot be
+    /// stopped is reported, not fatal: the socket is still released.
+    pub async fn shutdown_gracefully(&self) -> Result<()> {
+        if let Err(e) = self
+            .send_command(ServiceCommand::Quit { finish_first: false })
+            .await
+        {
+            warn!("Cannot stop the relay before shutting down: {}", e);
+        }
+        self.shutdown().await
+    }
 }
 
 /// Read the running service's state over its socket (window mode).
@@ -974,6 +990,57 @@ mod tests {
         assert!(started.relay.is_some());
         assert!(hive.is_relay_started());
         service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_signal_shutdown_stops_the_relay_and_releases_the_socket() {
+        use crate::hive::fake::FakeHiveClient;
+
+        let dir = tempdir().unwrap();
+        let hive = Arc::new(FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        client::send_command_in(dir.path(), join("test-hive"))
+            .await
+            .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::GiveConsent {
+                hive: "test-hive".into(),
+                tool: crate::join::DEFAULT_TOOL.into(),
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap();
+        assert!(hive.is_relay_started());
+
+        // A termination signal (SIGINT or SIGTERM) must not kill the
+        // service with the relay still running: the relay is stopped —
+        // hivectl hands the task it holds back first — before the socket
+        // is released.
+        service.shutdown_gracefully().await.unwrap();
+
+        assert_eq!(hive.get_relay_status().status, "stopped");
+        assert!(!dir.path().join("socket").exists());
     }
 
     #[tokio::test]

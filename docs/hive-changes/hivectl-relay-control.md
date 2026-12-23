@@ -1,6 +1,6 @@
 # hivectl: control a contributor relay without a hive checkout
 
-**Hive issue:** [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535)
+**Hive issue:** [hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535) — landed (issue closed)
 
 **Design-table row:** "hivectl relay start, stop, status and drain without a
 hive checkout, with versioned machine-readable output", widened to include
@@ -85,7 +85,7 @@ otherwise re-implement the launch recipe (mounts, runtime detection, rootless
 Docker staging) and drift from it. Moving launch and control into hivectl also
 lets the terminal UI drop its `just` dependency.
 
-## Fallback until it lands
+## Fallback it replaced
 
 None that is good enough to ship: without `relay start` a client needs a hive
 checkout and `just`, and without `pause`/`drain` it can only start and stop.

@@ -35,6 +35,16 @@ test("an unreadable relay status says the display may be stale", () => {
   );
 });
 
+test("a crashed relay check says the display may be stale", () => {
+  const reason = JSON.parse(
+    '{"RelaySupervisionCrashed":{"action":"The display recovers once a check succeeds; restart Forager if it keeps happening"}}',
+  );
+  assert.match(
+    reasonText(reason),
+    /^Checking the relay crashed; the display may be stale\./,
+  );
+});
+
 test("a long pause handed back says why nothing runs and how to go on", () => {
   const handedBack = state('{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":null}');
   assert.deepEqual(relayStatusLines(handedBack), [
@@ -102,4 +112,11 @@ test("a missing feature is named by what is missing", () => {
     reasonText({ FeatureMissing: { what: "something_new", action: "Feature unavailable; some behaviour may differ" } }),
     "Hive is missing an optional feature. Feature unavailable; some behaviour may differ.",
   );
+});
+
+test("a relay that could not be started says so and shows what hivectl said", () => {
+  const failed = state(
+    '{"mode":"NeedsAttention","reason":{"RelayStartFailed":{"action":"Error: no such host"}},"relay":null}',
+  );
+  assert.deepEqual(relayStatusLines(failed), ["The relay could not be started. Error: no such host."]);
 });

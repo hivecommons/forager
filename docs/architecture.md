@@ -1,0 +1,331 @@
+# Forager architecture
+
+Forager is two processes on one machine: a **window process** (the Tauri
+desktop app) and a **background service** that owns Forager's state and
+supervises the relay. They are the same executable — the window process
+starts the service by running itself again with `--service` — and they talk
+over a versioned, token-authenticated, newline-delimited JSON protocol on a
+Unix socket.
+
+This document describes that split: the two processes and their lifecycles,
+the socket and its token handshake, the command/event protocol and its
+versioning rules, the reason codes and their stability guarantee, and the
+service state machine. It is the in-repo reference for anything that crosses
+the process boundary.
+
+```
+┌──────────────────────────┐             ┌─────────────────────────────┐
+│ window process           │             │ background service          │
+│ (Tauri, src-tauri)       │  commands   │ (same exe, --service)       │
+│                          │────────────▶│                             │
+│  ui/ frontend            │             │  ForagerService             │
+│    listens for           │   events    │    ServiceStateMachine      │
+│    forager://state       │◀────────────│    relay supervision        │
+│                          │             │    relay poll (every 15 s)  │
+│  tray, notifications     │             │    update check (daily)     │
+└──────────────────────────┘             │         │                   │
+                                         │         ▼                   │
+                                         │  hivectl (Hive interface)   │
+                                         │    relay in a container     │
+                                         └─────────────────────────────┘
+```
+
+Both arrows are the same Unix socket: newline-delimited JSON lines,
+commands window → service, events service → window.
+
+## The two processes
+
+**The window process** is the Tauri app (`src-tauri`). It renders the
+frontend in `ui/`, owns the tray icon and desktop notifications, runs the
+first-run setup and sign-in flows, and publishes host checks (container
+runtime present, GitHub and Claude Code sign-ins) to the service. It holds
+no Forager state of its own: it renders what the service sends.
+
+**The background service** owns everything that must outlive the window:
+the joined hive, the supervised relay, consent records, the quota reserve
+and the current `ForagerState` snapshot. It is the only process that owns
+joined-hive state and relay supervision, and it reaches hive through the
+`Hive` interface in `crates/forager-core/src/hive/`, which drives
+`hivectl` for local operations and hive's public HTTP endpoints for remote
+ones (see AGENTS.md). The window process also calls `hivectl` and hive
+directly for setup-time work: capability probes, saving the GitHub
+sign-in token, listing hives and checking admission rules. Closing the
+window does not stop the service. Quitting from the window sends a `Quit`
+command over the socket, which drains and stops the relay and returns the
+service to idle; the service process, socket and token stay up until it
+is signalled (Ctrl-C).
+
+Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
+`--service` before building the Tauri app: the service mode skips the
+single-instance plugin (the window process that spawned it already holds
+the name) and never opens a window.
+
+## Process lifecycles
+
+**Window start.** The window process builds its windows, then calls
+`ensure_service_running()` (`crates/forager-core/src/service/runtime.rs`):
+
+1. Try to connect to the service socket. If that works, a service is
+   already running and nothing is spawned.
+2. Otherwise spawn `std::env::current_exe()` with `--service`, with stdin,
+   stdout and stderr on `/dev/null` (the service logs to the shared
+   rolling file, not the pipes).
+3. Poll the socket for up to 5 s (50 tries, 100 ms apart) and fail if the
+   service never appears.
+
+The window then runs `watch_state()`
+(`src-tauri/src/service/mod.rs`), which keeps a client connection open for
+as long as the window runs and reconnects once a second when the
+connection is lost.
+
+**Service start.** In `--service` mode, `run_service()`
+(`src-tauri/src/service/mod.rs`) builds a Tokio runtime and calls
+`ForagerService::new()`, which binds the socket (below) and starts two
+periodic jobs: a relay status poll every 15 s and an update check every
+24 h. If another service already owns the socket, the newcomer exits 0
+without touching the running service's socket or token. The service runs
+until it receives Ctrl-C (`tokio::signal::ctrl_c`) or a shutdown
+broadcast, then stops accepting clients and removes its socket and token
+files.
+
+**Singleton.** Only one service may own the socket. `ServiceSocket::new()`
+(`crates/forager-core/src/service/socket.rs`) takes an exclusive
+non-blocking `flock` on the `lock` file beside the socket and fails with
+`AlreadyRunning` if it is taken. The kernel drops the lock when the
+process exits, so a crashed service never leaves it behind. Holding the
+lock is also what makes cleaning up a stale socket safe: a socket found
+after the lock is ours belonged to a service that has exited.
+
+## The socket, the token and the lock
+
+All three files live in `$XDG_RUNTIME_DIR/forager`, or
+`/run/user/<uid>/forager` when `XDG_RUNTIME_DIR` is unset:
+
+| File | Mode | Meaning |
+| --- | --- | --- |
+| `socket` | 0700 | The Unix socket the service listens on. |
+| `token` | 0600 | The auth token for this service start. |
+| `lock` | — | `flock`ed by the service for as long as it runs. |
+
+The **auth token** (`AuthToken` in
+`crates/forager-core/src/protocol.rs`) is 32 random bytes, hex-encoded,
+generated fresh on every service start and written to `token` — written to
+a temporary file and renamed over the real one, so a reader never sees a
+half-written token. The 0700 directory and 0600 token file mean only the
+contributor's own uid can read the token or connect; the token check
+additionally stops any other local process from driving the service even
+if it can reach the socket. A window authenticates by reading `token` and
+presenting it in its `Hello`.
+
+## The wire protocol
+
+`crates/forager-core/src/protocol.rs` defines the protocol: one JSON
+object per line, UTF-8, newline-terminated. Commands flow window →
+service, events service → window. Both are tagged enums serialised with a
+PascalCase `type` field, for example
+`{"type":"Pause"}` or `{"type":"State",{...}}`.
+
+### Handshake
+
+The first message on every connection must be a `Hello` carrying the
+window's protocol version and the token read from the token file. The
+service checks, in order:
+
+1. **Parse** — an unparseable first line gets `Error` code
+   `invalid_hello`; any command other than `Hello` gets `expected_hello`.
+   Both close the connection.
+2. **Version** — an incompatible version gets a `VersionMismatch` event
+   naming the service's supported range, and the connection closes.
+3. **Token** — a wrong token gets `Error` code `auth_failed` and the
+   connection closes.
+
+On success the service replies with `Reply` holding the current state,
+then keeps the connection open: further commands are answered on it and
+observer events are streamed on it. A second `Hello` on an authenticated
+connection gets `unexpected_hello`.
+
+### Commands (window → service)
+
+| Command | Meaning |
+| --- | --- |
+| `Hello` | Handshake: version and token. |
+| `Start` | Start contributing to the joined hive (starts the relay). |
+| `Pause` / `Resume` | Pause the current task's agent / resume it. |
+| `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
+| `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
+| `JoinHive` | Join a hive on a hub. |
+| `SetReserve` | Set the quota reserve percentage. |
+| `GiveConsent` | Record consent for a hive and tool. |
+| `UpdateSetup` | Report the window's latest host and sign-in checks. |
+| `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
+
+An unparseable line on an authenticated connection gets `Error` code
+`parse_error` and does not close the connection.
+
+### Events (service → window)
+
+| Event | Audience | Meaning |
+| --- | --- | --- |
+| `Reply` | Only the requester | Terminal success for `Hello` or a command: the state after it. |
+| `Error` | Only the requester | Terminal failure: a stable `code` plus human-readable `text`. |
+| `State` | Every connected window | Unsolicited state update. |
+| `Notice` | Every connected window | Human-readable one-off notice (login expired, task handed back). |
+| `VersionMismatch` | The connecting client | The service's supported protocol range, on handshake failure. |
+
+Observer events can precede a command's terminal reply on the same socket:
+the window's client (`crates/forager-core/src/service/client.rs`) reads
+until it meets the `Reply` or `Error` for its command and updates its
+cached state from any `State` seen along the way. `Reply` and `Error` are
+sent only to the requester; every connected window also sees the `State`
+events a command produced, in command order.
+
+### Reply timeouts
+
+The window waits 5 s for an ordinary reply, but longer for commands that
+run hivectl: 120 s for `JoinHive` (network registration) and `Start`
+(container launch plus first status read), 30 s for `Pause` (stopping the
+task's agent within its ten-second limit). Commands that would take longer
+than that run off the service's state lock (below) precisely so other
+windows keep getting answers meanwhile.
+
+## Protocol versioning and compatibility
+
+- `PROTOCOL_VERSION` (currently 2) is the version the service speaks.
+  Increment it on breaking changes — the constant's rule, stated in
+  `protocol.rs`.
+- `MIN_PROTOCOL_VERSION` (currently 2) is the oldest version the service
+  accepts.
+- A handshake is compatible when both sides are at least the minimum and
+  the window's version is not newer than the service's
+  (`versions_compatible`). A window older than the service is fine; a
+  window newer than the service is not, because the window may send
+  commands the service cannot parse.
+- On mismatch the service sends one `VersionMismatch` event carrying its
+  `min_version` and `max_version`, then closes. The window surfaces this
+  as "The Forager service speaks protocol versions X to Y, not Z" — in
+  practice a newer window meeting an older service that is still running
+  from before an upgrade, since the window adopts a running service
+  rather than replacing it.
+
+Adding a command or event, or a field to `ForagerState`, is a compatible
+change when both sides tolerate unknown variants (serde does); changing
+the meaning or shape of an existing message is not, and bumps
+`PROTOCOL_VERSION`.
+
+## Reason codes and their stability guarantee
+
+Everything the window shows about *why* Forager is idle or blocked travels
+as a `Reason` (`crates/forager-core/src/reason.rs`) inside the state
+snapshot. A reason is a stable code, plain-language text and an optional
+suggested action:
+
+| Code | Meaning |
+| --- | --- |
+| `PAUSED` | User explicitly paused. |
+| `NO_WORK` | No work available from the hive. |
+| `HANDED_BACK` | A pause lasted too long; the task was handed back to the hive. |
+| `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
+| `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
+| `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
+| `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
+| `HIVE_TOO_OLD` | Hive version below the minimum. |
+| `FEATURE_MISSING` | Optional feature missing on the hive. |
+| `RUNTIME_MISSING` | Container runtime not available. |
+| `CONSENT_NEEDED` | Consent not yet given for this hive/tool. |
+| `SETUP_INCOMPLETE` | Setup incomplete (hivectl, sign-in, etc.). |
+| `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
+| `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |
+| `UPDATE_AVAILABLE` | A newer Forager version is available. |
+
+The codes are the stable part: they are serialised over the protocol, so
+the window (and anything else that speaks it) may match on them. The text
+and action strings are presentation and may change in any release. New
+codes may be added; existing codes are not renamed or repurposed.
+
+## The service state machine
+
+The service's authority is `ServiceStateMachine`
+(`crates/forager-core/src/service/state_machine.rs`), which owns the
+single `ForagerState` snapshot and turns commands into state changes and
+events. The snapshot (`crates/forager-core/src/state.rs`) carries the
+protocol version, the mode, the joined hive, the relay and task views, the
+current reason, the quota view, an available update, the setup checklist
+and the hive's capabilities. The window renders only this snapshot.
+
+The **mode** is one of:
+
+| Mode | Meaning |
+| --- | --- |
+| `Working` | Actively working on a task. |
+| `Paused` | Paused by user request. |
+| `Draining` | Finishing the current task, taking no new work. |
+| `Idle` | Idle; the reason field says why. |
+| `NeedsAttention` | Blocked on something only the contributor can fix. |
+
+**Long-running commands do not block other windows.** Joining a hive and
+starting a relay run hivectl — a network registration or a container
+launch — which outlasts a window's ordinary 5 s reply wait. The service
+runs them outside the state lock (`Shared` in `runtime.rs`), serialised
+per kind by the `joining`, `starting` and `polling` mutexes, and records
+the outcome in the state machine when hivectl is done. A window that
+disconnects mid-command does not lose the work: a start request that is
+cancelled still records the relay it launched.
+
+**Relay supervision** (`crates/forager-core/src/service/relay.rs`) polls
+the relay's status through hivectl every 15 s and turns it into mode,
+reason, task, quota and hold-deadline views. The poll enforces Forager's
+policies (`policy.rs`): the hive version floor, the quota reserve (the
+stricter of the contributor's reserve and the relay's own), the
+requirement that tasks run in a Podman, Docker or krun container, and
+handing a paused task back before the hive's hold expires — 5 minutes
+before the hive's hold deadline when it reports one, otherwise after 25
+minutes of pause. Four consecutive unreadable polls (about a minute) move
+the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
+
+**Timers.** The relay poll runs every 15 s; the update check
+(`update_check.rs`) runs at start and every 24 h, and only sets
+`update_available` — Forager never updates itself.
+
+## How state reaches the window
+
+`watch_state()` (`src-tauri/src/service/mod.rs`) is the window's single
+bridge. It connects as a client, emits the current state to the frontend
+as the `forager://state` Tauri event, shows it on the tray, and then
+forwards every `State` event the service streams. If the connection is
+lost or cannot be made, it emits `forager://disconnected`, shows the
+disconnected tray, and retries once a second — so a restarted service is
+picked up automatically, and the window keeps rendering whatever the new
+service reports.
+
+`Notice` events become desktop notifications (login expired, task handed
+back); everything else the window shows comes from the state snapshot.
+
+## Where the code lives
+
+| Path | Contents |
+| --- | --- |
+| `crates/forager-core/src/protocol.rs` | Protocol version, token, commands, events, framing. |
+| `crates/forager-core/src/reason.rs` | The stable reason codes. |
+| `crates/forager-core/src/state.rs` | `ForagerState`, modes, views, setup checks. |
+| `crates/forager-core/src/service/socket.rs` | Socket directory, token file, lock, listener, handshake. |
+| `crates/forager-core/src/service/client.rs` | The window's client: connect, hello, per-command timeouts. |
+| `crates/forager-core/src/service/runtime.rs` | `ForagerService`, `Shared`, `ensure_service_running`, timers. |
+| `crates/forager-core/src/service/state_machine.rs` | Command handling and state transitions. |
+| `crates/forager-core/src/service/relay.rs` | Relay start and supervision, hand-back timing. |
+| `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
+| `crates/forager-core/src/service/notify.rs` | Login-expiry and hand-back notices. |
+| `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
+| `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |
+| `src-tauri/src/main.rs` | Entry point; `--service` mode split. |
+| `src-tauri/src/service/mod.rs` | Window side: `watch_state`, `run_service`. |
+| `src-tauri/src/tray.rs` | Tray as a state surface. |
+| `ui/` | Frontend; listens for `forager://state`. |
+
+## Design history
+
+The decisions behind this split are recorded in the design document on
+the `hive-session/43be56f3b6e1` work branch
+([decisions-and-research.md](https://github.com/hivecommons/forager/blob/hive-session/43be56f3b6e1/docs/design/forager/decisions-and-research.md)),
+which the hive change proposals in [docs/hive-changes](hive-changes/README.md)
+cite. This document is the in-repo reference for the architecture as it
+ships; where the two disagree, the code and this document win.

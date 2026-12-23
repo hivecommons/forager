@@ -1,6 +1,6 @@
 # A "paused" task state with a hive-set maximum hold, and an explicit hand-back
 
-**Hive issue:** [hivecommons/hive#24537](https://github.com/hivecommons/hive/issues/24537)
+**Hive issue:** [hivecommons/hive#24537](https://github.com/hivecommons/hive/issues/24537) — landed (issue closed)
 
 **Design-table rows:** "A 'paused' task state that keeps the lease up to a
 hive-set maximum hold" and "An explicit message to hand a running task back".
@@ -99,7 +99,7 @@ minutes, and stopping strands the issue for up to 30 minutes. Hive gains a
 clear, bounded rule for pauses that the hive owner controls, and stops booking
 quits as failures or disconnects.
 
-## Fallback until it lands
+## Fallback it replaced
 
 - **No paused state:** Forager freezes the agent locally (through the relay
   control in [hivectl-relay-control.md](hivectl-relay-control.md)) and hands

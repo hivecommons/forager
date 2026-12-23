@@ -130,11 +130,63 @@ Forager lists the hives on `https://hive.hivecommons.dev` unless
 `FORAGER_HUB_URL` names another hub. Set it at launch to point Forager at a
 different hub, such as a self-hosted one.
 
+## The quota reserve
+
+Forager lends the quota of your AI subscription to the hive, but keeps a
+slice for you: the **quota reserve** is the percentage of the quota left
+that Forager will not lend past. It defaults to **20%**, so with the
+default a relay takes new tasks while more than a fifth of your quota is
+left.
+
+When you start work, Forager passes the reserve to the relay
+(`hivectl relay start --quota-reserve 20`) and keeps watching the quota
+reading itself. Once the quota left reaches the reserve, the task that is
+running finishes, no new task starts, and work resumes after the quota
+resets. The Simple View shows where you stand — `58% left · stops at your
+20% reserve`. When the relay reports a reserve of its own, the larger of
+the two holds; and when the quota cannot be read at all, Forager refuses to
+start work rather than spend quota it cannot measure.
+
+To change the reserve, set `quota_reserve_percent` (a whole number from 0
+to 100; anything larger is held at 100) in Forager's settings file,
+`$XDG_CONFIG_HOME/forager/settings.json` — `~/.config/forager/settings.json`
+on a normal install. Under the Flatpak install the sandbox keeps its own
+config, so the file is
+`~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json`,
+and editing `~/.config/forager/settings.json` on the host does nothing.
+
+The file must stay a complete settings file: `start_at_login` is required,
+so a file holding only `quota_reserve_percent` does not load. Instead, add
+the key to the file Forager wrote, or write the smallest file that loads:
+
+```json
+{
+  "start_at_login": false,
+  "quota_reserve_percent": 35
+}
+```
+
+A file the service cannot parse is moved aside as
+`settings.json.unreadable` and the defaults — including the 20% reserve —
+come back, so a mistake here quietly undoes the change rather than
+stopping Forager.
+
+The file is read only when the background service starts. That service is
+a separate `forager --service` process which keeps running after the
+Forager window closes, and which writes the whole file back when settings
+change, overwriting a hand edit — so stop the background service itself
+before editing (closing the window or hiding the status icon leaves it
+running), then start Forager again; the new reserve applies the next time
+work starts. A relay that is already running keeps the reserve it was
+started with, and where the two differ the larger one holds. There is no
+settings screen yet (#181 tracks the gap); until one ships, this file is
+the way to change the reserve.
+
 ## When Forager refuses to start work
 
-Forager starts the relay with your quota reserve and holds new tasks once
-the quota left reaches it, resuming after the reset. It refuses to start, or
-stops, a relay when:
+Forager starts the relay with your [quota reserve](#the-quota-reserve) and
+holds new tasks once the quota left reaches it, resuming after the reset. It
+refuses to start, or stops, a relay when:
 
 - the hive reports no version, or one below the minimum Forager supports;
 - the relay does not run its tasks in a Podman, Docker or krun container;
@@ -166,9 +218,12 @@ Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the
 window or hides the icon. If the background service connection is lost, the
-tray and the window title say "Not connected" until it returns. Launching
-Forager again opens the running one's window rather than adding a second
-icon. Without a tray, the window title carries the state
+tray and the window title say "Not connected": the window process starts the
+service again on its own, up to five times with a growing pause between
+tries, and the tray menu and the disconnected window both offer a "Restart
+service" action, so recovery no longer means quitting and relaunching
+Forager. Launching Forager again opens the running one's window rather than
+adding a second icon. Without a tray, the window title carries the state
 (`Forager — Paused`) and a desktop notification says when Forager comes to
 need attention. Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
 desktop that has one. Forager checks for a tray once, when the window
@@ -194,13 +249,18 @@ for it.
 
 ## More documentation
 
+- [Architecture](docs/architecture.md): the window and background-service
+  split, its Unix-socket protocol, reason codes and state machine.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
   and publish tagged releases.
 - [Forager on Flathub](docs/flathub.md): the from-source Flathub manifest,
   the CI check that builds it, and the submission steps.
 - [Permissions](docs/permissions.md): what Forager requests beyond the
   standard app sandbox, and why.
+- [Security policy](SECURITY.md): how to report vulnerabilities privately
+  and what Forager treats as security-sensitive.
 - [Hive change proposals](docs/hive-changes/README.md): the changes Forager
-  needs in hive, and what it does until each lands.
+  asked of hive — every one has landed — the contracts it codes against, and
+  the fallback each replaced.
 - [Code of Conduct](CODE_OF_CONDUCT.md): the standards of behavior for
   everyone taking part in Forager, and where to report problems privately.

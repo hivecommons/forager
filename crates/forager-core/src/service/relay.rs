@@ -63,8 +63,10 @@ pub enum Poll {
     },
 }
 
-/// A relay Forager started and supervises.
-#[derive(Debug)]
+/// A relay Forager started and supervises. Cloned for the copy a poll leaves
+/// behind, so a poll that crashes with the relay inside it cannot orphan the
+/// still-running relay.
+#[derive(Debug, Clone)]
 pub struct Relay {
     profile: String,
     reserve_percent: u8,
@@ -112,7 +114,7 @@ impl Relay {
                     "could not stop the relay after a failed start: {stop}"
                 ));
             }
-            return Err(e.to_reason());
+            return Err(start_failure(&e));
         }
         let mut relay = Relay {
             profile: profile.to_string(),
@@ -378,9 +380,28 @@ impl Relay {
     }
 }
 
-/// forager-core has no logger; the service logs what reaches it.
+/// Why a relay start failed. When hivectl itself failed, the reason carries
+/// what it printed, so the contributor sees the cause instead of being sent
+/// to a setup checklist with nothing missing; text that carries a token is
+/// neither shown nor logged. Any other error keeps its usual reason.
+fn start_failure(error: &HiveError) -> Reason {
+    let HiveError::HivectlFailed { stderr, .. } = error else {
+        return error.to_reason();
+    };
+    if crate::hive::hivectl::contains_token(stderr) {
+        log_warning("could not start the relay: hivectl's output carries a token and is withheld");
+        return Reason::relay_start_failed("");
+    }
+    log_warning(&format!("could not start the relay: {error}"));
+    Reason::relay_start_failed(stderr)
+}
+
+/// Relay-path warnings nothing else surfaces. Both processes run under the
+/// subscriber `main` installs (the shared rolling log file, see `logging`
+/// in the Tauri app), so a warn! lands there; the eprintln! this replaced
+/// wrote to a stderr the service's spawn nulls anyway.
 fn log_warning(message: &str) {
-    eprintln!("forager: {message}");
+    tracing::warn!("{message}");
 }
 
 /// Turn a relay status, judged by `verdict`, into Forager's mode, reason and

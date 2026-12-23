@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/build-linux.sh'
       - 'scripts/package-flatpak.sh'
+      - 'scripts/flatpak-launch-test.sh'
       - 'flatpak/**'
       - 'ci/Containerfile'
       - '.github/workflows/release.yml'
@@ -32,3 +33,10 @@ jobs:
         env:
           CONTAINER_ENGINE: docker
         run: ./scripts/build-linux.sh --flatpak
+      - name: Install and launch the produced bundle
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak xvfb
+          FORAGER_TEST_LOGS=target/test-logs ./scripts/flatpak-launch-test.sh
+          ./scripts/credential-scan.sh --self-test
+          ./scripts/credential-scan.sh target/test-logs

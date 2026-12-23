@@ -106,6 +106,10 @@ pub struct ServiceStateMachine {
     settings_file: Option<PathBuf>,
     /// The relay Forager started through hivectl and supervises.
     relay: Option<Relay>,
+    /// A copy of the relay the poll took out, so a poll whose task crashes
+    /// with the relay inside it cannot orphan the still-running relay: the
+    /// copy re-adopts it, and the next poll keeps supervising it.
+    relay_backup: Option<Relay>,
     /// Announces an expired login once.
     login_notifier: LoginExpiryNotifier,
     /// When the contributor last paused the relay, for handing a paused
@@ -137,6 +141,7 @@ impl ServiceStateMachine {
             settings: Settings::new(),
             settings_file: None,
             relay: None,
+            relay_backup: None,
             login_notifier: LoginExpiryNotifier::default(),
             paused_at: None,
             clock: Arc::new(Instant::now),
@@ -480,6 +485,9 @@ impl ServiceStateMachine {
         let (Some(client), Some(relay)) = (self.hive_client.clone(), self.relay.take()) else {
             return None;
         };
+        // A copy stays behind, so a poll that crashes with the relay inside
+        // it cannot orphan the still-running relay (see `finish_poll`).
+        self.relay_backup = Some(relay.clone());
         Some(PollPlan { client, relay })
     }
 
@@ -488,6 +496,9 @@ impl ServiceStateMachine {
         let stop_client = polled.client;
         let polled = polled.outcome;
         let before = self.state.clone();
+        // The copy `begin_poll` left behind. Only a poll whose task crashed
+        // still needs it; every other outcome brings the relay itself back.
+        let backup = self.relay_backup.take();
         match polled {
             Ok((relay, Ok(Poll::Running(observation)))) => {
                 // A quit that finishes first is done once its task is: the
@@ -542,7 +553,20 @@ impl ServiceStateMachine {
             }
             Err(e) => {
                 warn!("Checking the relay failed: {}", e);
-                self.status_unreadable();
+                // The poll's task crashed with the relay inside it, so the
+                // relay value is gone. Re-adopt the still-running relay from
+                // the copy taken when the poll began — hivectl's detached
+                // supervisor keeps it up — so the next poll keeps
+                // supervising it instead of forgetting it forever. And a
+                // crash of the check itself is not a wedged read that may
+                // clear up on its own: the display cannot be trusted, so
+                // attention is asked at once rather than counted toward
+                // four.
+                if let Some(relay) = backup {
+                    self.relay = Some(relay);
+                }
+                self.state.mode = Mode::NeedsAttention;
+                self.state.reason = Some(Reason::relay_supervision_crashed());
             }
         }
         // Checked even when the status could not be read: the hive's hold
@@ -587,6 +611,11 @@ impl ServiceStateMachine {
             return;
         };
         if !self.relay.as_ref().is_some_and(Relay::is_paused) {
+            return;
+        }
+        // A paused relay that holds no task has nothing to hand back: it
+        // stays paused, taking no new work, until Resume.
+        if self.state.task.is_none() {
             return;
         }
         if !relay::hand_back_due(paused_at, self.state.hold_deadline, (self.clock)()) {
@@ -660,8 +689,21 @@ impl ServiceStateMachine {
     }
 
     async fn handle_pause(&mut self) -> Result<()> {
-        if self.state.mode != Mode::Working {
-            return Ok(());
+        match self.state.mode {
+            Mode::Working => {}
+            // A relay that waits for work, or needs attention, is paused
+            // too, so that it takes no new work.
+            Mode::Idle | Mode::NeedsAttention if self.relay.is_some() => {}
+            // "No new tasks" lets the running task finish, and a pause
+            // would freeze it: the contributor turns the box off first.
+            Mode::Draining => {
+                self.outbox.push(Event::Error {
+                    code: "PAUSE_WHILE_NO_NEW_TASKS".to_string(),
+                    text: "Turn off \"No new tasks\" before pausing".to_string(),
+                });
+                return Ok(());
+            }
+            _ => return Ok(()),
         }
 
         // A relay Forager supervises is paused through hivectl — the call
@@ -808,12 +850,17 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
-        if matches!(
+        // A supervised relay is stopped whatever mode the window last
+        // showed for it: a ready relay with no task in flight rests in
+        // Idle but still takes work until it is stopped, so a quit that
+        // skips it leaves it running unsupervised.
+        let busy = matches!(
             self.state.mode,
             Mode::Working | Mode::Paused | Mode::Draining
-        ) {
+        );
+        if busy || self.relay.is_some() {
             self.before_no_new_tasks = None;
-            if finish_first && self.relay.is_some() {
+            if finish_first && busy && self.relay.is_some() {
                 // Drain the relay: the task running finishes, no new one
                 // starts, and the poll stops the relay once it is done. A
                 // paused task is continued first — a frozen task never
@@ -825,8 +872,9 @@ impl ServiceStateMachine {
                 self.hold_relay().await;
             } else {
                 // Stop at once. A quit that finishes first without a relay
-                // is done at once too: there is no task to wait for and
-                // nothing to stop, so it must not linger in Draining.
+                // — or without a task that could finish — is done at once
+                // too: there is no task to wait for and nothing to drain,
+                // so it must not linger in Draining.
                 self.quitting = false;
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
@@ -2192,6 +2240,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quit_stops_a_relay_that_is_ready_but_idle() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        finish_planned_start(&mut sm, plan).await;
+        // A started relay with no task in flight rests in Idle: it is
+        // still supervised and still takes work, so a quit must stop it.
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert!(sm.relay.is_some());
+        sm.handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert!(sm.relay.is_none());
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    #[tokio::test]
+    async fn quit_that_finishes_first_stops_an_idle_relay_at_once() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let plan = sm.begin_start().await;
+        finish_planned_start(&mut sm, plan).await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        // No task is running, so there is nothing to wait for: the relay
+        // is stopped now, not left draining until the next poll.
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert!(sm.relay.is_none());
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    #[tokio::test]
     async fn joining_during_a_relay_start_is_refused() {
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = consenting_machine(fake.clone()).await;
@@ -2332,6 +2415,113 @@ mod tests {
             sm.poll_relay().await;
             assert_eq!(sm.state.mode, Mode::Working);
         }
+    }
+
+    /// A hive whose status read panics once told to, as a crash inside
+    /// Forager's own poll path does: the poll's blocking task dies with the
+    /// relay inside it.
+    struct PanickingPoll {
+        inner: FakeHiveClient,
+        crash: std::sync::atomic::AtomicBool,
+    }
+
+    impl crate::hive::Hive for PanickingPoll {
+        fn relay_status(&self, name: &str) -> Result<crate::hive::RelayStatus, HiveError> {
+            if self.crash.load(std::sync::atomic::Ordering::Relaxed) {
+                panic!("the status read crashed");
+            }
+            self.inner.relay_status(name)
+        }
+        fn capabilities(&self) -> Result<crate::state::Capabilities, HiveError> {
+            self.inner.capabilities()
+        }
+        fn hubs_hives(
+            &self,
+            hub: &str,
+        ) -> Result<Vec<crate::hive::HiveListing>, HiveError> {
+            self.inner.hubs_hives(hub)
+        }
+        fn check_model(
+            &self,
+            hive: &str,
+            tool: &str,
+            model: &str,
+            effort: &str,
+        ) -> Result<crate::hive::Admission, HiveError> {
+            self.inner.check_model(hive, tool, model, effort)
+        }
+        fn join(&self, hub: &str, hive: &str) -> Result<crate::state::HiveRef, HiveError> {
+            self.inner.join(hub, hive)
+        }
+        fn joined_hives(&self) -> Result<Vec<crate::hive::JoinedHive>, HiveError> {
+            self.inner.joined_hives()
+        }
+        fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
+            self.inner.hive_version(hive)
+        }
+        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), HiveError> {
+            self.inner.relay_start(profile, reserve)
+        }
+        fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_pause(name)
+        }
+        fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_resume(name)
+        }
+        fn relay_drain(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_drain(name)
+        }
+        fn relay_hand_back(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_hand_back(name)
+        }
+        fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
+            self.inner.relay_stop(name)
+        }
+        fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
+            self.inner.github_sign_in(token)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_crashed_poll_re_adopts_the_relay_and_asks_for_attention_at_once() {
+        let hive = Arc::new(PanickingPoll {
+            inner: FakeHiveClient::new(),
+            crash: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut sm = ready_machine().with_hive(hive.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        with_task(&hive.inner, "working");
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Working);
+
+        // The poll's task crashes with the relay inside it.
+        hive.crash.store(true, std::sync::atomic::Ordering::Relaxed);
+        let events = sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
+        assert!(
+            events.contains(&Event::State(sm.state.clone())),
+            "{events:?}"
+        );
+
+        // The still-running relay was re-adopted, not orphaned: the next
+        // poll still finds it, and the crash repeats without supervision
+        // stopping or the mode sinking back to the last shown one.
+        assert!(sm.relay.is_some(), "the supervised relay was orphaned");
+        sm.poll_relay().await;
+        assert!(sm.relay.is_some(), "the supervised relay was orphaned");
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
+
+        // Once a check succeeds again, supervision and the display recover.
+        hive.crash.store(false, std::sync::atomic::Ordering::Relaxed);
+        let asked = hive.inner.relay_status_names().len();
+        sm.poll_relay().await;
+        assert!(hive.inner.relay_status_names().len() > asked);
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_ne!(sm.state.reason, Some(Reason::relay_supervision_crashed()));
     }
 
     #[tokio::test]
@@ -2611,5 +2801,99 @@ mod tests {
         );
         assert_eq!(std::fs::read(&kept).unwrap(), broken);
         assert!(!path.exists(), "the unreadable file is still in place");
+    }
+
+    #[tokio::test]
+    async fn pause_on_an_idle_relay_pauses_it() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        // The relay waits for a task from the hive.
+        assert_eq!(sm.state.mode, Mode::Idle);
+
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(
+            fake.is_relay_paused(),
+            "Pause was ignored: the idle relay can still take a task"
+        );
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert_eq!(sm.state.reason, Some(Reason::paused()));
+
+        // Resume lets the relay take work again.
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+
+        // A relay that needs attention (here: an expired login) is paused
+        // the same way.
+        let mut status = fake.get_relay_status();
+        status.status = "held".to_string();
+        status.idle_reason = Some("login_expired".to_string());
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(fake.is_relay_paused());
+        assert_eq!(sm.state.mode, Mode::Paused);
+    }
+
+    #[tokio::test]
+    async fn pause_while_no_new_tasks_is_refused_out_loud() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+        let before = sm.state.clone();
+
+        let events = sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        let refusal = Event::Error {
+            code: "PAUSE_WHILE_NO_NEW_TASKS".to_string(),
+            text: "Turn off \"No new tasks\" before pausing".to_string(),
+        };
+        assert_eq!(
+            events,
+            vec![refusal],
+            "Pause while \"No new tasks\" is on must be refused with an error"
+        );
+        // Nothing changed: the task still runs and no new one is taken.
+        assert_eq!(sm.state, before);
+        assert!(!fake.is_relay_paused());
+        assert_eq!(fake.get_relay_status().status, "draining");
+    }
+
+    #[tokio::test]
+    async fn an_idle_relay_paused_for_a_long_time_is_not_handed_back_or_stopped() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (clock, now) = manual_clock();
+        let mut sm = consenting_machine(fake.clone()).await.with_clock(clock);
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle);
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert!(
+            fake.is_relay_paused(),
+            "Pause was ignored: there is no paused idle relay to check"
+        );
+
+        // Past the 25 minutes after which a paused task is handed back:
+        // this relay holds no task, so there is nothing to hand back.
+        advance(&now, 26);
+        let events = sm.poll_relay().await;
+        assert!(
+            hand_back_notices(&events).is_empty(),
+            "a hand-back was announced for a relay that held no task"
+        );
+        assert_eq!(
+            fake.get_relay_status().status,
+            "paused",
+            "the paused idle relay was stopped"
+        );
+        assert_eq!(sm.state.mode, Mode::Paused);
+
+        // Resume still works afterwards.
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
     }
 }

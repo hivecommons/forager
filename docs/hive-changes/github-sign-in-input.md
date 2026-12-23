@@ -1,6 +1,6 @@
 # hivectl: accept a GitHub sign-in made by another client
 
-**Hive issue:** [hivecommons/hive#24539](https://github.com/hivecommons/hive/issues/24539)
+**Hive issue:** [hivecommons/hive#24539](https://github.com/hivecommons/hive/issues/24539) — landed (issue closed)
 
 **Design-table row:** "A hivectl input for a GitHub sign-in made by Forager".
 
@@ -56,7 +56,7 @@ browser sign-in itself, but has nowhere safe to hand the result: writing into
 files. One stdin input keeps hivectl the only owner of hive's credential
 storage.
 
-## Fallback until it lands
+## Fallback it replaced
 
 Forager requires a GitHub CLI sign-in: its first-run checks detect a missing
 one through hivectl and tell the contributor to install `gh` and sign in,

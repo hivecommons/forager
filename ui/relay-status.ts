@@ -74,6 +74,15 @@ export function reasonText(reason: Reason): string {
   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
 }
 
+/// What a page says about a command that failed with `error`: the error's
+/// words without the service's code in brackets at the end. Null when the
+/// reason in `state` already says them, so the failure is not told twice.
+export function failureText(error: unknown, state: RelayState | null): string | null {
+  const text = String(error).replace(/ \([A-Za-z_]+\)$/, "");
+  if (state?.reason && reasonText(state.reason).startsWith(`${text}.`)) return null;
+  return text;
+}
+
 /// What the window says about the relay's agent role, or null when no role
 /// is set and none was asked for. A running relay keeps the role it started
 /// with, so a role chosen since then is named as the next start's.

@@ -443,13 +443,12 @@ impl Hive for FakeHiveClient {
         }
         state.relay_status_names.push(name.to_string());
         let mut status = state.relay_status.clone();
-        // hivectl reports `stopped` for a relay that is not running. Once
-        // any relay has run, only the names still running answer otherwise.
-        if state.relay_started
-            && !state
-                .listed_relays
-                .iter()
-                .any(|relay| relay.eq_ignore_ascii_case(name))
+        // hivectl reports `stopped` for a relay that is not running, whether
+        // or not one ever ran: only the names still running answer otherwise.
+        if !state
+            .listed_relays
+            .iter()
+            .any(|relay| relay.eq_ignore_ascii_case(name))
         {
             status.status = "stopped".to_string();
         }
@@ -728,6 +727,9 @@ mod tests {
     fn a_started_relay_reports_running_until_it_stops() {
         let client = FakeHiveClient::new();
         client.join("https://hub.example.com", "bees").unwrap();
+        // Before any relay runs, hivectl reports none: a profile with no
+        // relay answers `stopped`, not the status another relay left behind.
+        assert_eq!(client.relay_status("bees").unwrap().status, "stopped");
         client.start_relay_externally("bees");
         assert_eq!(client.relay_status("bees").unwrap().status, "ready");
         assert_eq!(client.relay_status("other").unwrap().status, "stopped");

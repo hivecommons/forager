@@ -2048,7 +2048,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_start_without_relay_control_starts_a_new_relay() {
+    async fn a_start_without_relay_control_is_refused_and_adopts_nothing() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         let mut caps = fake.capabilities().unwrap();
         caps.hivectl_relay_control = false;
@@ -2056,11 +2056,14 @@ mod tests {
         let mut sm = consenting_machine(fake.clone()).await;
         fake.start_relay_externally("test-hive");
 
-        // A hivectl without relay control keeps today's behavior: the
-        // running relay cannot be found, so Start starts one itself.
-        sm.handle_command(ServiceCommand::Start).await.unwrap();
-        assert!(sm.state.relay.is_some());
-        assert_eq!(fake.relay_start_calls(), 1);
+        // A hivectl without the relay control verbs can neither supervise
+        // the running relay nor start one, so Start is refused — and the
+        // relay that outlived the service is left as it is, not doubled.
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(has_error(&events, "FEATURE_MISSING"), "{events:?}");
+        assert!(sm.state.relay.is_none());
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(fake.relay_start_calls(), 0);
     }
 
     #[tokio::test]

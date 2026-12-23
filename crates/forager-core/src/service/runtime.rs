@@ -767,8 +767,9 @@ mod tests {
             profile: &str,
             reserve: u8,
             role: Option<&str>,
+            model: Option<crate::hive::RelayModel<'_>>,
         ) -> Result<(), crate::hive::HiveError> {
-            self.inner.relay_start(profile, reserve, role)
+            self.inner.relay_start(profile, reserve, role, model)
         }
         fn relay_status(
             &self,
@@ -882,8 +883,9 @@ mod tests {
             profile: &str,
             reserve: u8,
             role: Option<&str>,
+            model: Option<crate::hive::RelayModel<'_>>,
         ) -> Result<(), crate::hive::HiveError> {
-            self.inner.relay_start(profile, reserve, role)
+            self.inner.relay_start(profile, reserve, role, model)
         }
         fn relay_status(
             &self,

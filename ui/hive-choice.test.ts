@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   accessNote,
   canJoin,
+  chosenHives,
   cleanRole,
   describeHive,
   hiveTitle,
@@ -151,6 +152,38 @@ test("a profile of the same name on another hub is not this hive", () => {
     "https://hub",
   );
   assert.equal(marked[0].joined, false);
+});
+
+test("the chosen hive is matched to its listing by address, whatever its profile is named", () => {
+  // hivectl's profile is named hivecommons; the hub lists that hive as hivecommons-hive.
+  const chosen = { hub_url: "wss://hivecommons.example/contribute", hive_name: "hivecommons" };
+  const listed = [
+    hive("hivecommons-hive", { hub_url: "https://hivecommons.example" }),
+    hive("wasps", { hub_url: "wss://wasps.example/contribute" }),
+  ];
+  assert.deepEqual(chosenHives(listed, chosen, "https://hub"), [true, false]);
+  // A listing of the same name at another address is another hive.
+  assert.deepEqual(
+    chosenHives([hive("hivecommons", { hub_url: "https://other.example" })], chosen, "https://hub"),
+    [false],
+  );
+  // Listings that share one address are told apart by name.
+  const shared = [hive("Bees"), hive("wasps")];
+  assert.deepEqual(
+    chosenHives(shared, { hub_url: "wss://hub/contribute", hive_name: "bees" }, "https://hub"),
+    [true, false],
+  );
+  assert.deepEqual(
+    chosenHives(shared, { hub_url: "https://hub", hive_name: "hornets" }, "https://hub"),
+    [false, false],
+  );
+  // A chosen hive with no recorded address is matched by name alone.
+  assert.deepEqual(chosenHives(listed, { hub_url: "", hive_name: "wasps" }, "https://hub"), [
+    false,
+    true,
+  ]);
+  // No hive is chosen yet.
+  assert.deepEqual(chosenHives(listed, null, "https://hub"), [false, false]);
 });
 
 test("the hive's rules are summarised", () => {

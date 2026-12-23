@@ -140,7 +140,9 @@ report on x86_64 and uploads it to Codecov.
 Besides the suites above, Linux CI runs a Playwright suite against the
 built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
-`choose-hive.spec.ts`, `first-run.spec.ts` and `simple-view.spec.ts` — in
+`choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
+`light-contrast.spec.ts` and
+`simple-view.spec.ts` — in
 WebKit. `./scripts/build-linux.sh --test` does not run this suite, so a
 change can pass locally and still fail the CI gate.
 
@@ -375,6 +377,14 @@ issue or pull request, how long the task has run, its progress, and Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
 
+"Quit Forager", on the same page, stops contributing. It asks first: with a
+task running you choose between finishing that task and handing it back to
+the hive now; either way Forager then stops the relay and takes no more
+tasks. The window stays open and the background service keeps running
+without a relay; Start on the "Choose a hive" screen begins again. Closing
+the window is not a way to stop: the background service and the relay keep
+working without it.
+
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the
@@ -396,7 +406,8 @@ Both Forager processes — the window and the `--service` background process —
 write diagnostic logs as daily-rotated `forager.log.<date>` files under the XDG
 state dir. For a binary run from a checkout that is `~/.local/state/forager`;
 the Flatpak runs both processes in its sandbox, where the state dir is the
-app's own, `~/.var/app/io.github.hivecommons.Forager/state/forager`. About a
+app's own,
+`~/.var/app/io.github.hivecommons.Forager/.local/state/forager`. About a
 week of daily files is kept; older ones are removed. Nothing leaves the
 machine.
 

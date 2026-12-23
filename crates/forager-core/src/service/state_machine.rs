@@ -3389,8 +3389,9 @@ mod tests {
             profile: &str,
             reserve: u8,
             role: Option<&str>,
+            model: Option<crate::hive::RelayModel<'_>>,
         ) -> Result<(), HiveError> {
-            self.inner.relay_start(profile, reserve, role)
+            self.inner.relay_start(profile, reserve, role, model)
         }
         fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
             self.inner.relay_pause(name)

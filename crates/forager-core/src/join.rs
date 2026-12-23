@@ -61,7 +61,14 @@ pub struct RulesCheck {
     pub accepted_models_are_patterns: bool,
     /// The lowest effort the hive reports, if it gives one.
     pub min_effort: Option<String>,
+    /// The hive has no model list in force. Known only from a check made
+    /// with no model; `false` for every other check.
+    pub any_model: bool,
 }
+
+/// Why nothing can start while no model is chosen. The window says the same
+/// before any check (`startBlockedReason` in `ui/hive-choice.ts`).
+const NO_MODEL_YET: &str = "Choose a model and effort to check them against the hive's rules.";
 
 /// Set a hive's answer for `choice` against the choice itself.
 ///
@@ -76,6 +83,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         accepted_models: admission.accepted_models.clone(),
         accepted_models_are_patterns: admission.accepted_models_are_patterns,
         min_effort: admission.min_effort.clone(),
+        any_model: false,
     };
 
     if !admission.allowed {
@@ -85,6 +93,15 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
             .filter(|r| !r.trim().is_empty())
             .unwrap_or_else(|| "This hive does not accept this setup.".to_string());
         return refuse(why);
+    }
+
+    // No model chosen yet: nothing can start, and the answer says what the
+    // hive accepts. A hive with a model list in force sends a note with it.
+    if choice.model.trim().is_empty() {
+        return RulesCheck {
+            any_model: admission.note.is_none() && admission.accepted_models.is_empty(),
+            ..refuse(NO_MODEL_YET.to_string())
+        };
     }
 
     // Patterns are the hive's to match; its answer already applied them.
@@ -124,6 +141,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         accepted_models: admission.accepted_models.clone(),
         accepted_models_are_patterns: admission.accepted_models_are_patterns,
         min_effort: admission.min_effort.clone(),
+        any_model: false,
     }
 }
 
@@ -482,5 +500,69 @@ mod tests {
             assert!(doc.contains(point), "docs/getting-started.md does not quote {point:?}");
         }
         assert!(doc.contains(CONSENT_CONFIRMATION), "docs/getting-started.md does not quote the confirmation");
+    }
+
+    #[test]
+    fn a_check_with_no_model_says_what_the_hive_accepts_and_cannot_start() {
+        use serde_json::json;
+
+        const CHOOSE: &str = "Choose a model and effort to check them against the hive's rules.";
+        const NOTE: &str = "No model reported: this hive accepts only listed models.";
+        // What the window receives for the hive's answer to a check with this model.
+        let window = |model: &str, answer: &serde_json::Value| {
+            let check = check_rules(&choice(model, "high"), &http::parse_admission(answer));
+            serde_json::to_value(check).unwrap()
+        };
+
+        // The model list is in force and the hive lists patterns.
+        let answer = json!({
+            "allowed": true,
+            "note": NOTE,
+            "accepted_models": ["claude-opus-5", "claude-sonnet-5", "claude-fable-5", "gpt-6-sol"],
+            "accepted_models_are_patterns": true,
+            "model_guidance": "This hive accepts only certain models. Ask a maintainer if yours is not listed."
+        });
+        let patterns = window("", &answer);
+        assert_eq!(patterns["can_start"], false, "no model, on a hive that lists patterns");
+        assert_eq!(patterns["why"], CHOOSE);
+        assert_eq!(patterns["accepted_models"], answer["accepted_models"]);
+        assert_eq!(patterns["accepted_models_are_patterns"], true);
+        assert_eq!(patterns["any_model"], false);
+
+        // The model list is in force and the hive lists names.
+        let answer = json!({
+            "allowed": true,
+            "note": NOTE,
+            "accepted_models": ["Opus 5", "Sonnet 5"],
+            "min_reasoning_effort": "high"
+        });
+        let names = window("", &answer);
+        assert_eq!(names["can_start"], false, "no model, on a hive that lists names");
+        assert_eq!(names["why"], CHOOSE);
+        assert_eq!(names["accepted_models"], answer["accepted_models"]);
+        assert_eq!(names["min_effort"], "high");
+        assert_eq!(names["any_model"], false);
+
+        // The model list is in force and the hive cannot list it.
+        let answer = json!({
+            "allowed": true,
+            "note": NOTE,
+            "model_guidance": "This hive accepts only certain models. Ask a maintainer which ones."
+        });
+        let hidden = window("", &answer);
+        assert_eq!(hidden["can_start"], false, "no model, on a hive that cannot list its models");
+        assert_eq!(hidden["any_model"], false, "a hive that sends a note limits its models");
+
+        // No model list is in force: the hive allows, and sends no note.
+        let answer = json!({ "allowed": true });
+        let open = window("", &answer);
+        assert_eq!(open["can_start"], false, "no model, on a hive that takes any model");
+        assert_eq!(open["why"], CHOOSE);
+        assert_eq!(open["any_model"], true);
+
+        // The same answer for a model that was typed says nothing about other models.
+        let typed = window("claude-opus-5-5", &answer);
+        assert_eq!(typed["can_start"], true);
+        assert_eq!(typed["any_model"], false);
     }
 }

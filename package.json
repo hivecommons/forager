@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "build": "tsc && cp ui/*.html ui/*.css dist/ && cp -r ui/prototype dist/",
+    "build": "tsc && cp ui/*.html ui/*.css dist/ && cp -r ui/prototype dist/ && node scripts/build-help.mjs",
     "test": "cd ui && node --test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

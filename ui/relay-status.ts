@@ -31,7 +31,7 @@ const REASON_TEXT: Record<string, string> = {
   RelayStatusUnreadable: "Cannot read the relay's status; the display may be stale",
   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   RelayStartFailed: "The relay could not be started",
-  RoleRefused: "The hive refused the role this relay asked for",
+  RoleRefused: "The hive refused this relay's agent role",
   UpdateAvailable: "A newer Forager version is available",
 };
 

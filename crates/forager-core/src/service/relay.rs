@@ -419,8 +419,9 @@ impl Relay {
 /// reason: hivectl's last line is then the launcher's, not the hive's, and
 /// the hive's own sentence names config keys a contributor cannot change.
 /// The reason says in plain words what was refused and what to ask the
-/// hive's owner for. `role` is the role the relay asked for; the one the
-/// hive names wins, since an owner's assignment can replace the request.
+/// hive's owner for. `role` is the role the relay asked for; when the hive
+/// names another one, the owner's assignment replaced the request, and the
+/// reason says that instead.
 fn start_failure(error: &HiveError, role: Option<&str>) -> Reason {
     let HiveError::HivectlFailed { stderr, .. } = error else {
         return error.to_reason();
@@ -431,8 +432,12 @@ fn start_failure(error: &HiveError, role: Option<&str>) -> Reason {
     }
     log_warning(&format!("could not start the relay: {error}"));
     if let Some((why, named)) = crate::hive::hivectl::role_refusal(stderr) {
-        if let Some(role) = named.as_deref().or(role) {
-            return Reason::role_refused(role, why);
+        match (named.as_deref(), role) {
+            (Some(named), asked) if asked != Some(named) => {
+                return Reason::assigned_role_refused(named, asked);
+            }
+            (_, Some(asked)) => return Reason::role_refused(asked, why),
+            _ => {}
         }
     }
     Reason::relay_start_failed(stderr)
@@ -966,10 +971,13 @@ mod tests {
             r#"agent role "reviewer" is not enabled for contributor delegation"#,
         );
         assert_eq!(reason.code(), "ROLE_REFUSED");
-        assert_eq!(reason.text(), "The hive refused the role this relay asked for");
+        assert_eq!(reason.text(), "The hive refused this relay's agent role");
         let action = reason.action().unwrap();
         assert!(action.contains(r#"does not let your relay take the role "reviewer""#), "{action}");
         assert!(action.contains("Ask the hive's owner to allow"), "{action}");
+        // The hive answers a reviewer whose trust level is too low, or whose
+        // runner limit is used up, with this same sentence.
+        assert!(action.contains("your trust level and your limit on relays"), "{action}");
         assert!(!action.contains("Recipe"), "{action}");
 
         let action = refused_start(
@@ -999,17 +1007,24 @@ mod tests {
 
     /// The hive's owner can assign the login a role of their own, which
     /// replaces the one the relay asked for. A refusal then names the
-    /// owner's role, and so does the reason.
+    /// owner's role, and the reason says to ask for "relay decides" rather
+    /// than for a grant.
     #[test]
-    fn a_refusal_names_the_role_the_hive_refused() {
-        let reason = refused_start(
-            Some("reviewer"),
-            r#"agent role "scanner" is not enabled for contributor delegation"#,
-        );
-        assert_eq!(
-            reason,
-            Reason::role_refused("scanner", crate::reason::RoleRefusal::NotAllowed)
-        );
+    fn a_refusal_of_a_role_the_owner_assigned_says_to_ask_for_relay_decides() {
+        for (asked, chosen) in [
+            (Some("reviewer"), r#"You chose the role "reviewer""#),
+            (None, "You chose no role"),
+        ] {
+            let reason = refused_start(
+                asked,
+                r#"agent role "quality" is not enabled for contributor delegation"#,
+            );
+            assert_eq!(reason, Reason::assigned_role_refused("quality", asked));
+            let action = reason.action().unwrap();
+            assert!(action.starts_with(chosen), "{action}");
+            assert!(action.contains(r#"the hive used "quality" instead"#), "{action}");
+            assert!(action.contains(r#"set "Acting as" for you to "relay decides""#), "{action}");
+        }
     }
 
     /// Any other failed start keeps saying what hivectl said.

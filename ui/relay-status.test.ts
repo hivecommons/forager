@@ -161,6 +161,6 @@ test("a refused role says why and what to ask the hive's owner for", () => {
   );
   assert.equal(
     relayStatusLines(refused)[0],
-    'The hive refused the role this relay asked for. This hive allows the role "reviewer", but your GitHub login has no grant for it. Ask the hive\'s owner to grant "reviewer" to your login, or clear the role to take general work.',
+    'The hive refused this relay\'s agent role. This hive allows the role "reviewer", but your GitHub login has no grant for it. Ask the hive\'s owner to grant "reviewer" to your login, or clear the role to take general work.',
   );
 });

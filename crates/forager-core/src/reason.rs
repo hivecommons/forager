@@ -134,7 +134,7 @@ impl Reason {
                 "Checking the relay crashed; the display may be stale"
             }
             Reason::RelayStartFailed { .. } => "The relay could not be started",
-            Reason::RoleRefused { .. } => "The hive refused the role this relay asked for",
+            Reason::RoleRefused { .. } => "The hive refused this relay's agent role",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -308,7 +308,7 @@ impl Reason {
     pub fn role_refused(role: &str, why: RoleRefusal) -> Self {
         let action = match why {
             RoleRefusal::NotAllowed => format!(
-                "This hive does not let your relay take the role \"{role}\". Ask the hive's owner to allow \"{role}\" for contributors and to grant it to your GitHub login, or clear the role to take general work"
+                "This hive does not let your relay take the role \"{role}\". Ask the hive's owner to allow \"{role}\" for contributors and to grant it to your GitHub login. If they already did, ask them to check your trust level and your limit on relays in this role. Or clear the role to take general work"
             ),
             RoleRefusal::NoGrant => format!(
                 "This hive allows the role \"{role}\", but your GitHub login has no grant for it. Ask the hive's owner to grant \"{role}\" to your login, or clear the role to take general work"
@@ -326,6 +326,24 @@ impl Reason {
         Reason::RoleRefused {
             role: role.to_string(),
             action,
+        }
+    }
+
+    /// Create a RoleRefused reason for a role the contributor did not
+    /// choose: `asked` is the one chosen in Forager, if any, and `refused`
+    /// the one the hive used in its place. An owner's assignment ("Acting
+    /// as" on the hive) does that to every relay of the login, so asking
+    /// for a grant for the chosen role would not help.
+    pub fn assigned_role_refused(refused: &str, asked: Option<&str>) -> Self {
+        let chosen = match asked {
+            Some(asked) => format!("You chose the role \"{asked}\""),
+            None => "You chose no role".to_string(),
+        };
+        Reason::RoleRefused {
+            role: refused.to_string(),
+            action: format!(
+                "{chosen}, but the hive used \"{refused}\" instead and refused it. The hive's owner has most likely assigned \"{refused}\" to your login. Ask them to set \"Acting as\" for you to \"relay decides\""
+            ),
         }
     }
 

@@ -222,6 +222,8 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
+    // What was said about the last hive's role is not about this one's.
+    byId("role-status").textContent = "";
     await refreshJoined();
     say(`Joined ${hive}.`);
     render();

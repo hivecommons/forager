@@ -220,7 +220,8 @@ ask the owner of the hive:
 
 1. Allow the role for your GitHub login. For `reviewer`, the owner permits
    the role for ClankeRs and grants it to your login (the hive's
-   `hub.clanker_agent_roles` and `hub.clanker_agent_grants` settings). For
+   `hub.clanker_agent_roles` and `hub.clanker_agent_grants` settings), and
+   your trust level on the hive has to be `trusted` or higher. For
    other roles, the role has to be one the hive lets contributors take
    (`hub.contribute_delegatable_roles`; `scanner`, `quality` and `outreach`
    are in it by default), and your trust level on the hive has to be high
@@ -269,10 +270,11 @@ start and Forager says why:
 
 | Forager says | What it means | What to do |
 | --- | --- | --- |
-| This hive does not let your relay take the role "<role>" | The role is not allowed for contributors on this hive, or (for `reviewer`) your login has no ClankeR grant. | Ask the owner for step 1 above. |
+| This hive does not let your relay take the role "<role>" | The role is not allowed for contributors on this hive. For `reviewer` the hive gives this same answer when your login has no grant, your trust level is too low, or your `max_runners` limit is reached. | Ask the owner to check steps 1 and 3 above. |
 | This hive allows the role "<role>", but your GitHub login has no grant for it | The role is allowed, but not for you yet. | Ask the owner to grant the role to your login. |
 | You already run as many "<role>" relays as the hive's owner allows for your login | Your grant's `max_runners` limit is reached. | Stop one relay in that role, or ask the owner to raise the limit. |
 | Your trust level on this hive is too low for the role "<role>" | The role needs a higher trust level than your login has. | Ask the owner to raise it, or choose another role. |
+| You chose the role "<role>", but the hive used another one instead and refused it | The owner's **Acting as** setting for your login replaces the role you chose. | Ask the owner for step 2 above. If they have done that, look for a `HIVE_AGENT_ROLE` line in `~/.config/hive/instances/<name>/contributor.env`: it wins over the role set in Forager. |
 | This hive has no role "<role>" that a relay can take | The name is misspelled, or the hive does not have that role switched on. | Check the spelling, or ask the owner which roles it offers. |
 
 In every case you can clear the Agent role box and start again for general

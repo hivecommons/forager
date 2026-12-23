@@ -85,17 +85,22 @@ for _ in {1..10}; do
   [[ -z $state || $state == Z ]] && taken_over=1 && break
 done
 [[ ${taken_over:-} ]] || fail 'the service did not exit after a newer window took it over.'
-[[ ! -e $XDG_RUNTIME_DIR/forager/socket ]] || fail 'the service did not give its socket to the new window.'
 
 # The service has no window, so nothing but itself ends its process: after
 # its shutdown signal it must be gone (or waiting to be reaped) within ten
-# seconds.
-"$app" --service > /dev/null 2>&1 &
-service_pid=$!
+# seconds. The replacement coming up at all shows the old service gave
+# its socket up.
+#
+# The window that is still running starts the replacement itself once it
+# sees the service go, so wait for that one; starting a second service by
+# hand would lose the lock to it and exit.
 for _ in {1..30}; do
   sleep 1
-  kill -0 "$service_pid" 2>/dev/null || fail 'the replacement service exited.'
-  [[ -S $XDG_RUNTIME_DIR/forager/socket ]] && replacement_up=1 && break
+  kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
+  if [[ -S $XDG_RUNTIME_DIR/forager/socket ]]; then
+    service_pid=$(pgrep -f -- "^$app --service" | head -n 1 || true)
+    [[ -n $service_pid ]] && replacement_up=1 && break
+  fi
 done
 [[ ${replacement_up:-} ]] || fail 'the replacement service did not start.'
 kill -INT "$service_pid"

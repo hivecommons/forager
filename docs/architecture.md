@@ -287,11 +287,12 @@ The **mode** is one of:
 **A restart restores the joined hive.** The service begins from an idle
 state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
 `runtime.rs`) and restores the active profile — the hive the relay asks for
-work first — as the joined hive, with its consent read from the persisted
-settings. When consent is recorded, the service enters `NeedsAttention` with
-`LENDING_PAUSED_AFTER_RESTART` rather than silently auto-starting work or
-sitting indistinguishable from a fresh install: the tray asks for attention
-and one Start resumes lending.
+work first — as the joined hive, with its consent and the role saved for
+its relay read from the persisted settings, so the window shows the role
+Start will ask the hive for. When consent is recorded, the service enters
+`NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
+auto-starting work or sitting indistinguishable from a fresh install: the
+tray asks for attention and one Start resumes lending.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

@@ -1,0 +1,1391 @@
+/*
+ * The look of the redesigned Forager windows: one app window with a sidebar
+ * (Status, Hives, Preferences, Help), the first-run Welcome window and the
+ * Permissions window. docs/design/app-window.md describes every token and
+ * component here; the static pages in ui/prototype/app-*.html show them.
+ *
+ * Only pages built for this design load this file. It sets element styles
+ * (body, headings, links), so do not add it to a page that still uses
+ * styles.css and its own stylesheet.
+ *
+ * Rules this file keeps, so the pages work under the app's content security
+ * policy and in both colour schemes:
+ * - no url(), no web fonts, no inline styles: icons are inline SVG in the page;
+ * - every background and text colour is set here, never left to the browser;
+ * - text reaches 4.5:1 on its background, control borders and the focus
+ *   ring reach 3:1, in the light and in the dark scheme.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* Backgrounds */
+  --page: #f4f5f7;
+  --sidebar: #e9ebef;
+  --surface: #ffffff;
+  --field: #ffffff;
+  --hover: #e4e7ec;
+  --nav-current: #d3d8e2;
+  --disabled-surface: #e5e7eb;
+  --meter-track: #d5d9e0;
+
+  /* Lines */
+  --border: #d5d9e0;
+  --control-border: #737b89;
+  --focus-ring: #1d4ed8;
+
+  /* Text */
+  --text: #18181b;
+  --text-secondary: #3f3f46;
+  --text-muted: #55555e;
+  --nav-text: #3f3f46;
+  --nav-current-text: #111113;
+  --link: #1d4ed8;
+  --disabled-text: #565c68;
+
+  /* Accent */
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --on-primary: #ffffff;
+  --accent-fill: #2563eb;
+  --switch-thumb: #ffffff;
+  --brand: #b45309;
+
+  /* States: the colour for text and icons, and the tint behind them */
+  --success: #166534;
+  --success-surface: #dcfce7;
+  --success-border: #16a34a;
+  --info: #1d4ed8;
+  --info-surface: #dbeafe;
+  --warning: #92400e;
+  --warning-surface: #fef3c7;
+  --danger: #b91c1c;
+  --danger-text: #991b1b;
+  --danger-surface: #fef2f2;
+
+  /* Permission kinds */
+  --chip-process-surface: #fef3c7;
+  --chip-process-text: #92400e;
+  --chip-filesystem-surface: #dbeafe;
+  --chip-filesystem-text: #1e40af;
+  --chip-network-surface: #fce7f3;
+  --chip-network-text: #9d174d;
+  --chip-ipc-surface: #e9d5ff;
+  --chip-ipc-text: #6b21a8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1c1c1e;
+    --sidebar: #17171a;
+    --surface: #22262d;
+    --field: #1c1c1e;
+    --hover: #2a2f3a;
+    --nav-current: #2a2f3a;
+    --disabled-surface: #2a2d33;
+    --meter-track: #343a46;
+
+    --border: #2f3540;
+    --control-border: #7d8696;
+    --focus-ring: #93c5fd;
+
+    --text: #f3f4f6;
+    --text-secondary: #e4e4e7;
+    --text-muted: #a1a1aa;
+    --nav-text: #c4c7ce;
+    --nav-current-text: #ffffff;
+    --link: #93c5fd;
+    --disabled-text: #9ca3af;
+
+    --primary: #2c69ee;
+    --primary-hover: #2a67ec;
+    --on-primary: #ffffff;
+    --accent-fill: #3b82f6;
+    --switch-thumb: #ffffff;
+    --brand: #f59e0b;
+
+    --success: #4ade80;
+    --success-surface: #14321f;
+    --success-border: #2f6b45;
+    --info: #93c5fd;
+    --info-surface: #172a4d;
+    --warning: #fbbf24;
+    --warning-surface: #3a2c0d;
+    --danger: #f87171;
+    --danger-text: #fca5a5;
+    --danger-surface: #2b1d1f;
+
+    --chip-process-surface: #7c2d12;
+    --chip-process-text: #fed7aa;
+    --chip-filesystem-surface: #1e3a5f;
+    --chip-filesystem-text: #bfdbfe;
+    --chip-network-surface: #831843;
+    --chip-network-text: #fbcfe8;
+    --chip-ipc-surface: #4c1d95;
+    --chip-ipc-text: #e9d5ff;
+  }
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  block-size: 100%;
+}
+
+body {
+  margin: 0;
+  min-block-size: 100%;
+  background-color: var(--page);
+  color: var(--text);
+  font:
+    0.875rem / 1.36 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    "Noto Sans",
+    Cantarell,
+    Ubuntu,
+    sans-serif;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.15em;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text-success {
+  color: var(--success);
+}
+
+.text-danger {
+  color: var(--danger-text);
+}
+
+/* ---------- App shell: sidebar and main ---------- */
+
+.app {
+  display: grid;
+  grid-template-columns: 11.75rem minmax(0, 1fr);
+  block-size: 100vh;
+  overflow: hidden;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-block-size: 0;
+  padding: 0.875rem 0.625rem;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--border);
+  background-color: var(--sidebar);
+  color: var(--text);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.125rem 0.625rem 0.875rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.sidebar-brand-mark {
+  flex: none;
+  fill: var(--brand);
+}
+
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 2.125rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 7px;
+  background-color: transparent;
+  color: var(--nav-text);
+  text-decoration: none;
+}
+
+.nav-item:hover {
+  background-color: var(--hover);
+}
+
+.nav-item[aria-current="page"],
+.nav-item[aria-current="true"] {
+  background-color: var(--nav-current);
+  color: var(--nav-current-text);
+  font-weight: 600;
+}
+
+.nav-item-small {
+  min-block-size: 2rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* What Forager is doing, at the foot of the sidebar on every page. */
+.sidebar-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: auto;
+  padding: 0.625rem;
+  border-block-start: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.sidebar-status-mark {
+  flex: none;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  color: var(--text-muted);
+}
+
+.sidebar-status[data-kind="idle"] .sidebar-status-mark {
+  fill: none;
+  color: var(--success);
+}
+
+.sidebar-status[data-kind="working"] .sidebar-status-mark {
+  color: var(--info);
+}
+
+.sidebar-status[data-kind="paused"] .sidebar-status-mark {
+  color: var(--warning);
+}
+
+.sidebar-status[data-kind="attention"] .sidebar-status-mark {
+  color: var(--danger);
+}
+
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
+  min-block-size: 0;
+  padding: 1.125rem 1.5rem 1.25rem;
+  overflow-y: auto;
+  background-color: var(--page);
+}
+
+/* Below 720px the sidebar keeps its icons and hides its words. */
+@media (max-width: 719px) {
+  .app {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+  }
+
+  .sidebar {
+    padding-inline: 0.5rem;
+  }
+
+  .sidebar-brand,
+  .sidebar-status,
+  .sidebar .nav-item {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .sidebar-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .main {
+    padding-inline: 1rem;
+  }
+}
+
+/* ---------- Window without a sidebar: Welcome, Permissions ---------- */
+
+.window {
+  display: flex;
+  flex-direction: column;
+  block-size: 100vh;
+  overflow: hidden;
+  background-color: var(--page);
+}
+
+.window-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
+  flex: 1;
+  min-block-size: 0;
+  padding: 1.375rem 2rem 1.25rem;
+  overflow-y: auto;
+}
+
+.window .page-title {
+  font-size: 1.375rem;
+}
+
+/* ---------- Footer action bar ---------- */
+
+.action-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.875rem 2rem;
+  border-block-start: 1px solid var(--border);
+  background-color: var(--page);
+}
+
+.action-bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.625rem;
+  margin-inline-start: auto;
+}
+
+.action-bar-note {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+@media (max-width: 719px) {
+  .window-body,
+  .action-bar {
+    padding-inline: 1rem;
+  }
+}
+
+/* ---------- Page header ---------- */
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.625rem;
+}
+
+.page-heading {
+  flex: 1;
+  min-inline-size: 10rem;
+}
+
+.page-title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 2rem;
+}
+
+.page-subtitle {
+  margin-block-start: 0.125rem;
+  color: var(--text-muted);
+  line-height: 1.25rem;
+}
+
+.page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+/* A row of filters under the header: a labelled select, a search field. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.toolbar-label {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.toolbar .search {
+  flex: 1;
+  min-inline-size: 9rem;
+}
+
+.section-title {
+  margin: 0 0 0.375rem 0.125rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* ---------- Card ---------- */
+
+.card {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.card-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.card-meta {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+.card-text {
+  margin-block-start: 0.25rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.card-text-large {
+  margin-block-start: 0.375rem;
+  font-size: 0.875rem;
+  line-height: 1.3125rem;
+}
+
+.card-hint {
+  margin-block-start: 0.5625rem;
+}
+
+.card-hint + .card-hint {
+  margin-block-start: 0.125rem;
+}
+
+.card-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+
+/* Two or more small cards side by side, each a label over a value. */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.stat {
+  flex: 1;
+  min-inline-size: 11rem;
+  padding-block: 0.625rem;
+}
+
+.stat-label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+}
+
+.stat-value {
+  margin-block-start: 0.125rem;
+  font-size: 0.875rem;
+  line-height: 1.1875rem;
+}
+
+.stat-note {
+  margin-block-start: 1px;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+/* ---------- Row list: label, description, control ---------- */
+
+.row-list {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+  color: var(--text);
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-block-size: 3.125rem;
+  padding: 0.4375rem 0.875rem;
+}
+
+.row + .row {
+  border-block-start: 1px solid var(--border);
+}
+
+.row-text {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.row-label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.1875rem;
+}
+
+.row-label-strong {
+  font-weight: 600;
+}
+
+.row-desc {
+  margin-block-start: 1px;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+.row-meta {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  white-space: nowrap;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.125rem;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background-color: var(--hover);
+}
+
+.btn-medium {
+  min-block-size: 2.25rem;
+  border-radius: 8px;
+}
+
+.btn-large {
+  min-block-size: 2.5rem;
+  padding-inline: 0.875rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+
+.btn-primary {
+  padding-inline: 1rem;
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  border-color: var(--primary-hover);
+  background-color: var(--primary-hover);
+}
+
+.btn-primary.btn-large {
+  padding-inline: 1.375rem;
+}
+
+.btn:disabled,
+.btn:disabled:hover {
+  border-color: transparent;
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
+/* ---------- Select, text field, search ---------- */
+
+.select {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  max-inline-size: 100%;
+}
+
+.select select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0.25rem 2.125rem 0.25rem 0.625rem;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background-color: var(--field);
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  cursor: pointer;
+}
+
+/* The arrow: two borders of a small box, turned. */
+.select::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0.75rem;
+  inline-size: 0.4375rem;
+  block-size: 0.4375rem;
+  margin-block-start: -0.3125rem;
+  border: solid var(--text-muted);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.field {
+  appearance: none;
+  -webkit-appearance: none;
+  min-block-size: 2rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background-color: var(--field);
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.field::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.field-small {
+  inline-size: 7rem;
+}
+
+.search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.search .icon {
+  position: absolute;
+  inset-inline-start: 0.625rem;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search .field {
+  inline-size: 100%;
+  padding-inline-start: 1.875rem;
+}
+
+.search .field::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/* A control with its label above it, and a row of them. */
+.labelled {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.labelled > label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-block-start: 0.625rem;
+}
+
+.field-row-end {
+  margin-inline-start: auto;
+}
+
+/* ---------- Switch ---------- */
+
+/* <input type="checkbox" role="switch">: the box is the 40 x 32 hit target,
+   ::before draws the 40 x 24 track and ::after the thumb. */
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 2.5rem;
+  block-size: 2rem;
+  margin: 0;
+  border: 0;
+  border-radius: 1rem;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline: 0;
+  block-size: 1.5rem;
+  border: 1px solid var(--control-border);
+  border-radius: 0.75rem;
+  background-color: var(--field);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.25rem;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  background-color: var(--control-border);
+  transition: inset-inline-start 0.12s;
+}
+
+.switch:checked::before {
+  border-color: var(--accent-fill);
+  background-color: var(--accent-fill);
+}
+
+.switch:checked::after {
+  inset-inline-start: 1.25rem;
+  background-color: var(--switch-thumb);
+}
+
+.switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---------- Chip ---------- */
+
+.chip {
+  display: inline-block;
+  flex: none;
+  padding: 1px 0.4375rem;
+  border: 1px solid var(--control-border);
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-size: 0.71875rem;
+  font-weight: 600;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+.chip-success {
+  border-color: var(--success-border);
+  color: var(--success);
+}
+
+.chip-process,
+.chip-filesystem,
+.chip-network,
+.chip-ipc {
+  border-color: transparent;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chip-process {
+  background-color: var(--chip-process-surface);
+  color: var(--chip-process-text);
+}
+
+.chip-filesystem {
+  background-color: var(--chip-filesystem-surface);
+  color: var(--chip-filesystem-text);
+}
+
+.chip-network {
+  background-color: var(--chip-network-surface);
+  color: var(--chip-network-text);
+}
+
+.chip-ipc {
+  background-color: var(--chip-ipc-surface);
+  color: var(--chip-ipc-text);
+}
+
+/* ---------- Status banner ---------- */
+
+.status-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem;
+}
+
+.status-banner-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 50%;
+  background-color: var(--disabled-surface);
+  color: var(--text-muted);
+}
+
+.status-banner-icon .icon {
+  stroke-width: 2;
+}
+
+.status-banner[data-kind="idle"] .status-banner-icon {
+  background-color: var(--success-surface);
+  color: var(--success);
+}
+
+.status-banner[data-kind="working"] .status-banner-icon {
+  background-color: var(--info-surface);
+  color: var(--info);
+}
+
+.status-banner[data-kind="paused"] .status-banner-icon {
+  background-color: var(--warning-surface);
+  color: var(--warning);
+}
+
+.status-banner[data-kind="attention"] .status-banner-icon {
+  background-color: var(--danger-surface);
+  color: var(--danger);
+}
+
+.status-banner-text {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.status-banner-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4375rem;
+}
+
+.status-banner-detail {
+  margin-block-start: 0.125rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.status-banner-note {
+  margin-block-start: 1px;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+.status-banner-actions {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+}
+
+/* ---------- Usage meter ---------- */
+
+.usage-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.usage-title,
+.usage-value {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.1875rem;
+}
+
+/* The bar fills with what is used. The marker stands where Forager stops:
+   --reserve is the share kept for the contributor, 20% unless the page
+   sets another value on .usage-meter. */
+.usage-meter {
+  position: relative;
+  margin-block: 0.5625rem 0.4375rem;
+}
+
+.usage-meter meter {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--meter-track);
+}
+
+.usage-meter meter::-webkit-meter-bar {
+  block-size: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--meter-track);
+}
+
+.usage-meter meter::-webkit-meter-optimum-value {
+  border-radius: 4px;
+  background: var(--accent-fill);
+}
+
+.usage-meter meter::-webkit-meter-suboptimum-value,
+.usage-meter meter::-webkit-meter-even-less-good-value {
+  border-radius: 4px;
+  background: var(--warning);
+}
+
+.usage-meter meter::-moz-meter-bar {
+  border-radius: 4px;
+  background: var(--accent-fill);
+}
+
+.usage-meter-reserve {
+  position: absolute;
+  inset-block: -3px;
+  inset-inline-start: calc(100% - var(--reserve, 20%));
+  inline-size: 2px;
+  margin-inline-start: -1px;
+  background-color: var(--warning);
+}
+
+/* ---------- Disclosure ---------- */
+
+.disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2rem;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary::before {
+  content: "";
+  flex: none;
+  inline-size: 0.4375rem;
+  block-size: 0.4375rem;
+  margin-inline: 0.125rem 0.1875rem;
+  border: solid var(--text-muted);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(-45deg);
+}
+
+.disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.disclosure.card {
+  padding-block: 0.3125rem;
+}
+
+.disclosure.card > summary {
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.disclosure-body {
+  padding-block: 0.125rem 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+}
+
+.disclosure-body ul {
+  padding-inline-start: 1.125rem;
+}
+
+.disclosure-body li {
+  margin-block: 0.1875rem;
+}
+
+/* Name and value pairs, as in the Details of the Status page. */
+.facts {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  row-gap: 0.3125rem;
+  color: var(--text);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.facts dt {
+  color: var(--text-muted);
+}
+
+/* ---------- Check list: the setup checks ---------- */
+
+.check-list {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+  color: var(--text);
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6875rem 1rem;
+}
+
+.check + .check {
+  border-block-start: 1px solid var(--border);
+}
+
+.check:first-child {
+  border-start-start-radius: 9px;
+  border-start-end-radius: 9px;
+}
+
+.check:last-child {
+  border-end-start-radius: 9px;
+  border-end-end-radius: 9px;
+}
+
+.check-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+}
+
+.check-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.check-desc,
+.check-fix {
+  margin-block-start: 0.125rem;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.check-fix {
+  color: var(--danger-text);
+}
+
+.check-content > .btn {
+  margin-block-start: 0.5rem;
+}
+
+.check-status {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The mark is drawn here from the row's data-state, so the page only has
+   to change that one attribute. */
+.check-icon {
+  position: relative;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--text-muted);
+}
+
+.check-icon::before,
+.check-icon::after {
+  content: "";
+  position: absolute;
+}
+
+/* ready: a tick */
+.check[data-state="ready"] .check-icon,
+.check[data-state="ready"] .check-status {
+  color: var(--success);
+}
+
+.check[data-state="ready"] .check-icon::before {
+  inset-block-start: 0.0625rem;
+  inset-inline-start: 0.375rem;
+  inline-size: 0.375rem;
+  block-size: 0.75rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* failing: a cross, and the whole row tinted */
+.check[data-state="failing"] {
+  align-items: flex-start;
+  padding-block: 0.75rem 0.875rem;
+  background-color: var(--danger-surface);
+}
+
+.check[data-state="failing"] .check-icon {
+  margin-block-start: 1px;
+  color: var(--danger);
+}
+
+.check[data-state="failing"] .check-status {
+  color: var(--danger-text);
+}
+
+.check[data-state="failing"] .check-icon::before,
+.check[data-state="failing"] .check-icon::after {
+  inset-block-start: 0.0625rem;
+  inset-inline-start: 0.5rem;
+  inline-size: 2px;
+  block-size: 1rem;
+  border-radius: 1px;
+  background-color: currentColor;
+  transform: rotate(45deg);
+}
+
+.check[data-state="failing"] .check-icon::after {
+  transform: rotate(-45deg);
+}
+
+/* checking: a turning ring */
+.check[data-state="checking"] .check-icon::before {
+  inset: 0.125rem;
+  border: 2px solid currentColor;
+  border-block-start-color: transparent;
+  border-radius: 50%;
+  animation: check-turn 0.9s linear infinite;
+}
+
+@keyframes check-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check[data-state="checking"] .check-icon::before {
+    animation: none;
+  }
+
+  .switch::after {
+    transition: none;
+  }
+}
+
+/* ---------- Help: topics beside the document ---------- */
+
+.help {
+  display: grid;
+  grid-template-columns: 10.625rem minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.help-topics .hint {
+  margin: 0.875rem 0.625rem 0;
+}
+
+.help-topics .hint + .hint {
+  margin-block-start: 0.5rem;
+}
+
+.prose {
+  padding: 1rem 1.25rem;
+  color: var(--text-secondary);
+  line-height: 1.3125rem;
+}
+
+.prose h2 {
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.prose h3 {
+  margin-block-start: 1rem;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.prose p,
+.prose ul {
+  margin-block-start: 0.5rem;
+}
+
+.prose h3 + p {
+  margin-block-start: 0.375rem;
+}
+
+.prose ul {
+  padding-inline-start: 1.25rem;
+}
+
+.prose li + li {
+  margin-block-start: 0.25rem;
+}
+
+.prose strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.prose code {
+  padding: 1px 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background-color: var(--page);
+  color: var(--text);
+  font-family: ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 0.8125rem;
+}
+
+.prose .hint {
+  margin-block: 0 0.5rem;
+}
+
+@media (max-width: 719px) {
+  .help {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .prose {
+    padding: 0.875rem 1rem;
+  }
+}

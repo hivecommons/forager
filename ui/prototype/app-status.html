@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Status (design prototype)</title>
+    <link rel="stylesheet" href="../app.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" /></svg
+        ><span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="app-status.html" title="Status" aria-current="page"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" /></svg
+              ><span class="sidebar-text">Status</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-hives.html" title="Hives"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" /></svg
+              ><span class="sidebar-text">Hives</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-preferences.html" title="Preferences"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" /></svg
+              ><span class="sidebar-text">Preferences</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-help.html" title="Help"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" /></svg
+              ><span class="sidebar-text">Help</span></a
+            >
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" data-kind="idle">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="6" r="4.5" /></svg
+        ><span class="sidebar-text">Waiting for work<br />hivecommons hive</span>
+      </p>
+    </header>
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Status</h1></div>
+        <div class="page-tools">
+          <a class="btn" href="app-help.html"
+            ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" /></svg
+            ><span>Help with this page</span></a
+          >
+        </div>
+      </header>
+      <section class="card status-banner" data-kind="idle" aria-labelledby="state-title">
+        <span class="status-banner-icon" aria-hidden="true"
+          ><svg class="icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" />
+            <path d="M10 6v4l2.5 2" /></svg
+        ></span>
+        <div class="status-banner-text">
+          <h2 class="status-banner-title" id="state-title">Waiting for work</h2>
+          <p class="status-banner-detail">
+            The hive has nothing to hand out right now. Forager asks again by itself.
+          </p>
+        </div>
+        <div class="status-banner-actions">
+          <button class="btn btn-medium" type="button">Pause</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="usage-title">
+        <div class="usage-header">
+          <h2 class="usage-title" id="usage-title">Claude usage</h2>
+          <p class="usage-value" id="usage-value">28% left</p>
+        </div>
+        <div class="usage-meter">
+          <meter
+            min="0"
+            max="100"
+            high="80"
+            value="72"
+            aria-labelledby="usage-title"
+            aria-describedby="usage-value usage-note"
+          >
+            72% used
+          </meter>
+          <span class="usage-meter-reserve" aria-hidden="true"></span>
+        </div>
+        <p class="hint" id="usage-note">
+          Forager stops taking tasks when 20% is left, so the rest stays yours.
+          <a href="app-preferences.html">Change</a>
+        </p>
+      </section>
+
+      <div class="stat-row">
+        <section class="card stat" aria-labelledby="hive-title">
+          <h2 class="stat-label" id="hive-title">Hive</h2>
+          <p class="stat-value">hivecommons hive</p>
+          <p class="stat-note"><a href="app-hives.html">Choose another</a></p>
+        </section>
+        <section class="card stat" aria-labelledby="tool-title">
+          <h2 class="stat-label" id="tool-title">AI tool</h2>
+          <p class="stat-value">Claude Code</p>
+          <p class="stat-note">claude-opus-5-5 · effort high</p>
+        </section>
+      </div>
+
+      <div class="row-list">
+        <div class="row">
+          <div class="row-text">
+            <label class="row-label" for="stop-after">Stop after the current task</label>
+            <p class="row-desc" id="stop-after-desc">Finish what is running, then take no more.</p>
+          </div>
+          <input
+            class="switch"
+            type="checkbox"
+            role="switch"
+            id="stop-after"
+            aria-describedby="stop-after-desc"
+          />
+        </div>
+      </div>
+
+      <details class="disclosure card">
+        <summary>Details</summary>
+        <div class="disclosure-body">
+          <dl class="facts">
+            <dt>Relay</dt>
+            <dd>hivecommons</dd>
+            <dt>Isolation</dt>
+            <dd>Container (podman)</dd>
+            <dt>Role</dt>
+            <dd>None, general work</dd>
+            <dt>Logs</dt>
+            <dd><a href="app-preferences.html">Open the log folder</a></dd>
+          </dl>
+        </div>
+      </details>
+    </main>
+  </body>
+</html>

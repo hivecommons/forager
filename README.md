@@ -140,6 +140,7 @@ report on x86_64 and uploads it to Codecov.
 Besides the suites above, Linux CI runs a Playwright suite against the
 built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
+`app-prototype.spec.ts`,
 `choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
 `light-contrast.spec.ts` and
 `simple-view.spec.ts` — in

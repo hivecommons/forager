@@ -41,6 +41,12 @@ let rules: RulesCheck | null = null;
 // The chosen hive's answer to a check with no model: what it accepts. Shown
 // while there is no answer for a typed model.
 let accepts: RulesCheck | null = null;
+// The hive, model and effort the answer in `rules` is for: what Start saves
+// for the hive's relay.
+let checked: { hive: string; model: string; effort: string } | null = null;
+// Whether a model was typed or an effort picked in this visit. From then on
+// a saved choice no longer replaces what the two boxes show.
+let choiceEdited = false;
 let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
@@ -235,6 +241,8 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     rulesRequest++;
     rules = null;
     accepts = null;
+    // A choice saved for this hive is what the rules are checked for below.
+    showSavedChoice();
     // What was said about the last hive's role is not about this one's.
     byId("role-status").textContent = "";
     await refreshJoined();
@@ -262,6 +270,20 @@ async function openHiveList(hub: string): Promise<void> {
   }
 }
 
+// Put the model and effort saved for the chosen hive's relay in the Model and
+// Effort boxes, unless the contributor has typed or picked one in this
+// visit. Says whether a box changed, so the caller checks the rules again.
+function showSavedChoice(): boolean {
+  const saved = state?.relay_model;
+  if (!saved || choiceEdited) return false;
+  const model = byId<HTMLInputElement>("model");
+  const effort = byId<HTMLSelectElement>("effort");
+  if (model.value === saved.model && effort.value === saved.effort) return false;
+  model.value = saved.model;
+  effort.value = saved.effort;
+  return true;
+}
+
 async function checkRules(): Promise<void> {
   const hive = state?.hive?.hive_name;
   const model = byId<HTMLInputElement>("model").value.trim();
@@ -286,6 +308,7 @@ async function checkRules(): Promise<void> {
   }
   if (request !== rulesRequest) return;
   rules = answer;
+  checked = { hive, model, effort };
   if (model === "") accepts = answer;
   renderSetup();
 }
@@ -293,11 +316,27 @@ async function checkRules(): Promise<void> {
 async function start(): Promise<void> {
   const button = byId<HTMLButtonElement>("btn-start");
   button.disabled = true;
+  // What the hive's rules were checked for when Start was clicked, whatever
+  // is typed into the boxes while the start is on its way.
+  const choice = checked;
   // A role typed but not yet saved is saved first; a role that cannot be
   // saved stops the start, and the line under the box says why.
   if (!(await saveRole())) {
     renderSetup();
     return;
+  }
+  // The checked model and effort are saved for the hive's relay, so the
+  // start below gives them to it. A choice that cannot be saved stops the
+  // start, and the status line says why.
+  if (choice) {
+    try {
+      await invoke<ForagerState>("set_relay_model", choice);
+    } catch (err) {
+      const text = failureText(err, state);
+      say(text === null ? "" : `Could not save the model and effort: ${text}`);
+      renderSetup();
+      return;
+    }
   }
   try {
     state = await invoke<ForagerState>("start_contributing");
@@ -336,6 +375,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderSetup();
   });
   effort.addEventListener("change", checkRules);
+  // A model typed or an effort picked is the contributor's own choice.
+  const edited = () => {
+    choiceEdited = true;
+  };
+  byId("model").addEventListener("input", edited);
+  effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
@@ -350,12 +395,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   renderRelay();
   renderRole();
-  // A hive chosen earlier says what it accepts before a model is typed.
+  // A choice saved for a hive chosen earlier is shown and checked. Without
+  // one, the hive says what it accepts before a model is typed.
+  showSavedChoice();
   void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
     state = next;
     renderRelay();
     renderRole();
+    if (showSavedChoice()) void checkRules();
   });
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
   await refreshJoined();

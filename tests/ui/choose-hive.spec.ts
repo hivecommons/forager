@@ -58,6 +58,9 @@ test.beforeEach(async ({ page }) => {
                   hive: { hub_url: hub, hive_name: joined.at(-1) },
                   relay_role: args.role,
                 };
+              case "set_relay_model":
+                // The checked model and effort, saved before every start.
+                return { ...state, hive: { hub_url: hub, hive_name: joined.at(-1) } };
               case "start_contributing":
                 calls.push("start");
                 // Refused, so the page stays open for the test to read.

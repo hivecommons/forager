@@ -14,6 +14,9 @@ export interface RelayState {
   relay: { isolation: string; role?: string | null } | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
+  // The model and effort the joined hive's relay is given the next time it
+  // starts, if a choice is saved for that hive.
+  relay_model?: { model: string; effort: string } | null;
   update_available?: string | null;
   // The running version was withdrawn as faulty; `install` names the
   // version to install instead.

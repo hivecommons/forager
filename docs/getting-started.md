@@ -67,6 +67,10 @@ and shows what the hive accepts, such as its models and its minimum effort.
 If the hive does not accept your choice, the screen says why, and **Start**
 stays unavailable until you pick a model and effort it accepts.
 
+**Start** saves that model and effort for the hive. The next time this
+screen opens for that hive they are filled in again, and you can change them
+before you start.
+
 **Start** also stays unavailable until you have agreed to the consent
 statement for that hive. Once you start, Forager opens the Simple View,
 which shows what it is working on (see

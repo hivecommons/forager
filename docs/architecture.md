@@ -169,7 +169,7 @@ connection gets `unexpected_hello`.
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
-| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if Forager runs it. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if Forager runs it. The add passes no `--backend` or `--model`, which today's hivectl requires for a relay, so it fails with `ADD_RELAY_FAILED` until Forager passes them; save the relay with hivectl in a shell meanwhile, as the README shows. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |

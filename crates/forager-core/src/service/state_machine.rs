@@ -1008,6 +1008,16 @@ impl ServiceStateMachine {
                     entry.view.mode = observation.mode;
                     entry.view.reason = observation.reason;
                 }
+                // The reason a chosen mode had before the status became
+                // unreadable is put back, as the hive's own relay's poll
+                // does: only the unreadable-status poll sets that reason.
+                if entry.view.reason == Some(Reason::relay_status_unreadable()) {
+                    entry.view.reason = match entry.view.mode {
+                        Mode::Paused => Some(Reason::paused()),
+                        Mode::Draining => Some(Reason::no_work()),
+                        _ => None,
+                    };
+                }
                 if quit_done {
                     self.finish_named_quit(position, client).await;
                 }
@@ -2373,6 +2383,12 @@ impl ServiceStateMachine {
     /// `name` as a relay name, or `None` after queueing why it is not one.
     fn checked_relay_name(&mut self, name: &str) -> Option<String> {
         let text = match crate::settings::normalize_role(name) {
+            // A leading '-' would read as a flag to hivectl (`hives remove
+            // -scan`), so it is refused here instead of being saved and
+            // failing on every later control call.
+            Ok(Some(name)) if name.starts_with('-') => {
+                "A relay name cannot start with '-'".to_string()
+            }
             Ok(Some(name)) => return Some(name),
             Ok(None) => "A relay name is required".to_string(),
             Err(text) => text,
@@ -5373,6 +5389,14 @@ mod tests {
         );
         let events = sm
             .handle_command(add_relay("review; rm -rf", None))
+            .await
+            .unwrap();
+        assert!(
+            matches!(&events[..], [Event::Error { code, .. }] if code == "INVALID_RELAY_NAME"),
+            "{events:?}"
+        );
+        let events = sm
+            .handle_command(add_relay("-scan", None))
             .await
             .unwrap();
         assert!(

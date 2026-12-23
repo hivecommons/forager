@@ -323,7 +323,7 @@ when you log out, or when Forager's background service ends.
 
 **The second relay, and any after it.** Forager's background service can
 supervise several relays at once, each with its own role, and its window
-shows one row per relay it runs
+shows one row per relay beside the first
 ([#294](https://github.com/hivecommons/forager/issues/294) tracks the
 window controls for adding and starting them). Until those land, run the
 others with hivectl in a terminal; a relay started there keeps running

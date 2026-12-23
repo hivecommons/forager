@@ -1263,6 +1263,72 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
+    /// Record the hives hivectl has profiles for, read at service startup,
+    /// so a restart does not forget the joined hive: without this, a
+    /// service that starts again — at login, after a reboot, after a crash
+    /// — begins from `initial_state()` and reports a healthy Idle while the
+    /// contributor's setup lends nothing.
+    ///
+    /// The active profile (the hive the relay asks for work first, and
+    /// failing that the first profile hivectl lists) becomes the joined
+    /// hive, with its consent read from the persisted settings. With
+    /// consent recorded — the setup was lending before — the service asks
+    /// for attention with one action that resumes it, rather than silently
+    /// auto-starting work; without consent the window's consent flow
+    /// applies, as for a fresh join. A hive joined, or work started, while
+    /// the profiles were being read wins: nothing is restored over it.
+    pub async fn finish_restore(
+        &mut self,
+        joined: Result<Vec<crate::hive::JoinedHive>, HiveError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        // A join that landed first, or work already begun, must not be
+        // replaced by the restored view.
+        if self.state.hive.is_some()
+            || self.relay.is_some()
+            || self.relay_starting
+            || self.state.mode != Mode::Idle
+        {
+            return std::mem::take(&mut self.outbox);
+        }
+        let joined = match joined {
+            Ok(joined) => joined,
+            Err(e) => {
+                // The setup checklist reports a missing hivectl; a read
+                // that failed here says nothing about the profiles, so
+                // nothing is restored and nothing is claimed.
+                warn!("Cannot read the joined hives at startup: {}", e);
+                return std::mem::take(&mut self.outbox);
+            }
+        };
+        let Some(profile) = joined.iter().find(|j| j.active).or_else(|| joined.first()) else {
+            return std::mem::take(&mut self.outbox);
+        };
+        let consent = if self.settings.has_consent(&profile.name, DEFAULT_TOOL) {
+            CheckResult::Ok
+        } else {
+            CheckResult::Missing {
+                fix: "Review and confirm the consent statement".to_string(),
+            }
+        };
+        self.state.hive = Some(HiveRef {
+            hub_url: profile.hub.clone(),
+            hive_name: profile.name.clone(),
+            description: None,
+            open_work_count: 0,
+        });
+        self.state.setup.consent = consent;
+        if consent == CheckResult::Ok {
+            // The setup was lending before the restart: say so instead of
+            // looking like a fresh install. Work is not auto-started; one
+            // Start resumes it.
+            self.state.mode = Mode::NeedsAttention;
+            self.state.reason = Some(Reason::lending_paused_after_restart());
+        }
+        self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
     async fn handle_join_hive(
         &mut self,
         hub: String,
@@ -1608,6 +1674,129 @@ mod tests {
 
         restarted.handle_command(join("other-hive")).await.unwrap();
         assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+    }
+
+    /// The hives a restarted service reads from hivectl at startup.
+    fn restore_from(fake: &FakeHiveClient) -> Result<Vec<crate::hive::JoinedHive>, HiveError> {
+        fake.joined_hives()
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_remembers_its_hive_and_asks_to_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let fake = Arc::new(FakeHiveClient::new());
+
+        // The run before the restart: joined and consented, so lending.
+        let mut sm = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+
+        // The service starts again: a new machine over the same settings
+        // and the same hivectl profiles.
+        let mut restarted = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path);
+        restarted.finish_restore(restore_from(&fake)).await;
+        assert_eq!(
+            restarted.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
+        assert_eq!(restarted.state.mode, Mode::NeedsAttention);
+        assert_eq!(
+            restarted.state.reason,
+            Some(Reason::lending_paused_after_restart())
+        );
+
+        // One action resumes: Start needs no join and no new consent.
+        restarted.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(fake.is_relay_started());
+        assert_eq!(restarted.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_without_consent_restores_the_hive_but_not_a_resume_prompt() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(!sm.settings.has_consent("test-hive", DEFAULT_TOOL));
+
+        let mut restarted = ready_machine().with_hive(fake.clone());
+        restarted.finish_restore(restore_from(&fake)).await;
+        assert_eq!(
+            restarted.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+        // Without consent the setup was never lending, so it must not ask
+        // for attention: the window's consent flow applies, as for a join.
+        assert_eq!(restarted.state.mode, Mode::Idle);
+        assert_eq!(restarted.state.reason, None);
+    }
+
+    #[tokio::test]
+    async fn a_fresh_install_restores_nothing() {
+        let mut sm = ready_machine_with_hive();
+        let before = sm.state.clone();
+        let events = sm
+            .finish_restore(restore_from(&FakeHiveClient::new()))
+            .await;
+        assert!(events.is_empty());
+        assert_eq!(sm.state, before);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_profile_list_restores_nothing() {
+        let mut sm = ready_machine_with_hive();
+        let before = sm.state.clone();
+        let events = sm
+            .finish_restore(Err(HiveError::Other("hivectl not found".into())))
+            .await;
+        assert!(events.is_empty());
+        assert_eq!(sm.state, before);
+    }
+
+    #[tokio::test]
+    async fn the_active_profile_is_restored_over_the_first_listed() {
+        let mut sm = ready_machine_with_hive();
+        let joined = vec![
+            crate::hive::JoinedHive {
+                name: "alpha".into(),
+                hub: "https://alpha.example".into(),
+                active: false,
+                disabled: false,
+            },
+            crate::hive::JoinedHive {
+                name: "beta".into(),
+                hub: "https://beta.example".into(),
+                active: true,
+                disabled: false,
+            },
+        ];
+        sm.finish_restore(Ok(joined)).await;
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("beta")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_join_that_lands_first_wins_over_the_restore() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+
+        // The profile read finishes after the join already recorded a hive.
+        let events = sm.finish_restore(restore_from(&fake)).await;
+        assert!(events.is_empty());
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(sm.state.mode, Mode::Idle);
     }
 
     #[tokio::test]

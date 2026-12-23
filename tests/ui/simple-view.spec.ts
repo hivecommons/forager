@@ -68,6 +68,9 @@ test.beforeEach(async ({ page }) => {
               case "set_no_new_tasks":
                 state = { ...state, mode: args?.enabled ? "Draining" : "Working" };
                 return state;
+              case "start_contributing":
+                state = { ...state, mode: "Working", reason: null };
+                return state;
               case "restart_service":
                 return null;
               default:
@@ -179,6 +182,28 @@ test("announces a new attention reason and links to its action", async ({ page }
   );
   await push(page, { mode: "Idle", reason: null });
   await expect(page.locator("#attention-action")).toBeHidden();
+});
+
+test("offers one action to resume the lending a restart paused", async ({ page }) => {
+  await push(page, {
+    mode: "NeedsAttention",
+    task: null,
+    relay: null,
+    reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+  });
+  await expect(page.locator("#why")).toHaveText(
+    "Lending is paused after a restart. Click Start to resume lending.",
+  );
+  const resume = page.getByRole("link", { name: "Resume lending" });
+  await expect(resume).toBeVisible();
+
+  // The action is the Start the choose-hive screen offers, not navigation.
+  await resume.click();
+  const commands = await page.evaluate(
+    () => (window as unknown as { commands: string[] }).commands,
+  );
+  expect(commands).toContain("start_contributing");
+  await expect(page.locator("#state-label")).toHaveText("Working");
 });
 
 test("clears a startup connection error when the first state event arrives", async ({ page }) => {

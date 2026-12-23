@@ -263,3 +263,12 @@ test("update checks that work, or a service that does not report them, add no li
   ]);
   assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null}')), ["Working on a task."]);
 });
+
+test("a restart that paused lending says so and how to resume", () => {
+  const paused = state(
+    '{"mode":"NeedsAttention","reason":{"LendingPausedAfterRestart":{"action":"Click Start to resume lending"}},"relay":null}',
+  );
+  assert.deepEqual(relayStatusLines(paused), [
+    "Lending is paused after a restart. Click Start to resume lending.",
+  ]);
+});

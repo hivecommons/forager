@@ -7,7 +7,7 @@ use super::{
     state_machine::{ServiceStateMachine, StartPlan, start_relay},
 };
 use crate::{
-    hive::hivectl::HivectlClient,
+    hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
     settings::{hivectl_path, settings_path},
     state::{ForagerState, KnownBadRelease},
@@ -228,6 +228,26 @@ impl Shared {
         let sm = self.state_machine.lock().await;
         (sm.current_state().clone(), self.events.subscribe())
     }
+
+    /// Read the hives hivectl has profiles for and restore what a previous
+    /// run left, so a restarted service does not forget the joined hive.
+    /// hivectl may take a while, so the read runs without the state lock,
+    /// the way joins do: windows connecting meanwhile see the initial
+    /// state, and the restore reaches them as an event.
+    async fn restore_joined_hive(&self) {
+        let client = self.state_machine.lock().await.hive_client();
+        let Some(client) = client else {
+            return;
+        };
+        let joined = tokio::task::spawn_blocking(move || client.joined_hives()).await;
+        let joined = joined
+            .unwrap_or_else(|e| Err(HiveError::Other(format!("reading the joined hives failed: {e}"))));
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_restore(joined).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
 }
 
 /// What the service works through. The default joins nothing through
@@ -377,6 +397,14 @@ impl ForagerService {
             shared.clone(),
             shutdown_tx.subscribe(),
         ));
+
+        // A restart must not forget the joined hive: read hivectl's profiles
+        // and restore the view, so a contributor whose machine rebooted is
+        // asked to resume rather than left silently idle. Runs off the state
+        // lock; windows connecting meanwhile see the initial state and then
+        // the restore as an event.
+        let restorer = shared.clone();
+        tokio::spawn(async move { restorer.restore_joined_hive().await });
 
         info!(
             "Forager service started on {}",
@@ -1207,6 +1235,99 @@ mod tests {
         let again = start_in(dir.path()).await.unwrap();
         ServiceClient::connect(dir.path()).await.unwrap();
         again.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_restores_the_joined_hive_and_asks_to_resume() {
+        let dir = tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let options = || ServiceOptions {
+            hive: Some(hive.clone()),
+            settings_file: Some(settings.clone()),
+        };
+
+        // The run before the restart: joined and consented, the consent
+        // saved to the settings file, the profile kept by hivectl.
+        {
+            let service = ForagerService::start_with(
+                SocketConfig::in_dir(dir.path(), AuthToken::new()),
+                options(),
+            )
+            .await
+            .unwrap();
+            client::send_command_in(
+                dir.path(),
+                Command::UpdateSetup {
+                    checks: passed_checks(),
+                },
+            )
+            .await
+            .unwrap();
+            service
+                .shared
+                .handle(ServiceCommand::JoinHive {
+                    hub: "https://hub.example.com".into(),
+                    address: None,
+                    hive: "test-hive".into(),
+                })
+                .await;
+            service
+                .shared
+                .handle(ServiceCommand::GiveConsent {
+                    hive: "test-hive".into(),
+                    tool: crate::join::DEFAULT_TOOL.into(),
+                })
+                .await;
+            assert!(settings.exists());
+            service.shutdown().await.unwrap();
+        }
+
+        // The service starts again: the hive it worked for comes back, and
+        // it says lending is paused instead of reporting a healthy Idle.
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            options(),
+        )
+        .await
+        .unwrap();
+        let state = timeout(Duration::from_secs(5), async {
+            loop {
+                let state = service.get_state().await;
+                if state.hive.is_some() {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the restarted service forgot its joined hive");
+        assert_eq!(
+            state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(state.setup.consent, CheckResult::Ok);
+        assert_eq!(state.mode, crate::state::Mode::NeedsAttention);
+        assert_eq!(
+            state.reason,
+            Some(crate::reason::Reason::lending_paused_after_restart())
+        );
+
+        // One action resumes: Start needs no join and no new consent.
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        let started = client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap();
+        assert!(started.relay.is_some());
+        assert_eq!(service.get_state().await.mode, crate::state::Mode::Working);
+        service.shutdown().await.unwrap();
     }
 
     #[tokio::test]

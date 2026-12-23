@@ -32,6 +32,7 @@ fn every_idle_cause_has_reason_code() {
         Reason::relay_status_unreadable(),
         Reason::relay_stopped(),
         Reason::relay_supervision_crashed(),
+        Reason::lending_paused_after_restart(),
     ];
 
     for reason in reasons {
@@ -68,6 +69,7 @@ fn reason_codes_are_stable() {
         (Reason::relay_status_unreadable(), "RELAY_STATUS_UNREADABLE"),
         (Reason::relay_stopped(), "RELAY_STOPPED"),
         (Reason::relay_supervision_crashed(), "RELAY_SUPERVISION_CRASHED"),
+        (Reason::lending_paused_after_restart(), "LENDING_PAUSED_AFTER_RESTART"),
     ];
 
     for (reason, expected_code) in reasons {

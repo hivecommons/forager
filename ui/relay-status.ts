@@ -40,6 +40,7 @@ const REASON_TEXT: Record<string, string> = {
   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   RelayStartFailed: "The relay could not be started",
   RoleRefused: "The hive refused this relay's agent role",
+  LendingPausedAfterRestart: "Lending is paused after a restart",
   UpdateAvailable: "A newer Forager version is available",
 };
 

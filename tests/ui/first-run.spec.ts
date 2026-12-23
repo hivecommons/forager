@@ -12,9 +12,15 @@ const relay = {
 };
 
 // A scripted service and app. `get_state` answers with a state that has the
-// relay given, or fails when `service` is 'down'. The setup checks report
-// GitHub as signed out, so Continue stays disabled.
-const open = async (page: Page, service: { relay: typeof relay | null } | "down") => {
+// relay given (or the mode and reason given), or fails when `service` is
+// 'down'. The setup checks report GitHub as signed out, so Continue stays
+// disabled.
+const open = async (
+  page: Page,
+  service:
+    | { relay: typeof relay | null; mode?: string; reason?: Record<string, unknown> | null }
+    | "down",
+) => {
   await page.addInitScript((service) => {
     const commands: string[] = [];
     const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
@@ -43,8 +49,8 @@ const open = async (page: Page, service: { relay: typeof relay | null } | "down"
               case "get_state":
                 if (service === "down") throw new Error("Service is starting");
                 return {
-                  mode: service.relay ? "Working" : "Idle",
-                  reason: null,
+                  mode: service.mode ?? (service.relay ? "Working" : "Idle"),
+                  reason: service.reason ?? null,
                   hive: { hub_url: "https://hub.example", hive_name: "example-hive" },
                   relay: service.relay,
                   task: null,
@@ -115,6 +121,18 @@ test("with no relay the link to what Forager is doing stays hidden", async ({ pa
   await expect(page.locator("#continue-hint")).toHaveText(
     "Fix the following to continue: GitHub Sign-In",
   );
+});
+
+test("a restart that paused lending links to the resume prompt", async ({ page }) => {
+  await open(page, {
+    relay: null,
+    mode: "NeedsAttention",
+    reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+  });
+  await stateWasRead(page);
+
+  await expect(simpleViewLink(page)).toBeVisible();
+  await expect(simpleViewLink(page)).toHaveAttribute("href", "simple-view.html");
 });
 
 test("a service that does not answer leaves the link hidden and the checklist as it is", async ({

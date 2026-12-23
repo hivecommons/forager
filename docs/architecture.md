@@ -242,6 +242,7 @@ suggested action:
 | `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
 | `ROLE_REFUSED` | The hive refused the agent role the relay asked for; the action says why and what to ask the hive's owner for. |
+| `LENDING_PAUSED_AFTER_RESTART` | The service started again and found the hive joined and consent recorded; lending stopped only because of the restart, and one action resumes it. |
 | `UPDATE_AVAILABLE` | A newer Forager version is available. |
 
 The codes are the stable part: they are serialised over the protocol, so
@@ -268,6 +269,15 @@ The **mode** is one of:
 | `Draining` | Finishing the current task, taking no new work. |
 | `Idle` | Idle; the reason field says why. |
 | `NeedsAttention` | Blocked on something only the contributor can fix. |
+
+**A restart restores the joined hive.** The service begins from an idle
+state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
+`runtime.rs`) and restores the active profile — the hive the relay asks for
+work first — as the joined hive, with its consent read from the persisted
+settings. When consent is recorded, the service enters `NeedsAttention` with
+`LENDING_PAUSED_AFTER_RESTART` rather than silently auto-starting work or
+sitting indistinguishable from a fresh install: the tray asks for attention
+and one Start resumes lending.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

@@ -223,21 +223,37 @@ async function handleContinue(): Promise<void> {
   }
 }
 
+// The part of the service's state this screen reads to place its link.
+interface ServiceSnapshot {
+  relay: object | null;
+  mode: string;
+  reason: Record<string, unknown> | null;
+}
+
 // A window opened again while a relay runs: the way to what Forager is
-// doing, and to Pause, does not wait for the checks or for Continue.
+// doing, and to Pause, does not wait for the checks or for Continue. The
+// same link leads to the resume prompt when a restart paused lending, so a
+// rebooted setup is not walked through first-run as if it were new.
 async function showSimpleViewLink(): Promise<void> {
   const link = document.getElementById("simple-view-link") as HTMLElement;
+  const leadsToSimpleView = (state: ServiceSnapshot): boolean =>
+    state.relay !== null ||
+    (state.mode === "NeedsAttention" &&
+      state.reason !== null &&
+      "LendingPausedAfterRestart" in state.reason);
   // A relay that starts, or a service that comes back without one, while
   // the checklist is open. A state the service sent is newer than the
-  // answer below, so the answer does not replace it.
+  // answer below, so the answer does not replace it. The restore of a
+  // restarted service may still be reading the joined hives; the state it
+  // then sends updates the link.
   let heard = false;
-  void listen<{ relay: object | null }>("forager://state", (state) => {
+  void listen<ServiceSnapshot>("forager://state", (state) => {
     heard = true;
-    link.hidden = !state.relay;
+    link.hidden = !leadsToSimpleView(state);
   });
   try {
-    const state = await invoke<{ relay: object | null }>("get_state");
-    if (!heard) link.hidden = !state.relay;
+    const state = await invoke<ServiceSnapshot>("get_state");
+    if (!heard) link.hidden = !leadsToSimpleView(state);
   } catch {
     // The service did not answer: the link stays hidden until a state arrives.
   }

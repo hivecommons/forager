@@ -48,6 +48,10 @@ pub enum Reason {
     /// The hive refused the agent role the relay asked for; the action
     /// says why and what to ask the hive's owner for.
     RoleRefused { role: String, action: String },
+    /// The service started again (reboot, logout, crash) and found the hive
+    /// joined and the consent recorded, so lending stopped only because of
+    /// the restart. One action resumes it; work is not auto-started.
+    LendingPausedAfterRestart { action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -98,6 +102,7 @@ impl Reason {
             Reason::RelaySupervisionCrashed { .. } => "RELAY_SUPERVISION_CRASHED",
             Reason::RelayStartFailed { .. } => "RELAY_START_FAILED",
             Reason::RoleRefused { .. } => "ROLE_REFUSED",
+            Reason::LendingPausedAfterRestart { .. } => "LENDING_PAUSED_AFTER_RESTART",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -139,6 +144,7 @@ impl Reason {
             }
             Reason::RelayStartFailed { .. } => "The relay could not be started",
             Reason::RoleRefused { .. } => "The hive refused this relay's agent role",
+            Reason::LendingPausedAfterRestart { .. } => "Lending is paused after a restart",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -164,6 +170,7 @@ impl Reason {
             Reason::RelaySupervisionCrashed { action } => Some(action),
             Reason::RelayStartFailed { action } => Some(action),
             Reason::RoleRefused { action, .. } => Some(action),
+            Reason::LendingPausedAfterRestart { action } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -356,6 +363,10 @@ impl Reason {
             action: format!(
                 "{chosen}, but the hive used \"{refused}\" instead and refused it. The hive's owner has most likely assigned \"{refused}\" to your login. Ask them to set \"Acting as\" for you to \"relay decides\""
             ),
+    /// Create a LendingPausedAfterRestart reason with default action.
+    pub fn lending_paused_after_restart() -> Self {
+        Reason::LendingPausedAfterRestart {
+            action: "Click Start to resume lending".to_string(),
         }
     }
 

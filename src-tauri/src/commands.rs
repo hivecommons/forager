@@ -352,6 +352,13 @@ pub async fn update_settings(
     }
 }
 
+/// Set the agent role the joined hive's relay asks for the next time it
+/// starts. An empty role, or none, goes back to general work.
+#[tauri::command]
+pub async fn set_relay_role(role: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::SetRole { role }).await
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]

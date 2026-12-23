@@ -27,6 +27,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 **Details:**
 - Profile creation, listing, and switching
 - Relay start, stop, pause, resume, status, drain
+- When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
 - hivectl version and capability queries
 - Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)
 
@@ -34,14 +35,17 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 ## hive configuration directory (~/.config/hive)
 
-**Type:** filesystem
+**Type:** filesystem (read-only)
 
-**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads this to show current state and writes to it when you join a hive or change settings, so hivectl and Forager always agree.
+**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The sandbox grant is read-only, so Forager never writes to this directory: joining a hive and changing profiles is hivectl's work on the host (see "hivectl execution"), and Forager's own settings and consent records live in its settings file, not here. Forager reads the directory for one thing, the stored GitHub sign-in; profiles and relay state are read by spawning hivectl, not through this grant.
 
 **Details:**
-- Read: profiles, credentials (tokens never leave this directory), relay state
-- Write: new profiles when joining a hive, consent records
-- Tokens are encrypted by hivectl; Forager never reads or writes them directly
+- The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access, no writes
+- Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works; inside the Flatpak, a ~/.config/hive created after Forager started is not visible in the sandbox, so the file is read by cat on the host through the Flatpak portal instead
+- The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted; verifying a stored sign-in sends it to https://api.github.com/user over HTTPS (see "Host network access"), and Forager never writes it anywhere
+- Profiles and relay state are read by spawning hivectl on the host (hives list, relay status), never by reading this directory
+- New profiles, created when you join a hive, are written by hivectl on the host through the Flatpak portal, not through this grant
+- Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json — inside the Flatpak, ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here
 
 ---
 
@@ -49,7 +53,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** network
 
-**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists (at startup and once a day; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. All traffic is HTTPS.
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists and reads the repository's list of withdrawn releases (at startup and once a day, or again in an hour after a check that failed; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. To check a stored GitHub sign-in, Forager sends that token to GitHub's API, listed below. All traffic is HTTPS.
 
 **Details:**
 - GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)
@@ -57,6 +61,8 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - GET /api/contribute/check — verify model and effort against hive requirements
 - GET /api/contribute/status — check relay status
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
+- GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs; sent with the stored token (see "hive configuration directory"), the only GitHub API call Forager makes with a credential outside browser sign-in
+- GET https://raw.githubusercontent.com/hivecommons/forager/main/known-bad-releases.json — withdrawn-release list, to warn when the running version was pulled back; no credentials sent, redirects refused
 - POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
 - POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in
 - https://github.com/login/device — the verification page Forager opens in your browser, where you enter the sign-in code; your browser visits it, not Forager

@@ -7,6 +7,9 @@
 # - A filesystem grant that is not read-only must be written in the document
 #   with its access suffix (PATH:rw, PATH:create). One with no suffix is
 #   read-write and always fails.
+# - A section of the document that documents a read-only filesystem path
+#   must not carry a "Write:" detail line: that line is the document's way
+#   of claiming write access, which a read-only grant contradicts.
 # - The display, network and GPU grants reach no host service or file and
 #   need no entry. Any other finish-arg fails.
 # - The commandline src-tauri/src/autostart.rs hands the Background portal
@@ -67,6 +70,53 @@ documents() {
   ' "$2"
 }
 
+# Print the paths of filesystem grants the manifest limits to read-only,
+# with the ':ro' suffix stripped.
+ro_filesystem_paths() {
+  local grant name
+  while IFS= read -r grant; do
+    case $grant in
+      --filesystem=*:ro)
+        name=${grant#--filesystem=}
+        printf '%s\n' "${name%:ro}"
+        ;;
+    esac
+  done < <(grants "$1")
+}
+
+# Print the "Write:" detail lines of every section of the file $2 that
+# documents the path $1. Sections are the blocks between '---' separator
+# lines, a "Write:" detail line is the document's way of claiming write
+# access, and the path counts as documented only as a whole word, like in
+# documents() above.
+write_claims() {
+  want=$1 awk '
+    function flush() {
+      if (mentions && claims != "") printf "%s", claims
+      mentions = 0
+      claims = ""
+    }
+    BEGIN { want = ENVIRON["want"]; part = "[A-Za-z0-9./~_-]" }
+    /^---[ \t]*$/ { flush(); next }
+    {
+      if (!mentions) {
+        rest = $0
+        base = 0
+        while ((at = index(rest, want)) > 0) {
+          start = base + at
+          before = start > 1 ? substr($0, start - 1, 1) : ""
+          after = substr($0, start + length(want), 1)
+          if (before !~ part && after !~ part) { mentions = 1; break }
+          rest = substr(rest, at + 1)
+          base = start
+        }
+      }
+      if ($0 ~ /^[ \t]*-[ \t]*Write:/) claims = claims $0 "\n"
+    }
+    END { flush() }
+  ' "$2"
+}
+
 check() {
   local root=${1:-.}
   local manifest=$root/$manifest_rel doc=$root/$doc_rel
@@ -113,6 +163,18 @@ check() {
     fi
   done < <(grants "$manifest")
 
+  # A "Write:" detail line in a section that documents a read-only
+  # filesystem path claims write access the grant does not give.
+  local ro_path claim
+  while IFS= read -r ro_path; do
+    [[ -n $ro_path ]] || continue
+    while IFS= read -r claim; do
+      echo "$doc_rel claims write access to '$ro_path', which the manifest grants read-only:" >&2
+      echo "  $claim" >&2
+      status=1
+    done < <(write_claims "$ro_path" "$doc")
+  done < <(ro_filesystem_paths "$manifest")
+
   # The manifest's `command:` is what `flatpak run --command=` starts, so
   # it must be the first word of the autostart commandline; the tree may
   # hold no Rust source (a self-test fixture), in which case there is
@@ -150,8 +212,8 @@ cleanup:
   - /include
 EOF
   }
-  write_manifest
-  cat > "$work/$doc_rel" <<'EOF'
+  write_doc() {
+    cat > "$work/$doc_rel" <<'EOF'
 # Forager Permissions
 
 - Spawns hivectl on the host through the Flatpak portal (org.freedesktop.Flatpak)
@@ -160,6 +222,9 @@ EOF
 - Detects the runtime through its socket (xdg-run/podman), read-only
 - Reads profiles and relay state from ~/.config/hive
 EOF
+  }
+  write_manifest
+  write_doc
   check "$work" || { echo 'self-test: documented grants should pass' >&2; return 1; }
   # An undocumented session-bus name fails.
   sed -i '/^cleanup:/i\  - --talk-name=org.freedesktop.secrets' "$work/$manifest_rel"
@@ -256,6 +321,66 @@ EOF
   write_manifest
   sed -i 's/^command: forager$/command: hiveforager/' "$work/$manifest_rel"
   if check "$work" 2> /dev/null; then echo 'self-test: a renamed manifest command should fail the autostart check' >&2; return 1; fi
+  # A "Write:" detail line in a section that documents a read-only
+  # filesystem path fails, and the message names the path.
+  write_manifest
+  write_doc
+  cat >> "$work/$doc_rel" <<'EOF'
+
+---
+
+## hive configuration directory (~/.config/hive)
+
+**Details:**
+- Read: profiles and relay state
+- Write: new profiles when joining a hive
+EOF
+  if out=$(check "$work" 2>&1); then echo 'self-test: a write claim for a read-only grant should fail' >&2; return 1; fi
+  if [[ $out != *"claims write access to '~/.config/hive'"* ]]; then echo 'self-test: the write-claim message should name the path' >&2; return 1; fi
+  # Writes a host-side helper makes are not claims of the app's write access.
+  write_manifest
+  write_doc
+  cat >> "$work/$doc_rel" <<'EOF'
+
+---
+
+## hive configuration directory (~/.config/hive)
+
+**Details:**
+- Read: profiles and relay state
+- New profiles are written by hivectl on the host, not through this grant
+EOF
+  check "$work" || { echo 'self-test: host-side writes should pass' >&2; return 1; }
+  # A "Write:" detail line in a section about another path does not fail:
+  # claims do not leak across sections.
+  write_manifest
+  write_doc
+  cat >> "$work/$doc_rel" <<'EOF'
+
+---
+
+## tray icon folder (xdg-run/tray-icon)
+
+**Details:**
+- Write: the icon image
+EOF
+  check "$work" || { echo 'self-test: a write claim for another path should pass' >&2; return 1; }
+  # A "Write:" detail line for a path the manifest grants write access to
+  # does not fail: only read-only paths are checked for write claims.
+  write_manifest
+  write_doc
+  cat >> "$work/$doc_rel" <<'EOF'
+
+---
+
+## hive configuration directory (~/.config/hive:create)
+
+**Details:**
+- Read: profiles and relay state
+- Write: new profiles when joining a hive
+EOF
+  sed -i 's|~/.config/hive:ro|~/.config/hive:create|' "$work/$manifest_rel"
+  check "$work" || { echo 'self-test: a write claim for a writable grant should pass' >&2; return 1; }
   echo 'check-flatpak-permissions self-test passed.'
 )
 

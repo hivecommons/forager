@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stand-in for a hivectl released before `relay start`: it answers `version`
+# and `capabilities`, and its feature list has no `relay.start`.
+case "$1" in
+  version) echo "hivectl fixture" ;;
+  capabilities)
+    echo '{"schema":"hive.capabilities/v1","features":["relay.status","relay.stop","github.sign_in_stdin","ai_login.claude"]}'
+    ;;
+  *) exit 2 ;;
+esac

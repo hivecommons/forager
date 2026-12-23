@@ -535,6 +535,36 @@ fn an_expired_github_login_is_named_as_github() {
 }
 
 #[test]
+fn a_relay_that_stopped_by_itself_says_so_and_is_not_called_a_missing_runtime() {
+    let fake = fake_with(status("ready", quota(Some(80))));
+    let (mut relay, _) = start(&fake).unwrap();
+
+    // What `hivectl relay status <name> -o json` prints once the relay's
+    // container is gone: state `stopped` and no `isolation`, which hivectl
+    // fills in for a live relay only.
+    fake.set_relay_status(parse_relay_status(&serde_json::json!({
+        "schema": "hive.relay.status/v1",
+        "name": "test-hive",
+        "hive": "https://hub.example/test-hive",
+        "state": "stopped",
+        "task": null
+    })));
+
+    match relay.poll(&fake).unwrap() {
+        Poll::Stopped {
+            reason,
+            relay_stopped,
+        } => {
+            assert_eq!(reason.code(), "RELAY_STOPPED", "{reason:?}");
+            assert_eq!(reason.text(), "The relay stopped");
+            assert_eq!(reason.action(), Some("Click Start to run it again"));
+            assert!(relay_stopped, "a relay that ended is shown as stopped");
+        }
+        Poll::Running(seen) => panic!("a stopped relay was reported as running: {seen:?}"),
+    }
+}
+
+#[test]
 fn the_reasons_hivectl_prints_are_shown_in_the_window() {
     // The reason the window shows for the status object `hivectl relay
     // status <name> -o json` prints for a running relay in `state` with
@@ -582,5 +612,60 @@ fn the_reasons_hivectl_prints_are_shown_in_the_window() {
     assert!(
         not_understood.is_empty(),
         "reasons hivectl prints that the window does not show: {not_understood:?}"
+    );
+}
+
+#[test]
+fn a_failed_relay_start_says_what_hivectl_said_and_is_not_called_an_incomplete_setup() {
+    // The reason Start gives when `hivectl relay start` exits non-zero with
+    // `stderr` on its standard error.
+    let refused = |stderr: String| {
+        let fake = FakeHiveClient::new();
+        fake.set_fail(
+            "relay_start",
+            HiveError::HivectlFailed {
+                command: "hivectl relay start test-hive".into(),
+                code: 1,
+                stderr,
+            },
+        );
+        let capabilities = fake.capabilities().unwrap();
+        Relay::start(&fake, &capabilities, "test-hive", RESERVE).unwrap_err()
+    };
+
+    // hivectl prints its own error, then the end of the relay's launch log,
+    // where the cause is.
+    let launch_failure = [
+        "Error: start relay test-hive: the relay supervisor exited; see relay-launch.log",
+        "Trying to pull registry.example/contributor:latest...",
+        "Error: pulling registry.example/contributor:latest: no such host",
+        "",
+    ]
+    .join("\n");
+    let reason = refused(launch_failure);
+    assert_eq!(reason.code(), "RELAY_START_FAILED", "{reason:?}");
+    assert_eq!(reason.text(), "The relay could not be started");
+    assert_eq!(
+        reason.action(),
+        Some("Error: pulling registry.example/contributor:latest: no such host")
+    );
+
+    // A very long line is cut to 200 characters.
+    let reason = refused("x".repeat(500));
+    assert_eq!(reason.action().map(|action| action.chars().count()), Some(200));
+
+    // hivectl said nothing: the action is to try again.
+    let reason = refused(" \n".to_string());
+    assert_eq!(reason.code(), "RELAY_START_FAILED", "{reason:?}");
+    assert_eq!(reason.action(), Some("Try Start again"));
+
+    // Text that carries a GitHub token is never shown. The token is built by
+    // concatenation so the source does not look like a bare credential to
+    // secret scanners, and the assertion does not print it.
+    let token = concat!("ghp_", "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789");
+    let reason = refused(format!("Error: the push with {token} was refused"));
+    assert!(
+        reason.action() == Some("Try Start again"),
+        "text that carries a token was shown as the action"
     );
 }

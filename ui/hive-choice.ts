@@ -126,7 +126,11 @@ export function markJoined(hives: HubHive[], joined: JoinedHive[], hub: string):
 export function rulesSummary(check: RulesCheck): string {
   const listed = check.accepted_models.join(", ");
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
-  const acceptance = listed ? `This hive accepts: ${models}.` : check.can_start ? "This hive accepts this setup." : "";
+  const acceptance = listed
+    ? `This hive accepts: ${models}.`
+    : check.can_start
+      ? "This hive accepts this setup."
+      : "";
   const effort = check.min_effort ? `Minimum effort: ${check.min_effort}.` : "";
   return [acceptance, effort].filter(Boolean).join(" ");
 }
@@ -143,6 +147,25 @@ export function startBlockedReason(
   if (!check) return "Choose a model and effort to check them against the hive's rules.";
   if (!check.can_start) return check.why ?? "This hive does not accept this setup.";
   return null;
+}
+
+// The role as the service keeps it: trimmed and lower-case, null when the
+// box is empty (no role, general work).
+export function cleanRole(text: string): string | null {
+  const role = text.trim().toLowerCase();
+  return role === "" ? null : role;
+}
+
+// What to say once a role is saved. A relay that is running keeps the role
+// it started with; hivectl does not change a relay that is already up.
+export function roleSavedText(role: string | null, relayRunning: boolean): string {
+  const saved =
+    role === null
+      ? "No role: the relay takes general work."
+      : `The relay will ask the hive for the role "${role}".`;
+  return relayRunning
+    ? `${saved} The relay running now keeps its role until it is stopped and started again.`
+    : saved;
 }
 
 // What a superseded call to a `latestOnly` function resolves to.

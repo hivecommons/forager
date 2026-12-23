@@ -14,7 +14,35 @@ the install and the launch — the app stays up and its background service
 starts and stops — must pass before the bundle is uploaded, so a bundle
 that cannot install or start fails the release before any asset is
 published. The [Flatpak packaging check](../.github/workflows/flatpak-check.yml)
-runs the same test on pull requests that change the packaging.
+runs the same test on pull requests that change the packaging, and on
+every push to `main`.
+
+## Test bundles of main
+
+On a push to `main`, a scheduled run or a manual run, the Flatpak packaging
+check keeps the x86_64 bundle it built, installed and launched as a workflow
+artifact named `flatpak-x86_64`, so the current `main` can be installed for
+testing without cutting a release. Pull request runs keep nothing.
+Downloading an artifact needs a GitHub sign-in, and artifacts expire (after
+90 days by default). With the GitHub CLI:
+
+```sh
+run=$(gh run list -R hivecommons/forager --workflow flatpak-check.yml \
+  --branch main --event push --status success --limit 1 \
+  --json databaseId --jq '.[0].databaseId')
+gh run download "$run" -R hivecommons/forager -n flatpak-x86_64
+sha256sum --check Forager-x86_64.flatpak.sha256
+flatpak install --user ./Forager-x86_64.flatpak
+```
+
+Every unreleased bundle reports the same version, so when reporting a bug
+name the commit the run built: `gh run view "$run" -R hivecommons/forager
+--json headSha`. Before installing over a Forager that is running, stop it
+(`flatpak kill io.github.hivecommons.Forager`, after its task has finished
+or been handed back): its background service outlives the window and would
+otherwise go on running the older build, as described under
+[Verify before tagging](#verify-before-tagging). These bundles are for
+testing; an ARM64 bundle is built only by the Flatpak release workflow.
 
 ## Verify before tagging
 
@@ -25,6 +53,14 @@ desktop, install the matching bundle and test the app. The workflow has
 already proved that each bundle installs and starts, so focus on the
 keyboard-only and screen-reader checks and the permissions documented in
 [permissions.md](permissions.md).
+
+Upgrade over a running service as well. With the previous version's window
+closed on a desktop without a StatusNotifierItem host, its background
+service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
+Install the new bundle over it and start Forager: if the release bumped
+`PROTOCOL_VERSION`, the new window must replace that older service — it
+hands any running task back first — and connect; if it did not, the
+compatible older service is adopted as it is. Either way the window shows the service's state rather than "Not connected".
 
 To build the same package locally on an x86_64 or ARM64 Linux host with
 Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.
@@ -93,3 +129,27 @@ before publishing.
 If a published version is faulty, mark it as a pre-release with a warning
 and direct users to the previous good release. Keep the previous bundles and
 checksums available for downgrade. Fix forward with a new patch version.
+
+Marking the release a pre-release is not enough on its own: the app's daily
+update check only ever advertises strictly newer versions, so contributors
+running the faulty version would hear nothing from it. Add the version to
+[`known-bad-releases.json`](../known-bad-releases.json) at the repository
+root in the same change:
+
+```json
+{
+  "schema": 1,
+  "known_bad": [
+    { "version": "0.2.1", "install": "0.2.0" }
+  ]
+}
+```
+
+Installed apps fetch that file from the default branch at startup and once
+a day, sending no credentials and following no redirects, and when the
+running version is on the list the window says so and names the `install`
+version to go back to. Once the fix-forward release is out, point the
+entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
+it does not know ignores the list rather than guessing, so a newer schema
+would silently reach no one. Remove the entry only when no install base can
+plausibly remain on the version.

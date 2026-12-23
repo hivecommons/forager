@@ -6,6 +6,7 @@ use crate::protocol::{
 };
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tokio::fs;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -191,6 +192,52 @@ fn take_lock(path: &Path) -> Result<std::fs::File> {
     Ok(file)
 }
 
+/// Wait until no service owns the socket in `config`, so a new one can be
+/// started. The lock is what keeps a second service from taking the socket
+/// away, and the kernel drops it when the owning process exits, so this
+/// waits for the socket to be free rather than for any process to end.
+pub async fn wait_until_free(config: &SocketConfig, limit: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        match take_lock(&config.lock_path) {
+            // Held only for the check: dropping it at once leaves the
+            // socket free for the next service.
+            Ok(lock) => {
+                drop(lock);
+                return true;
+            }
+            Err(e) if e.is::<AlreadyRunning>() => {}
+            Err(_) => return false,
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// What the kernel reports about the process on the other end of
+/// `stream`: its process id and the user it runs as. Neither can be
+/// claimed by another process. The process id is 0 when the peer runs in
+/// another pid namespace, as between two Flatpak sandboxes, and the read
+/// fails when the socket shows nothing.
+pub(crate) fn peer_credentials(stream: &UnixStream) -> Option<(i32, u32)> {
+    use std::os::unix::io::AsRawFd;
+
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let read = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut cred as *mut libc::ucred as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    (read == 0).then_some((cred.pid, cred.uid))
+}
+
 /// Authenticate a client, send its terminal replies directly and stream
 /// state changes independently of those replies.
 pub async fn handle_client(
@@ -232,7 +279,21 @@ pub async fn handle_client(
     };
 
     if !versions_compatible(version, PROTOCOL_VERSION) {
+        // A window newer than this service cannot talk to it, but it can
+        // replace it. Only a window that proves it knows the token may
+        // retire the service: hand the task back first, so the relay does
+        // not keep running without supervision, and answer only once that
+        // is done, so the new window waits through the hand-back instead
+        // of deciding the service is stuck. Then let go of the socket, so
+        // the new window's own service can take it.
+        let takeover = version > PROTOCOL_VERSION && auth_token.verify(&token);
+        if takeover {
+            service.hand_back_for_takeover().await;
+        }
         send(&mut wr, &version_mismatch_event(version)).await?;
+        if takeover {
+            service.stop();
+        }
         return Ok(());
     }
 
@@ -372,5 +433,19 @@ mod tests {
         assert_eq!(metadata.mode() & 0o777, 0o600);
         let written = fs::read_to_string(config.token_path()).await.unwrap();
         assert_eq!(written, config.auth_token().to_string());
+    }
+
+    #[tokio::test]
+    async fn waiting_for_a_free_socket_waits_for_its_owner() {
+        let dir = tempdir().unwrap();
+        let config = SocketConfig::in_dir(dir.path(), AuthToken::new());
+
+        // A service owns the socket: the wait must give up on it.
+        let owner = take_lock(&config.lock_path).unwrap();
+        assert!(!wait_until_free(&config, Duration::from_millis(200)).await);
+        drop(owner);
+
+        // With no owner, the wait returns at once.
+        assert!(wait_until_free(&config, Duration::from_secs(1)).await);
     }
 }

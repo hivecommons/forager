@@ -22,8 +22,9 @@ the process boundary.
 │    listens for           │   events    │    ServiceStateMachine      │
 │    forager://state       │◀────────────│    relay supervision        │
 │                          │             │    relay poll (every 15 s)  │
-│  tray, notifications     │             │    update check (daily)     │
-└──────────────────────────┘             │         │                   │
+│  tray, notifications     │             │    update check (daily,     │
+└──────────────────────────┘             │      hourly after a fail)   │
+                                         │         │                   │
                                          │         ▼                   │
                                          │  hivectl (Hive interface)   │
                                          │    relay in a container     │
@@ -53,7 +54,7 @@ sign-in token, listing hives and checking admission rules. Closing the
 window does not stop the service. Quitting from the window sends a `Quit`
 command over the socket, which drains and stops the relay and returns the
 service to idle; the service process, socket and token stay up until it
-is signalled (Ctrl-C).
+is signalled (Ctrl-C) or a newer window takes over (see below).
 
 Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
 `--service` before building the Tauri app: the service mode skips the
@@ -65,8 +66,14 @@ the name) and never opens a window.
 **Window start.** The window process builds its windows, then calls
 `ensure_service_running()` (`crates/forager-core/src/service/runtime.rs`):
 
-1. Try to connect to the service socket. If that works, a service is
-   already running and nothing is spawned.
+1. Say Hello to the service socket (`client::say_hello`) and act on the
+   outcome. `Running`: a compatible service is already up and nothing is
+   spawned. `NotRunning`: go on to step 2. `Older`: the service refuses
+   this window's protocol version, so `replace_older_service` waits for it
+   to release the socket (a service from this build retires itself) and
+   otherwise sends it SIGINT, then go on to step 2. `Unusable`: fail with
+   the reason (for example a service newer than this window, which is
+   never replaced).
 2. Otherwise spawn `std::env::current_exe()` with `--service`, with stdin,
    stdout and stderr on `/dev/null` (the service logs to the shared
    rolling file, not the pipes).
@@ -82,15 +89,18 @@ connection is lost.
 (`src-tauri/src/service/mod.rs`) builds a Tokio runtime and calls
 `ForagerService::new()`, which binds the socket (below) and starts two
 periodic jobs: a relay status poll every 15 s and an update check every
-24 h. It also adopts a relay left running by a previous service once at
-startup (`adopt_orphaned_relay`): it asks hivectl which relays it lists,
-and supervises the one running for a joined profile (or stops it if it
-fails the first-observation checks or belongs to another hive). Reading
-hivectl here is best effort and needs no consent of its own, since
-adoption only supervises a relay that already runs. If another service already owns the socket, the newcomer exits 0
+24 h, tried again after 1 h when a check fails. It also adopts a relay
+left running by a previous service once at startup
+(`adopt_orphaned_relay`): it asks hivectl which relays it lists, and
+supervises the one running for a joined profile (or stops it if it fails
+the first-observation checks or belongs to another hive). Reading hivectl
+here is best effort and needs no consent of its own, since adoption only
+supervises a relay that already runs. If another service already owns the
+socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
-until it receives Ctrl-C (`tokio::signal::ctrl_c`) or a shutdown
-broadcast, then stops accepting clients and removes its socket and token
+until it receives Ctrl-C (`tokio::signal::ctrl_c`), a shutdown
+broadcast, or `service.stopped()` (a newer window took over, see the
+handshake), then stops accepting clients and removes its socket and token
 files.
 
 **Singleton.** Only one service may own the socket. `ServiceSocket::new()`
@@ -140,7 +150,13 @@ service checks, in order:
    `invalid_hello`; any command other than `Hello` gets `expected_hello`.
    Both close the connection.
 2. **Version** — an incompatible version gets a `VersionMismatch` event
-   naming the service's supported range, and the connection closes.
+   naming the service's supported range, and the connection closes. If the
+   window is newer than the service and its token is valid, the service
+   first hands its running task back and answers only after that is done
+   (up to the window's 60 s Hello timeout), then retires: it stops
+   accepting clients and removes its socket and token. The token is
+   checked before this takeover, so an unauthenticated peer cannot retire
+   the service.
 3. **Token** — a wrong token gets `Error` code `auth_failed` and the
    connection closes.
 
@@ -160,6 +176,7 @@ connection gets `unexpected_hello`.
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
 | `SetReserve` | Set the quota reserve percentage. |
+| `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -207,10 +224,11 @@ windows keep getting answers meanwhile.
   commands the service cannot parse.
 - On mismatch the service sends one `VersionMismatch` event carrying its
   `min_version` and `max_version`, then closes. The window surfaces this
-  as "The Forager service speaks protocol versions X to Y, not Z" — in
-  practice a newer window meeting an older service that is still running
-  from before an upgrade, since the window adopts a running service
-  rather than replacing it.
+  as "The Forager service speaks protocol versions X to Y, not Z" on
+  paths other than startup. At startup, a newer window meeting an older
+  service (still running from before an upgrade) replaces it instead; a
+  window meeting a service whose `min_version` is above its own version
+  refuses to start and never replaces that newer service.
 
 Adding a command or event, or a field to `ForagerState`, is a compatible
 change when both sides tolerate unknown variants (serde does); changing
@@ -240,6 +258,11 @@ suggested action:
 | `SETUP_INCOMPLETE` | Setup incomplete (hivectl, sign-in, etc.). |
 | `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
 | `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |
+| `RELAY_STOPPED` | The relay is no longer running although Forager did not stop it. |
+| `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
+| `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
+| `ROLE_REFUSED` | The hive refused the agent role the relay asked for; the action says why and what to ask the hive's owner for. |
+| `LENDING_PAUSED_AFTER_RESTART` | The service started again and found the hive joined and consent recorded; lending stopped only because of the restart, and one action resumes it. |
 | `UPDATE_AVAILABLE` | A newer Forager version is available. |
 
 The codes are the stable part: they are serialised over the protocol, so
@@ -267,6 +290,15 @@ The **mode** is one of:
 | `Idle` | Idle; the reason field says why. |
 | `NeedsAttention` | Blocked on something only the contributor can fix. |
 
+**A restart restores the joined hive.** The service begins from an idle
+state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
+`runtime.rs`) and restores the active profile — the hive the relay asks for
+work first — as the joined hive, with its consent read from the persisted
+settings. When consent is recorded, the service enters `NeedsAttention` with
+`LENDING_PAUSED_AFTER_RESTART` rather than silently auto-starting work or
+sitting indistinguishable from a fresh install: the tray asks for attention
+and one Start resumes lending.
+
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container
 launch — which outlasts a window's ordinary 5 s reply wait. The service
@@ -287,9 +319,37 @@ before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
 
+**Agent roles.** A relay can ask its hive for an agent role (hive's
+`HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings
+per relay name (`relay_roles`), `SetRole` changes it for the joined hive's
+relay, and the snapshot carries it as `relay_role`. Start passes it to
+`hivectl relay start` in that call's environment, and hivectl hands it on to
+the relay it launches. The running relay's own role is on its relay view
+(`relay.role`): a relay keeps the role it started with, so the two differ
+after a change until the next start. Both fields are left out of the
+snapshot when there is no role, so a window from before roles reads the same
+state it always did. A start the hive refuses for the role ends in
+`ROLE_REFUSED` (`role_refusal` in `hive/hivectl.rs` recognises the hive's
+sentences in what hivectl printed). The service still supervises one relay;
+the role is keyed by relay name so that each of several relays can keep its
+own once the service runs more than one
+([#294](https://github.com/hivecommons/forager/issues/294)).
+
 **Timers.** The relay poll runs every 15 s; the update check
-(`update_check.rs`) runs at start and every 24 h, and only sets
-`update_available` — Forager never updates itself.
+(`update_check.rs`) runs at start, then 24 h after a check that got an
+answer and 1 h after a check that failed (`next_update_check` in
+`service/runtime.rs`). Its result goes to `record_update_check`, which sets
+`update_available` when a newer release exists and sets
+`update_check_failing` from the third failed check in a row, clearing it on
+the first check that gets an answer. That check also records
+`update_check_last_ok`, when the last answer came, kept in the settings
+file so a restart does not forget it; the window's failing line says
+"Cannot check for Forager updates since \<date\>", falling back to the line
+without a date when no check ever got an answer. The failure count is kept
+in memory, so a restart starts it again. The check also reads the
+repository's list of withdrawn releases and sets `known_bad` (the running
+version was withdrawn as faulty, with the version to install instead).
+Forager never updates itself.
 
 ## How state reaches the window
 

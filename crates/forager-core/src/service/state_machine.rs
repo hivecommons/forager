@@ -4,8 +4,8 @@ use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
     state::{
-        Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView,
-        SetupChecks, SetupPrerequisites, TaskView,
+        Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
+        RelayStatus, RelayView, SetupChecks, SetupPrerequisites, TaskView,
     },
 };
 use crate::hive::{Hive, HiveError};
@@ -23,10 +23,32 @@ use tracing::{debug, warn};
 /// The clock the hold timer reads; tests swap in one they move by hand.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
+/// The wall clock the update check's last-answer time reads; tests swap
+/// in one they control. Seconds since the Unix epoch, so the time travels
+/// through the protocol and the settings file as one number.
+pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// Seconds since the Unix epoch now, for the update check's last-answer
+/// time. A clock before the epoch reads as zero: nothing claims a check
+/// got an answer before it ran.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0)
+}
+
 /// How many consecutive relay polls may fail to read the status before the
 /// service asks for attention. The poll runs every 15 s, so four failures is
 /// about a minute of the display being unverifiable.
 const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
+
+/// How many checks for a newer Forager release in a row may fail before the
+/// state says that updates cannot be checked. One failed check is common (no
+/// network at startup). A failed check is tried again in an hour, so three
+/// in a row is about two hours without an answer: by then the contributor
+/// would not hear of a newer release.
+const UPDATE_CHECK_FAILURES_BEFORE_SHOWN: u32 = 3;
 
 /// A relay taken out of the state machine to be polled.
 pub struct PollPlan {
@@ -59,8 +81,9 @@ pub enum StartPlan {
     /// Nothing: a check refused the Start, or there is no relay to start.
     /// The command's events are returned with the plan.
     Done(Vec<Event>),
-    /// hivectl must start the relay for this profile and reserve; the
-    /// outcome is recorded with
+    /// hivectl must start the relay for this profile and reserve, asking
+    /// the hive for `role` when the contributor set one; the outcome is
+    /// recorded with
     /// [`ServiceStateMachine::finish_start`]. This part runs outside the
     /// state lock: it launches a container and reads the relay's first
     /// status, which outlasts a window's ordinary wait.
@@ -68,6 +91,7 @@ pub enum StartPlan {
         client: Arc<dyn Hive>,
         profile: String,
         reserve: u8,
+        role: Option<String>,
     },
 }
 
@@ -76,6 +100,7 @@ pub(super) async fn start_relay(
     client: Arc<dyn Hive>,
     profile: String,
     reserve: u8,
+    role: Option<String>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
@@ -86,7 +111,7 @@ pub(super) async fn start_relay(
         if let Some(adopted) = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve)? {
             return Ok(adopted);
         }
-        Relay::start(client.as_ref(), &capabilities, &profile, reserve)
+        Relay::start_as(client.as_ref(), &capabilities, &profile, reserve, role.as_deref())
     })
     .await
 }
@@ -124,6 +149,8 @@ pub struct ServiceStateMachine {
     paused_at: Option<Instant>,
     /// The clock the hold timer reads.
     clock: Clock,
+    /// The wall clock the update check's last-answer time reads.
+    wall_clock: WallClock,
     /// A relay start runs outside the state lock (see
     /// [`StartPlan::Relay`]); set from [`Self::begin_start`] handing one out
     /// until [`Self::finish_start`] records it.
@@ -131,6 +158,9 @@ pub struct ServiceStateMachine {
     /// How many relay polls in a row could not read the status. Reset by the
     /// first successful poll.
     poll_failures: u32,
+    /// How many checks for a newer Forager release in a row have failed.
+    /// Reset by the first check that gets an answer.
+    update_check_failures: u32,
 }
 
 impl ServiceStateMachine {
@@ -152,14 +182,23 @@ impl ServiceStateMachine {
             login_notifier: LoginExpiryNotifier::default(),
             paused_at: None,
             clock: Arc::new(Instant::now),
+            wall_clock: Arc::new(unix_now),
             relay_starting: false,
             poll_failures: 0,
+            update_check_failures: 0,
         }
     }
 
     /// Read time from `clock` for the hold timer, so a test can move it.
     pub fn with_clock(mut self, clock: Clock) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Read wall time from `clock` for the update check's last-answer
+    /// time, so a test can name it.
+    pub fn with_wall_clock(mut self, clock: WallClock) -> Self {
+        self.wall_clock = clock;
         self
     }
 
@@ -186,8 +225,27 @@ impl ServiceStateMachine {
                 }
                 Settings::new()
             }),
-            Err(_) => Settings::new(),
+            // Only a missing file means there are no settings yet.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::new(),
+            Err(e) => {
+                // Kept aside, so the next save does not destroy what is left.
+                let kept = crate::settings::with_suffix(&path, ".unreadable");
+                warn!(
+                    "Ignoring unreadable settings {}: {}; kept as {}",
+                    path.display(),
+                    e,
+                    kept.display()
+                );
+                if let Err(e) = std::fs::rename(&path, &kept) {
+                    warn!("Cannot keep the unreadable settings: {}", e);
+                }
+                Settings::new()
+            }
         };
+        // A restart keeps when the update check last got an answer, so the
+        // window says how stale that is once checks fail again, not how
+        // long this run has been up.
+        self.state.update_check_last_ok = self.settings.update_check_last_ok;
         self.settings_file = Some(path);
         self
     }
@@ -215,6 +273,10 @@ impl ServiceStateMachine {
             reason: None,
             quota: None,
             update_available: None,
+            known_bad: None,
+            relay_role: None,
+            update_check_failing: false,
+            update_check_last_ok: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -268,6 +330,9 @@ impl ServiceStateMachine {
             } => {
                 self.handle_update_settings(quota_reserve_percent, start_at_login)
                     .await?;
+            }
+            ServiceCommand::SetRole { role } => {
+                self.handle_set_role(role).await?;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
@@ -354,10 +419,14 @@ impl ServiceStateMachine {
                 .map(|h| h.hive_name.clone())
                 .unwrap_or_default();
             self.relay_starting = true;
+            // The relay is saved under the hive's profile name, and so is
+            // the role the contributor chose for it.
+            let role = self.settings.relay_role(&profile).map(str::to_string);
             return StartPlan::Relay {
                 client,
                 profile,
                 reserve: self.settings.quota_reserve_percent,
+                role,
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -465,8 +534,9 @@ impl ServiceStateMachine {
                 client,
                 profile,
                 reserve,
+                role,
             } => {
-                let started = start_relay(client, profile, reserve).await;
+                let started = start_relay(client, profile, reserve, role).await;
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
@@ -773,9 +843,59 @@ impl ServiceStateMachine {
     /// Record that a newer Forager release is published. Returns the events
     /// to publish.
     pub async fn set_update_available(&mut self, version: String) -> Vec<Event> {
+        self.record_update_check(Ok(Some(version))).await
+    }
+
+    /// Record that the running Forager version was withdrawn as faulty,
+    /// with the version to install instead. Returns the events to publish.
+    pub async fn set_known_bad(&mut self, known_bad: KnownBadRelease) -> Vec<Event> {
         self.outbox.clear();
-        if self.state.update_available.as_deref() != Some(version.as_str()) {
-            self.state.update_available = Some(version);
+        if self.state.known_bad.as_ref() != Some(&known_bad) {
+            self.state.known_bad = Some(known_bad);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record how a check for a newer Forager release went: the newer
+    /// version, if there is one, or the error when the check itself failed.
+    /// A few failed checks in a row are shown in the state, so the window
+    /// can say that updates cannot be checked; the first check that gets an
+    /// answer clears that and records when it happened, so the window can
+    /// say since when the check has had no answer. Returns the events to
+    /// publish.
+    pub async fn record_update_check(
+        &mut self,
+        checked: Result<Option<String>, HiveError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        let before = self.state.clone();
+        match checked {
+            Ok(newer) => {
+                self.update_check_failures = 0;
+                self.state.update_check_failing = false;
+                // When the last check that got an answer ran, kept in the
+                // settings so a restart does not forget it. A failed check
+                // says nothing about releases and nothing about this time.
+                self.state.update_check_last_ok = Some((self.wall_clock)());
+                self.settings.update_check_last_ok = self.state.update_check_last_ok;
+                if let Err(e) = self.save_settings() {
+                    warn!("Cannot keep when the update check last got an answer: {}", e);
+                }
+                if newer.is_some() {
+                    self.state.update_available = newer;
+                }
+            }
+            // A failed check says nothing about releases: one already shown
+            // stays shown.
+            Err(_) => {
+                self.update_check_failures = self.update_check_failures.saturating_add(1);
+                if self.update_check_failures >= UPDATE_CHECK_FAILURES_BEFORE_SHOWN {
+                    self.state.update_check_failing = true;
+                }
+            }
+        }
+        if self.state != before {
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
@@ -1148,6 +1268,36 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// Set the agent role the joined hive's relay asks for. The role is
+    /// kept per relay, under the name the relay is saved as, so another
+    /// relay keeps its own. A relay that is running keeps the role it
+    /// started with (hivectl reports no change for a relay that is already
+    /// up); the new one applies the next time it starts.
+    async fn handle_set_role(&mut self, role: Option<String>) -> Result<()> {
+        let Some(relay) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) else {
+            self.outbox.push(Event::Error {
+                code: "NO_HIVE".to_string(),
+                text: "Join a hive before choosing a role for its relay".to_string(),
+            });
+            return Ok(());
+        };
+        let role = match crate::settings::normalize_role(role.as_deref().unwrap_or("")) {
+            Ok(role) => role,
+            Err(text) => {
+                self.outbox.push(Event::Error {
+                    code: "INVALID_ROLE".to_string(),
+                    text,
+                });
+                return Ok(());
+            }
+        };
+        self.settings.set_relay_role(&relay, role.clone());
+        self.save_settings()?;
+        self.state.relay_role = role;
+        self.broadcast_state().await;
+        Ok(())
+    }
+
     /// Why joining `hive` must wait, if it must: switching hives while a
     /// task may be running would carry work on without the new hive's
     /// consent. A relay start running outside the state lock also holds a
@@ -1254,7 +1404,76 @@ impl ServiceStateMachine {
                 fix: "Review and confirm the consent statement".to_string(),
             }
         };
+        // Each hive's relay keeps its own role.
+        self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
         self.state.hive = Some(joined);
+        self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record the hives hivectl has profiles for, read at service startup,
+    /// so a restart does not forget the joined hive: without this, a
+    /// service that starts again — at login, after a reboot, after a crash
+    /// — begins from `initial_state()` and reports a healthy Idle while the
+    /// contributor's setup lends nothing.
+    ///
+    /// The active profile (the hive the relay asks for work first, and
+    /// failing that the first profile hivectl lists) becomes the joined
+    /// hive, with its consent read from the persisted settings. With
+    /// consent recorded — the setup was lending before — the service asks
+    /// for attention with one action that resumes it, rather than silently
+    /// auto-starting work; without consent the window's consent flow
+    /// applies, as for a fresh join. A hive joined, or work started, while
+    /// the profiles were being read wins: nothing is restored over it.
+    pub async fn finish_restore(
+        &mut self,
+        joined: Result<Vec<crate::hive::JoinedHive>, HiveError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        // A join that landed first, or work already begun, must not be
+        // replaced by the restored view.
+        if self.state.hive.is_some()
+            || self.relay.is_some()
+            || self.relay_starting
+            || self.state.mode != Mode::Idle
+        {
+            return std::mem::take(&mut self.outbox);
+        }
+        let joined = match joined {
+            Ok(joined) => joined,
+            Err(e) => {
+                // The setup checklist reports a missing hivectl; a read
+                // that failed here says nothing about the profiles, so
+                // nothing is restored and nothing is claimed.
+                warn!("Cannot read the joined hives at startup: {}", e);
+                return std::mem::take(&mut self.outbox);
+            }
+        };
+        let Some(profile) = joined.iter().find(|j| j.active).or_else(|| joined.first()) else {
+            return std::mem::take(&mut self.outbox);
+        };
+        let consent = if self.settings.has_consent(&profile.name, DEFAULT_TOOL) {
+            CheckResult::Ok
+        } else {
+            CheckResult::Missing {
+                fix: "Review and confirm the consent statement".to_string(),
+            }
+        };
+        self.state.hive = Some(HiveRef {
+            hub_url: profile.hub.clone(),
+            hive_name: profile.name.clone(),
+            description: None,
+            open_work_count: 0,
+        });
+        let consented = consent == CheckResult::Ok;
+        self.state.setup.consent = consent;
+        if consented {
+            // The setup was lending before the restart: say so instead of
+            // looking like a fresh install. Work is not auto-started; one
+            // Start resumes it.
+            self.state.mode = Mode::NeedsAttention;
+            self.state.reason = Some(Reason::lending_paused_after_restart());
+        }
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
     }
@@ -1359,9 +1578,15 @@ mod tests {
         assert!(sm.state.reason.is_none());
     }
 
+    /// When the update-check tests' checks got their answer: fixed, so a
+    /// check that gets one records a time the tests can name, and a second
+    /// check with nothing new to say publishes nothing.
+    const ANSWERED_AT: u64 = 1_794_163_200;
+
     fn ready_machine() -> ServiceStateMachine {
         let (tx, _rx) = broadcast::channel(16);
-        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx)
+            .with_wall_clock(Arc::new(|| ANSWERED_AT));
         sm.state.setup.prerequisites = SetupPrerequisites {
             container_runtime: CheckResult::Ok,
             hivectl: CheckResult::Ok,
@@ -1604,6 +1829,132 @@ mod tests {
 
         restarted.handle_command(join("other-hive")).await.unwrap();
         assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+    }
+
+    /// The hives a restarted service reads from hivectl at startup.
+    fn restore_from(fake: &FakeHiveClient) -> Result<Vec<crate::hive::JoinedHive>, HiveError> {
+        fake.joined_hives()
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_remembers_its_hive_and_asks_to_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let fake = Arc::new(FakeHiveClient::new());
+
+        // The run before the restart: joined and consented, so lending.
+        let mut sm = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+
+        // The service starts again: a new machine over the same settings
+        // and the same hivectl profiles.
+        let mut restarted = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path);
+        restarted.finish_restore(restore_from(&fake)).await;
+        assert_eq!(
+            restarted.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
+        assert_eq!(restarted.state.mode, Mode::NeedsAttention);
+        assert_eq!(
+            restarted.state.reason,
+            Some(Reason::lending_paused_after_restart())
+        );
+
+        // One action resumes: Start needs no join and no new consent.
+        restarted.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(fake.is_relay_started());
+        // The relay is up and waiting for work: no longer paused after the
+        // restart, and Idle until a task arrives.
+        assert_eq!(restarted.state.mode, Mode::Idle);
+        assert_eq!(restarted.state.reason, Some(Reason::no_work()));
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_without_consent_restores_the_hive_but_not_a_resume_prompt() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(!sm.settings.has_consent("test-hive", DEFAULT_TOOL));
+
+        let mut restarted = ready_machine().with_hive(fake.clone());
+        restarted.finish_restore(restore_from(&fake)).await;
+        assert_eq!(
+            restarted.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+        // Without consent the setup was never lending, so it must not ask
+        // for attention: the window's consent flow applies, as for a join.
+        assert_eq!(restarted.state.mode, Mode::Idle);
+        assert_eq!(restarted.state.reason, None);
+    }
+
+    #[tokio::test]
+    async fn a_fresh_install_restores_nothing() {
+        let mut sm = ready_machine_with_hive();
+        let before = sm.state.clone();
+        let events = sm
+            .finish_restore(restore_from(&FakeHiveClient::new()))
+            .await;
+        assert!(events.is_empty());
+        assert_eq!(sm.state, before);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_profile_list_restores_nothing() {
+        let mut sm = ready_machine_with_hive();
+        let before = sm.state.clone();
+        let events = sm
+            .finish_restore(Err(HiveError::Other("hivectl not found".into())))
+            .await;
+        assert!(events.is_empty());
+        assert_eq!(sm.state, before);
+    }
+
+    #[tokio::test]
+    async fn the_active_profile_is_restored_over_the_first_listed() {
+        let mut sm = ready_machine_with_hive();
+        let joined = vec![
+            crate::hive::JoinedHive {
+                name: "alpha".into(),
+                hub: "https://alpha.example".into(),
+                active: false,
+                disabled: false,
+            },
+            crate::hive::JoinedHive {
+                name: "beta".into(),
+                hub: "https://beta.example".into(),
+                active: true,
+                disabled: false,
+            },
+        ];
+        sm.finish_restore(Ok(joined)).await;
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("beta")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_join_that_lands_first_wins_over_the_restore() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+
+        // The profile read finishes after the join already recorded a hive.
+        let events = sm.finish_restore(restore_from(&fake)).await;
+        assert!(events.is_empty());
+        assert_eq!(
+            sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(sm.state.mode, Mode::Idle);
     }
 
     #[tokio::test]
@@ -2425,6 +2776,147 @@ mod tests {
         assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
     }
 
+    /// An update check that could not reach GitHub.
+    fn failed_update_check() -> Result<Option<String>, HiveError> {
+        Err(HiveError::HttpFailed("error sending request".into()))
+    }
+
+    #[tokio::test]
+    async fn update_checks_that_keep_failing_are_shown_once() {
+        let mut sm = ready_machine();
+
+        // One or two failed checks say nothing: the next one may get through.
+        for _ in 0..2 {
+            let events = sm.record_update_check(failed_update_check()).await;
+            assert!(events.is_empty(), "{events:?}");
+            assert!(!sm.state.update_check_failing);
+        }
+
+        // The third in a row is published: nothing is known about newer
+        // releases any more, and the window must be able to say so.
+        let events = sm.record_update_check(failed_update_check()).await;
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+        // Nothing is guessed about a newer release.
+        assert_eq!(sm.state.update_available, None);
+
+        // Further failures change nothing, so nothing is published again.
+        let events = sm.record_update_check(failed_update_check()).await;
+        assert!(events.is_empty(), "{events:?}");
+        assert!(sm.state.update_check_failing);
+    }
+
+    #[tokio::test]
+    async fn a_successful_update_check_clears_the_failing_state() {
+        let mut sm = ready_machine();
+        for _ in 0..3 {
+            sm.record_update_check(failed_update_check()).await;
+        }
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+
+        // A check that gets through, with nothing newer published, clears it.
+        let events = sm.record_update_check(Ok(None)).await;
+        assert!(!sm.state.update_check_failing);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+
+        // The count restarted: two more failures are not enough to show it.
+        for _ in 0..2 {
+            let events = sm.record_update_check(failed_update_check()).await;
+            assert!(events.is_empty(), "{events:?}");
+        }
+        assert!(!sm.state.update_check_failing);
+        sm.record_update_check(failed_update_check()).await;
+        assert!(sm.state.update_check_failing);
+    }
+
+    #[tokio::test]
+    async fn update_checks_that_only_sometimes_fail_are_not_shown() {
+        let mut sm = ready_machine();
+        // The first check that gets an answer records when it happened;
+        // with the clock fixed, later ones change nothing.
+        sm.record_update_check(Ok(None)).await;
+        // Each check that gets through resets the count.
+        for _ in 0..4 {
+            for _ in 0..2 {
+                sm.record_update_check(failed_update_check()).await;
+            }
+            let events = sm.record_update_check(Ok(None)).await;
+            assert!(events.is_empty(), "{events:?}");
+            assert!(!sm.state.update_check_failing);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_check_that_gets_an_answer_records_when_it_last_happened() {
+        let mut sm = ready_machine();
+        assert_eq!(sm.state.update_check_last_ok, None);
+
+        sm.record_update_check(Ok(None)).await;
+        assert_eq!(sm.state.update_check_last_ok, Some(ANSWERED_AT));
+
+        // A failed check says nothing about when the last answer came.
+        sm.record_update_check(failed_update_check()).await;
+        assert_eq!(sm.state.update_check_last_ok, Some(ANSWERED_AT));
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_remembers_when_the_check_last_got_an_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut sm = ready_machine().with_settings_file(path.clone());
+        sm.record_update_check(Ok(None)).await;
+        assert_eq!(sm.state.update_check_last_ok, Some(ANSWERED_AT));
+
+        // The service starts again over the same settings: the time of the
+        // last answer is still there, so once checks fail again the window
+        // can say since when, not just for this run.
+        let restarted = ready_machine().with_settings_file(path);
+        assert_eq!(restarted.state.update_check_last_ok, Some(ANSWERED_AT));
+    }
+
+    #[tokio::test]
+    async fn failing_update_checks_keep_a_release_already_shown() {
+        let mut sm = ready_machine();
+        sm.record_update_check(Ok(Some("0.2.0".into()))).await;
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        // A release already seen is still published when later checks fail.
+        for _ in 0..3 {
+            sm.record_update_check(failed_update_check()).await;
+        }
+        assert!(
+            sm.state.update_check_failing,
+            "three failed update checks in a row left the state silent"
+        );
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        // A check that gets through and finds a newer release shows the
+        // release and clears the failing state in one published state.
+        let events = sm.record_update_check(Ok(Some("0.3.0".into()))).await;
+        assert!(!sm.state.update_check_failing);
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.3.0"));
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_release_is_shown_once() {
+        let mut sm = ready_machine();
+        let withdrawn = KnownBadRelease {
+            version: "0.2.1".into(),
+            install: "0.2.0".into(),
+        };
+        let events = sm.set_known_bad(withdrawn.clone()).await;
+        assert_eq!(sm.state.known_bad, Some(withdrawn.clone()));
+        assert_eq!(events.len(), 1);
+        assert!(sm.set_known_bad(withdrawn).await.is_empty());
+    }
+
     #[tokio::test]
     async fn an_expired_login_is_announced_once_and_cleared_by_signing_in() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
@@ -2469,11 +2961,12 @@ mod tests {
             client,
             profile,
             reserve,
+            role,
         } = plan
         else {
             panic!("expected a relay start");
         };
-        let started = start_relay(client, profile, reserve).await;
+        let started = start_relay(client, profile, reserve, role).await;
         sm.finish_start(started).await;
     }
 
@@ -2597,6 +3090,154 @@ mod tests {
         finish_planned_start(&mut sm, plan).await;
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
         assert_eq!(sm.state.setup.consent, CheckResult::Ok);
+    }
+
+    fn set_role(role: &str) -> ServiceCommand {
+        ServiceCommand::SetRole {
+            role: Some(role.to_string()),
+        }
+    }
+
+    /// The default: with no role chosen, Start asks hivectl for none and
+    /// the state carries none.
+    #[tokio::test]
+    async fn start_without_a_role_asks_the_hive_for_none() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_starts(), [("test-hive".to_string(), None)]);
+        assert_eq!(sm.state.relay_role, None);
+        assert_eq!(sm.state.relay.as_ref().unwrap().role, None);
+        let sent = serde_json::to_string(&sm.state).unwrap();
+        assert!(!sent.contains("role"), "{sent}");
+    }
+
+    /// The chosen role reaches the relay's launch and shows on the relay.
+    #[tokio::test]
+    async fn start_asks_the_hive_for_the_chosen_role() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let events = sm.handle_command(set_role(" Reviewer ")).await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })), "{events:?}");
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            fake.relay_starts(),
+            [("test-hive".to_string(), Some("reviewer".to_string()))]
+        );
+        assert_eq!(
+            sm.state.relay.as_ref().unwrap().role.as_deref(),
+            Some("reviewer")
+        );
+        assert_eq!(sm.relay.as_ref().and_then(Relay::role), Some("reviewer"));
+    }
+
+    /// A role changed while the relay runs is kept for the next start; the
+    /// running relay still shows the role it started with.
+    #[tokio::test]
+    async fn a_role_changed_while_the_relay_runs_applies_to_the_next_start() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("scanner")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        sm.poll_relay().await;
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+        assert_eq!(
+            sm.state.relay.as_ref().unwrap().role.as_deref(),
+            Some("scanner")
+        );
+
+        sm.handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            fake.relay_starts().last(),
+            Some(&("test-hive".to_string(), Some("reviewer".to_string())))
+        );
+    }
+
+    /// Clearing the role goes back to general work.
+    #[tokio::test]
+    async fn clearing_the_role_goes_back_to_no_role() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        sm.handle_command(ServiceCommand::SetRole { role: None })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.relay_role, None);
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_starts(), [("test-hive".to_string(), None)]);
+    }
+
+    /// The role is saved per relay, so it survives a restart of the
+    /// service and belongs to that hive's relay only.
+    #[tokio::test]
+    async fn a_role_is_saved_for_its_own_relay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        assert_eq!(sm.settings.relay_role("test-hive"), Some("reviewer"));
+        assert_eq!(sm.settings.relay_role("other-hive"), None);
+
+        let mut restarted = ready_machine().with_hive(fake).with_settings_file(path);
+        assert_eq!(restarted.state.relay_role, None, "no hive is joined yet");
+        restarted.handle_command(join("test-hive")).await.unwrap();
+        assert_eq!(restarted.state.relay_role.as_deref(), Some("reviewer"));
+    }
+
+    #[tokio::test]
+    async fn a_role_needs_a_joined_hive_and_a_plain_name() {
+        let mut sm = ready_machine_with_hive();
+        let events = sm.handle_command(set_role("reviewer")).await.unwrap();
+        assert!(
+            matches!(&events[..], [Event::Error { code, .. }] if code == "NO_HIVE"),
+            "{events:?}"
+        );
+
+        let mut sm = consenting_machine(Arc::new(FakeHiveClient::new())).await;
+        let events = sm.handle_command(set_role("reviewer --all")).await.unwrap();
+        assert!(
+            matches!(&events[..], [Event::Error { code, .. }] if code == "INVALID_ROLE"),
+            "{events:?}"
+        );
+        assert_eq!(sm.state.relay_role, None);
+    }
+
+    /// A hive that refuses the role leaves no relay running, and the window
+    /// is told why in plain words.
+    #[tokio::test]
+    async fn a_role_the_hive_refuses_needs_attention_and_says_why() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        fake.set_fail(
+            "relay_start",
+            HiveError::HivectlFailed {
+                command: "hivectl relay start test-hive".into(),
+                code: 1,
+                stderr: "Authentication with wss://hub.example/contribute failed: agent role \"reviewer\" is not enabled for contributor delegation\n".into(),
+            },
+        );
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Error { code, .. } if code == "ROLE_REFUSED")),
+            "{events:?}"
+        );
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert!(sm.relay.is_none());
+        assert_eq!(
+            sm.state.reason,
+            Some(Reason::role_refused("reviewer", crate::reason::RoleRefusal::NotAllowed))
+        );
     }
 
     #[tokio::test]
@@ -2741,8 +3382,13 @@ mod tests {
         fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
             self.inner.hive_version(hive)
         }
-        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), HiveError> {
-            self.inner.relay_start(profile, reserve)
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+        ) -> Result<(), HiveError> {
+            self.inner.relay_start(profile, reserve, role)
         }
         fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
             self.inner.relay_pause(name)
@@ -3063,6 +3709,26 @@ mod tests {
             "Resume was ignored while the status could not be read: the task is still frozen"
         );
         assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn a_settings_file_that_cannot_be_read_as_text_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // Not valid UTF-8, the usual look of a damaged file: reading it as
+        // text fails before any JSON is parsed.
+        let broken: &[u8] = b"\xff\xfe{\"quota_reserve_percent\": 50}";
+        std::fs::write(&path, broken).unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        assert_eq!(sm.settings.quota_reserve_percent, 20);
+        let kept = dir.path().join("settings.json.unreadable");
+        assert!(
+            kept.exists(),
+            "a settings file that could not be read was not kept aside"
+        );
+        assert_eq!(std::fs::read(&kept).unwrap(), broken);
+        assert!(!path.exists(), "the unreadable file is still in place");
     }
 
     #[tokio::test]

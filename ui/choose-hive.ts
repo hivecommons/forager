@@ -5,6 +5,7 @@ import {
   EFFORT_LEVELS,
   accessNote,
   canJoin,
+  cleanRole,
   describeHive,
   hiveTitle,
   hubOrigin,
@@ -13,6 +14,7 @@ import {
   latestOnly,
   markJoined,
   openWorkText,
+  roleSavedText,
   rulesSummary,
   startBlockedReason,
   STALE,
@@ -53,6 +55,30 @@ function renderRelay(): void {
   byId("simple-view-link").hidden = !state?.relay;
 }
 
+// The role saved for the joined hive's relay. Left alone while the
+// contributor is typing in the box.
+function renderRole(): void {
+  const box = byId<HTMLInputElement>("role");
+  if (document.activeElement !== box) box.value = state?.relay_role ?? "";
+}
+
+// Save the role in the box, if it differs from the saved one. Says whether
+// the box and the service now agree, so Start never runs with another role
+// than the one shown.
+async function saveRole(): Promise<boolean> {
+  const role = cleanRole(byId<HTMLInputElement>("role").value);
+  if (role === (state?.relay_role ?? null)) return true;
+  try {
+    state = await invoke<ForagerState>("set_relay_role", { role });
+    byId("role-status").textContent = roleSavedText(role, state.relay !== null);
+    renderRelay();
+    return true;
+  } catch (err) {
+    byId("role-status").textContent = `Could not save the role: ${err}`;
+    return false;
+  }
+}
+
 function renderHives(): void {
   const list = byId<HTMLUListElement>("hives");
   const active = document.activeElement;
@@ -76,7 +102,9 @@ function renderHives(): void {
     description.textContent = describeHive(hive);
     const work = document.createElement("p");
     work.className = "open-work";
-    work.textContent = canJoin(hive) ? openWorkText(hive.open_work) : `Offline. ${openWorkText(hive.open_work)}`;
+    work.textContent = canJoin(hive)
+      ? openWorkText(hive.open_work)
+      : `Offline. ${openWorkText(hive.open_work)}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
@@ -124,7 +152,10 @@ function renderJoined(): void {
   list.replaceChildren();
   for (const hive of joined) {
     const item = document.createElement("li");
-    const notes = [hive.active ? "asked first" : "", hive.disabled ? "taking no new work" : ""].filter(Boolean);
+    const notes = [
+      hive.active ? "asked first" : "",
+      hive.disabled ? "taking no new work" : "",
+    ].filter(Boolean);
     item.textContent = notes.length > 0 ? `${hive.name} (${notes.join(", ")})` : hive.name;
     list.append(item);
   }
@@ -146,7 +177,8 @@ function renderSetup(): void {
     consent === "Ok"
       ? `You have agreed to let an AI agent work for ${hive} on this computer.`
       : `Before any task for ${hive} runs, read and agree to what Forager will do.`;
-  byId("btn-consent").textContent = consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
+  byId("btn-consent").textContent =
+    consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
 
   byId("rules").textContent = rules ? rulesSummary(rules) : "";
   const datalist = byId<HTMLDataListElement>("accepted-models");
@@ -164,6 +196,7 @@ function render(): void {
   renderHives();
   renderJoined();
   renderSetup();
+  renderRole();
 }
 
 async function refreshJoined(): Promise<void> {
@@ -195,6 +228,8 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
+    // What was said about the last hive's role is not about this one's.
+    byId("role-status").textContent = "";
     await refreshJoined();
     say(`Joined ${hive}.`);
     render();
@@ -231,7 +266,12 @@ async function checkRules(): Promise<void> {
   try {
     answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
   } catch (err) {
-    answer = { can_start: false, why: `Could not check the hive's rules: ${err}`, accepted_models: [], min_effort: null };
+    answer = {
+      can_start: false,
+      why: `Could not check the hive's rules: ${err}`,
+      accepted_models: [],
+      min_effort: null,
+    };
   }
   if (request !== rulesRequest) return;
   rules = answer;
@@ -241,6 +281,12 @@ async function checkRules(): Promise<void> {
 async function start(): Promise<void> {
   const button = byId<HTMLButtonElement>("btn-start");
   button.disabled = true;
+  // A role typed but not yet saved is saved first; a role that cannot be
+  // saved stops the start, and the line under the box says why.
+  if (!(await saveRole())) {
+    renderSetup();
+    return;
+  }
   try {
     state = await invoke<ForagerState>("start_contributing");
     say("Started.");
@@ -256,7 +302,8 @@ async function start(): Promise<void> {
 
 document.addEventListener("DOMContentLoaded", async () => {
   const effort = byId<HTMLSelectElement>("effort");
-  for (const level of EFFORT_LEVELS) effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
+  for (const level of EFFORT_LEVELS)
+    effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
 
   byId("hub-form").addEventListener("submit", (event) => {
@@ -275,6 +322,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderSetup();
   });
   effort.addEventListener("change", checkRules);
+  byId("role").addEventListener("change", () => void saveRole());
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();
@@ -287,9 +335,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     say(`Forager's background service is not answering: ${err}`);
   }
   renderRelay();
+  renderRole();
   void listen<ForagerState>("forager://state", (next) => {
     state = next;
     renderRelay();
+    renderRole();
   });
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
   await refreshJoined();

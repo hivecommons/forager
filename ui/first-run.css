@@ -37,7 +37,9 @@
   border: 1px solid var(--border-color, #ddd);
   border-radius: 0.5rem;
   background: var(--surface-color, #fff);
-  transition: border-color 0.2s, background 0.2s;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
 }
 
 .check:has(.check-icon.pass) {
@@ -87,8 +89,12 @@
 }
 
 @keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .check-content {

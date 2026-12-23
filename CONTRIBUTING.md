@@ -26,10 +26,16 @@ Test runs keep their logs in `target/test-logs/` and finish with
 a token or key fails the build. Run `./scripts/credential-scan.sh --self-test`
 to check the scanner itself.
 
+CI additionally runs a Playwright end-to-end suite over the built UI
+(`tests/ui/`) that `--test` does not cover; see
+[End-to-end tests](README.md#end-to-end-tests) for the local commands.
+
 ## Code style
 
 Formatting defaults live in `.editorconfig`; please use an editor that
-honours it. Run `cargo fmt` on Rust changes before committing.
+honours it. Run `cargo fmt` on Rust changes before committing, and
+`npm run format` on TypeScript, CSS and HTML changes (the frontend's
+Prettier setup; `npm run format:check` verifies it without writing).
 
 ## Commits and pull requests
 
@@ -44,6 +50,10 @@ honours it. Run `cargo fmt` on Rust changes before committing.
 
 Use the issue templates to report bugs or propose features. Include steps to
 reproduce, what you expected, and your distribution and desktop environment.
+
+Please do not report security vulnerabilities in public issues — see
+[SECURITY.md](SECURITY.md) for the private reporting path and for what
+counts as security-sensitive in Forager.
 
 ## Code of conduct
 

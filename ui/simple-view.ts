@@ -71,6 +71,9 @@ function render(): void {
   const action = byId<HTMLAnchorElement>("attention-action");
   const reason = state.mode === "NeedsAttention" ? state.reason : null;
   action.hidden = true;
+  // The other attention reasons navigate; the resume action runs a command,
+  // so any handler a previous state left must not stay.
+  action.onclick = null;
   if (reason?.ConsentNeeded) {
     action.href = "consent.html";
     action.textContent = "Review consent";
@@ -78,6 +81,16 @@ function render(): void {
   } else if (reason?.SetupIncomplete || reason?.LoginExpired) {
     action.href = "first-run.html";
     action.textContent = "Open setup checklist";
+    action.hidden = false;
+  } else if (reason?.LendingPausedAfterRestart) {
+    // The one action that resumes a lending a restart paused: the same
+    // Start the choose-hive screen offers, with the setup checks it runs.
+    action.href = "#";
+    action.textContent = "Resume lending";
+    action.onclick = (event) => {
+      event.preventDefault();
+      void send("start_contributing");
+    };
     action.hidden = false;
   }
 

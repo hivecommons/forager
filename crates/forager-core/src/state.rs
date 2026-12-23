@@ -25,6 +25,28 @@ pub struct ForagerState {
     /// A newer published Forager release, by version, when there is one.
     #[serde(default)]
     pub update_available: Option<String>,
+    /// The running Forager version was withdrawn as faulty, with the
+    /// version to install instead, when the published known-bad list
+    /// names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_bad: Option<KnownBadRelease>,
+    /// The agent role the joined hive's relay asks for the next time it
+    /// starts, if the contributor set one. A running relay keeps the role
+    /// it started with, shown on its [`RelayView`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_role: Option<String>,
+    /// Whether the last few checks for a newer release all failed, so
+    /// nothing is known about newer releases.
+    #[serde(default)]
+    pub update_check_failing: bool,
+    /// When a check for a newer release last got an answer, as seconds
+    /// since the Unix epoch, if one ever did. Kept across service
+    /// restarts, so the window can say how long the check has had no
+    /// answer rather than how long this run has been up. Left out of the
+    /// snapshot when no check ever got one, so a window from before the
+    /// field existed reads the same state it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_check_last_ok: Option<u64>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,
@@ -69,6 +91,10 @@ pub struct RelayView {
     pub status: RelayStatus,
     pub isolation: String,
     pub version: String,
+    /// The agent role this relay asked its hive for when it started, if
+    /// any. The hive's owner can still assign the login another role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// Relay status from hivectl.
@@ -100,6 +126,17 @@ pub struct QuotaView {
     pub percent_remaining: u8,
     pub reserve_percent: u8,
     pub window_reset_seconds: Option<u64>,
+}
+
+/// A published Forager release that was withdrawn because of a fault: the
+/// faulty `version` and the good [`KnownBadRelease::install`] version to
+/// install instead.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KnownBadRelease {
+    /// The withdrawn version.
+    pub version: String,
+    /// The version to install instead.
+    pub install: String,
 }
 
 /// First-run setup checklist: each item is Ok or Missing with a fix hint.

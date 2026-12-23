@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   accessNote,
   canJoin,
+  cleanRole,
   describeHive,
   hiveTitle,
   hubOrigin,
@@ -11,6 +12,7 @@ import {
   latestOnly,
   markJoined,
   openWorkText,
+  roleSavedText,
   rulesSummary,
   startBlockedReason,
   STALE,
@@ -26,7 +28,12 @@ const hive = (name: string, extra: Partial<HubHive> = {}): HubHive => ({
   ...extra,
 });
 
-const accepted: RulesCheck = { can_start: true, why: null, accepted_models: ["opus"], min_effort: "high" };
+const accepted: RulesCheck = {
+  can_start: true,
+  why: null,
+  accepted_models: ["opus"],
+  min_effort: "high",
+};
 const refused: RulesCheck = {
   can_start: false,
   why: "This hive accepts only Opus.",
@@ -42,18 +49,30 @@ test("open work reads as a count", () => {
 });
 
 test("a hive without a description is described by its organisation", () => {
-  assert.equal(describeHive(hive("forager", { org: "hivecommons" })), "A hive of hivecommons. No description given.");
+  assert.equal(
+    describeHive(hive("forager", { org: "hivecommons" })),
+    "A hive of hivecommons. No description given.",
+  );
   assert.equal(describeHive(hive("forager")), "No description given.");
 });
 
 test("a hive without a description shows its project name and repository", () => {
-  const docling = hive("ibm-docling", { title: "IBM docling", repository: "docling-project/docling-pipelines" });
+  const docling = hive("ibm-docling", {
+    title: "IBM docling",
+    repository: "docling-project/docling-pipelines",
+  });
   assert.equal(describeHive(docling), "IBM docling, docling-project/docling-pipelines");
-  assert.equal(describeHive(hive("services", { repository: "NerdsWhoFish/services" })), "services, NerdsWhoFish/services");
+  assert.equal(
+    describeHive(hive("services", { repository: "NerdsWhoFish/services" })),
+    "services, NerdsWhoFish/services",
+  );
 });
 
 test("a description is shown on one line", () => {
-  assert.equal(describeHive(hive("bees", { description: "Makes\nhoney  daily" })), "Makes honey daily");
+  assert.equal(
+    describeHive(hive("bees", { description: "Makes\nhoney  daily" })),
+    "Makes honey daily",
+  );
 });
 
 test("a hive is shown under its project name when it has one", () => {
@@ -74,9 +93,15 @@ test("a hive that needs access says how to ask for it until it is joined", () =>
 });
 
 test("a join refused for access reads as waiting, not as a failure", () => {
-  const waiting = joinFailureText("bees", "waiting for bees to approve your request to contribute (JOIN_FAILED)");
+  const waiting = joinFailureText(
+    "bees",
+    "waiting for bees to approve your request to contribute (JOIN_FAILED)",
+  );
   assert.ok(waiting.startsWith("Waiting for bees to approve"));
-  assert.equal(joinFailureText("bees", "hub refused (JOIN_FAILED)"), "Could not join bees: hub refused (JOIN_FAILED)");
+  assert.equal(
+    joinFailureText("bees", "hub refused (JOIN_FAILED)"),
+    "Could not join bees: hub refused (JOIN_FAILED)",
+  );
 });
 
 test("hub addresses compare by origin", () => {
@@ -84,7 +109,10 @@ test("hub addresses compare by origin", () => {
 });
 
 test("joining uses the hive's own hub when the listing gives one", () => {
-  assert.equal(joinAddress(hive("bees", { hub_url: "wss://bees/contribute" }), "https://hub"), "wss://bees/contribute");
+  assert.equal(
+    joinAddress(hive("bees", { hub_url: "wss://bees/contribute" }), "https://hub"),
+    "wss://bees/contribute",
+  );
   assert.equal(joinAddress(hive("bees"), "https://hub"), "https://hub");
 });
 
@@ -94,13 +122,23 @@ test("a hive added with hivectl shows as joined", () => {
     [{ name: "Wasps", hub: "wss://wasps.example/contribute", active: false, disabled: false }],
     "https://hub",
   );
-  assert.deepEqual(marked.map((h) => h.joined), [false, true]);
+  assert.deepEqual(
+    marked.map((h) => h.joined),
+    [false, true],
+  );
 });
 
 test("a profile on the same hub under another name counts as joined", () => {
   const marked = markJoined(
     [hive("bluefin", { hub_url: "wss://bluefin.example/contribute" })],
-    [{ name: "hosted-bluefin-nmq5", hub: "https://bluefin.example", active: false, disabled: false }],
+    [
+      {
+        name: "hosted-bluefin-nmq5",
+        hub: "https://bluefin.example",
+        active: false,
+        disabled: false,
+      },
+    ],
     "https://hub",
   );
   assert.equal(marked[0].joined, true);
@@ -161,7 +199,11 @@ test("without a joined hive nothing can start", () => {
 });
 
 // An answer that arrives only when `release` is called.
-function delayed<T>(): { promise: Promise<T>; release: (value: T) => void; fail: (err: unknown) => void } {
+function delayed<T>(): {
+  promise: Promise<T>;
+  release: (value: T) => void;
+  fail: (err: unknown) => void;
+} {
   let release!: (value: T) => void;
   let fail!: (err: unknown) => void;
   const promise = new Promise<T>((resolve, reject) => {
@@ -191,4 +233,23 @@ test("a failure for an earlier hub is dropped, and the current hub's failure is 
   answers.b.fail(new Error("hub b is down"));
   assert.equal(await first, STALE);
   await assert.rejects(second, /hub b is down/);
+});
+
+test("a typed role is trimmed and lower-cased, and an empty box is no role", () => {
+  assert.equal(cleanRole("  Reviewer "), "reviewer");
+  assert.equal(cleanRole("scanner"), "scanner");
+  assert.equal(cleanRole(""), null);
+  assert.equal(cleanRole("   "), null);
+});
+
+test("saving a role says what the relay will ask for", () => {
+  assert.equal(
+    roleSavedText("reviewer", false),
+    'The relay will ask the hive for the role "reviewer".',
+  );
+  assert.equal(roleSavedText(null, false), "No role: the relay takes general work.");
+  assert.equal(
+    roleSavedText("reviewer", true),
+    'The relay will ask the hive for the role "reviewer". The relay running now keeps its role until it is stopped and started again.',
+  );
 });

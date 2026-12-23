@@ -8,16 +8,16 @@ use super::{
     state_machine::{ServiceStateMachine, StartPlan, start_relay},
 };
 use crate::{
-    hive::hivectl::HivectlClient,
+    hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
     settings::{hivectl_path, settings_path},
-    state::ForagerState,
+    state::{ForagerState, KnownBadRelease},
 };
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, Notify, broadcast};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
@@ -26,6 +26,12 @@ pub struct Shared {
     state_machine: Mutex<ServiceStateMachine>,
     /// Observer events, in the order the commands were handled.
     events: broadcast::Sender<Event>,
+    /// What stops the service: Ctrl-C's signal, or a newer Forager window
+    /// taking the socket over.
+    shutdown_tx: broadcast::Sender<()>,
+    /// Notified once the service has stopped itself, so the process
+    /// running it (`--service` mode) can end.
+    stopped: Notify,
     /// Held while hivectl joins a hive, so joins run one at a time without
     /// holding the state lock.
     joining: Mutex<()>,
@@ -105,7 +111,8 @@ impl Shared {
                 client,
                 profile,
                 reserve,
-            } => start_relay(client, profile, reserve).await,
+                role,
+            } => start_relay(client, profile, reserve, role).await,
         };
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
@@ -228,10 +235,24 @@ impl Shared {
         }
     }
 
-    /// Show that Forager `version` is published.
-    pub async fn set_update_available(&self, version: String) {
+    /// Record how a check for a newer Forager release went, and publish
+    /// what changed.
+    pub async fn record_update_check(
+        &self,
+        checked: Result<Option<String>, crate::hive::HiveError>,
+    ) {
         let mut sm = self.state_machine.lock().await;
-        let events = sm.set_update_available(version).await;
+        let events = sm.record_update_check(checked).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
+    /// Show that the running Forager version was withdrawn as faulty, and
+    /// which version to install instead.
+    pub async fn set_known_bad(&self, known_bad: KnownBadRelease) {
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.set_known_bad(known_bad).await;
         if !events.is_empty() {
             self.publish(&sm, events);
         }
@@ -241,6 +262,41 @@ impl Shared {
     pub async fn observe(&self) -> (ForagerState, broadcast::Receiver<Event>) {
         let sm = self.state_machine.lock().await;
         (sm.current_state().clone(), self.events.subscribe())
+    }
+
+    /// Read the hives hivectl has profiles for and restore what a previous
+    /// run left, so a restarted service does not forget the joined hive.
+    /// hivectl may take a while, so the read runs without the state lock,
+    /// the way joins do: windows connecting meanwhile see the initial
+    /// state, and the restore reaches them as an event.
+    async fn restore_joined_hive(&self) {
+        let client = self.state_machine.lock().await.hive_client();
+        let Some(client) = client else {
+            return;
+        };
+        let joined = tokio::task::spawn_blocking(move || client.joined_hives()).await;
+        let joined = joined
+            .unwrap_or_else(|e| Err(HiveError::Other(format!("reading the joined hives failed: {e}"))));
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_restore(joined).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
+    /// A newer Forager window is taking over: hand the current task back
+    /// and stop the relay, as a quit the contributor chose does, so the
+    /// relay does not keep running without supervision.
+    pub async fn hand_back_for_takeover(self: &Arc<Self>) {
+        self.handle(ServiceCommand::Quit { finish_first: false }).await;
+    }
+
+    /// Let go of the socket so a newer Forager window can start its own
+    /// service: stop accepting clients and remove the socket, the way
+    /// Ctrl-C's shutdown does, minus the signal.
+    pub fn stop(&self) {
+        let _ = self.shutdown_tx.send(());
+        self.stopped.notify_one();
     }
 }
 
@@ -270,6 +326,19 @@ const RELAY_POLL_INTERVAL: Duration = Duration::from_secs(15);
 /// How often the service looks for a newer Forager release.
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How soon the service looks again after a check that failed.
+const UPDATE_CHECK_RETRY: Duration = Duration::from_secs(60 * 60);
+
+/// How long to wait before looking for a newer Forager release again, after
+/// a check that failed (`failed`) or one that got an answer.
+fn next_update_check(failed: bool) -> Duration {
+    if failed {
+        UPDATE_CHECK_RETRY
+    } else {
+        UPDATE_CHECK_INTERVAL
+    }
+}
+
 /// Run `tick` every `period`, from now, until the service shuts down.
 fn every<F, Fut>(period: Duration, mut shutdown: broadcast::Receiver<()>, mut tick: F)
 where
@@ -298,7 +367,8 @@ pub struct ForagerService {
 
 impl ForagerService {
     /// Start the background service on the default socket, and look for a
-    /// newer Forager release now and daily.
+    /// newer Forager release and a withdrawn running one now and daily, or
+    /// again in an hour after a check that failed.
     pub async fn new() -> Result<Self> {
         let service = Self::start_with(
             SocketConfig::new(AuthToken::new())?,
@@ -306,20 +376,32 @@ impl ForagerService {
         )
         .await?;
         let shared = service.shared.clone();
-        every(
-            UPDATE_CHECK_INTERVAL,
-            service.shutdown_tx.subscribe(),
-            move || {
-                let shared = shared.clone();
-                async move {
-                    match super::update_check::check().await {
-                        Ok(Some(version)) => shared.set_update_available(version).await,
-                        Ok(None) => {}
-                        Err(e) => warn!("Cannot check for a newer Forager release: {}", e),
-                    }
+        let mut shutdown = service.shutdown_tx.subscribe();
+        tokio::spawn(async move {
+            loop {
+                // The shutdown signal ends the task while a check is in
+                // flight as well as between checks. Any answer from
+                // `recv`, an error included, ends it, as in `every`.
+                let checked = tokio::select! {
+                    _ = shutdown.recv() => break,
+                    checked = super::update_check::check() => checked,
+                };
+                if let Err(e) = &checked {
+                    warn!("Cannot check for a newer Forager release: {}", e);
                 }
-            },
-        );
+                let wait = next_update_check(checked.is_err());
+                shared.record_update_check(checked).await;
+                match super::update_check::check_known_bad().await {
+                    Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
+                    Ok(None) => {}
+                    Err(e) => warn!("Cannot check for withdrawn Forager releases: {}", e),
+                }
+                tokio::select! {
+                    _ = shutdown.recv() => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            }
+        });
         Ok(service)
     }
 
@@ -348,6 +430,8 @@ impl ForagerService {
         let shared = Arc::new(Shared {
             state_machine: Mutex::new(machine),
             events,
+            shutdown_tx: shutdown_tx.clone(),
+            stopped: Notify::new(),
             joining: Mutex::new(()),
             starting: Mutex::new(()),
             polling: Mutex::new(()),
@@ -371,6 +455,14 @@ impl ForagerService {
             shared.clone(),
             shutdown_tx.subscribe(),
         ));
+
+        // A restart must not forget the joined hive: read hivectl's profiles
+        // and restore the view, so a contributor whose machine rebooted is
+        // asked to resume rather than left silently idle. Runs off the state
+        // lock; windows connecting meanwhile see the initial state and then
+        // the restore as an event.
+        let restorer = shared.clone();
+        tokio::spawn(async move { restorer.restore_joined_hive().await });
 
         info!(
             "Forager service started on {}",
@@ -438,6 +530,12 @@ impl ForagerService {
         }
         self.shutdown().await
     }
+
+    /// Wait until the service stopped itself: a newer Forager window has
+    /// taken the socket over. Ctrl-C stops it from outside instead.
+    pub async fn stopped(&self) {
+        self.shared.stopped.notified().await;
+    }
 }
 
 /// Read the running service's state over its socket (window mode).
@@ -456,17 +554,43 @@ pub async fn send_command(cmd: Command) -> Result<ForagerState, String> {
         .map_err(|e| e.to_string())
 }
 
+/// How long to wait for a replaced service to let go of its socket after
+/// it answered: it stops its listener and removes its files, which is
+/// quick.
+const RELEASE_WAIT: Duration = Duration::from_secs(2);
+
+/// How long to wait for a service given its shutdown signal to let go.
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
 /// Ensure the background service is running (window mode). The calling
 /// executable must support starting the service with `--service`.
+///
+/// A service this window cannot talk to — one from an older Forager — is
+/// replaced: it hands its task back and lets go of the socket, and this
+/// window starts the current service in its place.
 pub async fn ensure_service_running() -> Result<()> {
     static STARTUP: Mutex<()> = Mutex::const_new(());
     let _starting = STARTUP.lock().await;
     let config = SocketConfig::new(AuthToken::new())?;
     let socket_path = config.socket_path();
 
-    if tokio::net::UnixStream::connect(socket_path).await.is_ok() {
-        info!("Service already running");
-        return Ok(());
+    // Say Hello rather than just connecting: an older service accepts the
+    // connection and then refuses this window, so a bare connect cannot
+    // tell a usable service from one that has to be replaced.
+    match client::say_hello(&socket::default_dir()).await {
+        client::HelloOutcome::Running => {
+            info!("Service already running");
+            return Ok(());
+        }
+        client::HelloOutcome::NotRunning => {}
+        client::HelloOutcome::Older { pid, uid } => {
+            replace_older_service(&config, pid, uid).await?;
+        }
+        client::HelloOutcome::Unusable(reason) => {
+            return Err(anyhow::anyhow!(
+                "The Forager service is running but cannot be used: {reason}"
+            ));
+        }
     }
 
     info!("Starting background service");
@@ -489,6 +613,49 @@ pub async fn ensure_service_running() -> Result<()> {
     }
 
     Err(anyhow::anyhow!("Service failed to start within timeout"))
+}
+
+/// Replace the older service the window's Hello found. A service from this
+/// build or later retires on its own once a newer window has said Hello —
+/// it answered only after handing its task back — so waiting briefly is
+/// enough. An older build never lets go by itself: it needs its shutdown
+/// signal, which every build takes the way Ctrl-C does.
+async fn replace_older_service(
+    config: &SocketConfig,
+    pid: Option<i32>,
+    uid: Option<u32>,
+) -> Result<()> {
+    info!("Replacing an older Forager service");
+    if socket::wait_until_free(config, RELEASE_WAIT).await {
+        return Ok(());
+    }
+
+    // Only the process the socket itself named, and only this user's: the
+    // kernel reported both, and a signal is the one thing that cannot be
+    // taken back.
+    let Some(pid) = pid else {
+        return Err(anyhow::anyhow!(
+            "An older Forager service is running and cannot be replaced automatically; \
+             stop it (logging out ends it) and start Forager again"
+        ));
+    };
+    if uid != Some(unsafe { libc::getuid() }) {
+        return Err(anyhow::anyhow!(
+            "An older Forager service is running as another user and cannot be replaced"
+        ));
+    }
+    if unsafe { libc::kill(pid, libc::SIGINT) } != 0 {
+        return Err(anyhow::anyhow!(
+            "Cannot stop the older Forager service: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    if socket::wait_until_free(config, STOP_WAIT).await {
+        return Ok(());
+    }
+    Err(anyhow::anyhow!(
+        "The older Forager service did not stop; start Forager again"
+    ))
 }
 
 #[cfg(test)]
@@ -516,6 +683,23 @@ mod tests {
         };
         let svc_cmd: ServiceCommand = cmd.into();
         assert!(matches!(svc_cmd, ServiceCommand::Hello { version: 1, .. }));
+    }
+
+    #[test]
+    fn a_failed_update_check_is_tried_again_in_an_hour() {
+        // A check that got an answer is repeated daily.
+        assert_eq!(
+            next_update_check(false),
+            Duration::from_secs(24 * 60 * 60)
+        );
+        // A check that failed is tried again much sooner, so a network that
+        // is down at startup does not leave the contributor uninformed for a
+        // day, and failed checks add up within one run of the service.
+        assert_eq!(
+            next_update_check(true),
+            Duration::from_secs(60 * 60),
+            "a failed update check must be tried again in an hour"
+        );
     }
 
     async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {
@@ -578,8 +762,13 @@ mod tests {
         fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::hive::HiveError> {
             self.inner.hive_version(hive)
         }
-        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::hive::HiveError> {
-            self.inner.relay_start(profile, reserve)
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+        ) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_start(profile, reserve, role)
         }
         fn relay_status(
             &self,
@@ -688,8 +877,13 @@ mod tests {
         fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::hive::HiveError> {
             self.inner.hive_version(hive)
         }
-        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::hive::HiveError> {
-            self.inner.relay_start(profile, reserve)
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+        ) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_start(profile, reserve, role)
         }
         fn relay_status(
             &self,
@@ -1272,6 +1466,106 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_restarted_service_restores_the_joined_hive_and_asks_to_resume() {
+        let dir = tempdir().unwrap();
+        let settings = dir.path().join("settings.json");
+        let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let options = || ServiceOptions {
+            hive: Some(hive.clone()),
+            settings_file: Some(settings.clone()),
+        };
+
+        // The run before the restart: joined and consented, the consent
+        // saved to the settings file, the profile kept by hivectl.
+        {
+            let service = ForagerService::start_with(
+                SocketConfig::in_dir(dir.path(), AuthToken::new()),
+                options(),
+            )
+            .await
+            .unwrap();
+            client::send_command_in(
+                dir.path(),
+                Command::UpdateSetup {
+                    checks: passed_checks(),
+                },
+            )
+            .await
+            .unwrap();
+            service
+                .shared
+                .handle(ServiceCommand::JoinHive {
+                    hub: "https://hub.example.com".into(),
+                    address: None,
+                    hive: "test-hive".into(),
+                })
+                .await;
+            service
+                .shared
+                .handle(ServiceCommand::GiveConsent {
+                    hive: "test-hive".into(),
+                    tool: crate::join::DEFAULT_TOOL.into(),
+                })
+                .await;
+            assert!(settings.exists());
+            service.shutdown().await.unwrap();
+        }
+
+        // The service starts again: the hive it worked for comes back, and
+        // it says lending is paused instead of reporting a healthy Idle.
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            options(),
+        )
+        .await
+        .unwrap();
+        let state = timeout(Duration::from_secs(5), async {
+            loop {
+                let state = service.get_state().await;
+                if state.hive.is_some() {
+                    return state;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the restarted service forgot its joined hive");
+        assert_eq!(
+            state.hive.as_ref().map(|h| h.hive_name.as_str()),
+            Some("test-hive")
+        );
+        assert_eq!(state.setup.consent, CheckResult::Ok);
+        assert_eq!(state.mode, crate::state::Mode::NeedsAttention);
+        assert_eq!(
+            state.reason,
+            Some(crate::reason::Reason::lending_paused_after_restart())
+        );
+
+        // One action resumes: Start needs no join and no new consent.
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        let started = client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap();
+        assert!(started.relay.is_some());
+        // The relay is up and waiting for work: no longer paused after the
+        // restart, and Idle until a task arrives.
+        let state = service.get_state().await;
+        assert_eq!(state.mode, crate::state::Mode::Idle);
+        assert_ne!(
+            state.reason,
+            Some(crate::reason::Reason::lending_paused_after_restart())
+        );
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn window_without_a_service_gets_an_error() {
         let dir = tempdir().unwrap();
         assert!(ServiceClient::connect(dir.path()).await.is_err());
@@ -1341,6 +1635,99 @@ mod tests {
             service.get_state().await.mode,
             crate::state::Mode::NeedsAttention
         );
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_newer_window_hello_hands_back_and_retires_the_service() {
+        use crate::protocol::{CommandExt, EventExt, PROTOCOL_VERSION};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let dir = tempdir().unwrap();
+        let (service, _hive) = service_with_relay(dir.path()).await;
+
+        // A newer window says Hello, the way its startup check does.
+        let stream = tokio::net::UnixStream::connect(service.socket_path())
+            .await
+            .unwrap();
+        let (rd, mut wr) = stream.into_split();
+        let hello = Command::Hello {
+            version: PROTOCOL_VERSION + 1,
+            token: service.auth_token().to_string(),
+        };
+        wr.write_all(hello.to_line().unwrap().as_bytes())
+            .await
+            .unwrap();
+        let line = timeout(Duration::from_secs(5), BufReader::new(rd).lines().next_line())
+            .await
+            .expect("the service did not answer the newer window")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            Event::from_line(&line).unwrap(),
+            Event::VersionMismatch { .. }
+        ));
+
+        // The task was handed back before the answer...
+        let state = service.get_state().await;
+        assert_eq!(state.mode, crate::state::Mode::Idle);
+        assert!(
+            state
+                .relay
+                .as_ref()
+                .is_none_or(|r| r.status == crate::state::RelayStatus::Stopped),
+            "the retired service's relay outlived the takeover"
+        );
+        // ...and the socket is free for the new window's own service.
+        let replaced = timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(service) = start_in(dir.path()).await {
+                    return service;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the retired service kept the socket");
+        replaced.shutdown().await.unwrap();
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hello_from_an_older_window_is_refused_without_retiring() {
+        use crate::protocol::{CommandExt, EventExt, PROTOCOL_VERSION};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let dir = tempdir().unwrap();
+        let service = start_in(dir.path()).await.unwrap();
+
+        let stream = tokio::net::UnixStream::connect(service.socket_path())
+            .await
+            .unwrap();
+        let (rd, mut wr) = stream.into_split();
+        let hello = Command::Hello {
+            version: PROTOCOL_VERSION - 1,
+            token: service.auth_token().to_string(),
+        };
+        wr.write_all(hello.to_line().unwrap().as_bytes())
+            .await
+            .unwrap();
+        let line = timeout(Duration::from_secs(5), BufReader::new(rd).lines().next_line())
+            .await
+            .expect("the service did not answer the older window")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            Event::from_line(&line).unwrap(),
+            Event::VersionMismatch { .. }
+        ));
+
+        // The service is still the one on the socket: a second service is
+        // refused, and the window's own connection still works.
+        assert!(start_in(dir.path())
+            .await
+            .is_err_and(|e| e.is::<socket::AlreadyRunning>()));
+        ServiceClient::connect(dir.path()).await.unwrap();
         service.shutdown().await.unwrap();
     }
 }

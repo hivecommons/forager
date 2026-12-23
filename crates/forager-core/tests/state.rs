@@ -193,6 +193,7 @@ fn relay_view_serialization() {
         status: RelayStatus::Ready,
         isolation: "podman".to_string(),
         version: "1.2.3".to_string(),
+        role: None,
     };
 
     let json = serde_json::to_string(&relay).unwrap();
@@ -232,6 +233,7 @@ fn forager_state_serialization() {
             status: RelayStatus::Working,
             isolation: "podman".to_string(),
             version: "1.0.0".to_string(),
+            role: None,
         }),
         task: Some(TaskView {
             repository: "owner/repo".to_string(),
@@ -247,6 +249,10 @@ fn forager_state_serialization() {
             window_reset_seconds: Some(7200),
         }),
         update_available: None,
+        known_bad: None,
+        relay_role: None,
+        update_check_failing: false,
+        update_check_last_ok: None,
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {
@@ -269,4 +275,35 @@ fn forager_state_serialization() {
     assert_eq!(state.relay, parsed.relay);
     assert_eq!(state.task, parsed.task);
     assert_eq!(state.quota, parsed.quota);
+}
+
+#[test]
+fn a_state_without_update_check_failing_still_reads() {
+    use forager_core::service::state_machine::ServiceStateMachine;
+    use forager_core::state::ForagerState;
+
+    // A service built before the field existed does not send it.
+    let mut json = serde_json::to_value(ServiceStateMachine::initial_state()).unwrap();
+    assert_eq!(
+        json.as_object_mut().unwrap().remove("update_check_failing"),
+        Some(serde_json::Value::Bool(false))
+    );
+    let parsed: ForagerState = serde_json::from_value(json).unwrap();
+    assert!(!parsed.update_check_failing);
+}
+
+#[test]
+fn a_state_without_update_check_last_ok_still_reads() {
+    use forager_core::service::state_machine::ServiceStateMachine;
+    use forager_core::state::ForagerState;
+
+    // A service built before the field existed does not send it: no check
+    // ever got an answer as far as it knows.
+    let mut json = serde_json::to_value(ServiceStateMachine::initial_state()).unwrap();
+    assert_eq!(
+        json.as_object_mut().unwrap().remove("update_check_last_ok"),
+        None
+    );
+    let parsed: ForagerState = serde_json::from_value(json).unwrap();
+    assert_eq!(parsed.update_check_last_ok, None);
 }

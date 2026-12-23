@@ -33,7 +33,16 @@ export interface SimpleState extends RelayState {
 
 export interface Field {
   /// Stable key, used as the element's data attribute.
-  key: "hive" | "repository" | "task" | "elapsed" | "progress" | "tool" | "isolation" | "quota";
+  key:
+    | "hive"
+    | "role"
+    | "repository"
+    | "task"
+    | "elapsed"
+    | "progress"
+    | "tool"
+    | "isolation"
+    | "quota";
   label: string;
   value: string;
 }
@@ -106,22 +115,46 @@ export function taskText(task: TaskView): string {
   return /^\d+$/.test(name) ? `#${name}` : name;
 }
 
+/// The agent role on the relay's row: the one the running relay asked its
+/// hive for, or the one it will ask for at its next start. Null when there
+/// is none either way.
+export function roleText(state: SimpleState): string | null {
+  const next = state.relay_role ?? null;
+  if (!state.relay) return next ? `${next} (asked for at the next start)` : null;
+  const running = state.relay.role ?? null;
+  if (running === next) return running;
+  if (running === null) return `None (${next} from the next start)`;
+  return next
+    ? `${running} (${next} from the next start)`
+    : `${running} (none from the next start)`;
+}
+
 /// The Simple View's rows, in the order of the mock-up. `sinceSnapshot` is
 /// how many seconds have passed since the state arrived, so the running
 /// time keeps counting between snapshots.
 export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
   const task = state.task;
   const isolation = state.relay?.isolation;
+  const role = roleText(state);
   return [
     { key: "hive", label: "Hive", value: state.hive?.hive_name ?? "None chosen" },
+    // Only a relay with a role has the row: without one the view is as it
+    // was before roles.
+    ...(role === null ? [] : [{ key: "role" as const, label: "Role", value: role }]),
     { key: "repository", label: "Repository", value: task?.repository ?? "—" },
     { key: "task", label: "Working on", value: task ? taskText(task) : "No task" },
     {
       key: "elapsed",
       label: "Running for",
-      value: task ? formatElapsed(task.elapsed_seconds + (state.mode === "Paused" ? 0 : sinceSnapshot)) : "—",
+      value: task
+        ? formatElapsed(task.elapsed_seconds + (state.mode === "Paused" ? 0 : sinceSnapshot))
+        : "—",
     },
-    { key: "progress", label: "Progress", value: task ? (task.progress ?? "No progress reported yet") : "—" },
+    {
+      key: "progress",
+      label: "Progress",
+      value: task ? (task.progress ?? "No progress reported yet") : "—",
+    },
     { key: "tool", label: "AI tool", value: state.quota?.tool ?? "—" },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
     { key: "quota", label: "Quota", value: quotaText(state.quota) },
@@ -133,7 +166,8 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
 export function whyLine(state: SimpleState): string {
   // The service gives every Draining state the NoWork reason. That is not
   // why nothing new starts, so the Draining line below is shown instead.
-  const placeholder = state.mode === "Draining" && state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
+  const placeholder =
+    state.mode === "Draining" && state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
   if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {
     case "Idle":
@@ -151,9 +185,11 @@ export function whyLine(state: SimpleState): string {
 /// snapshot that only moves the clock on.
 export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
   const sameTask =
-    previous?.task?.repository === state.task?.repository && previous?.task?.issue_or_pr === state.task?.issue_or_pr;
+    previous?.task?.repository === state.task?.repository &&
+    previous?.task?.issue_or_pr === state.task?.issue_or_pr;
   const why = whyLine(state);
-  if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why) return null;
+  if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why)
+    return null;
   let text = `Forager: ${modeLabel(state.mode)}.`;
   if (state.task && statusKind(state.mode, state.task !== null) === "working") {
     text += ` ${state.task.repository} ${taskText(state.task)}.`;

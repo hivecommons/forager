@@ -4,6 +4,7 @@
 //! service wrote, connects to that service's socket and says hello.
 
 use crate::protocol::{Command, CommandExt, Event, EventExt, PROTOCOL_VERSION};
+use crate::service::socket;
 use crate::state::ForagerState;
 use anyhow::{Context, Result, anyhow};
 use std::path::Path;
@@ -132,6 +133,104 @@ impl ServiceClient {
 /// after it.
 pub async fn send_command_in(dir: &Path, cmd: Command) -> Result<ForagerState> {
     ServiceClient::connect(dir).await?.send(cmd).await
+}
+
+/// What a window learned from saying Hello on the service socket.
+#[derive(Debug)]
+pub enum HelloOutcome {
+    /// A service this window can talk to answered.
+    Running,
+    /// Nothing answered on the socket.
+    NotRunning,
+    /// A service answered, but an older one this window cannot talk to,
+    /// which has to be replaced. Carries what the socket showed of the
+    /// process behind it: its process id and the user it runs as, `None`
+    /// when the socket does not show them.
+    Older {
+        pid: Option<i32>,
+        uid: Option<u32>,
+    },
+    /// The socket answered in a way that leaves the service unusable, with
+    /// the reason.
+    Unusable(String),
+}
+
+/// How long a window waits for a service to answer Hello. A service that
+/// is handing its task back to a newer window answers only once that is
+/// done, which runs hivectl.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Say Hello to the service whose socket and token are in `dir`, the way a
+/// window does when it starts, and report what answered.
+pub async fn say_hello(dir: &Path) -> HelloOutcome {
+    let token = match tokio::fs::read_to_string(dir.join("token")).await {
+        Ok(token) => token,
+        Err(_) => return HelloOutcome::NotRunning,
+    };
+    let stream = match UnixStream::connect(dir.join("socket")).await {
+        Ok(stream) => stream,
+        Err(_) => return HelloOutcome::NotRunning,
+    };
+    let peer = socket::peer_credentials(&stream);
+    let (rd, mut wr) = stream.into_split();
+
+    let answer: Result<HelloOutcome> = timeout(HELLO_TIMEOUT, async {
+        let hello = Command::Hello {
+            version: PROTOCOL_VERSION,
+            token: token.trim().to_string(),
+        };
+        wr.write_all(hello.to_line()?.as_bytes()).await?;
+        wr.flush().await?;
+
+        let mut lines = BufReader::new(rd).lines();
+        loop {
+            let Some(line) = lines.next_line().await? else {
+                anyhow::bail!("closed the connection without answering Hello");
+            };
+            match Event::from_line(&line)? {
+                // A service whose lowest supported version is above this
+                // window's is newer than the window: replacing it would
+                // put an older service in its place, so leave it alone.
+                Event::VersionMismatch { min_version, max_version }
+                    if PROTOCOL_VERSION < min_version =>
+                {
+                    return Ok(HelloOutcome::Unusable(format!(
+                        "the running Forager service is newer than this window (it speaks \
+                         protocol versions {min_version} to {max_version}, this window \
+                         {PROTOCOL_VERSION}); update this window or stop the service"
+                    )));
+                }
+                // Otherwise the service is older and refuses this window's
+                // version: the window has to replace it. `peer_credentials`
+                // reports pid 0 when the peer is in another pid namespace;
+                // that is filtered here, once, as "pid unknown".
+                Event::VersionMismatch { .. } => {
+                    return Ok(HelloOutcome::Older {
+                        pid: peer.map(|(pid, _)| pid).filter(|pid| *pid > 0),
+                        uid: peer.map(|(_, uid)| uid),
+                    });
+                }
+                Event::Reply(_) | Event::State(_) => return Ok(HelloOutcome::Running),
+                Event::Error { code, text } => {
+                    return Ok(HelloOutcome::Unusable(format!("{text} ({code})")));
+                }
+                // Notices can come first; the answer follows.
+                Event::Notice { .. } => {}
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        Err(anyhow!(
+            "did not answer Hello within {} seconds",
+            HELLO_TIMEOUT.as_secs()
+        ))
+    });
+
+    match answer {
+        Ok(outcome) => outcome,
+        Err(e) => HelloOutcome::Unusable(e.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -266,5 +365,96 @@ mod tests {
             .expect("command exceeded its deadline")
             .unwrap_err();
         assert!(error.to_string().contains("Timed out"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn saying_hello_finds_a_running_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = ForagerService::start(SocketConfig::in_dir(dir.path(), AuthToken::new()))
+            .await
+            .unwrap();
+        assert!(matches!(
+            say_hello(dir.path()).await,
+            HelloOutcome::Running
+        ));
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn saying_hello_finds_nothing_without_a_service() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            say_hello(dir.path()).await,
+            HelloOutcome::NotRunning
+        ));
+    }
+
+    #[tokio::test]
+    async fn saying_hello_names_an_older_service() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), "an-older-token").unwrap();
+        let listener = tokio::net::UnixListener::bind(dir.path().join("socket")).unwrap();
+        // Stand in for a service from an older build: it accepts the
+        // connection, then refuses the newer window's version.
+        let older = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (rd, mut wr) = stream.into_split();
+            let mut hello = String::new();
+            BufReader::new(rd).read_line(&mut hello).await.unwrap();
+            let refusal = Event::VersionMismatch {
+                min_version: 2,
+                max_version: 2,
+            };
+            wr.write_all(refusal.to_line().unwrap().as_bytes())
+                .await
+                .unwrap();
+        });
+        match say_hello(dir.path()).await {
+            HelloOutcome::Older {
+                pid: Some(pid),
+                uid: Some(_),
+            } => assert!(pid > 0),
+            other => panic!("expected an older service, got {other:?}"),
+        }
+        older.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_newer_service_is_left_running() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), "a-newer-token").unwrap();
+        let listener = tokio::net::UnixListener::bind(dir.path().join("socket")).unwrap();
+        let newer = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (rd, mut wr) = stream.into_split();
+            let mut hello = String::new();
+            BufReader::new(rd).read_line(&mut hello).await.unwrap();
+            let refusal = Event::VersionMismatch {
+                min_version: PROTOCOL_VERSION + 1,
+                max_version: PROTOCOL_VERSION + 1,
+            };
+            wr.write_all(refusal.to_line().unwrap().as_bytes())
+                .await
+                .unwrap();
+        });
+        match say_hello(dir.path()).await {
+            HelloOutcome::Unusable(reason) => assert!(reason.contains("newer"), "{reason}"),
+            other => panic!("expected an unusable newer service, got {other:?}"),
+        }
+        newer.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn saying_hello_to_a_silent_service_gives_up() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), "test-token").unwrap();
+        // Keep the socket open without answering Hello.
+        let _listener = tokio::net::UnixListener::bind(dir.path().join("socket")).unwrap();
+        match say_hello(dir.path()).await {
+            HelloOutcome::Unusable(reason) => {
+                assert!(reason.contains("did not answer"), "{reason}")
+            }
+            other => panic!("expected an unusable service, got {other:?}"),
+        }
     }
 }

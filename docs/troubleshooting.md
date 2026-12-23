@@ -1,0 +1,283 @@
+# Troubleshooting
+
+Forager reports most problems as a **needs attention** state with a reason:
+the window shows the state and its reason, the tray icon and window title
+carry the state (`Forager — Needs attention`), and, on a desktop with no
+tray, a desktop notification says when Forager comes to need attention
+(with a tray, the icon changes and no notification fires). This page is
+the runbook for those reasons: what each one means, what to try first, and
+what to attach to a bug report when nothing here fixes it.
+
+The reason codes below are the ones the app surfaces today, in the order
+they appear in `crates/forager-core/src/reason.rs`. The text
+in the window is quoted from the app; search for the text you see, or the
+code the bug report asks for.
+
+## Reasons and recovery
+
+### `PAUSED` — "Paused by you"
+
+You paused the task. Nothing is wrong.
+
+*What to do:* click **Resume** to continue.
+
+### `NO_WORK` — "No work available from the hive"
+
+The hive has nothing to offer you right now. Nothing is wrong locally.
+
+*What to do:* wait for work to become available. Forager goes back to
+working on its own when the hive offers a task.
+
+### `HANDED_BACK` — "Paused too long; the task was handed back to the hive"
+
+A pause lasted long enough that the task was handed back to the hive
+before the hive's hold on it ran out, and the relay was stopped. Nothing
+is running. Normally the hive holds nothing for you; if the hand-back call
+itself failed and only the stop went through, the hive keeps the task held
+until its lease runs out, and the notice says so.
+
+*What to do:* click **Start** to take a new task. The old task is not lost
+— the hive re-offers it to someone.
+
+### `QUOTA_RESERVE_REACHED` — "Quota reserve reached; waiting for reset"
+
+Your AI tool's remaining quota reached the reserve you set (the share
+Forager keeps for your own use). New work is held until the quota
+resets.
+
+*What to do:* nothing — work resumes after your quota resets. The window
+shows how much is left and where your reserve sits.
+
+### `QUOTA_UNMEASURABLE` — "Cannot measure quota; not starting work"
+
+The hive cannot report how much quota your AI tool has left, so Forager
+cannot keep a reserve and refuses to start work (it will not run a tool
+whose quota it cannot see).
+
+*What to do:* use an AI tool with measurable quota, or check your
+subscription — a lapsed or changed subscription can make the quota
+unreadable. Run `hivectl capabilities` to see what your hivectl and hive
+report.
+
+### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
+
+The sign-in Forager works through expired: either the GitHub one (used to
+take tasks and push) or the Claude Code one (used to run work).
+
+*What to do:* sign in again from the app — the reason's action names
+which login. For GitHub, Forager reuses an existing GitHub CLI sign-in
+when there is one (see the [browser sign-in](../README.md#browser-sign-in)
+section of the README), so `gh auth status` in a terminal also tells you
+whether that sign-in is still valid (a browser sign-in is kept by
+`hivectl` separately from the terminal's `gh`, which then reports nothing
+about it, so rely on the app's own state). After signing in, the app recovers
+on its own; the notice fires once per expiry.
+
+### `MODEL_NOT_ACCEPTED` — "Chosen model not accepted by this hive"
+
+The hive does not accept the model (or effort) you chose for it.
+
+*What to do:* choose an accepted model from the hive's list in the app.
+
+### `HIVE_TOO_OLD` — "Hive version too old for Forager"
+
+The hive (or your `hivectl`) reports a version below the minimum Forager
+supports.
+
+*What to do:* ask the hive operator to upgrade, or choose a different
+hive. Run `hivectl version` to see what you have. If it is `hivectl` that
+is old, update your hivectl install.
+
+### `FEATURE_MISSING` — "This hivectl cannot …" / "Hive cannot …"
+
+The hive or hivectl lacks an optional feature Forager knows how to use.
+The window names the specific one; the common cases:
+
+| Text shown | What it means | What to do |
+| --- | --- | --- |
+| "This hivectl cannot start or control relays yet" | your hivectl predates the relay verbs | update hivectl to a release with relay control |
+| "This hivectl cannot pause a running relay yet" | your hivectl predates relay pause | update hivectl, or stop the relay instead of pausing |
+| "Hive cannot hold paused tasks; long pauses will hand back early" | the hive has no paused-state hold | expect long pauses to hand back after ~25 minutes |
+| "Hive cannot hand back tasks immediately; will wait for lease expiry" | the hive has no immediate hand-back | tasks are handed back when their lease expires |
+| "Hive does not report expired logins; may not notify promptly" | no login hold reporting | check manually if work stopped due to an expired login |
+| "Hive admits tools with unmeasurable quota; Forager will not use them" | no quota hold reporting | Forager skips those tools itself |
+| "Hub does not provide hive descriptions" | the hub lists names only | none — the hive list shows names only |
+
+These are degradation notices, not failures: Forager keeps working with
+what the hive has. `hivectl capabilities` shows which features your
+hivectl and hive provide. The full list of features and the hive changes
+they wait on is in [the hive change proposals](hive-changes/README.md).
+
+### `RUNTIME_MISSING` — "Container runtime (Podman or Docker) not found"
+
+Relays run their tasks in a container, and no container runtime was found
+on your machine. (This also covers `hivectl` itself not being found.)
+
+*What to do:* install Podman or Docker and restart Forager. On a Flatpak
+install, the runtime is reached through the host; see
+[permissions](permissions.md) for what Forager requests for that.
+
+### `CONSENT_NEEDED` — "Consent required before starting work"
+
+This hive and tool combination needs your consent before work starts
+(each hive and tool pair is consented to separately).
+
+*What to do:* review and confirm the consent statement the app shows.
+
+### `SETUP_INCOMPLETE` — "Setup incomplete; see checklist"
+
+Something needed to start work is missing — an unfinished sign-in, a
+missing tool, or another failed precondition. The window shows the
+checklist with the missing item marked.
+
+*What to do:* complete the missing items in the setup checklist. This
+reason is also the fallback for refused or failed hivectl calls: if the
+checklist looks complete, check that `hivectl` runs (try
+`hivectl capabilities` in a terminal) and that your hive's URL is
+reachable.
+
+### `HIVE_UNREACHABLE` — "Could not reach the hive"
+
+The hive could not be reached, or answered something Forager could not
+parse.
+
+*What to do:* the hive may be down or restarting — try Start again
+shortly. If it persists, check the hive's status page or ask in the
+hive's support channel; a hive that is up but fails for everyone is the
+operator's problem, not yours.
+
+### `RELAY_STATUS_UNREADABLE` — "Cannot read the relay's status; the display may be stale"
+
+Forager polls the relay's status and could not read it four polls in a
+row — long enough that what the window shows can no longer be trusted,
+so it asks for attention instead of showing an unverified "working". A
+single failed poll is ignored and the first successful poll clears this
+and resumes the normal display.
+
+*What to do:* check that `hivectl` and the hive are reachable (try
+`hivectl capabilities`, and check the hive's status); the display
+recovers on its own once the status can be read. If it does not recover,
+capture the log (see [diagnostics](#diagnostics)) and file a bug.
+
+### `RELAY_STOPPED` — "The relay stopped"
+
+Forager polled the relay and found it had ended by itself: its container
+exited, was killed, or was stopped from a terminal. Forager did not stop
+it, so no work is running.
+
+*What to do:* click **Start** to run it again. If it stops again right
+away, capture the log (see [diagnostics](#diagnostics)) and file a bug.
+
+### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
+
+Forager's own check on the relay crashed during a poll, so what the window
+shows can no longer be trusted. The relay itself may be fine.
+
+*What to do:* nothing at first — the display recovers once a check
+succeeds. If it keeps happening, restart Forager and, if it still does,
+capture the log (see [diagnostics](#diagnostics)) and file a bug.
+
+### `RELAY_START_FAILED` — "The relay could not be started"
+
+`hivectl relay start` failed for a reason that is not a role refusal. The
+action shows what hivectl said (withheld if its output carried a token).
+
+*What to do:* retry **Start**; if it keeps failing, check the setup
+checklist and the log (see [diagnostics](#diagnostics)).
+
+### `ROLE_REFUSED` — "The hive refused this relay's agent role"
+
+You set an agent role for the relay and the hive refused it, so the relay
+did not start. The action says why: the role is not allowed for
+contributors, your login has no grant for it, your `max_runners` limit is
+reached, your trust level is too low, the owner's **Acting as** setting
+replaced the role you chose, or the hive has no such role.
+
+*What to do:* follow the action's text. Most cases need the hive's owner to
+grant the role or change a setting; the README's
+[When the hive says no](../README.md#run-two-or-more-clankers-with-different-roles)
+table lists each message and its fix. To work without a role, clear the
+Agent role box and Start again.
+
+### `UPDATE_AVAILABLE` — "A newer Forager version is available"
+
+A newer Forager release exists. This is a notice, not a failure.
+
+*What to do:* update Forager from your package source (Flatpak, or
+however you installed it). If you hit another reason on this page, update
+first — it may already be fixed.
+
+## Relay verb failures
+
+Besides the reason states above, relay operations can fail outright.
+Each shows an error notice. Stop and "No new tasks" failures also put
+Forager in a needs-attention state without a reason code. Forager does not
+retry them: the relay stays supervised and may keep taking work, and the
+next poll (about 15 seconds later) replaces the needs-attention state with
+what the relay is actually doing, so act on the notice when you see it. A failed start moves
+Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
+`ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). A failed
+pause only shows the notice and leaves the state unchanged. A failed resume
+may briefly show Working until the next poll reports the pause again:
+
+- **`RELAY_START_FAILED`** — Start could not launch the relay; see
+  [its section above](#relay_start_failed--the-relay-could-not-be-started).
+- **`RELAY_PAUSE_FAILED`** — Pause could not pause the relay. The task
+  keeps running; try Pause again, or stop the relay instead.
+- **`RELAY_RESUME_FAILED`** — Resume could not resume the relay. Try
+  again; if it keeps failing, stop the relay and Start again.
+- **`RELAY_DRAIN_FAILED`** — "No new tasks" could not drain the relay,
+  which may still take work. Try again; check the hive is reachable.
+- **`RELAY_STOP_FAILED`** — the relay could not be stopped and may still
+  take work. Forager keeps supervising it but does not retry the stop;
+  try Stop again, or if it persists the relay may need manual attention —
+  `hivectl relay stop <name>` from a terminal (the name the window
+  shows) says what hivectl itself sees.
+
+A **hand-back that fails entirely** is quieter by design: the pause is
+kept, nothing is announced yet, and the next poll tries the hand-back
+again. On a hive that reports no hold deadline, a pause far past ~25 minutes
+with no hand-back notice is a bug; on a hive with a hold deadline the
+hand-back comes at the deadline minus a 5-minute margin, which can be much
+later, so a long pause alone is normal. If it outlasts that, capture the
+log and file a bug.
+
+## "Not connected"
+
+The window and tray say **Not connected** when the window process lost
+its connection to Forager's background service (the `--service` process).
+The service keeps running the relay; only the display is lost.
+
+*What to do:* usually nothing — the window retries the connection every
+second and recovers on its own when the service returns. If it stays
+disconnected, the window starts the service again on its own (up to five
+times, with a growing pause); you can also choose **Restart service** from
+the tray menu or the disconnected window. If that does not help, quit
+Forager from its menu and start it again, or look for the service in `ps`
+(it runs as `forager --service`) and check the log for why it exited.
+
+## Diagnostics
+
+Forager writes a daily-rotated log under your XDG state dir:
+`$XDG_STATE_HOME/forager` — `~/.local/state/forager` by default — as
+`forager.log.<date>` files, keeping about a week. In a Flatpak install
+both processes run in the sandbox and the state dir is the app's own:
+`~/.var/app/io.github.hivecommons.Forager/state/forager`.
+When the directory cannot be written (a read-only home, say), logs fall
+back to stderr. Both the window process and the background service
+write there, side by side.
+
+To attach diagnostics to a bug report:
+
+- the **state and reason** the app was showing (the words in the window,
+  and the reason code from the sections above — for example
+  `RELAY_STATUS_UNREADABLE`);
+- the **`forager.log.<date>` files** from the day the problem happened —
+  skim them before attaching and redact anything you would rather not
+  share, such as tokens or API keys, hive URLs and account names;
+- your **Forager version** and desktop environment, which the
+  [bug report template](../.github/ISSUE_TEMPLATE/bug_report.md) asks
+  for.
+
+If the problem is a crash or a state that never recovers, reproduce it
+with the log open and note the timestamps.

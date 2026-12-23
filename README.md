@@ -262,7 +262,9 @@ refuses to start, or stops, a relay when:
 - the relay ended by itself: its container exited, was killed or was stopped
   from a terminal.
 
-The window shows the reason in each case.
+The window shows the reason in each case; the
+[troubleshooting page](docs/troubleshooting.md) explains what each reason
+means and what to do about it.
 
 The relay verbs Forager drives (`relay start`, `pause`, `resume`, `drain`,
 `hand-back` and `stop`) landed in hive
@@ -408,6 +410,9 @@ for it.
   how joining a hive works, and what you agree to before any task runs.
 - [Architecture](docs/architecture.md): the window and background-service
   split, its Unix-socket protocol, reason codes and state machine.
+- [Troubleshooting](docs/troubleshooting.md): what each needs-attention
+  reason means and how to recover from it, plus what to attach to a bug
+  report.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
   and publish tagged releases.
 - [Forager on Flathub](docs/flathub.md): the from-source Flathub manifest,

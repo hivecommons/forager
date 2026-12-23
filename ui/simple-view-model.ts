@@ -3,7 +3,7 @@
 // sets the window title and the tray icon from the same state.
 
 import { reasonText } from "./relay-status.ts";
-import type { RelayState } from "./relay-status.ts";
+import type { RelayState, RelaysState } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
 
@@ -25,8 +25,7 @@ export interface QuotaView {
 }
 
 /// The part of the service's state the Simple View reads.
-export interface SimpleState extends RelayState {
-  hive: { hive_name: string } | null;
+export interface SimpleState extends RelaysState {
   task: TaskView | null;
   quota: QuotaView | null;
 }

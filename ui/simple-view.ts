@@ -13,7 +13,7 @@ import {
   windowTitle,
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
-import { failureText } from "./relay-status.ts";
+import { failureText, relayRows } from "./relay-status.ts";
 import { invoke, listen } from "./tauri.ts";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -69,6 +69,7 @@ function render(): void {
   document.title = windowTitle(state.mode);
 
   renderDetails();
+  renderRelays();
   byId("why").textContent = whyLine(state);
 
   const pause = pauseControl(state);
@@ -114,6 +115,22 @@ function render(): void {
   shown = state;
 }
 
+// One line per named relay beside the hive's own, so a contributor running
+// two relays under one login can tell them apart at a glance.
+function renderRelays(): void {
+  if (!state) return;
+  const list = byId<HTMLUListElement>("relays");
+  const rows = relayRows(state);
+  list.replaceChildren(
+    ...rows.map((row) => {
+      const item = document.createElement("li");
+      item.textContent = row;
+      return item;
+    }),
+  );
+  list.parentElement?.classList.toggle("empty", rows.length === 0);
+}
+
 function receive(next: SimpleState): void {
   byId("connection-error").textContent = "";
   const restart = byId<HTMLButtonElement>("btn-restart-service");
@@ -147,6 +164,7 @@ function disconnect(): void {
   state = null;
   shown = null;
   byId("details").replaceChildren();
+  byId("relays").replaceChildren();
   byId("why").textContent = "";
   byId("attention-action").hidden = true;
   const button = byId<HTMLButtonElement>("btn-pause");

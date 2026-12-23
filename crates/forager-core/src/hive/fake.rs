@@ -34,6 +34,13 @@ struct FakeState {
     joined_hive: Option<HiveRef>,
     /// hivectl's profiles, as `hives list` would show them.
     joined: Vec<JoinedHive>,
+    /// Statuses the fake answers `relay status <name>` with, for named
+    /// relays; a name without one gets the shared `relay_status`.
+    named_relay_status: HashMap<String, RelayStatus>,
+    /// Every `hives add --relay`, as (hive, relay name).
+    relay_adds: Vec<(String, String)>,
+    /// Every `hives remove`, by relay name.
+    relay_removes: Vec<String>,
     relay_status: RelayStatus,
     /// The names `relay_status` was asked about, for test assertions.
     relay_status_names: Vec<String>,
@@ -92,6 +99,9 @@ impl Default for FakeState {
             admissions: HashMap::new(),
             joined_hive: None,
             joined: Vec::new(),
+            named_relay_status: HashMap::new(),
+            relay_adds: Vec::new(),
+            relay_removes: Vec::new(),
             relay_status: RelayStatus {
                 hive: "test-hive".to_string(),
                 status: "ready".to_string(),
@@ -227,12 +237,43 @@ impl FakeHiveClient {
             hub: hub.to_string(),
             active: false,
             disabled: false,
+            relays: Vec::new(),
         });
     }
 
     /// Remove a profile the way `hivectl hives remove` run outside Forager would.
     pub fn remove_joined_externally(&self, name: &str) {
         self.inner.lock().unwrap().joined.retain(|j| j.name != name);
+    }
+
+    /// Set the status `relay status <name>` answers with, so a named relay
+    /// reports its own state instead of the shared one.
+    pub fn set_named_relay_status(&self, name: &str, status: RelayStatus) {
+        self.inner
+            .lock()
+            .unwrap()
+            .named_relay_status
+            .insert(name.to_string(), status);
+    }
+
+    /// The status `relay status <name>` answers with (for assertions).
+    pub fn named_relay_status(&self, name: &str) -> Option<RelayStatus> {
+        self.inner
+            .lock()
+            .unwrap()
+            .named_relay_status
+            .get(name)
+            .cloned()
+    }
+
+    /// Every `hives add --relay`, as (hive, relay name), in order.
+    pub fn relay_adds(&self) -> Vec<(String, String)> {
+        self.inner.lock().unwrap().relay_adds.clone()
+    }
+
+    /// Every `hives remove`, by relay name, in order.
+    pub fn relay_removes(&self) -> Vec<String> {
+        self.inner.lock().unwrap().relay_removes.clone()
     }
 
     /// How many times `join` reached hivectl (for test assertions).
@@ -358,6 +399,7 @@ impl Hive for FakeHiveClient {
                 hub: hub.to_string(),
                 active: first,
                 disabled: false,
+                relays: Vec::new(),
             });
         }
         Ok(hive_ref)
@@ -415,7 +457,11 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
         state.relay_status_names.push(name.to_string());
-        Ok(state.relay_status.clone())
+        Ok(state
+            .named_relay_status
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| state.relay_status.clone()))
     }
 
     fn relay_pause(&self, _name: &str) -> Result<(), HiveError> {
@@ -494,6 +540,51 @@ impl Hive for FakeHiveClient {
         status.status = "stopped".to_string();
         self.inner.lock().unwrap().relay_status = status;
         Ok(())
+    }
+
+    fn hive_add_relay(&self, hive: &str, name: &str) -> Result<(), HiveError> {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("hive_add_relay") {
+            return Err(err.clone());
+        }
+        state.relay_adds.push((hive.to_string(), name.to_string()));
+        match state.joined.iter_mut().find(|j| j.name == hive) {
+            Some(joined) if !joined.relays.iter().any(|r| r == name) => {
+                joined.relays.push(name.to_string());
+                Ok(())
+            }
+            Some(_) => Err(HiveError::Other(format!(
+                "a relay named {name} is already saved for {hive}"
+            ))),
+            None => Err(HiveError::Other(format!(
+                "{hive} is not one of your hives in hivectl"
+            ))),
+        }
+    }
+
+    fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("hive_remove_relay") {
+            return Err(err.clone());
+        }
+        let saved = state
+            .joined
+            .iter_mut()
+            .find_map(|joined| {
+                joined.relays.iter().any(|r| r == name).then(|| {
+                    joined.relays.retain(|r| r != name);
+                })
+            })
+            .is_some();
+        state.relay_removes.push(name.to_string());
+        if saved {
+            state.named_relay_status.remove(name);
+            Ok(())
+        } else {
+            Err(HiveError::Other(format!(
+                "no relay named {name} is saved"
+            )))
+        }
     }
 
     fn github_sign_in(&self, _token: &str) -> Result<(), HiveError> {

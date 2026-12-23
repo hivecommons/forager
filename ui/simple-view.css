@@ -88,3 +88,14 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* One line per named relay beside the hive's own. The section hides itself
+   while only the hive's own relay runs; the rest of the view is its line. */
+.relays {
+  margin: 0;
+  padding: 0 0 0 1.25rem;
+}
+
+#relays-section.empty {
+  display: none;
+}

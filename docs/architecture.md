@@ -169,9 +169,19 @@ connection gets `unexpected_hello`.
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if it runs. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
+
+The relay commands — `Start`, `Pause`, `Resume`, `NoNewTasks`,
+`AllowNewTasks`, `Quit` and `SetRole` — carry an optional `relay` field
+naming the relay they act on. Without it (an older window sends none) they
+act on the joined hive's own relay; with one they act on that named relay
+alone. `ForagerState` carries a `relays` list — the hive's own relay first,
+then one row per named relay, each with its own mode, task, reason, quota
+and role — while the single `relay`, `task`, `reason` and `quota` fields
+keep describing the hive's own relay for windows written before the list.
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -314,6 +324,17 @@ handing a paused task back before the hive's hold expires — 5 minutes
 before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
+
+**Named relays.** Beside the joined hive's own relay — named after the
+hive's hivectl profile — the machine supervises any number of named
+relays (`hivectl hives add <hive> --relay <name>`, saved and started
+through `AddRelay` and a `Start` naming the relay), each with its own
+`Relay` supervision, poll crash backup, pause hand-back timer, drain and
+quit state, kept in one entry per relay name. The 15 s poll checks every
+supervised relay, each in a blocking task of its own; a quit stops them
+all, and a hive switch is refused while any of them has a task in flight.
+The quota reserve stays one setting for all of them: the relays share one
+AI account, so each is held at the same threshold.
 
 **Agent roles.** A relay can ask its hive for an agent role (hive's
 `HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings

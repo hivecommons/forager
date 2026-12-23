@@ -57,7 +57,8 @@ impl Shared {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 return self.join(hub, address, hive).await;
             }
-            ServiceCommand::Start => return self.start().await,
+            ServiceCommand::Start => return self.start(None).await,
+            ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
             other => other,
         };
         let _not_while_polling = self.polling.lock().await;
@@ -80,12 +81,12 @@ impl Shared {
     /// window waits for an ordinary reply, so it runs without the state
     /// lock, the way joins do: other windows keep their answers, and the
     /// outcome is recorded when hivectl is done.
-    async fn start(self: &Arc<Self>) -> Event {
+    async fn start(self: &Arc<Self>, named: Option<String>) -> Event {
         // A window may disappear while hivectl is running. The service must
-        // still record the launch and clear relay_starting even if the caller
+        // still record the launch and clear the starting marker even if the caller
         // drops its request future.
         let shared = Arc::clone(self);
-        match tokio::spawn(async move { shared.start_and_publish().await }).await {
+        match tokio::spawn(async move { shared.start_and_publish(named).await }).await {
             Ok(event) => event,
             Err(e) => Event::Error {
                 code: "RELAY_START_FAILED".into(),
@@ -94,12 +95,15 @@ impl Shared {
         }
     }
 
-    async fn start_and_publish(&self) -> Event {
+    async fn start_and_publish(&self, named: Option<String>) -> Event {
         let _one_at_a_time = self.starting.lock().await;
         let plan = {
             let _not_while_polling = self.polling.lock().await;
             let mut sm = self.state_machine.lock().await;
-            sm.begin_start().await
+            match named.as_deref() {
+                Some(name) => sm.begin_start_named(name).await,
+                None => sm.begin_start().await,
+            }
         };
         let started = match plan {
             StartPlan::Done(events) => {
@@ -1141,7 +1145,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.setup.prerequisites, passed_checks());
 
-        let error = client::send_command_in(dir.path(), Command::Start)
+        let error = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap_err();
         assert!(error.to_string().contains("CONSENT_NEEDED"));
@@ -1170,7 +1174,7 @@ mod tests {
         .await
         .unwrap();
 
-        let error = client::send_command_in(dir.path(), Command::Start)
+        let error = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap_err();
         assert_eq!(
@@ -1181,7 +1185,7 @@ mod tests {
 
         let state = client::send_command_in(dir.path(), ready).await.unwrap();
         assert_eq!(state.setup.consent, CheckResult::Ok);
-        let started = client::send_command_in(dir.path(), Command::Start)
+        let started = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap();
         assert!(started.relay.is_some());
@@ -1268,7 +1272,7 @@ mod tests {
         )
         .await
         .unwrap();
-        client::send_command_in(dir.path(), Command::Start)
+        client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap();
         assert!(hive.is_relay_started());

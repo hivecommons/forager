@@ -302,40 +302,60 @@ pub async fn restart_service() -> Result<(), String> {
     crate::service::restart_service().await.map_err(|e| e.to_string())
 }
 
-/// Start contributing to the joined hive.
+/// Start contributing to the joined hive. `relay` names a named relay to
+/// start instead of the hive's own.
 #[tauri::command]
-pub async fn start_contributing(signin: State<'_, SignInState>) -> Result<ForagerState, String> {
+pub async fn start_contributing(
+    signin: State<'_, SignInState>,
+    relay: Option<String>,
+) -> Result<ForagerState, String> {
     run_setup_checks_cmd(signin).await?;
-    send_command(Command::Start).await
+    send_command(Command::Start { relay }).await
 }
 
-/// Pause the current task.
+/// Pause the current task, on the named relay when one is given.
 #[tauri::command]
-pub async fn pause() -> Result<ForagerState, String> {
-    send_command(Command::Pause).await
+pub async fn pause(relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::Pause { relay }).await
 }
 
-/// Resume from pause.
+/// Resume from pause, on the named relay when one is given.
 #[tauri::command]
-pub async fn resume() -> Result<ForagerState, String> {
-    send_command(Command::Resume).await
+pub async fn resume(relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::Resume { relay }).await
 }
 
-/// Set "no new tasks" mode.
+/// Set "no new tasks" mode, on the named relay when one is given.
 #[tauri::command]
-pub async fn set_no_new_tasks(enabled: bool) -> Result<ForagerState, String> {
+pub async fn set_no_new_tasks(
+    enabled: bool,
+    relay: Option<String>,
+) -> Result<ForagerState, String> {
     send_command(if enabled {
-        Command::NoNewTasks
+        Command::NoNewTasks { relay }
     } else {
-        Command::AllowNewTasks
+        Command::AllowNewTasks { relay }
     })
     .await
 }
 
-/// Quit with option to finish or hand back.
+/// Quit with option to finish or hand back. `relay` names one relay to stop
+/// alone, keeping the service — and every other relay — running.
 #[tauri::command]
-pub async fn quit(finish_first: bool) -> Result<ForagerState, String> {
-    send_command(Command::Quit { finish_first }).await
+pub async fn quit(finish_first: bool, relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::Quit { finish_first, relay }).await
+}
+
+/// Save a second, named relay for the joined hive, with its own role.
+#[tauri::command]
+pub async fn add_relay(name: String, role: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::AddRelay { name, role }).await
+}
+
+/// Remove the relay saved as `name`, stopping it first if it runs.
+#[tauri::command]
+pub async fn remove_relay(name: String) -> Result<ForagerState, String> {
+    send_command(Command::RemoveRelay { name }).await
 }
 
 /// Update settings. Only the quota reserve belongs to the service;
@@ -352,11 +372,15 @@ pub async fn update_settings(
     }
 }
 
-/// Set the agent role the joined hive's relay asks for the next time it
-/// starts. An empty role, or none, goes back to general work.
+/// Set the agent role a relay asks its hive for the next time it starts.
+/// `relay` names the relay the role is for; without one it is the joined
+/// hive's own. An empty role, or none, goes back to general work.
 #[tauri::command]
-pub async fn set_relay_role(role: Option<String>) -> Result<ForagerState, String> {
-    send_command(Command::SetRole { role }).await
+pub async fn set_relay_role(
+    role: Option<String>,
+    relay: Option<String>,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetRole { role, relay }).await
 }
 
 /// Save the model and effort the relay of `hive` is given the next time it

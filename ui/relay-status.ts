@@ -24,6 +24,24 @@ export interface RelayState {
   update_check_last_ok?: number | null;
 }
 
+/// One relay's row in the state's list of relays: the joined hive's own
+/// relay first, then each named relay beside it.
+export interface RelaySummary {
+  name: string;
+  mode: RelayState["mode"];
+  relay: { isolation: string; role?: string | null } | null;
+  task: { repository: string; issue_or_pr: string } | null;
+  reason: Reason | null;
+  quota: QuotaView | null;
+  role?: string | null;
+}
+
+/// The state's list of relays, when the service sends one.
+export interface RelaysState extends RelayState {
+  hive?: { hive_name: string } | null;
+  relays?: RelaySummary[];
+}
+
 // The same sentences as Reason::text in forager-core.
 const REASON_TEXT: Record<string, string> = {
   Paused: "Paused by you",
@@ -100,6 +118,43 @@ export function roleLine(state: RelayState): string | null {
   return `${now} ${later}`;
 }
 
+/// The quota reading a relay's row may carry.
+export interface QuotaView {
+  tool: string;
+  percent_remaining: number;
+  reserve_percent: number;
+  window_reset_seconds: number | null;
+}
+
+/// The mode's label, the same words forager-core's `status` module uses.
+const MODE_LABEL: Record<RelayState["mode"], string> = {
+  Working: "Working",
+  Draining: "Finishing the current task",
+  Paused: "Paused",
+  Idle: "Idle",
+  NeedsAttention: "Needs attention",
+};
+
+/// One line per named relay beside the hive's own, each with its name, role
+/// and what it is doing. The hive's own relay has no line: the rest of the
+/// view is its line.
+export function relayRows(state: RelaysState): string[] {
+  const rows = state.relays ?? [];
+  const own = state.hive?.hive_name ?? null;
+  return rows
+    .filter((row) => row.name !== own)
+    .map((row) => {
+      let line = `${row.name}: ${MODE_LABEL[row.mode]}`;
+      if (row.role) line += ` (role: ${row.role})`;
+      if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
+        line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
+      } else if (row.reason) {
+        line += ` — ${reasonText(row.reason)}`;
+      }
+      return line;
+    });
+}
+
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelayState): string[] {
   const lines: string[] = [];
@@ -114,7 +169,9 @@ export function relayStatusLines(state: RelayState): string[] {
   const role = roleLine(state);
   if (role !== null) lines.push(role);
   if (state.known_bad) {
-    lines.push(`Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from your package source instead.`);
+    lines.push(
+      `Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from your package source instead.`,
+    );
   }
   if (state.update_available) {
     lines.push(

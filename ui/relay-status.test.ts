@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reasonText, relayStatusLines, roleLine } from "./relay-status.ts";
+import { reasonText, relayRows, relayStatusLines, roleLine } from "./relay-status.ts";
 import type { RelayState } from "./relay-status.ts";
 
 // State as the service serializes it.
@@ -74,7 +74,9 @@ test("a relay that stopped by itself says so and how to run it again", () => {
 
 test("a withdrawn release is announced with the version to install instead", () => {
   const lines = relayStatusLines(
-    state('{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"}}'),
+    state(
+      '{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"}}',
+    ),
   );
   assert.deepEqual(lines, [
     "Working on a task.",
@@ -239,7 +241,9 @@ test("a refused role says why and what to ask the hive's owner for", () => {
 });
 
 test("update checks that keep failing are said in one line", () => {
-  const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":true}'));
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":true}'),
+  );
   assert.deepEqual(lines, [
     "Working on a task.",
     "Cannot check for Forager updates. Look for a newer version at your package source.",
@@ -248,7 +252,9 @@ test("update checks that keep failing are said in one line", () => {
 
 test("failing update checks beside a release already shown name the package source once", () => {
   const lines = relayStatusLines(
-    state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0","update_check_failing":true}'),
+    state(
+      '{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0","update_check_failing":true}',
+    ),
   );
   assert.deepEqual(lines, [
     "Working on a task.",
@@ -258,10 +264,15 @@ test("failing update checks beside a release already shown name the package sour
 });
 
 test("update checks that work, or a service that does not report them, add no line", () => {
-  assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":false}')), [
+  assert.deepEqual(
+    relayStatusLines(
+      state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":false}'),
+    ),
+    ["Working on a task."],
+  );
+  assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null}')), [
     "Working on a task.",
   ]);
-  assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null}')), ["Working on a task."]);
 });
 
 test("failing update checks say since when the last one got an answer", () => {
@@ -292,4 +303,29 @@ test("a restart that paused lending says so and how to resume", () => {
   assert.deepEqual(relayStatusLines(paused), [
     "Lending is paused after a restart. Click Start to resume lending.",
   ]);
+});
+
+test("one row per named relay beside the hive's own, each with role and task", () => {
+  const two = JSON.parse(`{
+    "mode": "Working",
+    "reason": null,
+    "relay": { "isolation": "podman" },
+    "hive": { "hive_name": "bees" },
+    "relays": [
+      { "name": "bees", "mode": "Working", "relay": { "isolation": "podman" },
+        "task": { "repository": "owner/repo", "issue_or_pr": "#1", "elapsed_seconds": 10, "progress": null },
+        "reason": null, "quota": null, "role": "reviewer" },
+      { "name": "bees-scan", "mode": "Working", "relay": null,
+        "task": { "repository": "other/repo", "issue_or_pr": "#2", "elapsed_seconds": 5, "progress": null },
+        "reason": null, "quota": null, "role": "scanner" },
+      { "name": "bees-ci", "mode": "Paused", "relay": null, "task": null,
+        "reason": { "Paused": { "action": "" } }, "quota": null }
+    ]
+  }`);
+  assert.deepEqual(relayRows(two), [
+    "bees-scan: Working (role: scanner) — other/repo #2",
+    "bees-ci: Paused — Paused by you.",
+  ]);
+  // A state without the list, as an older service sends, has no rows.
+  assert.deepEqual(relayRows({ mode: "Idle", reason: null, relay: null }), []);
 });

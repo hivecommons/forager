@@ -321,11 +321,14 @@ used the next time the relay starts. Forager's window has no stop button
 yet; the relay stops when you choose another hive while no task is running,
 when you log out, or when Forager's background service ends.
 
-**The second relay, and any after it.** Forager runs one relay at a time
-([#294](https://github.com/hivecommons/forager/issues/294) tracks running
-several). Until then, start the others with hivectl in a terminal. Each one
-needs its own name, which keeps its files, its container and its place on
-the hive apart from the first:
+**The second relay, and any after it.** Forager's background service can
+supervise several relays at once, each with its own role, and its window
+shows one row per relay it runs
+([#294](https://github.com/hivecommons/forager/issues/294) tracks the
+window controls for adding and starting them). Until those land, run the
+others with hivectl in a terminal; a relay started there keeps running
+under hivectl's own supervisor. Each one needs its own name, which keeps
+its files, its container and its place on the hive apart from the first:
 
 ```sh
 # Save a second relay for a hive you have already joined in Forager.

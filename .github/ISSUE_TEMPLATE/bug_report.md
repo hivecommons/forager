@@ -25,8 +25,8 @@ labels: bug
 ## What the app showed
 
 - State (working, paused, idle, needs attention, not connected):
-- Reason text or code, if one was shown (see [docs/troubleshooting.md](/docs/troubleshooting.md) for the codes):
-- Log files attached (`~/.local/state/forager/forager.log.<date>`, see [diagnostics](/docs/troubleshooting.md#diagnostics)):
+- Reason text or code, if one was shown (see
+  [docs/troubleshooting.md](../../docs/troubleshooting.md) for the codes):
 
 ## Environment
 
@@ -38,5 +38,7 @@ labels: bug
        built from (`git rev-parse HEAD` in the checkout). -->
 - Linux distribution and version:
 - Desktop environment / display server:
-- Log file for the day of the bug, from `~/.local/state/forager` (Flatpak:
+- Log file for the day of the bug, attached (see
+  [diagnostics](../../docs/troubleshooting.md#diagnostics)), from
+  `~/.local/state/forager` (Flatpak:
   `~/.var/app/io.github.hivecommons.Forager/state/forager`):

@@ -2,13 +2,14 @@
 
 Forager reports most problems as a **needs attention** state with a reason:
 the window shows the state and its reason, the tray icon and window title
-carry the state (`Forager — Needs attention`), and a desktop notification
-fires when the state is entered. This page is the runbook for those
+carry the state (`Forager — Needs attention`), and, on a desktop with no
+tray, a desktop notification says when Forager comes to need attention
+(with a tray, the icon changes and no notification fires). This page is the runbook for those
 reasons: what each one means, what to try first, and what to attach to a
 bug report when nothing here fixes it.
 
 The reason codes below are the ones the app surfaces today, in the order
-they appear in `crates/forager-core/src/reason.rs`. The text in the window
+they appear in `crates/forager-core/src/reason.rs` (16 reasons). The text in the window
 is quoted from the app; search for the text you see, or the code the bug
 report asks for.
 
@@ -65,7 +66,9 @@ take tasks and push) or the Claude Code one (used to run work).
 which login. For GitHub, Forager reuses an existing GitHub CLI sign-in
 when there is one (see the [browser sign-in](../README.md#browser-sign-in)
 section of the README), so `gh auth status` in a terminal also tells you
-whether that sign-in is still valid. After signing in, the app recovers
+whether that sign-in is still valid (a browser sign-in is kept by
+`hivectl` separately from the terminal's `gh`, which then reports nothing
+about it, so rely on the app's own state). After signing in, the app recovers
 on its own; the notice fires once per expiry.
 
 ### `MODEL_NOT_ACCEPTED` — "Chosen model not accepted by this hive"
@@ -154,6 +157,15 @@ and resumes the normal display.
 recovers on its own once the status can be read. If it does not recover,
 capture the log (see [diagnostics](#diagnostics)) and file a bug.
 
+### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
+
+Forager's own check on the relay crashed during a poll, so what the window
+shows can no longer be trusted. The relay itself may be fine.
+
+*What to do:* nothing at first — the display recovers once a check
+succeeds. If it keeps happening, restart Forager and, if it still does,
+capture the log (see [diagnostics](#diagnostics)) and file a bug.
+
 ### `UPDATE_AVAILABLE` — "A newer Forager version is available"
 
 A newer Forager release exists. This is a notice, not a failure.
@@ -165,8 +177,10 @@ first — it may already be fixed.
 ## Relay verb failures
 
 Besides the reason states above, relay operations can fail outright.
-These surface as an error notice (and a needs-attention state without a
-reason code) while the relay stays supervised — a later poll tries again:
+Each shows an error notice. Stop and "No new tasks" failures also put
+Forager in a needs-attention state without a reason code, while the relay
+stays supervised and a later poll tries again; start, pause and resume
+failures only show the notice and leave the current state unchanged:
 
 * **`RELAY_START_FAILED`** — Start could not launch the relay. Retry
   Start; if it keeps failing, check the setup checklist and the log.
@@ -195,9 +209,10 @@ The service keeps running the relay; only the display is lost.
 
 *What to do:* usually nothing — the window retries the connection every
 second and recovers on its own when the service returns. If it stays
-disconnected, the service process may have exited: quit Forager from its
-menu and start it again (a fresh start re-spawns the service if it is not
-running), or look for the service in `ps` (it runs as `forager --service`)
+disconnected, the window starts the service again on its own (up to five
+times, with a growing pause); you can also choose **Restart service** from
+the tray menu or the disconnected window. If that does not help, quit
+Forager from its menu and start it again, or look for the service in `ps` (it runs as `forager --service`)
 and check the log for why it exited.
 
 ## Diagnostics
@@ -205,7 +220,8 @@ and check the log for why it exited.
 Forager writes a daily-rotated log under your XDG state dir:
 `$XDG_STATE_HOME/forager` — `~/.local/state/forager` by default — as
 `forager.log.<date>` files, keeping about a week. In a Flatpak install
-both processes run in the sandbox and the state dir is the app's own.
+both processes run in the sandbox and the state dir is the app's own:
+`~/.var/app/io.github.hivecommons.Forager/state/forager`.
 When the directory cannot be written (a read-only home, say), logs fall
 back to stderr. Both the window process and the background service
 write there, side by side.

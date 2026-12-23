@@ -5,6 +5,7 @@ import {
   EFFORT_LEVELS,
   accessNote,
   canJoin,
+  cleanRole,
   describeHive,
   hiveTitle,
   hubOrigin,
@@ -13,6 +14,7 @@ import {
   latestOnly,
   markJoined,
   openWorkText,
+  roleSavedText,
   rulesSummary,
   startBlockedReason,
   STALE,
@@ -51,6 +53,30 @@ function say(text: string): void {
 function renderRelay(): void {
   byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
   byId("simple-view-link").hidden = !state?.relay;
+}
+
+// The role saved for the joined hive's relay. Left alone while the
+// contributor is typing in the box.
+function renderRole(): void {
+  const box = byId<HTMLInputElement>("role");
+  if (document.activeElement !== box) box.value = state?.relay_role ?? "";
+}
+
+// Save the role in the box, if it differs from the saved one. Says whether
+// the box and the service now agree, so Start never runs with another role
+// than the one shown.
+async function saveRole(): Promise<boolean> {
+  const role = cleanRole(byId<HTMLInputElement>("role").value);
+  if (role === (state?.relay_role ?? null)) return true;
+  try {
+    state = await invoke<ForagerState>("set_relay_role", { role });
+    byId("role-status").textContent = roleSavedText(role, state.relay !== null);
+    renderRelay();
+    return true;
+  } catch (err) {
+    byId("role-status").textContent = `Could not save the role: ${err}`;
+    return false;
+  }
 }
 
 function renderHives(): void {
@@ -164,6 +190,7 @@ function render(): void {
   renderHives();
   renderJoined();
   renderSetup();
+  renderRole();
 }
 
 async function refreshJoined(): Promise<void> {
@@ -195,6 +222,8 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
+    // What was said about the last hive's role is not about this one's.
+    byId("role-status").textContent = "";
     await refreshJoined();
     say(`Joined ${hive}.`);
     render();
@@ -241,6 +270,12 @@ async function checkRules(): Promise<void> {
 async function start(): Promise<void> {
   const button = byId<HTMLButtonElement>("btn-start");
   button.disabled = true;
+  // A role typed but not yet saved is saved first; a role that cannot be
+  // saved stops the start, and the line under the box says why.
+  if (!(await saveRole())) {
+    renderSetup();
+    return;
+  }
   try {
     state = await invoke<ForagerState>("start_contributing");
     say("Started.");
@@ -275,6 +310,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderSetup();
   });
   effort.addEventListener("change", checkRules);
+  byId("role").addEventListener("change", () => void saveRole());
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();
@@ -287,9 +323,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     say(`Forager's background service is not answering: ${err}`);
   }
   renderRelay();
+  renderRole();
   void listen<ForagerState>("forager://state", (next) => {
     state = next;
     renderRelay();
+    renderRole();
   });
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
   await refreshJoined();

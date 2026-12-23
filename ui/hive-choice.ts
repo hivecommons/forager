@@ -145,6 +145,20 @@ export function startBlockedReason(
   return null;
 }
 
+// The role as the service keeps it: trimmed and lower-case, null when the
+// box is empty (no role, general work).
+export function cleanRole(text: string): string | null {
+  const role = text.trim().toLowerCase();
+  return role === "" ? null : role;
+}
+
+// What to say once a role is saved. A relay that is running keeps the role
+// it started with; hivectl does not change a relay that is already up.
+export function roleSavedText(role: string | null, relayRunning: boolean): string {
+  const saved = role === null ? "No role: the relay takes general work." : `The relay will ask the hive for the role "${role}".`;
+  return relayRunning ? `${saved} The relay running now keeps its role until it is stopped and started again.` : saved;
+}
+
 // What a superseded call to a `latestOnly` function resolves to.
 export const STALE: unique symbol = Symbol("stale");
 

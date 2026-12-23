@@ -38,6 +38,8 @@ struct FakeState {
     /// The names `relay_status` was asked about, for test assertions.
     relay_status_names: Vec<String>,
     hive_version: Option<String>,
+    /// Every `relay_start`, as the relay's name and the role it asked for.
+    relay_starts: Vec<(String, Option<String>)>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -106,6 +108,7 @@ impl Default for FakeState {
             },
             hive_version: Some("1.2.0".to_string()),
             relay_status_names: Vec::new(),
+            relay_starts: Vec::new(),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -243,6 +246,12 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_status_names.clone()
     }
 
+    /// Every relay start so far, as the relay's name and the role it
+    /// asked for (for test assertions).
+    pub fn relay_starts(&self) -> Vec<(String, Option<String>)> {
+        self.inner.lock().unwrap().relay_starts.clone()
+    }
+
     /// Check if relay was started.
     pub fn is_relay_started(&self) -> bool {
         self.inner.lock().unwrap().relay_started
@@ -356,7 +365,17 @@ impl Hive for FakeHiveClient {
         Ok(self.inner.lock().unwrap().hive_version.clone())
     }
 
-    fn relay_start(&self, _profile: &str, _reserve_percent: u8) -> Result<(), HiveError> {
+    fn relay_start(
+        &self,
+        profile: &str,
+        _reserve_percent: u8,
+        role: Option<&str>,
+    ) -> Result<(), HiveError> {
+        self.inner
+            .lock()
+            .unwrap()
+            .relay_starts
+            .push((profile.to_string(), role.map(str::to_string)));
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_start") {
             return Err(err.clone());
         }
@@ -569,7 +588,7 @@ mod tests {
         let client = FakeHiveClient::new();
 
         // Start
-        client.relay_start("default", 20).unwrap();
+        client.relay_start("default", 20, None).unwrap();
         assert!(client.is_relay_started());
 
         let status = client.relay_status("default").unwrap();
@@ -630,7 +649,7 @@ mod tests {
             stderr: "simulated failure".to_string(),
         });
 
-        let result = client.relay_start("default", 20);
+        let result = client.relay_start("default", 20, None);
         assert!(result.is_err());
     }
 

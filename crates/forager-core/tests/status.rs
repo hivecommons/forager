@@ -244,3 +244,25 @@ fn the_summary_does_not_say_no_work_while_taking_no_new_tasks() {
         "Forager: Idle: No work available from the hive"
     );
 }
+
+/// A relay that asked its hive for a role says so on the tray line; one
+/// without a role reads as it always did.
+#[test]
+fn the_summary_names_the_relays_role_when_it_has_one() {
+    let mut working = with_task(state(Mode::Working));
+    assert_eq!(
+        surface(&working).summary,
+        "Forager: Working: example-org/example-repo #123"
+    );
+    working.relay = Some(forager_core::state::RelayView {
+        hive_name: "example-hive".to_string(),
+        status: forager_core::state::RelayStatus::Working,
+        isolation: "podman".to_string(),
+        version: "6.0.0".to_string(),
+        role: Some("reviewer".to_string()),
+    });
+    assert_eq!(
+        surface(&working).summary,
+        "Forager: Working: example-org/example-repo #123 (role: reviewer)"
+    );
+}

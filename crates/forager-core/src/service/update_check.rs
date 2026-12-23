@@ -1,7 +1,9 @@
-//! Tell the contributor when a newer Forager release is published. Forager
-//! only says so; it never updates itself.
+//! Tell the contributor when a newer Forager release is published, and
+//! when the running one was withdrawn as faulty. Forager only says so; it
+//! never updates itself.
 
 use crate::hive::HiveError;
+use crate::state::KnownBadRelease;
 use crate::version::compare_versions;
 use reqwest::{Client, StatusCode, redirect::Policy};
 use std::time::Duration;
@@ -10,6 +12,13 @@ use std::time::Duration;
 /// pre-releases are not "latest".
 pub const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/hivecommons/forager/releases/latest";
+
+/// The maintainer's list of published Forager releases that were withdrawn
+/// because of a fault, each with the version to install instead. Served
+/// from the repository's default branch so a rollback can add to it after
+/// the faulty release is out.
+pub const KNOWN_BAD_URL: &str =
+    "https://raw.githubusercontent.com/hivecommons/forager/main/known-bad-releases.json";
 
 /// The version of this build.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -21,10 +30,71 @@ pub async fn check() -> Result<Option<String>, HiveError> {
     Ok(latest.filter(|latest| is_newer(latest, CURRENT_VERSION)))
 }
 
+/// The running version was withdrawn as faulty, with the version to
+/// install instead, or `None` when no list is published or the running
+/// version is not on it.
+pub async fn check_known_bad() -> Result<Option<KnownBadRelease>, HiveError> {
+    known_bad_at(KNOWN_BAD_URL, CURRENT_VERSION).await
+}
+
 /// The tag of the latest release at `url`, or `None` when there is none.
 /// Sends no credentials, cookies or identifying data beyond the product name
 /// GitHub requires as a user agent, and follows no redirects.
 pub async fn latest_release_at(url: &str) -> Result<Option<String>, HiveError> {
+    let Some(release) = get_json(url).await? else {
+        return Ok(None);
+    };
+    Ok(release
+        .get("tag_name")
+        .and_then(serde_json::Value::as_str)
+        .map(|tag| tag.trim().trim_start_matches('v').to_string())
+        .filter(|tag| compare_versions(tag, tag).is_some()))
+}
+
+/// The known-bad entry naming `current` at `url`, or `None` when no list
+/// is published or the running version is not on it. Sends no credentials,
+/// cookies or identifying data beyond the product name GitHub requires as
+/// a user agent, and follows no redirects.
+///
+/// A list this build cannot read — an unknown schema, or entries that are
+/// not versions — is ignored rather than guessed at, so a withdrawal is
+/// never claimed on a technicality. The strictly-newer notice is
+/// unaffected either way.
+pub async fn known_bad_at(url: &str, current: &str) -> Result<Option<KnownBadRelease>, HiveError> {
+    let Some(list) = get_json(url).await? else {
+        return Ok(None);
+    };
+    if list.get("schema").and_then(serde_json::Value::as_u64) != Some(1) {
+        return Ok(None);
+    }
+    Ok(list
+        .get("known_bad")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let version = entry.get("version")?.as_str()?.trim().trim_start_matches('v');
+            let install = entry.get("install")?.as_str()?.trim().trim_start_matches('v');
+            // Only versions can be matched or installed, so anything else
+            // the list carries is ignored, as a non-version tag is above.
+            if compare_versions(version, version).is_none()
+                || compare_versions(install, install).is_none()
+            {
+                return None;
+            }
+            Some((version, install))
+        })
+        .find(|(version, _)| compare_versions(version, current).is_some_and(|o| o.is_eq()))
+        .map(|(version, install)| KnownBadRelease {
+            version: version.to_string(),
+            install: install.to_string(),
+        }))
+}
+
+/// GET `url` and read it as JSON, or `None` when there is nothing there.
+/// Sends no credentials, cookies or identifying data beyond the product
+/// name GitHub requires as a user agent, and follows no redirects.
+async fn get_json(url: &str) -> Result<Option<serde_json::Value>, HiveError> {
     let client = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(20))
@@ -56,15 +126,11 @@ pub async fn latest_release_at(url: &str) -> Result<Option<String>, HiveError> {
     if !status.is_success() {
         return Err(HiveError::HttpFailed(format!("HTTP {status} from {url}")));
     }
-    let release: serde_json::Value = response
+    let body: serde_json::Value = response
         .json()
         .await
         .map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
-    Ok(release
-        .get("tag_name")
-        .and_then(serde_json::Value::as_str)
-        .map(|tag| tag.trim().trim_start_matches('v').to_string())
-        .filter(|tag| compare_versions(tag, tag).is_some()))
+    Ok(Some(body))
 }
 
 /// Whether release `latest` is newer than `current`.
@@ -169,5 +235,72 @@ mod tests {
         assert!(!is_newer("0.1", "0.1.0"));
         assert!(!is_newer("0.0.9", "0.1.0"));
         assert!(!is_newer("nightly", "0.1.0"));
+    }
+
+    #[tokio::test]
+    async fn a_version_on_the_known_bad_list_is_reported_with_its_replacement() {
+        let (url, _server) = serve_once(
+            200,
+            "",
+            r#"{"schema":1,"known_bad":[{"version":"v0.1.0","install":"0.0.9"}]}"#,
+        )
+        .await;
+        assert_eq!(
+            known_bad_at(&url, "0.1.0").await.unwrap(),
+            Some(KnownBadRelease {
+                version: "0.1.0".to_string(),
+                install: "0.0.9".to_string()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_version_not_on_the_known_bad_list_is_not_reported() {
+        let (url, _server) = serve_once(
+            200,
+            "",
+            r#"{"schema":1,"known_bad":[{"version":"0.3.0","install":"0.2.0"}]}"#,
+        )
+        .await;
+        assert_eq!(known_bad_at(&url, "0.2.0").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn the_same_version_spelled_fewer_parts_still_matches() {
+        let (url, _server) = serve_once(
+            200,
+            "",
+            r#"{"schema":1,"known_bad":[{"version":"0.1.0","install":"0.0.9"}]}"#,
+        )
+        .await;
+        assert!(known_bad_at(&url, "0.1").await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn no_known_bad_list_is_not_an_error() {
+        let (url, _server) = serve_once(404, "", r#"{"message":"Not Found"}"#).await;
+        assert_eq!(known_bad_at(&url, "0.1.0").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_known_bad_list_this_build_cannot_read_is_ignored() {
+        let (url, _server) = serve_once(
+            200,
+            "",
+            r#"{"schema":2,"known_bad":[{"version":"0.1.0","install":"0.0.9"}]}"#,
+        )
+        .await;
+        assert_eq!(known_bad_at(&url, "0.1.0").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_known_bad_entry_that_is_not_a_version_is_ignored() {
+        let (url, _server) = serve_once(
+            200,
+            "",
+            r#"{"schema":1,"known_bad":[{"version":"nightly","install":"0.0.9"},{"version":"0.1.0","install":"soon"}]}"#,
+        )
+        .await;
+        assert_eq!(known_bad_at(&url, "0.1.0").await.unwrap(), None);
     }
 }

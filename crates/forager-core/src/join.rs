@@ -474,4 +474,13 @@ mod tests {
             assert!(text.contains(needle), "consent statement does not mention {needle:?}");
         }
     }
+
+    #[test]
+    fn getting_started_doc_quotes_the_consent_statement() {
+        let doc = include_str!("../../../docs/getting-started.md");
+        for point in CONSENT_STATEMENT {
+            assert!(doc.contains(point), "docs/getting-started.md does not quote {point:?}");
+        }
+        assert!(doc.contains(CONSENT_CONFIRMATION), "docs/getting-started.md does not quote the confirmation");
+    }
 }

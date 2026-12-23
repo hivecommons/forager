@@ -155,6 +155,7 @@ connection gets `unexpected_hello`.
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
 | `SetReserve` | Set the quota reserve percentage. |
+| `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -238,6 +239,7 @@ suggested action:
 | `RELAY_STOPPED` | The relay is no longer running although Forager did not stop it. |
 | `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
+| `ROLE_REFUSED` | The hive refused the agent role the relay asked for; the action says why and what to ask the hive's owner for. |
 | `UPDATE_AVAILABLE` | A newer Forager version is available. |
 
 The codes are the stable part: they are serialised over the protocol, so
@@ -285,9 +287,27 @@ before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
 
+**Agent roles.** A relay can ask its hive for an agent role (hive's
+`HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings
+per relay name (`relay_roles`), `SetRole` changes it for the joined hive's
+relay, and the snapshot carries it as `relay_role`. Start passes it to
+`hivectl relay start` in that call's environment, and hivectl hands it on to
+the relay it launches. The running relay's own role is on its relay view
+(`relay.role`): a relay keeps the role it started with, so the two differ
+after a change until the next start. Both fields are left out of the
+snapshot when there is no role, so a window from before roles reads the same
+state it always did. A start the hive refuses for the role ends in
+`ROLE_REFUSED` (`role_refusal` in `hive/hivectl.rs` recognises the hive's
+sentences in what hivectl printed). The service still supervises one relay;
+the role is keyed by relay name so that each of several relays can keep its
+own once the service runs more than one
+([#294](https://github.com/hivecommons/forager/issues/294)).
+
 **Timers.** The relay poll runs every 15 s; the update check
 (`update_check.rs`) runs at start and every 24 h, and only sets
-`update_available` — Forager never updates itself.
+`update_available` and `known_bad` (the running version was withdrawn as
+faulty, with the version to install instead) — Forager never updates
+itself.
 
 ## How state reaches the window
 

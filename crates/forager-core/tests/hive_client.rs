@@ -164,7 +164,7 @@ fn no_token_in_command_line_for_hivectl_operations() {
     let client = FakeHiveClient::new();
 
     // All relay operations don't take tokens
-    client.relay_start("default", 20).unwrap();
+    client.relay_start("default", 20, None).unwrap();
     client.relay_pause("default").unwrap();
     client.relay_resume("default").unwrap();
     client.relay_drain("default").unwrap();

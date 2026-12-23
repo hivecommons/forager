@@ -85,6 +85,7 @@ fn main() -> tauri::Result<()> {
             commands::set_no_new_tasks,
             commands::quit,
             commands::update_settings,
+            commands::set_relay_role,
             commands::join_hive,
             commands::give_consent,
             commands::default_hub,

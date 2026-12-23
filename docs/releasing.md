@@ -93,3 +93,27 @@ before publishing.
 If a published version is faulty, mark it as a pre-release with a warning
 and direct users to the previous good release. Keep the previous bundles and
 checksums available for downgrade. Fix forward with a new patch version.
+
+Marking the release a pre-release is not enough on its own: the app's daily
+update check only ever advertises strictly newer versions, so contributors
+running the faulty version would hear nothing from it. Add the version to
+[`known-bad-releases.json`](../known-bad-releases.json) at the repository
+root in the same change:
+
+```json
+{
+  "schema": 1,
+  "known_bad": [
+    { "version": "0.2.1", "install": "0.2.0" }
+  ]
+}
+```
+
+Installed apps fetch that file from the default branch at startup and once
+a day, sending no credentials and following no redirects, and when the
+running version is on the list the window says so and names the `install`
+version to go back to. Once the fix-forward release is out, point the
+entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
+it does not know ignores the list rather than guessing, so a newer schema
+would silently reach no one. Remove the entry only when no install base can
+plausibly remain on the version.

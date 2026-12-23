@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reasonText, relayStatusLines } from "./relay-status.ts";
+import { reasonText, relayStatusLines, roleLine } from "./relay-status.ts";
 import type { RelayState } from "./relay-status.ts";
 
 // State as the service serializes it.
@@ -62,6 +62,29 @@ test("a relay that stopped by itself says so and how to run it again", () => {
     '{"mode":"NeedsAttention","reason":{"RelayStopped":{"action":"Click Start to run it again"}},"relay":null}',
   );
   assert.deepEqual(relayStatusLines(stopped), ["The relay stopped. Click Start to run it again."]);
+});
+
+test("a withdrawn release is announced with the version to install instead", () => {
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"}}'),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
+  ]);
+});
+
+test("a withdrawn release is said before the newer-release line", () => {
+  const lines = relayStatusLines(
+    state(
+      '{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"},"update_available":"0.2.2"}',
+    ),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
+    "Forager 0.2.2 is available. Update it from your package source.",
+  ]);
 });
 
 test("with No new tasks on, the window says so instead of telling the user to wait for work", () => {
@@ -126,4 +149,48 @@ test("a relay that could not be started says so and shows what hivectl said", ()
     '{"mode":"NeedsAttention","reason":{"RelayStartFailed":{"action":"Error: no such host"}},"relay":null}',
   );
   assert.deepEqual(relayStatusLines(failed), ["The relay could not be started. Error: no such host."]);
+});
+
+test("a relay without a role says nothing about roles", () => {
+  const plain = state('{"mode":"Working","reason":null,"relay":{"isolation":"podman"}}');
+  assert.equal(roleLine(plain), null);
+  assert.deepEqual(relayStatusLines(plain), ["Working on a task.", "Tasks run in a podman container."]);
+  assert.equal(roleLine(state('{"mode":"Idle","reason":null,"relay":null}')), null);
+});
+
+test("a relay that asked for a role shows which", () => {
+  const reviewer = state(
+    '{"mode":"Working","reason":null,"relay":{"isolation":"podman","role":"reviewer"},"relay_role":"reviewer"}',
+  );
+  assert.deepEqual(relayStatusLines(reviewer), [
+    "Working on a task.",
+    "Tasks run in a podman container.",
+    'This relay asked the hive for the role "reviewer".',
+  ]);
+});
+
+test("a role chosen before the relay starts is named as the one it will ask for", () => {
+  const waiting = state('{"mode":"Idle","reason":null,"relay":null,"relay_role":"scanner"}');
+  assert.equal(roleLine(waiting), 'The relay will ask the hive for the role "scanner" when it starts.');
+});
+
+test("a role changed while the relay runs applies from the next start", () => {
+  const changed = state(
+    '{"mode":"Working","reason":null,"relay":{"isolation":"podman","role":"scanner"},"relay_role":"reviewer"}',
+  );
+  assert.equal(roleLine(changed), 'This relay asked the hive for the role "scanner". The next start asks for "reviewer".');
+  const cleared = state('{"mode":"Working","reason":null,"relay":{"isolation":"podman","role":"scanner"}}');
+  assert.equal(roleLine(cleared), 'This relay asked the hive for the role "scanner". The next start asks for no role.');
+  const added = state('{"mode":"Working","reason":null,"relay":{"isolation":"podman"},"relay_role":"reviewer"}');
+  assert.equal(roleLine(added), 'This relay asked the hive for no role. The next start asks for "reviewer".');
+});
+
+test("a refused role says why and what to ask the hive's owner for", () => {
+  const refused = state(
+    `{"mode":"NeedsAttention","reason":{"RoleRefused":{"role":"reviewer","action":"This hive allows the role \\"reviewer\\", but your GitHub login has no grant for it. Ask the hive's owner to grant \\"reviewer\\" to your login, or clear the role to take general work"}},"relay":null,"relay_role":"reviewer"}`,
+  );
+  assert.equal(
+    relayStatusLines(refused)[0],
+    'The hive refused this relay\'s agent role. This hive allows the role "reviewer", but your GitHub login has no grant for it. Ask the hive\'s owner to grant "reviewer" to your login, or clear the role to take general work.',
+  );
 });

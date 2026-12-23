@@ -157,3 +157,32 @@ test("with No new tasks on, the why line says so instead of telling the user to 
     "No work available from the hive. Wait for work to become available.",
   );
 });
+
+test("a relay without a role has no role row", () => {
+  assert.equal(value(working(), "role"), undefined);
+  assert.equal(fields(working()).length, 8);
+});
+
+test("a relay that asked for a role shows it on its row", () => {
+  const state = working();
+  state.relay = { isolation: "podman", role: "reviewer" };
+  state.relay_role = "reviewer";
+  assert.equal(value(state, "role"), "reviewer");
+  assert.deepEqual(
+    fields(state).map((f) => f.key).slice(0, 2),
+    ["hive", "role"],
+  );
+});
+
+test("a role chosen for the next start is shown as such", () => {
+  const state = working();
+  state.relay_role = "reviewer";
+  assert.equal(value(state, "role"), "None (reviewer from the next start)");
+  state.relay = { isolation: "podman", role: "scanner" };
+  assert.equal(value(state, "role"), "scanner (reviewer from the next start)");
+  state.relay_role = null;
+  assert.equal(value(state, "role"), "scanner (none from the next start)");
+  state.relay = null;
+  state.relay_role = "scanner";
+  assert.equal(value(state, "role"), "scanner (asked for at the next start)");
+});

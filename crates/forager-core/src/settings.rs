@@ -21,9 +21,37 @@ pub struct Settings {
     #[serde(default)]
     pub cached_capabilities: HashMap<String, CachedCapabilities>,
 
+    /// The agent role each relay asks its hive for: relay name (the
+    /// hivectl profile or named relay it runs for) -> role. A relay without
+    /// an entry asks for no role and takes general work.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_roles: HashMap<String, String>,
+
     /// Window geometry/state preferences.
     #[serde(default)]
     pub window: WindowSettings,
+}
+
+/// The longest role name Forager passes on. Hive's own role names are far
+/// shorter; the limit only keeps a pasted paragraph out of the environment.
+pub const MAX_ROLE_LENGTH: usize = 64;
+
+/// A role as the contributor typed it, in the form the hive compares:
+/// trimmed and lower-case. Empty text is `None`, no role. A name with
+/// anything but letters, digits, `-` and `_` is refused, with the sentence
+/// to show: the value travels to the relay in its environment.
+pub fn normalize_role(text: &str) -> std::result::Result<Option<String>, String> {
+    let role = text.trim().to_lowercase();
+    if role.is_empty() {
+        return Ok(None);
+    }
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    if role.len() > MAX_ROLE_LENGTH || !role.chars().all(allowed) {
+        return Err(format!(
+            "A role name is at most {MAX_ROLE_LENGTH} letters, digits, '-' or '_', such as \"reviewer\""
+        ));
+    }
+    Ok(Some(role))
 }
 
 impl Settings {
@@ -42,6 +70,20 @@ impl Settings {
     /// Record consent for a hive and tool.
     pub fn set_consent(&mut self, hive: &str, tool: &str, given: bool) {
         self.consent_records.insert(format!("{}/{}", hive, tool), given);
+    }
+
+    /// The agent role the relay saved as `relay` asks its hive for, if any.
+    pub fn relay_role(&self, relay: &str) -> Option<&str> {
+        self.relay_roles.get(relay).map(String::as_str)
+    }
+
+    /// Set the agent role the relay saved as `relay` asks for; `None` goes
+    /// back to no role.
+    pub fn set_relay_role(&mut self, relay: &str, role: Option<String>) {
+        match role {
+            Some(role) => self.relay_roles.insert(relay.to_string(), role),
+            None => self.relay_roles.remove(relay),
+        };
     }
 }
 
@@ -146,5 +188,39 @@ mod tests {
         assert!(!s.has_consent("other-hive", "claude-code"));
         s.set_consent("my-hive", "claude-code", false);
         assert!(!s.has_consent("my-hive", "claude-code"));
+    }
+
+    #[test]
+    fn each_relay_keeps_its_own_role() {
+        let mut s = Settings::new();
+        assert_eq!(s.relay_role("bees"), None);
+        s.set_relay_role("bees", Some("scanner".into()));
+        s.set_relay_role("bees-review", Some("reviewer".into()));
+        assert_eq!(s.relay_role("bees"), Some("scanner"));
+        assert_eq!(s.relay_role("bees-review"), Some("reviewer"));
+        s.set_relay_role("bees", None);
+        assert_eq!(s.relay_role("bees"), None);
+        assert_eq!(s.relay_role("bees-review"), Some("reviewer"));
+    }
+
+    /// Settings written before roles existed load with no role, and
+    /// settings without a role are written as they were before.
+    #[test]
+    fn settings_without_roles_read_and_write_as_before() {
+        let old = r#"{"start_at_login":false,"quota_reserve_percent":20}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert!(s.relay_roles.is_empty());
+        assert!(!serde_json::to_string(&s).unwrap().contains("relay_roles"));
+    }
+
+    #[test]
+    fn a_typed_role_is_trimmed_and_lower_cased() {
+        assert_eq!(normalize_role("  Reviewer "), Ok(Some("reviewer".into())));
+        assert_eq!(normalize_role("ci-maintainer"), Ok(Some("ci-maintainer".into())));
+        assert_eq!(normalize_role(""), Ok(None));
+        assert_eq!(normalize_role("   "), Ok(None));
+        assert!(normalize_role("reviewer; rm -rf").is_err());
+        assert!(normalize_role("a=b").is_err());
+        assert!(normalize_role(&"r".repeat(MAX_ROLE_LENGTH + 1)).is_err());
     }
 }

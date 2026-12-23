@@ -69,6 +69,8 @@ pub enum Poll {
 #[derive(Debug, Clone)]
 pub struct Relay {
     profile: String,
+    /// The agent role the relay asked its hive for when it started, if any.
+    role: Option<String>,
     reserve_percent: u8,
     /// Forager drained the relay itself because the quota allows no new
     /// task, and resumes it once the quota allows one again.
@@ -97,6 +99,21 @@ impl Relay {
         profile: &str,
         reserve_percent: u8,
     ) -> Result<(Relay, Observation), Reason> {
+        Self::start_as(hive, capabilities, profile, reserve_percent, None)
+    }
+
+    /// [`Relay::start`] for a relay that asks its hive for the agent role
+    /// `role`. `None` asks for no role, exactly as [`Relay::start`] does.
+    /// The role belongs to this relay alone: another relay, started under
+    /// another name, carries its own. When the hive refuses the role, the
+    /// reason says why and what to ask the hive's owner for.
+    pub fn start_as(
+        hive: &dyn Hive,
+        capabilities: &Capabilities,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+    ) -> Result<(Relay, Observation), Reason> {
         if !capabilities.hivectl_relay_control {
             return Err(Reason::feature_missing("relay_control"));
         }
@@ -104,7 +121,7 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        if let Err(e) = hive.relay_start(profile, reserve_percent) {
+        if let Err(e) = hive.relay_start(profile, reserve_percent, role) {
             // hivectl starts the relay under a detached supervisor, which
             // keeps bringing it up after hivectl stopped waiting or was
             // killed. Stop it, so no relay runs that Forager does not
@@ -114,10 +131,11 @@ impl Relay {
                     "could not stop the relay after a failed start: {stop}"
                 ));
             }
-            return Err(start_failure(&e));
+            return Err(start_failure(&e, role));
         }
         let mut relay = Relay {
             profile: profile.to_string(),
+            role: role.map(str::to_string),
             reserve_percent,
             held_for_quota: false,
             contributor_held: false,
@@ -144,6 +162,18 @@ impl Relay {
     /// The hivectl profile the relay runs for.
     pub fn profile(&self) -> &str {
         &self.profile
+    }
+
+    /// The agent role the relay asked its hive for when it started, if any.
+    pub fn role(&self) -> Option<&str> {
+        self.role.as_deref()
+    }
+
+    /// What the window shows for `status`, with this relay's role on it.
+    fn observe(&self, status: &RelayStatus, verdict: QuotaVerdict) -> Observation {
+        let mut observation = observe(status, verdict, now_unix());
+        observation.relay.role = self.role.clone();
+        observation
     }
 
     /// The reserve Forager judges the quota against.
@@ -218,7 +248,7 @@ impl Relay {
             }
         };
         let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
-        Ok(Some(observe(&status, verdict, now_unix())))
+        Ok(Some(self.observe(&status, verdict)))
     }
 
     /// Take back a pause request that did not complete. hivectl writes the
@@ -361,7 +391,7 @@ impl Relay {
                 Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
             }
         }
-        Poll::Running(observe(&status, verdict, now_unix()))
+        Poll::Running(self.observe(&status, verdict))
     }
 
     /// Stop the relay for `reason`, saying whether the stop went through: a
@@ -392,7 +422,15 @@ impl Relay {
 /// what it printed, so the contributor sees the cause instead of being sent
 /// to a setup checklist with nothing missing; text that carries a token is
 /// neither shown nor logged. Any other error keeps its usual reason.
-fn start_failure(error: &HiveError) -> Reason {
+///
+/// A hive that refuses the agent role the relay asked for gets its own
+/// reason: hivectl's last line is then the launcher's, not the hive's, and
+/// the hive's own sentence names config keys a contributor cannot change.
+/// The reason says in plain words what was refused and what to ask the
+/// hive's owner for. `role` is the role the relay asked for; when the hive
+/// names another one, the owner's assignment replaced the request, and the
+/// reason says that instead.
+fn start_failure(error: &HiveError, role: Option<&str>) -> Reason {
     let HiveError::HivectlFailed { stderr, .. } = error else {
         return error.to_reason();
     };
@@ -401,6 +439,15 @@ fn start_failure(error: &HiveError) -> Reason {
         return Reason::relay_start_failed("");
     }
     log_warning(&format!("could not start the relay: {error}"));
+    if let Some((why, named)) = crate::hive::hivectl::role_refusal(stderr) {
+        match (named.as_deref(), role) {
+            (Some(named), asked) if asked != Some(named) => {
+                return Reason::assigned_role_refused(named, asked);
+            }
+            (_, Some(asked)) => return Reason::role_refused(asked, why),
+            _ => {}
+        }
+    }
     Reason::relay_start_failed(stderr)
 }
 
@@ -516,6 +563,9 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             status: relay_status,
             isolation: policy::isolation(status).unwrap_or_default(),
             version: status.version.clone().unwrap_or_default(),
+            // The status does not say which role the relay asked for; the
+            // relay that knows fills it in (`Relay::observe`).
+            role: None,
         },
         task,
         quota,
@@ -846,6 +896,150 @@ mod tests {
         let caps = hive.capabilities().unwrap();
         let relay = Relay::start(&hive, &caps, "test-hive", 20).unwrap().0;
         assert!(!relay.can_pause());
+    }
+
+    /// The role reaches hivectl with the relay's own name, and shows on
+    /// what the window is given for that relay, poll after poll.
+    #[test]
+    fn a_relay_started_with_a_role_asks_for_it_and_shows_it() {
+        let hive = FakeHiveClient::new();
+        let caps = hive.capabilities().unwrap();
+        let (mut relay, seen) =
+            Relay::start_as(&hive, &caps, "test-hive", 20, Some("reviewer")).unwrap();
+        assert_eq!(
+            hive.relay_starts(),
+            [("test-hive".to_string(), Some("reviewer".to_string()))]
+        );
+        assert_eq!(relay.role(), Some("reviewer"));
+        assert_eq!(seen.relay.role.as_deref(), Some("reviewer"));
+        match relay.poll(&hive).unwrap() {
+            Poll::Running(seen) => assert_eq!(seen.relay.role.as_deref(), Some("reviewer")),
+            other => panic!("expected a running relay, got {other:?}"),
+        }
+    }
+
+    /// The default: no role is asked for and none is shown.
+    #[test]
+    fn a_relay_started_without_a_role_asks_for_none() {
+        let hive = FakeHiveClient::new();
+        let caps = hive.capabilities().unwrap();
+        let (relay, seen) = Relay::start(&hive, &caps, "test-hive", 20).unwrap();
+        assert_eq!(hive.relay_starts(), [("test-hive".to_string(), None)]);
+        assert_eq!(relay.role(), None);
+        assert_eq!(seen.relay.role, None);
+    }
+
+    /// Two relays under one login are two names to hivectl, which keeps a
+    /// separate instance directory, lock and session for each name. Each
+    /// start carries only its own relay's role.
+    #[test]
+    fn two_relays_with_different_roles_keep_their_own_name_and_role() {
+        let hive = FakeHiveClient::new();
+        let caps = hive.capabilities().unwrap();
+        let (scanner, _) = Relay::start_as(&hive, &caps, "bees", 20, Some("scanner")).unwrap();
+        let (reviewer, _) =
+            Relay::start_as(&hive, &caps, "bees-review", 20, Some("reviewer")).unwrap();
+        assert_ne!(scanner.profile(), reviewer.profile());
+        assert_eq!((scanner.profile(), scanner.role()), ("bees", Some("scanner")));
+        assert_eq!(
+            (reviewer.profile(), reviewer.role()),
+            ("bees-review", Some("reviewer"))
+        );
+        assert_eq!(
+            hive.relay_starts(),
+            [
+                ("bees".to_string(), Some("scanner".to_string())),
+                ("bees-review".to_string(), Some("reviewer".to_string())),
+            ]
+        );
+    }
+
+    fn refused_start(role: Option<&str>, hive_says: &str) -> Reason {
+        let hive = FakeHiveClient::new();
+        let caps = hive.capabilities().unwrap();
+        hive.set_fail(
+            "relay_start",
+            HiveError::HivectlFailed {
+                command: "hivectl relay start test-hive".into(),
+                code: 1,
+                stderr: format!(
+                    "Error: start relay test-hive: the relay supervisor exited\nAuthentication with wss://hub.example/contribute failed: {hive_says}\nerror: Recipe `contribute-hive-instance` failed on line 12 with exit code 1\n"
+                ),
+            },
+        );
+        Relay::start_as(&hive, &caps, "test-hive", 20, role).unwrap_err()
+    }
+
+    /// A hive that refuses the role says so in plain words, with what to
+    /// ask the hive's owner for, instead of the launcher's last line.
+    #[test]
+    fn a_refused_role_says_why_and_what_to_ask_the_owner_for() {
+        let reason = refused_start(
+            Some("reviewer"),
+            r#"agent role "reviewer" is not enabled for contributor delegation"#,
+        );
+        assert_eq!(reason.code(), "ROLE_REFUSED");
+        assert_eq!(reason.text(), "The hive refused this relay's agent role");
+        let action = reason.action().unwrap();
+        assert!(action.contains(r#"does not let your relay take the role "reviewer""#), "{action}");
+        assert!(action.contains("Ask the hive's owner to allow"), "{action}");
+        // The hive answers a reviewer whose trust level is too low, or whose
+        // runner limit is used up, with this same sentence.
+        assert!(action.contains("your trust level and your limit on relays"), "{action}");
+        assert!(!action.contains("Recipe"), "{action}");
+
+        let action = refused_start(
+            Some("reviewer"),
+            r#"contributor "octocat" has no grant to run agent role "reviewer" in a Clanker; add one to hub.clanker_agent_grants"#,
+        );
+        assert!(
+            action.action().unwrap().contains(r#"Ask the hive's owner to grant "reviewer" to your login"#),
+            "{action:?}"
+        );
+
+        let action = refused_start(
+            Some("reviewer"),
+            r#"contributor "octocat" is already running 2 Clanker runner(s) of agent role "reviewer", at or over the max_runners limit of 2 on its hub.clanker_agent_grants entry; stop a runner or ask an operator to raise the limit"#,
+        );
+        assert!(
+            action.action().unwrap().contains("Stop one of them, or ask the owner to raise the limit"),
+            "{action:?}"
+        );
+
+        let action = refused_start(Some("scanner"), r#"trust tier "newcomer" cannot claim agent role "scanner""#);
+        assert!(action.action().unwrap().contains("trust level on this hive is too low"), "{action:?}");
+
+        let action = refused_start(Some("reviwer"), r#"unknown agent role "reviwer""#);
+        assert!(action.action().unwrap().contains("Check the spelling"), "{action:?}");
+    }
+
+    /// The hive's owner can assign the login a role of their own, which
+    /// replaces the one the relay asked for. A refusal then names the
+    /// owner's role, and the reason says to ask for "relay decides" rather
+    /// than for a grant.
+    #[test]
+    fn a_refusal_of_a_role_the_owner_assigned_says_to_ask_for_relay_decides() {
+        for (asked, chosen) in [
+            (Some("reviewer"), r#"You chose the role "reviewer""#),
+            (None, "You chose no role"),
+        ] {
+            let reason = refused_start(
+                asked,
+                r#"agent role "quality" is not enabled for contributor delegation"#,
+            );
+            assert_eq!(reason, Reason::assigned_role_refused("quality", asked));
+            let action = reason.action().unwrap();
+            assert!(action.starts_with(chosen), "{action}");
+            assert!(action.contains(r#"the hive used "quality" instead"#), "{action}");
+            assert!(action.contains(r#"set "Acting as" for you to "relay decides""#), "{action}");
+        }
+    }
+
+    /// Any other failed start keeps saying what hivectl said.
+    #[test]
+    fn a_start_that_fails_for_another_cause_is_not_a_refused_role() {
+        let reason = refused_start(Some("reviewer"), "Access has been revoked");
+        assert_eq!(reason.code(), "RELAY_START_FAILED");
     }
 
     #[test]

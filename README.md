@@ -8,7 +8,8 @@ Forager does not do hive work by itself: it drives the `hivectl`
 command-line tool for every hive interaction — joining a hive, signing in,
 starting, pausing and stopping the relay — and runs each task the relay
 takes in a container. The first-run screen checks for everything below and
-names a fix for whatever is missing.
+names a fix for whatever is missing; [Getting started](docs/getting-started.md)
+walks through that screen, joining a hive and the consent statement.
 
 - **hivectl**, the hive command-line client. Forager looks for `hivectl` on
   your `PATH` (there is no setting for another path yet) and refuses to
@@ -249,6 +250,8 @@ for it.
 
 ## More documentation
 
+- [Getting started](docs/getting-started.md): what the first launch checks,
+  how joining a hive works, and what you agree to before any task runs.
 - [Architecture](docs/architecture.md): the window and background-service
   split, its Unix-socket protocol, reason codes and state machine.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles

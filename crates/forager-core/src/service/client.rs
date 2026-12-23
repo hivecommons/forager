@@ -188,8 +188,22 @@ pub async fn say_hello(dir: &Path) -> HelloOutcome {
                 anyhow::bail!("closed the connection without answering Hello");
             };
             match Event::from_line(&line)? {
-                // An older service refuses this window's version: the
-                // window has to replace it.
+                // A service whose lowest supported version is above this
+                // window's is newer than the window: replacing it would
+                // put an older service in its place, so leave it alone.
+                Event::VersionMismatch { min_version, max_version }
+                    if PROTOCOL_VERSION < min_version =>
+                {
+                    return Ok(HelloOutcome::Unusable(format!(
+                        "the running Forager service is newer than this window (it speaks \
+                         protocol versions {min_version} to {max_version}, this window \
+                         {PROTOCOL_VERSION}); update this window or stop the service"
+                    )));
+                }
+                // Otherwise the service is older and refuses this window's
+                // version: the window has to replace it. `peer_credentials`
+                // reports pid 0 when the peer is in another pid namespace;
+                // that is filtered here, once, as "pid unknown".
                 Event::VersionMismatch { .. } => {
                     return Ok(HelloOutcome::Older {
                         pid: peer.map(|(pid, _)| pid).filter(|pid| *pid > 0),
@@ -403,6 +417,31 @@ mod tests {
             other => panic!("expected an older service, got {other:?}"),
         }
         older.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_newer_service_is_left_running() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("token"), "a-newer-token").unwrap();
+        let listener = tokio::net::UnixListener::bind(dir.path().join("socket")).unwrap();
+        let newer = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (rd, mut wr) = stream.into_split();
+            let mut hello = String::new();
+            BufReader::new(rd).read_line(&mut hello).await.unwrap();
+            let refusal = Event::VersionMismatch {
+                min_version: PROTOCOL_VERSION + 1,
+                max_version: PROTOCOL_VERSION + 1,
+            };
+            wr.write_all(refusal.to_line().unwrap().as_bytes())
+                .await
+                .unwrap();
+        });
+        match say_hello(dir.path()).await {
+            HelloOutcome::Unusable(reason) => assert!(reason.contains("newer"), "{reason}"),
+            other => panic!("expected an unusable newer service, got {other:?}"),
+        }
+        newer.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]

@@ -598,7 +598,7 @@ async fn replace_older_service(
     // Only the process the socket itself named, and only this user's: the
     // kernel reported both, and a signal is the one thing that cannot be
     // taken back.
-    let Some(pid) = pid.filter(|pid| *pid > 0) else {
+    let Some(pid) = pid else {
         return Err(anyhow::anyhow!(
             "An older Forager service is running and cannot be replaced automatically; \
              stop it (logging out ends it) and start Forager again"

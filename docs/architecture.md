@@ -54,7 +54,7 @@ sign-in token, listing hives and checking admission rules. Closing the
 window does not stop the service. Quitting from the window sends a `Quit`
 command over the socket, which drains and stops the relay and returns the
 service to idle; the service process, socket and token stay up until it
-is signalled (Ctrl-C).
+is signalled (Ctrl-C) or a newer window takes over (see below).
 
 Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
 `--service` before building the Tauri app: the service mode skips the
@@ -66,8 +66,14 @@ the name) and never opens a window.
 **Window start.** The window process builds its windows, then calls
 `ensure_service_running()` (`crates/forager-core/src/service/runtime.rs`):
 
-1. Try to connect to the service socket. If that works, a service is
-   already running and nothing is spawned.
+1. Say Hello to the service socket (`client::say_hello`) and act on the
+   outcome. `Running`: a compatible service is already up and nothing is
+   spawned. `NotRunning`: go on to step 2. `Older`: the service refuses
+   this window's protocol version, so `replace_older_service` waits for it
+   to release the socket (a service from this build retires itself) and
+   otherwise sends it SIGINT, then go on to step 2. `Unusable`: fail with
+   the reason (for example a service newer than this window, which is
+   never replaced).
 2. Otherwise spawn `std::env::current_exe()` with `--service`, with stdin,
    stdout and stderr on `/dev/null` (the service logs to the shared
    rolling file, not the pipes).
@@ -86,8 +92,9 @@ periodic jobs: a relay status poll every 15 s and an update check every
 24 h, tried again after 1 h when a check fails. If another service
 already owns the socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
-until it receives Ctrl-C (`tokio::signal::ctrl_c`) or a shutdown
-broadcast, then stops accepting clients and removes its socket and token
+until it receives Ctrl-C (`tokio::signal::ctrl_c`), a shutdown
+broadcast, or `service.stopped()` (a newer window took over, see the
+handshake), then stops accepting clients and removes its socket and token
 files.
 
 **Singleton.** Only one service may own the socket. `ServiceSocket::new()`
@@ -137,7 +144,13 @@ service checks, in order:
    `invalid_hello`; any command other than `Hello` gets `expected_hello`.
    Both close the connection.
 2. **Version** — an incompatible version gets a `VersionMismatch` event
-   naming the service's supported range, and the connection closes.
+   naming the service's supported range, and the connection closes. If the
+   window is newer than the service and its token is valid, the service
+   first hands its running task back and answers only after that is done
+   (up to the window's 60 s Hello timeout), then retires: it stops
+   accepting clients and removes its socket and token. The token is
+   checked before this takeover, so an unauthenticated peer cannot retire
+   the service.
 3. **Token** — a wrong token gets `Error` code `auth_failed` and the
    connection closes.
 
@@ -205,10 +218,11 @@ windows keep getting answers meanwhile.
   commands the service cannot parse.
 - On mismatch the service sends one `VersionMismatch` event carrying its
   `min_version` and `max_version`, then closes. The window surfaces this
-  as "The Forager service speaks protocol versions X to Y, not Z" — in
-  practice a newer window meeting an older service that is still running
-  from before an upgrade, since the window adopts a running service
-  rather than replacing it.
+  as "The Forager service speaks protocol versions X to Y, not Z" on
+  paths other than startup. At startup, a newer window meeting an older
+  service (still running from before an upgrade) replaces it instead; a
+  window meeting a service whose `min_version` is above its own version
+  refuses to start and never replaces that newer service.
 
 Adding a command or event, or a field to `ForagerState`, is a compatible
 change when both sides tolerate unknown variants (serde does); changing

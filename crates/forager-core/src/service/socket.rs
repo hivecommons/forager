@@ -280,16 +280,18 @@ pub async fn handle_client(
 
     if !versions_compatible(version, PROTOCOL_VERSION) {
         // A window newer than this service cannot talk to it, but it can
-        // replace it. Hand the task back first, so the relay does not keep
-        // running without supervision, and answer only once that is done,
-        // so the new window waits through the hand-back instead of
-        // deciding the service is stuck. Then let go of the socket, so the
-        // new window's own service can take it.
-        if version > PROTOCOL_VERSION {
+        // replace it. Only a window that proves it knows the token may
+        // retire the service: hand the task back first, so the relay does
+        // not keep running without supervision, and answer only once that
+        // is done, so the new window waits through the hand-back instead
+        // of deciding the service is stuck. Then let go of the socket, so
+        // the new window's own service can take it.
+        let takeover = version > PROTOCOL_VERSION && auth_token.verify(&token);
+        if takeover {
             service.hand_back_for_takeover().await;
         }
         send(&mut wr, &version_mismatch_event(version)).await?;
-        if version > PROTOCOL_VERSION {
+        if takeover {
             service.stop();
         }
         return Ok(());

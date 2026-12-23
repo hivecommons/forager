@@ -83,7 +83,7 @@ impl PollPlan {
             extras,
         } = self;
         let default = match default {
-            Some(relay) => {
+            Some(mut relay) => {
                 let poll_client = client.clone();
                 Some(
                     tokio::task::spawn_blocking(move || {
@@ -96,7 +96,7 @@ impl PollPlan {
             None => None,
         };
         let mut results = Vec::new();
-        for (name, relay) in extras {
+        for (name, mut relay) in extras {
             let poll_client = client.clone();
             let polled = tokio::task::spawn_blocking(move || {
                 let poll = relay.poll(poll_client.as_ref());
@@ -2044,7 +2044,9 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         }
-        let removed = tokio::task::spawn_blocking(move || client.hive_remove_relay(&name)).await;
+        let remove_name = name.clone();
+        let removed =
+            tokio::task::spawn_blocking(move || client.hive_remove_relay(&remove_name)).await;
         match removed {
             Ok(Ok(())) => {
                 self.settings.set_relay_role(&name, None);

@@ -3,6 +3,7 @@
 use crate::core::state::{CheckResult, SetupPrerequisites};
 use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState, GitHubStatus};
 use forager_core::hive::hivectl::parse_capabilities;
+use forager_core::host::podman_maps_subordinate_ids;
 use forager_core::Reason;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -147,45 +148,6 @@ where
 
 const PODMAN_WITHOUT_SUBORDINATE_IDS: &str = "Podman cannot run containers for your user: it has no subordinate user and group IDs. Add them to /etc/subuid and /etc/subgid (see https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md), run podman system migrate, then recheck.";
 const PODMAN_INFO_FAILS: &str = "Podman is installed but cannot run containers. Run podman info in a terminal, fix the error it reports, then recheck.";
-
-/// Whether the Podman behind this `podman info --format json` report can
-/// map the IDs an image needs: `None` when it is not such a report.
-///
-/// Rootless Podman without entries in /etc/subuid and /etc/subgid still
-/// runs, and `podman info` still exits 0, but only the user's own ID is
-/// mapped into its namespace (`host.idMappings` has one ID). An image with
-/// files of a second user, as hive's relay image has, then cannot be
-/// unpacked. Podman run by root reports no mappings and needs none.
-fn podman_maps_subordinate_ids(info: &[u8]) -> Option<bool> {
-    #[derive(Deserialize)]
-    struct Info {
-        host: Host,
-    }
-    #[derive(Deserialize)]
-    struct Host {
-        #[serde(rename = "idMappings")]
-        id_mappings: Option<IdMappings>,
-    }
-    #[derive(Deserialize)]
-    struct IdMappings {
-        uidmap: Option<Vec<IdMap>>,
-        gidmap: Option<Vec<IdMap>>,
-    }
-    #[derive(Deserialize)]
-    struct IdMap {
-        size: u64,
-    }
-    fn more_than_one_id(map: Option<Vec<IdMap>>) -> bool {
-        // No mappings at all is Podman run by root.
-        map.filter(|map| !map.is_empty())
-            .is_none_or(|map| map.iter().map(|range| range.size).sum::<u64>() > 1)
-    }
-
-    let info: Info = serde_json::from_slice(info).ok()?;
-    Some(info.host.id_mappings.is_none_or(|mappings| {
-        more_than_one_id(mappings.uidmap) && more_than_one_id(mappings.gidmap)
-    }))
-}
 
 async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
     let program = auth::hivectl_program(hivectl_path);

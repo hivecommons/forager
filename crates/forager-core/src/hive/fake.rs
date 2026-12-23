@@ -1,8 +1,8 @@
 //! Fake hive client for unit tests.
 
 use crate::hive::{
-    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
-    RelayStatus,
+    Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
+    RelayQuota, RelayStatus,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -370,6 +370,7 @@ impl Hive for FakeHiveClient {
         profile: &str,
         _reserve_percent: u8,
         role: Option<&str>,
+        _model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
         self.inner
             .lock()
@@ -588,7 +589,7 @@ mod tests {
         let client = FakeHiveClient::new();
 
         // Start
-        client.relay_start("default", 20, None).unwrap();
+        client.relay_start("default", 20, None, None).unwrap();
         assert!(client.is_relay_started());
 
         let status = client.relay_status("default").unwrap();
@@ -649,7 +650,7 @@ mod tests {
             stderr: "simulated failure".to_string(),
         });
 
-        let result = client.relay_start("default", 20, None);
+        let result = client.relay_start("default", 20, None, None);
         assert!(result.is_err());
     }
 

@@ -223,3 +223,12 @@ test("a page opened with a hive already chosen shows Before you start on its fir
 
   await expect(page.getByRole("heading", { name: "Before you start" })).toBeInViewport();
 });
+
+test("links back to the setup checklist", async ({ page }) => {
+  const link = page.getByRole("link", { name: "Check your setup again" });
+  await expect(link).toBeVisible();
+
+  await link.click();
+
+  await expect(page.getByRole("heading", { name: "Welcome to Forager" })).toBeVisible();
+});

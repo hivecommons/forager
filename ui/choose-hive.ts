@@ -5,6 +5,7 @@ import {
   EFFORT_LEVELS,
   accessNote,
   canJoin,
+  chosenHives,
   cleanRole,
   describeHive,
   hiveTitle,
@@ -20,7 +21,7 @@ import {
   STALE,
 } from "./hive-choice.js";
 import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice.js";
-import { relayStatusLines } from "./relay-status.js";
+import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -37,6 +38,9 @@ const byId = <T extends HTMLElement>(id: string): T => {
 
 let state: ForagerState | null = null;
 let rules: RulesCheck | null = null;
+// The chosen hive's answer to a check with no model: what it accepts. Shown
+// while there is no answer for a typed model.
+let accepts: RulesCheck | null = null;
 let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
@@ -89,7 +93,8 @@ function renderHives(): void {
 
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
-  for (const hive of markJoined(hubHives, joined, hub)) {
+  const chosenOnes = chosenHives(hubHives, state?.hive ?? null, hub);
+  for (const [i, hive] of markJoined(hubHives, joined, hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
     item.dataset.hiveKey = JSON.stringify([hubOrigin(address), hive.name]);
@@ -109,7 +114,7 @@ function renderHives(): void {
     button.type = "button";
     button.className = "btn";
     button.dataset.hiveAction = "join";
-    const chosen = state?.hive?.hive_name === hive.name;
+    const chosen = chosenOnes[i];
     button.textContent = chosen
       ? "Chosen"
       : !canJoin(hive)
@@ -180,9 +185,10 @@ function renderSetup(): void {
   byId("btn-consent").textContent =
     consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
 
-  byId("rules").textContent = rules ? rulesSummary(rules) : "";
+  const shown = rules ?? accepts;
+  byId("rules").textContent = shown ? rulesSummary(shown) : "";
   const datalist = byId<HTMLDataListElement>("accepted-models");
-  const models = rules && !rules.accepted_models_are_patterns ? rules.accepted_models : [];
+  const models = shown && !shown.accepted_models_are_patterns ? shown.accepted_models : [];
   datalist.replaceChildren(
     ...models.map((model) => Object.assign(document.createElement("option"), { value: model })),
   );
@@ -228,10 +234,11 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
+    accepts = null;
     // What was said about the last hive's role is not about this one's.
     byId("role-status").textContent = "";
     await refreshJoined();
-    say(`Joined ${hive}.`);
+    say(`Joined ${state.hive?.hive_name ?? hive}.`);
     render();
     if (state.setup.consent !== "Ok") {
       window.location.href = "consent.html";
@@ -263,7 +270,9 @@ async function checkRules(): Promise<void> {
   const request = ++rulesRequest;
   rules = null;
   renderSetup();
-  if (!hive || model === "") return;
+  // With no model typed the hive is still asked: that answer starts nothing,
+  // and says what the hive accepts.
+  if (!hive) return;
   let answer: RulesCheck;
   try {
     answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
@@ -277,6 +286,7 @@ async function checkRules(): Promise<void> {
   }
   if (request !== rulesRequest) return;
   rules = answer;
+  if (model === "") accepts = answer;
   renderSetup();
 }
 
@@ -295,8 +305,10 @@ async function start(): Promise<void> {
     window.location.href = "simple-view.html";
     return;
   } catch (err) {
-    say(`Could not start: ${err}`);
     state = await invoke<ForagerState>("get_state").catch(() => state);
+    // A failure the relay line below already tells is not told again here.
+    const text = failureText(err, state);
+    say(text === null ? "" : `Could not start: ${text}`);
   }
   renderSetup();
   renderRelay();
@@ -338,6 +350,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   renderRelay();
   renderRole();
+  // A hive chosen earlier says what it accepts before a model is typed.
+  void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
     state = next;
     renderRelay();

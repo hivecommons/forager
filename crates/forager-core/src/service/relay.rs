@@ -121,7 +121,7 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        if let Err(e) = hive.relay_start(profile, reserve_percent, role) {
+        if let Err(e) = hive.relay_start(profile, reserve_percent, role, None) {
             // hivectl starts the relay under a detached supervisor, which
             // keeps bringing it up after hivectl stopped waiting or was
             // killed. Stop it, so no relay runs that Forager does not

@@ -4,6 +4,10 @@ about: Report something that is not working
 labels: bug
 ---
 
+> **Security vulnerability?** Please do not file it here. Report it
+> privately as described in
+> [SECURITY.md](https://github.com/hivecommons/forager/blob/main/SECURITY.md).
+
 ## Description
 
 <!-- A clear description of the bug. -->

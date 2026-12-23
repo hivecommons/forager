@@ -41,6 +41,8 @@ pub enum Reason {
     /// may be stale. The relay stays supervised; the display recovers once a
     /// check succeeds again.
     RelaySupervisionCrashed { action: String },
+    /// `hivectl relay start` failed; the action is what hivectl said.
+    RelayStartFailed { action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -72,6 +74,7 @@ impl Reason {
             Reason::HiveUnreachable { .. } => "HIVE_UNREACHABLE",
             Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
             Reason::RelaySupervisionCrashed { .. } => "RELAY_SUPERVISION_CRASHED",
+            Reason::RelayStartFailed { .. } => "RELAY_START_FAILED",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -110,6 +113,7 @@ impl Reason {
             Reason::RelaySupervisionCrashed { .. } => {
                 "Checking the relay crashed; the display may be stale"
             }
+            Reason::RelayStartFailed { .. } => "The relay could not be started",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -132,6 +136,7 @@ impl Reason {
             Reason::HiveUnreachable { action } => Some(action),
             Reason::RelayStatusUnreadable { action } => Some(action),
             Reason::RelaySupervisionCrashed { action } => Some(action),
+            Reason::RelayStartFailed { action } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -256,6 +261,22 @@ impl Reason {
         Reason::RelaySupervisionCrashed {
             action: "The display recovers once a check succeeds; restart Forager if it keeps happening".to_string(),
         }
+    }
+
+    /// Create a RelayStartFailed reason. The action is the last non-empty
+    /// line of `detail` (what hivectl printed), cut to 200 characters, or
+    /// to try again when there is none.
+    pub fn relay_start_failed(detail: &str) -> Self {
+        let last_line = detail
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty());
+        let action = match last_line {
+            Some(line) => line.chars().take(200).collect(),
+            None => "Try Start again".to_string(),
+        };
+        Reason::RelayStartFailed { action }
     }
 
     /// Create an UpdateAvailable reason with default action.

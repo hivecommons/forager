@@ -102,7 +102,9 @@ function renderHives(): void {
     description.textContent = describeHive(hive);
     const work = document.createElement("p");
     work.className = "open-work";
-    work.textContent = canJoin(hive) ? openWorkText(hive.open_work) : `Offline. ${openWorkText(hive.open_work)}`;
+    work.textContent = canJoin(hive)
+      ? openWorkText(hive.open_work)
+      : `Offline. ${openWorkText(hive.open_work)}`;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
@@ -150,7 +152,10 @@ function renderJoined(): void {
   list.replaceChildren();
   for (const hive of joined) {
     const item = document.createElement("li");
-    const notes = [hive.active ? "asked first" : "", hive.disabled ? "taking no new work" : ""].filter(Boolean);
+    const notes = [
+      hive.active ? "asked first" : "",
+      hive.disabled ? "taking no new work" : "",
+    ].filter(Boolean);
     item.textContent = notes.length > 0 ? `${hive.name} (${notes.join(", ")})` : hive.name;
     list.append(item);
   }
@@ -172,7 +177,8 @@ function renderSetup(): void {
     consent === "Ok"
       ? `You have agreed to let an AI agent work for ${hive} on this computer.`
       : `Before any task for ${hive} runs, read and agree to what Forager will do.`;
-  byId("btn-consent").textContent = consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
+  byId("btn-consent").textContent =
+    consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
 
   byId("rules").textContent = rules ? rulesSummary(rules) : "";
   const datalist = byId<HTMLDataListElement>("accepted-models");
@@ -260,7 +266,12 @@ async function checkRules(): Promise<void> {
   try {
     answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
   } catch (err) {
-    answer = { can_start: false, why: `Could not check the hive's rules: ${err}`, accepted_models: [], min_effort: null };
+    answer = {
+      can_start: false,
+      why: `Could not check the hive's rules: ${err}`,
+      accepted_models: [],
+      min_effort: null,
+    };
   }
   if (request !== rulesRequest) return;
   rules = answer;
@@ -291,7 +302,8 @@ async function start(): Promise<void> {
 
 document.addEventListener("DOMContentLoaded", async () => {
   const effort = byId<HTMLSelectElement>("effort");
-  for (const level of EFFORT_LEVELS) effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
+  for (const level of EFFORT_LEVELS)
+    effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
 
   byId("hub-form").addEventListener("submit", (event) => {

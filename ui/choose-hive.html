@@ -1,20 +1,22 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager — Choose a hive</title>
-    <link rel="stylesheet" href="./styles.css">
-    <link rel="stylesheet" href="./choose-hive.css">
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./choose-hive.css" />
   </head>
   <body>
     <main class="choose-hive">
       <h1>Choose a hive</h1>
-      <p>A hive is a project that takes help from contributors' AI tools. Pick one to lend yours to.</p>
+      <p>
+        A hive is a project that takes help from contributors' AI tools. Pick one to lend yours to.
+      </p>
 
       <form id="hub-form" class="hub">
         <label for="hub-url">Hub</label>
-        <input id="hub-url" name="hub" type="url" required autocomplete="url">
+        <input id="hub-url" name="hub" type="url" required autocomplete="url" />
         <button class="btn" type="submit">Show hives</button>
       </form>
 
@@ -40,25 +42,40 @@
 
         <div class="choice">
           <label for="model">Model</label>
-          <input id="model" list="accepted-models" autocomplete="off">
+          <input id="model" list="accepted-models" autocomplete="off" />
           <datalist id="accepted-models"></datalist>
 
           <label for="effort">Effort</label>
           <select id="effort"></select>
 
           <label for="role">Agent role (optional)</label>
-          <input id="role" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="role-hint">
+          <input
+            id="role"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-describedby="role-hint"
+          />
         </div>
         <p id="role-hint" class="hint">
-          Leave this empty to take general work. To run this relay in one role, type the role's name as the hive's
-          owner gave it to you, such as reviewer or scanner. The owner has to allow that role for your GitHub login
-          first. The owner can also assign your login a role of their own, which then applies to all your relays.
+          Leave this empty to take general work. To run this relay in one role, type the role's name
+          as the hive's owner gave it to you, such as reviewer or scanner. The owner has to allow
+          that role for your GitHub login first. The owner can also assign your login a role of
+          their own, which then applies to all your relays.
         </p>
         <p id="role-status" class="status" aria-live="polite"></p>
 
         <p id="rules" class="rules"></p>
         <p id="start-why" class="why" aria-live="polite"></p>
-        <button class="btn btn-primary" id="btn-start" type="button" disabled aria-describedby="start-why">Start</button>
+        <button
+          class="btn btn-primary"
+          id="btn-start"
+          type="button"
+          disabled
+          aria-describedby="start-why"
+        >
+          Start
+        </button>
       </section>
     </main>
     <script type="module" src="./choose-hive.js"></script>

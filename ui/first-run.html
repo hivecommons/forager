@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager — Welcome</title>
-    <link rel="stylesheet" href="./styles.css">
-    <link rel="stylesheet" href="./first-run.css">
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./first-run.css" />
   </head>
   <body>
     <main class="first-run">
@@ -21,7 +21,9 @@
           <div class="check-content">
             <h2>Container Runtime</h2>
             <p class="check-desc">Forager runs tasks in containers for isolation.</p>
-            <p class="check-fix" hidden>Install Podman (recommended) or Docker, then restart Forager.</p>
+            <p class="check-fix" hidden>
+              Install Podman (recommended) or Docker, then restart Forager.
+            </p>
           </div>
           <div class="check-status" aria-live="polite"></div>
         </div>
@@ -31,7 +33,9 @@
           <div class="check-content">
             <h2>hivectl</h2>
             <p class="check-desc">The hive command-line tool for profiles and relays.</p>
-            <p class="check-fix" hidden>Install hivectl from GitHub releases, then restart Forager.</p>
+            <p class="check-fix" hidden>
+              Install hivectl from GitHub releases, then restart Forager.
+            </p>
           </div>
           <div class="check-status" aria-live="polite"></div>
         </div>
@@ -41,8 +45,12 @@
           <div class="check-content">
             <h2>GitHub Sign-In</h2>
             <p class="check-desc">Required to open pull requests and comments on your behalf.</p>
-            <button class="btn btn-primary check-action" id="btn-github-signin" hidden>Sign in to GitHub</button>
-            <button class="btn btn-secondary" id="btn-cancel-github" type="button" hidden>Cancel GitHub sign-in</button>
+            <button class="btn btn-primary check-action" id="btn-github-signin" hidden>
+              Sign in to GitHub
+            </button>
+            <button class="btn btn-secondary" id="btn-cancel-github" type="button" hidden>
+              Cancel GitHub sign-in
+            </button>
             <p class="check-fix" hidden></p>
             <p id="github-device-instructions" aria-live="polite" hidden>
               Enter this code at github.com/login/device: <strong id="github-device-code"></strong>
@@ -56,7 +64,9 @@
           <div class="check-content">
             <h2>Claude Code Sign-In</h2>
             <p class="check-desc">Required to run AI tasks.</p>
-            <button class="btn btn-primary check-action" id="btn-claude-signin" hidden>Sign in to Claude Code</button>
+            <button class="btn btn-primary check-action" id="btn-claude-signin" hidden>
+              Sign in to Claude Code
+            </button>
             <p class="check-fix" hidden></p>
           </div>
           <div class="check-status" aria-live="polite"></div>
@@ -79,7 +89,14 @@
       <form>
         <h2 id="claude-code-title">Finish Claude Code sign-in</h2>
         <label for="claude-code-input">Paste the sign-in code from Claude in your browser.</label>
-        <input id="claude-code-input" type="password" autocomplete="off" maxlength="4096" required autofocus>
+        <input
+          id="claude-code-input"
+          type="password"
+          autocomplete="off"
+          maxlength="4096"
+          required
+          autofocus
+        />
         <button class="btn btn-primary" type="submit">Submit code</button>
         <button class="btn btn-secondary" id="btn-cancel-claude" type="button">Cancel</button>
       </form>

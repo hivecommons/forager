@@ -42,7 +42,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   byId("points").replaceChildren(
-    ...statement.points.map((point) => Object.assign(document.createElement("li"), { textContent: point })),
+    ...statement.points.map((point) =>
+      Object.assign(document.createElement("li"), { textContent: point }),
+    ),
   );
   byId("agree-label").textContent = statement.confirmation;
 

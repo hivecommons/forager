@@ -2,7 +2,10 @@
 // run, and whether a newer Forager is out. Kept free of the DOM for tests.
 
 /// A reason as the service sends it: `{ "<Code>": { "action": "…" } }`.
-export type Reason = Record<string, { action: string; which?: "github" | "claude"; what?: string; role?: string }>;
+export type Reason = Record<
+  string,
+  { action: string; which?: "github" | "claude"; what?: string; role?: string }
+>;
 
 export interface RelayState {
   mode: "Working" | "Paused" | "Draining" | "Idle" | "NeedsAttention";
@@ -67,10 +70,14 @@ export function reasonText(reason: Reason): string {
 /// with, so a role chosen since then is named as the next start's.
 export function roleLine(state: RelayState): string | null {
   const next = state.relay_role ?? null;
-  if (!state.relay) return next ? `The relay will ask the hive for the role "${next}" when it starts.` : null;
+  if (!state.relay)
+    return next ? `The relay will ask the hive for the role "${next}" when it starts.` : null;
   const running = state.relay.role ?? null;
-  if (running === next) return running ? `This relay asked the hive for the role "${running}".` : null;
-  const now = running ? `This relay asked the hive for the role "${running}".` : "This relay asked the hive for no role.";
+  if (running === next)
+    return running ? `This relay asked the hive for the role "${running}".` : null;
+  const now = running
+    ? `This relay asked the hive for the role "${running}".`
+    : "This relay asked the hive for no role.";
   const later = next ? `The next start asks for "${next}".` : "The next start asks for no role.";
   return `${now} ${later}`;
 }
@@ -80,7 +87,8 @@ export function relayStatusLines(state: RelayState): string[] {
   const lines: string[] = [];
   // The service gives every Draining state the NoWork reason. That is not
   // why nothing new starts, so the Simple View's Draining line is shown.
-  const noNewTasks = state.mode === "Draining" && (!state.reason || Object.keys(state.reason)[0] === "NoWork");
+  const noNewTasks =
+    state.mode === "Draining" && (!state.reason || Object.keys(state.reason)[0] === "NoWork");
   if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
   else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");
@@ -88,7 +96,9 @@ export function relayStatusLines(state: RelayState): string[] {
   const role = roleLine(state);
   if (role !== null) lines.push(role);
   if (state.update_available) {
-    lines.push(`Forager ${state.update_available} is available. Update it from your package source.`);
+    lines.push(
+      `Forager ${state.update_available} is available. Update it from your package source.`,
+    );
   }
   return lines;
 }

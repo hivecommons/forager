@@ -369,10 +369,26 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Where a help page is inside the app. Not written yet: it refuses
-/// everything.
-fn help_path(_page: &str, _section: Option<&str>) -> Result<String, String> {
-    Err(String::new())
+/// The help pages `scripts/build-help.mjs` builds from `docs/`.
+const HELP_PAGES: [&str; 3] = ["getting-started", "troubleshooting", "permissions"];
+
+/// Where a help page is inside the app: `help/<page>.html`, with
+/// `#<section>` after it when a section is asked for. `page` must be one of
+/// [`HELP_PAGES`], and `section` may hold only the characters the heading
+/// ids of those pages are made of, so that a page can never use this to
+/// open another file or another site.
+fn help_path(page: &str, section: Option<&str>) -> Result<String, String> {
+    if !HELP_PAGES.contains(&page) {
+        return Err(format!("There is no help page named {page:?}."));
+    }
+    let Some(section) = section else {
+        return Ok(format!("help/{page}.html"));
+    };
+    let in_an_id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    if section.is_empty() || !section.chars().all(in_an_id) {
+        return Err(format!("{section:?} is not a section of a help page."));
+    }
+    Ok(format!("help/{page}.html#{section}"))
 }
 
 /// What the Help window does with an address it is asked to show.
@@ -386,9 +402,73 @@ enum HelpLink {
     Refuse,
 }
 
-/// Not written yet: it refuses everything.
-fn help_link(_url: &tauri::Url) -> HelpLink {
-    HelpLink::Refuse
+/// Decide what the Help window does with `url`. On Linux the app's own
+/// pages are at `tauri://localhost/`, and the help pages are the files
+/// `help/<page>.html` there.
+fn help_link(url: &tauri::Url) -> HelpLink {
+    if url.scheme() == "tauri" && url.host_str() == Some("localhost") {
+        let page = url
+            .path()
+            .strip_prefix("/help/")
+            .and_then(|file| file.strip_suffix(".html"));
+        if page.is_some_and(|page| HELP_PAGES.contains(&page)) {
+            HelpLink::Show
+        } else {
+            HelpLink::Refuse
+        }
+    } else if url.scheme() == "https" {
+        HelpLink::Browser
+    } else {
+        HelpLink::Refuse
+    }
+}
+
+/// Open the Help window at a help page, and at one section of it when
+/// `section` is given. There is one Help window: asking again moves it to
+/// the new place and brings it to the front. A link on a help page that
+/// leads to the web opens in the browser.
+#[tauri::command]
+pub async fn open_help(
+    app: AppHandle,
+    page: String,
+    section: Option<String>,
+) -> Result<(), String> {
+    let path = help_path(&page, section.as_deref())?;
+
+    if let Some(window) = app.get_webview_window("help") {
+        let url = window
+            .url()
+            .and_then(|url| url.join(&format!("/{path}")).map_err(tauri::Error::InvalidUrl))
+            .map_err(|e| format!("Failed to open help: {}", e))?;
+        window
+            .navigate(url)
+            .map_err(|e| format!("Failed to open help: {}", e))?;
+        let _ = window.unminimize();
+        let _ = window.show();
+        return window
+            .set_focus()
+            .map_err(|e| format!("Failed to focus help window: {}", e));
+    }
+
+    let browser = app.clone();
+    let _window = WebviewWindowBuilder::new(&app, "help", WebviewUrl::App(path.into()))
+        .title("Forager — Help")
+        .inner_size(760.0, 640.0)
+        .resizable(true)
+        .on_navigation(move |url| match help_link(url) {
+            HelpLink::Show => true,
+            HelpLink::Browser => {
+                if let Err(e) = browser.opener().open_url(url.as_str(), None::<&str>) {
+                    tracing::warn!("Could not open a help link in the browser: {e}");
+                }
+                false
+            }
+            HelpLink::Refuse => false,
+        })
+        .build()
+        .map_err(|e| format!("Failed to open help window: {}", e))?;
+
+    Ok(())
 }
 
 /// Leave the first-run screen for choosing a hive and giving consent.

@@ -10,6 +10,16 @@
   <body>
     <main class="simple-view">
       <h1>Forager</h1>
+      <p>
+        <button
+          class="btn"
+          type="button"
+          data-help-page="getting-started"
+          data-help-section="after-you-start"
+        >
+          Help with this page
+        </button>
+      </p>
 
       <p class="state" id="state" data-kind="idle">
         <span class="state-mark" id="state-mark" aria-hidden="true">○</span>
@@ -70,5 +80,6 @@
       </dialog>
     </main>
     <script type="module" src="./simple-view.js"></script>
+    <script type="module" src="./help-link.js"></script>
   </body>
 </html>

@@ -76,6 +76,7 @@ fn main() -> tauri::Result<()> {
             commands::sign_in_claude_code,
             commands::submit_claude_code,
             commands::open_permissions,
+            commands::open_help,
             commands::proceed_to_consent,
             commands::get_state,
             commands::restart_service,

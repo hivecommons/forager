@@ -82,7 +82,12 @@ connection is lost.
 (`src-tauri/src/service/mod.rs`) builds a Tokio runtime and calls
 `ForagerService::new()`, which binds the socket (below) and starts two
 periodic jobs: a relay status poll every 15 s and an update check every
-24 h. If another service already owns the socket, the newcomer exits 0
+24 h. It also adopts a relay left running by a previous service once at
+startup (`adopt_orphaned_relay`): it asks hivectl which relays it lists,
+and supervises the one running for a joined profile (or stops it if it
+fails the first-observation checks or belongs to another hive). Reading
+hivectl here is best effort and needs no consent of its own, since
+adoption only supervises a relay that already runs. If another service already owns the socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
 until it receives Ctrl-C (`tokio::signal::ctrl_c`) or a shutdown
 broadcast, then stops accepting clients and removes its socket and token
@@ -149,7 +154,7 @@ connection gets `unexpected_hello`.
 | Command | Meaning |
 | --- | --- |
 | `Hello` | Handshake: version and token. |
-| `Start` | Start contributing to the joined hive (starts the relay). |
+| `Start` | Start contributing to the joined hive (starts the relay, or adopts one already running for the profile). |
 | `Pause` / `Resume` | Pause the current task's agent / resume it. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |

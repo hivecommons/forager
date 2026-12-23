@@ -1,7 +1,7 @@
 //! Start and supervise the relay through hivectl, and turn its status into
 //! Forager's state and reasons.
 
-use crate::hive::{Hive, HiveError, RelayStatus};
+use crate::hive::{Hive, HiveError, JoinedHive, RelayStatus};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{self, Capabilities, HiveRef, Mode, QuotaView, RelayView, TaskView};
@@ -453,23 +453,31 @@ fn can_list_relays(capabilities: &Capabilities) -> bool {
     capabilities.hivectl_relay_control && capabilities.hivectl_relays_in_list
 }
 
-/// Whether hivectl's listing shows a relay running for `profile`. Reading
-/// the listing is best effort, as at startup: a listing that cannot be read
-/// shows no relay, so a Start on a host whose listing is broken still
-/// starts its relay.
-fn listing_shows_a_relay(capabilities: &Capabilities, hive: &dyn Hive, profile: &str) -> bool {
+/// The hives hivectl lists, or `None` when the listing cannot be trusted
+/// to show relays: hivectl lacks the capabilities, or the list cannot be
+/// read. Reading the listing is best effort at both entry points — a
+/// listing that cannot be read shows no relay — so the policy lives here.
+fn readable_listing(capabilities: &Capabilities, hive: &dyn Hive) -> Option<Vec<JoinedHive>> {
     if !can_list_relays(capabilities) {
-        return false;
+        return None;
     }
     match hive.joined_hives() {
-        Ok(profiles) => profiles
-            .iter()
-            .any(|joined| joined.name.eq_ignore_ascii_case(profile) && !joined.relays.is_empty()),
+        Ok(profiles) => Some(profiles),
         Err(e) => {
             log_warning(&format!("could not read hivectl's hive list: {e}"));
-            false
+            None
         }
     }
+}
+
+/// Whether hivectl's listing shows a relay running for `profile`. A Start
+/// on a host whose listing is broken still starts its relay.
+fn listing_shows_a_relay(capabilities: &Capabilities, hive: &dyn Hive, profile: &str) -> bool {
+    readable_listing(capabilities, hive).is_some_and(|profiles| {
+        profiles
+            .iter()
+            .any(|joined| joined.name.eq_ignore_ascii_case(profile) && !joined.relays.is_empty())
+    })
 }
 
 /// Supervise the relay that runs for `profile`: refuse a hive below the
@@ -502,7 +510,9 @@ pub type AdoptedRelay = (Relay, Observation, HiveRef);
 /// enforced the quota reserve or the pause hold deadlines. The first
 /// profile whose listing shows a relay is adopted; `Ok(None)` when no
 /// profile's listing shows a relay. Only one relay is adopted, as Forager
-/// supervises a single relay: a relay for another profile is not touched.
+/// supervises a single relay: a relay for another profile is neither
+/// supervised nor kept running (the caller stops one found for a hive
+/// other than the one the contributor chose).
 ///
 /// Reading hivectl here is best effort: when its capabilities or its
 /// listing cannot be read there is no relay to find, and the window's own
@@ -521,15 +531,8 @@ pub fn adopt_running(
             return Ok(None);
         }
     };
-    if !can_list_relays(&capabilities) {
+    let Some(profiles) = readable_listing(&capabilities, hive) else {
         return Ok(None);
-    }
-    let profiles = match hive.joined_hives() {
-        Ok(profiles) => profiles,
-        Err(e) => {
-            log_warning(&format!("could not read hivectl's hive list: {e}"));
-            return Ok(None);
-        }
     };
     let Some(profile) = profiles
         .into_iter()

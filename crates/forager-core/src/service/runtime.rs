@@ -364,6 +364,10 @@ pub struct ForagerService {
     config: SocketConfig,
     shutdown_tx: broadcast::Sender<()>,
     listener: Mutex<Option<JoinHandle<Result<()>>>>,
+    /// The startup work — the joined-hive restore, then the relay
+    /// adoption — kept as a task so shutdown can wait it out instead of
+    /// letting it record state into a service that is already gone.
+    startup: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl ForagerService {
@@ -462,7 +466,7 @@ impl ForagerService {
         // reads hivectl it marks a relay as starting, which would make the
         // restore stand down and leave the joined hive forgotten.
         let restorer = shared.clone();
-        tokio::spawn(async move {
+        let startup = tokio::spawn(async move {
             restorer.restore_joined_hive().await;
             restorer.adopt_orphaned_relay().await;
         });
@@ -477,6 +481,7 @@ impl ForagerService {
             config,
             shutdown_tx,
             listener: Mutex::new(Some(listener)),
+            startup: Mutex::new(Some(startup)),
         })
     }
 
@@ -512,6 +517,13 @@ impl ForagerService {
     /// socket for the next service.
     pub async fn shutdown(&self) -> Result<()> {
         self.shutdown_tx.send(()).ok();
+        // The startup work runs detached and listens to no shutdown signal;
+        // wait for it here, so a restore or an adoption still in flight
+        // cannot record state or publish events into a service whose socket
+        // is already gone.
+        if let Some(startup) = self.startup.lock().await.take() {
+            let _ = startup.await;
+        }
         if let Some(listener) = self.listener.lock().await.take() {
             listener.await??;
         }
@@ -668,14 +680,18 @@ mod tests {
     use tempfile::tempdir;
     use tokio::time::{Duration, timeout};
 
-    /// Wait until the adoption a starting service runs in the background has
-    /// finished. It holds the relay start back, so a join or start sent
-    /// while it runs is answered "still starting" — which these tests, that
-    /// send them right away, must not race with.
+    /// Wait until the startup work a starting service runs in the background
+    /// has finished: the joined-hive restore, then the relay adoption. The
+    /// adoption holds the relay start back, so a join or start sent while it
+    /// runs is answered "still starting" — which these tests, that send them
+    /// right away, must not race with. Waiting for the relay-start lock
+    /// alone no longer covers it: the adoption takes that lock only after
+    /// the restore has finished, so the lock can look free while the
+    /// adoption has yet to run.
     async fn settle_startup_adoption(service: &ForagerService) {
-        // Let the spawned adoption begin, then wait for it to let go.
-        tokio::task::yield_now().await;
-        drop(service.shared.starting.lock().await);
+        if let Some(startup) = service.startup.lock().await.take() {
+            let _ = startup.await;
+        }
     }
 
     #[test]

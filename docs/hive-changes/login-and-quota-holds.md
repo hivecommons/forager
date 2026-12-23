@@ -1,6 +1,6 @@
 # Relay holds: report an expired login to the hub, and hold when no quota reading is available
 
-**Hive issue:** [hivecommons/hive#24538](https://github.com/hivecommons/hive/issues/24538)
+**Hive issue:** [hivecommons/hive#24538](https://github.com/hivecommons/hive/issues/24538) — landed (issue closed)
 
 **Design-table rows:** "The relay telling the hive about an expired login" and
 "Holding work by default when no quota reading is available". Both extend the
@@ -74,7 +74,7 @@ there to renew. And admitting work with no reading is the one case where the
 relay's quota protection silently does nothing; a contributor lending their
 subscription expects "when unsure, stop".
 
-## Fallback until it lands
+## Fallback it replaced
 
 - **Login hold:** Forager reads the hold from relay status and notifies the
   contributor with which login to renew; the hive still counts the relay until

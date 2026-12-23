@@ -4,6 +4,11 @@ Forager is a Linux desktop app. Shared Rust code lives in
 `crates/forager-core`, the Tauri app in `src-tauri`, and the TypeScript
 frontend in `ui`.
 
+Forager is split into a window process and a background service that talk
+over a Unix socket; see [docs/architecture.md](docs/architecture.md) for
+the two processes, the protocol between them, the reason codes and the
+service state machine before changing anything that crosses that boundary.
+
 ## Build and test
 
 - From the repository root, run `./scripts/build-linux.sh` to build the

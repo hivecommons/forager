@@ -24,6 +24,10 @@ finish-args:
   - --talk-name=org.freedesktop.Notifications
   # Tray icon showing working, paused, idle or needs attention
   - --talk-name=org.kde.StatusNotifierWatcher
+  # Folder the tray icon image is written to, shared so the host's tray can read it
+  - --filesystem=xdg-run/tray-icon:create
+  # Bus name that hands a second launch to the Forager already running
+  - --own-name=dev.hivecommons.forager.SingleInstance
   # Allow the app to be started at login via the Background portal
   - --talk-name=org.freedesktop.portal.Background
 

@@ -4,8 +4,9 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
-use crate::version::version_at_least;
+use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::io::Read;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
@@ -40,6 +41,14 @@ const RELAY_START_WAIT: &str = "100s";
 /// longer is a pause that did not happen: it must not be shown as one.
 const RELAY_PAUSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The environment that names Forager as the client a registration is made
+/// through (hivecommons/hive#24544). hivectl reads it when `hives add`
+/// registers; without it the hive records the join as made by hivectl.
+const REGISTERING_CLIENT: [(&str, &str); 2] = [
+    ("HIVE_CLIENT_NAME", "forager"),
+    ("HIVE_CLIENT_VERSION", env!("CARGO_PKG_VERSION")),
+];
+
 /// How long, after hivectl exits, its pipes may stay open before the output
 /// read so far is taken as the whole. A process hivectl started (such as a
 /// detached `hivectl relay supervise`) can inherit the pipes and hold them
@@ -58,7 +67,7 @@ const MIN_TOKEN_BODY: usize = 36;
 /// Whether `text` contains something that looks like a GitHub token: a
 /// prefix at a word boundary followed by at least `MIN_TOKEN_BODY` token
 /// characters.
-fn contains_token(text: &str) -> bool {
+pub(crate) fn contains_token(text: &str) -> bool {
     let bytes = text.as_bytes();
     TOKEN_PREFIXES.iter().any(|prefix| {
         // Fine-grained tokens separate their two parts with `_`.
@@ -109,7 +118,17 @@ enum RunError {
 /// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
-    let mut child = crate::host::command(program)
+    run_hivectl_with_env(program, args, &[], limit)
+}
+
+/// [`run_hivectl`] with `env` added to hivectl's environment.
+fn run_hivectl_with_env(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    limit: Duration,
+) -> Result<RunOutput, RunError> {
+    let mut child = crate::host::command_with_env(program, env)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -262,8 +281,18 @@ impl HivectlClient {
 
     /// [`Self::run_raw`] with a call-specific `limit`.
     fn run_raw_within(&self, limit: Duration, args: &[&str]) -> Result<String, HiveError> {
+        self.run_raw_with_env(limit, args, &[])
+    }
+
+    /// [`Self::run_raw_within`] with `env` added to hivectl's environment.
+    fn run_raw_with_env(
+        &self,
+        limit: Duration,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Result<String, HiveError> {
         let command = || format!("hivectl {}", args.join(" "));
-        let output = match run_hivectl(&self.hivectl_path, args, limit) {
+        let output = match run_hivectl_with_env(&self.hivectl_path, args, env, limit) {
             Ok(output) => output,
             Err(RunError::Spawn(e)) => {
                 let details = format!("{}: {e}", self.hivectl_path);
@@ -328,8 +357,12 @@ impl Hive for HivectlClient {
             .unwrap_or("unknown")
             .to_string();
 
-        // Check minimum version
-        if !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
+        // Check minimum version. A hivectl built from source has no release
+        // version: it reports `(devel)`, which cannot be read as numbers, or
+        // Go's `v0.0.0-<date>-<commit>`, which reads as 0.0.0. Neither is
+        // refused here: the capabilities document below says what it can do.
+        let released = compare_versions(&hivectl_version, "0.0.0").is_some_and(Ordering::is_gt);
+        if released && !version_at_least(&hivectl_version, MIN_HIVECTL_VERSION) {
             return Err(HiveError::HivectlTooOld {
                 found: hivectl_version.clone(),
                 minimum: MIN_HIVECTL_VERSION.to_string(),
@@ -386,7 +419,9 @@ impl Hive for HivectlClient {
         // is success; the caller reads `hives list` back to confirm.
         // A hive that refuses the registration because access has not been
         // granted yet is waiting for its owner, not failing.
-        self.run_checked(&["hives", "add", hive, "--hub", hub]).map_err(|e| match e {
+        let add = ["hives", "add", hive, "--hub", hub];
+        let added = self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT);
+        added.map(|_| ()).map_err(|e| match e {
             HiveError::HivectlFailed { stderr, .. } if access_not_granted(&stderr) => HiveError::AccessPending {
                 hive: hive.to_string(),
             },
@@ -1092,5 +1127,74 @@ mod tests {
             }
             other => panic!("expected hivectl's arguments back, got {other:?}"),
         }
+    }
+
+    /// A hivectl built from source reports `(devel)` as its version. Its
+    /// capabilities document says what it can do, so the version floor must
+    /// not refuse it. A version that can be read and is below the floor is
+    /// still refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_hivectl_without_a_release_version_is_judged_by_its_capabilities() {
+        let below_floor = client_for(fake_hivectl(
+            "below-floor-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"0.0.5"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match below_floor.capabilities() {
+            Err(HiveError::HivectlTooOld { found, .. }) => assert_eq!(found, "0.0.5"),
+            other => panic!("expected hivectl 0.0.5 to be refused as too old, got {other:?}"),
+        }
+
+        let source_built = client_for(fake_hivectl(
+            "devel-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"(devel)"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match source_built.capabilities() {
+            Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
+            Err(error) => panic!("a hivectl that reports relay.start was refused: {error}"),
+        }
+
+        // Go stamps a build from a checkout without a usable tag as
+        // `v0.0.0-<date>-<commit>`: that is no release either.
+        let untagged = client_for(fake_hivectl(
+            "untagged-version",
+            r#"case "$1" in
+                version) echo '{"schema":"hive.version/v1","hivectl_version":"v0.0.0-20261221000000-abcdef123456"}' ;;
+                capabilities) echo '{"schema":"hive.capabilities/v1","features":["relay.start"]}' ;;
+                *) exit 1 ;;
+            esac"#,
+        ));
+        match untagged.capabilities() {
+            Ok(capabilities) => assert!(capabilities.hivectl_relay_control),
+            Err(error) => panic!("an untagged hivectl that reports relay.start was refused: {error}"),
+        }
+    }
+
+    /// The hive records which client a contributor registered through.
+    /// hivectl reads the client's name and version from its environment
+    /// when `hives add` registers, so a join made in Forager must set them.
+    #[cfg(unix)]
+    #[test]
+    fn a_join_names_forager_as_the_registering_client() {
+        let path = fake_hivectl(
+            "join-client",
+            r#"[ "$1 $2" = "hives add" ] || exit 1
+            echo "name=$HIVE_CLIENT_NAME version=$HIVE_CLIENT_VERSION" > "$0.client""#,
+        );
+        let client = client_for(path.clone());
+        client.join("wss://hub.example/contribute", "bees").unwrap();
+        let recorded = std::fs::read_to_string(format!("{path}.client")).unwrap();
+        assert_eq!(
+            recorded.trim(),
+            format!("name=forager version={}", env!("CARGO_PKG_VERSION"))
+        );
     }
 }

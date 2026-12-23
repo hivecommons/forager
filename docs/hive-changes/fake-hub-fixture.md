@@ -1,6 +1,6 @@
 # Hive's fake hub and a fake AI tool as a supported, versioned test fixture
 
-**Hive issue:** [hivecommons/hive#24541](https://github.com/hivecommons/hive/issues/24541)
+**Hive issue:** [hivecommons/hive#24541](https://github.com/hivecommons/hive/issues/24541) — landed (issue closed)
 
 **Design-table row:** "Hive's fake hub and a fake AI tool as a supported,
 versioned test fixture".
@@ -61,7 +61,7 @@ without a fake AI tool each test run spends real quota and needs real
 credentials in CI. Hive's own smoke and move tests could use the same
 fixture.
 
-## Fallback until it lands
+## Fallback it replaced
 
 Forager vendors a copy of the smoke test's fake hub, extends it with the HTTP
 endpoints it needs, and tracks hive's protocol by hand. Its plan treats a

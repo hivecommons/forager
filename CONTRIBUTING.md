@@ -45,6 +45,10 @@ honours it. Run `cargo fmt` on Rust changes before committing.
 Use the issue templates to report bugs or propose features. Include steps to
 reproduce, what you expected, and your distribution and desktop environment.
 
+Please do not report security vulnerabilities in public issues — see
+[SECURITY.md](SECURITY.md) for the private reporting path and for what
+counts as security-sensitive in Forager.
+
 ## Code of conduct
 
 By participating in this project you agree to abide by its

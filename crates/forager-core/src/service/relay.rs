@@ -63,8 +63,10 @@ pub enum Poll {
     },
 }
 
-/// A relay Forager started and supervises.
-#[derive(Debug)]
+/// A relay Forager started and supervises. Cloned for the copy a poll leaves
+/// behind, so a poll that crashes with the relay inside it cannot orphan the
+/// still-running relay.
+#[derive(Debug, Clone)]
 pub struct Relay {
     profile: String,
     reserve_percent: u8,
@@ -112,7 +114,7 @@ impl Relay {
                     "could not stop the relay after a failed start: {stop}"
                 ));
             }
-            return Err(e.to_reason());
+            return Err(start_failure(&e));
         }
         let mut relay = Relay {
             profile: profile.to_string(),
@@ -178,11 +180,15 @@ impl Relay {
         if !self.contributor_held {
             return Ok(());
         }
-        self.contributor_held = false;
         if self.held_for_quota || self.contributor_paused {
+            self.contributor_held = false;
             return Ok(());
         }
-        hive.relay_resume(&self.profile)
+        // The hold is forgotten only once hivectl has lifted the drain, so
+        // a release that failed can be tried again.
+        hive.relay_resume(&self.profile)?;
+        self.contributor_held = false;
+        Ok(())
     }
 
     /// Whether hivectl advertised `relay.pause`: without it a pause cannot
@@ -374,9 +380,28 @@ impl Relay {
     }
 }
 
-/// forager-core has no logger; the service logs what reaches it.
+/// Why a relay start failed. When hivectl itself failed, the reason carries
+/// what it printed, so the contributor sees the cause instead of being sent
+/// to a setup checklist with nothing missing; text that carries a token is
+/// neither shown nor logged. Any other error keeps its usual reason.
+fn start_failure(error: &HiveError) -> Reason {
+    let HiveError::HivectlFailed { stderr, .. } = error else {
+        return error.to_reason();
+    };
+    if crate::hive::hivectl::contains_token(stderr) {
+        log_warning("could not start the relay: hivectl's output carries a token and is withheld");
+        return Reason::relay_start_failed("");
+    }
+    log_warning(&format!("could not start the relay: {error}"));
+    Reason::relay_start_failed(stderr)
+}
+
+/// Relay-path warnings nothing else surfaces. Both processes run under the
+/// subscriber `main` installs (the shared rolling log file, see `logging`
+/// in the Tauri app), so a warn! lands there; the eprintln! this replaced
+/// wrote to a stderr the service's spawn nulls anyway.
 fn log_warning(message: &str) {
-    eprintln!("forager: {message}");
+    tracing::warn!("{message}");
 }
 
 /// Turn a relay status, judged by `verdict`, into Forager's mode, reason and
@@ -491,7 +516,9 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
 }
 
 /// The reason the relay itself gives for not working, from its idle reason
-/// or the readiness of its hive subscriptions.
+/// or the readiness of its hive subscriptions. The words are the ones
+/// `hivectl relay status` prints as `reason`, next to the earlier spellings
+/// of docs/hive-changes/hivectl-relay-control.md.
 pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
     let readiness_says = |value: &str| status.readiness.values().any(|v| v == value);
     let from_idle = status.idle_reason.as_deref().and_then(|idle| match idle {
@@ -499,15 +526,23 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
         | "no_matching_work"
         | "queue_empty"
         | "all-subscriptions-disabled"
-        | "no-repositories-selected" => Some(Reason::no_work()),
-        "quota_guard" | "provider_quota" | "quota_reserve" | "quota-held" => {
-            Some(Reason::quota_reserve_reached())
-        }
+        | "no-repositories-selected"
+        | "all_subscriptions_disabled"
+        | "no_repositories_selected" => Some(Reason::no_work()),
+        "quota_guard"
+        | "provider_quota"
+        | "quota_reserve"
+        | "quota-held"
+        | "quota_held"
+        | "budget_hold" => Some(Reason::quota_reserve_reached()),
         "quota_unmeasurable" | "unprovisioned" => Some(Reason::quota_unmeasurable()),
         "login_expired" => Some(Reason::login_expired(expired_login(status))),
         "model_not_accepted" => Some(Reason::model_not_accepted()),
-        "user_paused" | "paused" => Some(Reason::paused()),
+        "user_paused" | "paused" | "pause_requested" => Some(Reason::paused()),
         "handed_back" => Some(Reason::handed_back()),
+        // The AI tool inside the container is not ready, so the relay asks
+        // for no work until the contributor sorts it out.
+        "cli_not_ready" => Some(Reason::setup_incomplete()),
         _ => None,
     });
     from_idle.or_else(|| readiness_says("quota-held").then(Reason::quota_reserve_reached))

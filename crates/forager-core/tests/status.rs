@@ -215,3 +215,32 @@ fn status_surfaces_agree_with_shared_fixture() {
         assert_eq!(mode_label(row.mode), row.label);
     }
 }
+
+#[test]
+fn the_summary_does_not_say_no_work_while_taking_no_new_tasks() {
+    // The service gives every Draining state the NoWork reason.
+    let mut no_new_tasks = state(Mode::Draining);
+    no_new_tasks.reason = Some(Reason::no_work());
+    assert_eq!(
+        surface(&no_new_tasks).summary,
+        "Forager: Finishing the current task"
+    );
+    // While the task still runs, the summary names it.
+    assert_eq!(
+        surface(&with_task(no_new_tasks.clone())).summary,
+        "Forager: Finishing the current task: example-org/example-repo #123"
+    );
+    // Any other reason is still shown.
+    no_new_tasks.reason = Some(Reason::login_expired(LoginType::Github));
+    assert_eq!(
+        surface(&no_new_tasks).summary,
+        "Forager: Finishing the current task: GitHub login expired"
+    );
+    // Outside Draining, NoWork keeps its own sentence.
+    let mut idle = state(Mode::Idle);
+    idle.reason = Some(Reason::no_work());
+    assert_eq!(
+        surface(&idle).summary,
+        "Forager: Idle: No work available from the hive"
+    );
+}

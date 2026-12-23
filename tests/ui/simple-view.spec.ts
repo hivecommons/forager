@@ -54,6 +54,8 @@ test.beforeEach(async ({ page }) => {
               case 'set_no_new_tasks':
                 state = { ...state, mode: args?.enabled ? 'Draining' : 'Working' };
                 return state;
+              case 'restart_service':
+                return null;
               default:
                 throw new Error(`Unexpected Tauri command: ${command}`);
             }
@@ -157,7 +159,7 @@ test('shows a lost service connection instead of the last state', async ({ page 
   await expect(page.locator('#state-label')).toHaveText('Not connected');
   await expect(page).toHaveTitle('Forager — Not connected');
   await expect(page.locator('#connection-error')).toHaveText(
-    'Forager lost its connection to the background service. This window updates again when the service is back.',
+    'Forager lost its connection to the background service and is trying to start it again. This window updates again when the service is back.',
   );
   await expect(page.locator('#details')).toBeEmpty();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeDisabled();
@@ -168,6 +170,50 @@ test('shows a lost service connection instead of the last state', async ({ page 
   await expect(page.locator('#state-label')).toHaveText('Working');
   await expect(page.locator('#connection-error')).toBeEmpty();
   await expect(field(page, 'repository')).toHaveText('example-org/example-repo');
+});
+
+test('offers restarting the service while disconnected', async ({ page }) => {
+  const restart = page.getByRole('button', { name: 'Restart service' });
+  await expect(restart).toBeHidden();
+  await page.evaluate(() => (window as unknown as { dropConnection(): void }).dropConnection());
+  await expect(restart).toBeVisible();
+
+  // Asking for the restart disables the button; only a state from the
+  // service brings the page, and the button, back.
+  await restart.click();
+  await expect(restart).toBeDisabled();
+  const commands = await page.evaluate(() => (window as unknown as { commands: string[] }).commands);
+  expect(commands).toEqual(['get_state', 'restart_service']);
+
+  // A restart that resolved without the service coming back — it died
+  // again before watch_state reconnected — re-offers the action on the
+  // next disconnect signal rather than leaving a disabled button behind.
+  await page.evaluate(() => (window as unknown as { dropConnection(): void }).dropConnection());
+  await expect(restart).toBeEnabled();
+
+  await push(page, {});
+  await expect(page.locator('#state-label')).toHaveText('Working');
+  await expect(restart).toBeHidden();
+  // A role query skips hidden elements, so find the hidden button by id.
+  await expect(page.locator('#btn-restart-service')).toBeEnabled();
+});
+
+test('reports a failed service restart and offers it again', async ({ page }) => {
+  await page.evaluate(() => (window as unknown as { dropConnection(): void }).dropConnection());
+  await page.evaluate(() => {
+    const { core } = (window as unknown as {
+      __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
+    }).__TAURI__;
+    const invoke = core.invoke;
+    core.invoke = async (command, args) => {
+      if (command === 'restart_service') throw new Error('Service failed to start within timeout');
+      return invoke(command, args);
+    };
+  });
+  const restart = page.getByRole('button', { name: 'Restart service' });
+  await restart.click();
+  await expect(page.locator('#error')).toContainText('Forager could not restart the background service');
+  await expect(restart).toBeEnabled();
 });
 
 test('reports failure to subscribe to state updates', async ({ page }) => {

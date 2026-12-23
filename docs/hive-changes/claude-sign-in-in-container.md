@@ -1,6 +1,6 @@
 # Claude Code sign-in with a browser link, without a terminal
 
-**Hive issue:** [hivecommons/hive#24542](https://github.com/hivecommons/hive/issues/24542) (to verify first; see below)
+**Hive issue:** [hivecommons/hive#24542](https://github.com/hivecommons/hive/issues/24542) — landed (issue closed)
 
 **Design-table row:** "AI tool sign-in from inside the contributor container
 with a browser link, if not already possible" (Forager core needs it for
@@ -26,9 +26,10 @@ browser, and pass back any code, without a terminal.
 - So signing in needs a terminal on the host, and keeping signed in needs the
   host's Claude Code to run now and then.
 
-To verify when filing: whether Claude Code's current login flow prints a URL
-and accepts a pasted code non-interactively (for example `claude setup-token`
-or a future headless login), which decides how much of this is a hive change.
+Verified when filing: Claude Code's login flow prints a URL and accepts a
+pasted code non-interactively, so the whole of this is a hive change. The
+outcome is recorded on hivecommons/hive#24542, which closed with
+`hivectl ai-login claude` implemented.
 
 ## Proposed contract
 
@@ -61,7 +62,7 @@ the host. A browser link is the sign-in people already know, and running it
 through hivectl keeps hive the only owner of where Claude Code credentials
 live and how they reach the container.
 
-## Fallback until it lands
+## Fallback it replaced
 
 Forager checks through hivectl whether a host Claude Code sign-in exists. If
 not, it shows the exact command to run once (`claude`, then `/login`) and
@@ -73,5 +74,5 @@ notification gives the same instruction.
 - A contributor can sign Claude Code in through a browser link driven by
   hivectl, and a relay then runs with that login.
 - The login's status is readable as JSON.
-- If verification shows Claude Code cannot do this headlessly, the issue
-  records that, and Forager keeps its fallback.
+- Verification showed Claude Code can do this headlessly, and the issue
+  records the outcome; the fallback above remains for older hives only.

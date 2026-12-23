@@ -223,6 +223,18 @@ async function handleContinue(): Promise<void> {
   }
 }
 
+// A window opened again while a relay runs: the way to what Forager is
+// doing, and to Pause, does not wait for the checks or for Continue.
+async function showSimpleViewLink(): Promise<void> {
+  const link = document.getElementById("simple-view-link") as HTMLElement;
+  try {
+    const state = await invoke<{ relay: object | null }>("get_state");
+    link.hidden = !state.relay;
+  } catch {
+    // The service did not answer: the link stays hidden.
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-github-signin")?.addEventListener("click", () => handleSignIn("github"));
   document.getElementById("btn-claude-signin")?.addEventListener("click", () => handleSignIn("claude"));
@@ -238,5 +250,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-permissions")?.addEventListener("click", handlePermissions);
   document.getElementById("btn-continue")?.addEventListener("click", handleContinue);
 
+  void showSimpleViewLink();
   runChecks();
 });

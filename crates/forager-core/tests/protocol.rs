@@ -89,6 +89,7 @@ fn command_quit_serialization() {
 fn command_join_hive_serialization() {
     let cmd = Command::JoinHive {
         hub: "https://hub.example.com".to_string(),
+        address: None,
         hive: "my-hive".to_string(),
     };
     let line = cmd.to_line().unwrap();
@@ -231,7 +232,7 @@ fn roundtrip_all_commands() {
         Command::NoNewTasks,
         Command::Quit { finish_first: true },
         Command::Quit { finish_first: false },
-        Command::JoinHive { hub: "https://h".to_string(), hive: "h".to_string() },
+        Command::JoinHive { hub: "https://h".to_string(), address: None, hive: "h".to_string() },
         Command::SetReserve { percent: 10 },
         Command::GiveConsent { hive: "h".to_string(), tool: "t".to_string() },
         Command::StartSignIn { which: forager_core::protocol::SignInType::Github },

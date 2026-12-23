@@ -69,7 +69,9 @@ with open(packaged, encoding="utf-8") as f:
             continue
         if in_args and stripped.startswith("- --"):
             grant = stripped[2:]
-            if grant.startswith(("--talk-name=", "--system-talk-name=", "--filesystem=")):
+            if grant.startswith(
+                ("--talk-name=", "--system-talk-name=", "--own-name=", "--system-own-name=", "--filesystem=")
+            ):
                 # Portals are reached without a bus-name grant, and Flathub's
                 # linter rejects one (finish-args-portal-talk-name).
                 if not grant.startswith("--talk-name=org.freedesktop.portal."):
@@ -78,14 +80,16 @@ with open(packaged, encoding="utf-8") as f:
 flathub_grants = [
     arg
     for arg in manifest.get("finish-args", [])
-    if arg.startswith(("--talk-name=", "--system-talk-name=", "--filesystem="))
+    if arg.startswith(
+        ("--talk-name=", "--system-talk-name=", "--own-name=", "--system-own-name=", "--filesystem=")
+    )
 ]
 if set(grants) != set(flathub_grants):
     sys.exit(
         "the Flathub manifest and %s disagree on host-reaching grants:\n"
         "  only in the release manifest: %s\n"
         "  only in the Flathub manifest: %s\n"
-        "Keep the two manifests' talk-name and filesystem grants identical; "
+        "Keep the two manifests' talk-name, own-name and filesystem grants identical; "
         "docs/permissions.md documents them."
         % (
             packaged,
@@ -212,6 +216,35 @@ import json, sys
 source = json.load(open(sys.argv[1]))["modules"][0]["sources"][0]
 assert source["tag"] == "v9.9.9" and source["commit"] == "f00dcafe", source
 ' "$out" || die "self-test: a tag render should pin the tag and commit"
+
+    # A bus name the app owns reaches the host like one it talks to, so the
+    # two manifests must agree on it. The cases work on copies of the two
+    # fixtures, with the grant added after the first one.
+    local own err
+    for own in --own-name=org.example.Owned --system-own-name=org.example.Owned; do
+        sed "/--talk-name=org.freedesktop.Flatpak/a\\    \"$own\"," \
+            "$work/flatpak/manifest.json" > "$work/flatpak/manifest-own.json"
+        sed "/--talk-name=org.freedesktop.Flatpak/a\\  - $own" \
+            "$work/flatpak/packaged.yml" > "$work/flatpak/packaged-own.yml"
+        # In both manifests: the render succeeds.
+        render tag v9.9.9 f00dcafe "$work/flatpak/manifest-own.json" \
+            "$work/flatpak/packaged-own.yml" "$out" ||
+            die "self-test: $own in both manifests should render"
+        # Only in the release manifest: the render fails and names the grant.
+        if err=$(render tag v9.9.9 f00dcafe "$work/flatpak/manifest.json" \
+            "$work/flatpak/packaged-own.yml" "$out" 2>&1); then
+            die "self-test: $own missing from the Flathub manifest should fail"
+        fi
+        [[ $err == *"only in the release manifest: ['$own']"* ]] ||
+            die "self-test: the message should name $own as only in the release manifest"
+        # Only in the Flathub manifest: the render fails and names the grant.
+        if err=$(render tag v9.9.9 f00dcafe "$work/flatpak/manifest-own.json" \
+            "$work/flatpak/packaged.yml" "$out" 2>&1); then
+            die "self-test: $own only in the Flathub manifest should fail"
+        fi
+        [[ $err == *"only in the Flathub manifest: ['$own']"* ]] ||
+            die "self-test: the message should name $own as only in the Flathub manifest"
+    done
 
     # A grant the Flathub manifest lacks must fail the render.
     sed -i '/--filesystem=xdg-run\/podman:ro/d' "$work/flatpak/manifest.json"

@@ -1,0 +1,36 @@
+/* The help pages that scripts/build-help.mjs builds from docs/. */
+
+.help-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding: 1rem 1rem 0;
+}
+
+.help-menu [aria-current="page"] {
+  font-weight: 600;
+}
+
+.help {
+  overflow-wrap: anywhere;
+}
+
+/* A heading opened by a link is not stuck to the top edge of the window. */
+.help :target {
+  scroll-margin-block-start: 1rem;
+}
+
+.help table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.help th,
+.help td {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid;
+  text-align: start;
+  vertical-align: top;
+}

@@ -4,14 +4,14 @@ Forager reports most problems as a **needs attention** state with a reason:
 the window shows the state and its reason, the tray icon and window title
 carry the state (`Forager — Needs attention`), and, on a desktop with no
 tray, a desktop notification says when Forager comes to need attention
-(with a tray, the icon changes and no notification fires). This page is the runbook for those
-reasons: what each one means, what to try first, and what to attach to a
-bug report when nothing here fixes it.
+(with a tray, the icon changes and no notification fires). This page is
+the runbook for those reasons: what each one means, what to try first, and
+what to attach to a bug report when nothing here fixes it.
 
 The reason codes below are the ones the app surfaces today, in the order
-they appear in `crates/forager-core/src/reason.rs` (16 reasons). The text in the window
-is quoted from the app; search for the text you see, or the code the bug
-report asks for.
+they appear in `crates/forager-core/src/reason.rs` (18 reasons). The text
+in the window is quoted from the app; search for the text you see, or the
+code the bug report asks for.
 
 ## Reasons and recovery
 
@@ -31,8 +31,10 @@ working on its own when the hive offers a task.
 ### `HANDED_BACK` — "Paused too long; the task was handed back to the hive"
 
 A pause lasted long enough that the task was handed back to the hive
-before the hive's hold on it ran out, and the relay was stopped. The hive
-holds nothing for you and nothing is running.
+before the hive's hold on it ran out, and the relay was stopped. Nothing
+is running. Normally the hive holds nothing for you; if the hand-back call
+itself failed and only the stop went through, the hive keeps the task held
+until its lease runs out, and the notice says so.
 
 *What to do:* click **Start** to take a new task. The old task is not lost
 — the hive re-offers it to someone.
@@ -166,6 +168,28 @@ shows can no longer be trusted. The relay itself may be fine.
 succeeds. If it keeps happening, restart Forager and, if it still does,
 capture the log (see [diagnostics](#diagnostics)) and file a bug.
 
+### `RELAY_START_FAILED` — "The relay could not be started"
+
+`hivectl relay start` failed for a reason that is not a role refusal. The
+action shows what hivectl said (withheld if its output carried a token).
+
+*What to do:* retry **Start**; if it keeps failing, check the setup
+checklist and the log (see [diagnostics](#diagnostics)).
+
+### `ROLE_REFUSED` — "The hive refused this relay's agent role"
+
+You set an agent role for the relay and the hive refused it, so the relay
+did not start. The action says why: the role is not allowed for
+contributors, your login has no grant for it, your `max_runners` limit is
+reached, your trust level is too low, the owner's **Acting as** setting
+replaced the role you chose, or the hive has no such role.
+
+*What to do:* follow the action's text. Most cases need the hive's owner to
+grant the role or change a setting; the README's
+[When the hive says no](../README.md#run-two-or-more-clankers-with-different-roles)
+table lists each message and its fix. To work without a role, clear the
+Agent role box and Start again.
+
 ### `UPDATE_AVAILABLE` — "A newer Forager version is available"
 
 A newer Forager release exists. This is a notice, not a failure.
@@ -179,18 +203,21 @@ first — it may already be fixed.
 Besides the reason states above, relay operations can fail outright.
 Each shows an error notice. Stop and "No new tasks" failures also put
 Forager in a needs-attention state without a reason code, while the relay
-stays supervised and a later poll tries again; start, pause and resume
-failures only show the notice and leave the current state unchanged:
+stays supervised and a later poll tries again. A failed start moves
+Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
+`ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). Pause
+and resume failures only show the notice and leave the current state
+unchanged:
 
-* **`RELAY_START_FAILED`** — Start could not launch the relay. Retry
-  Start; if it keeps failing, check the setup checklist and the log.
-* **`RELAY_PAUSE_FAILED`** — Pause could not pause the relay. The task
+- **`RELAY_START_FAILED`** — Start could not launch the relay; see
+  [its section above](#relay_start_failed--the-relay-could-not-be-started).
+- **`RELAY_PAUSE_FAILED`** — Pause could not pause the relay. The task
   keeps running; try Pause again, or stop the relay instead.
-* **`RELAY_RESUME_FAILED`** — Resume could not resume the relay. Try
+- **`RELAY_RESUME_FAILED`** — Resume could not resume the relay. Try
   again; if it keeps failing, stop the relay and Start again.
-* **`RELAY_DRAIN_FAILED`** — "No new tasks" could not drain the relay,
+- **`RELAY_DRAIN_FAILED`** — "No new tasks" could not drain the relay,
   which may still take work. Try again; check the hive is reachable.
-* **`RELAY_STOP_FAILED`** — the relay could not be stopped and may still
+- **`RELAY_STOP_FAILED`** — the relay could not be stopped and may still
   take work. Forager keeps supervising it and tries again on later
   polls; if it persists, the relay may need manual attention —
   `hivectl relay stop <name>` from a terminal (the name the window
@@ -212,8 +239,8 @@ second and recovers on its own when the service returns. If it stays
 disconnected, the window starts the service again on its own (up to five
 times, with a growing pause); you can also choose **Restart service** from
 the tray menu or the disconnected window. If that does not help, quit
-Forager from its menu and start it again, or look for the service in `ps` (it runs as `forager --service`)
-and check the log for why it exited.
+Forager from its menu and start it again, or look for the service in `ps`
+(it runs as `forager --service`) and check the log for why it exited.
 
 ## Diagnostics
 
@@ -228,10 +255,10 @@ write there, side by side.
 
 To attach diagnostics to a bug report:
 
-* the **state and reason** the app was showing (the words in the window,
+- the **state and reason** the app was showing (the words in the window,
   and the reason code from the sections above — for example
   `RELAY_STATUS_UNREADABLE`);
-* the **`forager.log.<date>` files** from the day the problem happened —
+- the **`forager.log.<date>` files** from the day the problem happened —
   skim them before attaching and redact anything you would rather not
   share;
 * your **Forager version** and desktop environment, which the

@@ -20,7 +20,7 @@ import {
   STALE,
 } from "./hive-choice.js";
 import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice.js";
-import { relayStatusLines } from "./relay-status.js";
+import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -293,8 +293,10 @@ async function start(): Promise<void> {
     window.location.href = "simple-view.html";
     return;
   } catch (err) {
-    say(`Could not start: ${err}`);
     state = await invoke<ForagerState>("get_state").catch(() => state);
+    // A failure the relay line below already tells is not told again here.
+    const text = failureText(err, state);
+    say(text === null ? "" : `Could not start: ${text}`);
   }
   renderSetup();
   renderRelay();

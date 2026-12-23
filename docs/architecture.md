@@ -235,6 +235,9 @@ suggested action:
 | `SETUP_INCOMPLETE` | Setup incomplete (hivectl, sign-in, etc.). |
 | `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
 | `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |
+| `RELAY_STOPPED` | The relay is no longer running although Forager did not stop it. |
+| `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
+| `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
 | `UPDATE_AVAILABLE` | A newer Forager version is available. |
 
 The codes are the stable part: they are serialised over the protocol, so

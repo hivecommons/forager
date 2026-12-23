@@ -190,7 +190,7 @@ refuses to start, or stops, a relay when:
 
 - the hive reports no version, or one below the minimum Forager supports;
 - the relay does not run its tasks in a Podman, Docker or krun container;
-- the quota cannot be read, or the relay cannot be held at the reserve.
+- the quota cannot be read, or the relay cannot be held at the reserve;
 - the relay ended by itself: its container exited, was killed or was stopped
   from a terminal.
 

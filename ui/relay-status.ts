@@ -109,7 +109,13 @@ export function relayStatusLines(state: RelayState): string[] {
     );
   }
   if (state.update_check_failing) {
-    lines.push("Cannot check for Forager updates. Look for a newer version at your package source.");
+    // With a release already shown, the line above already names the package
+    // source, so this line does not say it again.
+    lines.push(
+      state.update_available
+        ? "Cannot check for Forager updates."
+        : "Cannot check for Forager updates. Look for a newer version at your package source.",
+    );
   }
   return lines;
 }

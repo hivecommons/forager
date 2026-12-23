@@ -246,6 +246,17 @@ test("update checks that keep failing are said in one line", () => {
   ]);
 });
 
+test("failing update checks beside a release already shown name the package source once", () => {
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0","update_check_failing":true}'),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Forager 0.2.0 is available. Update it from your package source.",
+    "Cannot check for Forager updates.",
+  ]);
+});
+
 test("update checks that work, or a service that does not report them, add no line", () => {
   assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_check_failing":false}')), [
     "Working on a task.",

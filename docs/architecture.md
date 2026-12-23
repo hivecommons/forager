@@ -22,8 +22,9 @@ the process boundary.
 │    listens for           │   events    │    ServiceStateMachine      │
 │    forager://state       │◀────────────│    relay supervision        │
 │                          │             │    relay poll (every 15 s)  │
-│  tray, notifications     │             │    update check (daily)     │
-└──────────────────────────┘             │         │                   │
+│  tray, notifications     │             │    update check (daily,     │
+└──────────────────────────┘             │      hourly after a fail)   │
+                                         │         │                   │
                                          │         ▼                   │
                                          │  hivectl (Hive interface)   │
                                          │    relay in a container     │
@@ -82,7 +83,8 @@ connection is lost.
 (`src-tauri/src/service/mod.rs`) builds a Tokio runtime and calls
 `ForagerService::new()`, which binds the socket (below) and starts two
 periodic jobs: a relay status poll every 15 s and an update check every
-24 h. If another service already owns the socket, the newcomer exits 0
+24 h, tried again after 1 h when a check fails. If another service
+already owns the socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
 until it receives Ctrl-C (`tokio::signal::ctrl_c`) or a shutdown
 broadcast, then stops accepting clients and removes its socket and token
@@ -304,9 +306,15 @@ own once the service runs more than one
 ([#294](https://github.com/hivecommons/forager/issues/294)).
 
 **Timers.** The relay poll runs every 15 s; the update check
-(`update_check.rs`) runs at start and every 24 h, and only sets
-`update_available` and `known_bad` (the running version was withdrawn as
-faulty, with the version to install instead) — Forager never updates
+(`update_check.rs`) runs at start, then 24 h after a check that got an
+answer and 1 h after a check that failed (`next_update_check` in
+`service/runtime.rs`). Its result goes to `record_update_check`, which sets
+`update_available` when a newer release exists and sets
+`update_check_failing` from the third failed check in a row, clearing it on
+the first check that gets an answer. The failure count is kept in memory, so
+a restart starts it again. The check also reads the repository's list of
+withdrawn releases and sets `known_bad` (the running version was withdrawn
+as faulty, with the version to install instead). Forager never updates
 itself.
 
 ## How state reaches the window

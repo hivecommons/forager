@@ -1225,7 +1225,7 @@ mod tests {
                 model: "claude-opus-5-5".into(),
                 effort: "high".into(),
             },
-            Command::Start,
+            Command::Start { relay: None },
         ] {
             client::send_command_in(dir.path(), command).await.unwrap();
         }
@@ -1470,7 +1470,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let started = client::send_command_in(dir.path(), Command::Start)
+        let started = client::send_command_in(dir.path(), Command::Start { relay: None })
             .await
             .unwrap();
         assert!(started.relay.is_some());

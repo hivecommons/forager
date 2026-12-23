@@ -180,6 +180,7 @@ connection gets `unexpected_hello`.
 | `JoinHive` | Join a hive on a hub. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
+| `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -298,11 +299,12 @@ The **mode** is one of:
 the relay reports (`Working`, `Draining` or `Paused`), and no Start is
 needed — the service begins from an idle state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
 `runtime.rs`) and restores the active profile — the hive the relay asks for
-work first — as the joined hive, with its consent read from the persisted
-settings. When consent is recorded, the service enters `NeedsAttention` with
-`LENDING_PAUSED_AFTER_RESTART` rather than silently auto-starting work or
-sitting indistinguishable from a fresh install: the tray asks for attention
-and one Start resumes lending.
+work first — as the joined hive, with its consent and the role saved for
+its relay read from the persisted settings, so the window shows the role
+Start will ask the hive for. When consent is recorded, the service enters
+`NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
+auto-starting work or sitting indistinguishable from a fresh install: the
+tray asks for attention and one Start resumes lending.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container
@@ -339,6 +341,17 @@ sentences in what hivectl printed). The service still supervises one relay;
 the role is keyed by relay name so that each of several relays can keep its
 own once the service runs more than one
 ([#294](https://github.com/hivecommons/forager/issues/294)).
+
+**Model and effort.** The model and reasoning effort a relay is started
+with are kept the same way, apart from the role: in the settings per relay
+name (`relay_models`), the two together. `SetModel` saves them for the
+joined hive's relay; it names the hive and is refused (`MODEL_NOT_JOINED`)
+for any other. A value a relay start would refuse, or an effort Forager does
+not offer, is refused when it is saved (`INVALID_MODEL`). The snapshot
+carries the joined hive's saved choice as `relay_model`, left out when there
+is none. Start passes it to `hivectl relay start` beside the role; with
+nothing saved it passes none. A profile that saves its own model or effort
+in hivectl keeps it.
 
 **Timers.** The relay poll runs every 15 s; the update check
 (`update_check.rs`) runs at start, then 24 h after a check that got an

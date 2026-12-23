@@ -245,6 +245,8 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     } else {
       // The model and effort already chosen are checked against the new hive.
       void checkRules();
+      // The next step is above the list of hives: bring it onto the screen.
+      byId("setup").scrollIntoView();
     }
   } catch (err) {
     say(joinFailureText(hive, err));

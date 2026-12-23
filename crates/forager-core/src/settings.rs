@@ -27,6 +27,13 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_roles: HashMap<String, String>,
 
+    /// The model and effort each relay is started with: relay name (the
+    /// hivectl profile or named relay it runs for) -> the two values, saved
+    /// together. A relay without an entry is started with none, and runs
+    /// what its hivectl profile saves or the AI tool's defaults.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_models: HashMap<String, SavedModel>,
+
     /// When a check for a newer Forager release last got an answer, as
     /// seconds since the Unix epoch, so a service restarted while the
     /// check keeps failing does not forget how stale the update channel's
@@ -61,6 +68,47 @@ pub fn normalize_role(text: &str) -> std::result::Result<Option<String>, String>
     Ok(Some(role))
 }
 
+/// A model and reasoning effort saved for one relay. The two are always
+/// saved together.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedModel {
+    /// The model's name, as the AI tool takes it.
+    pub model: String,
+    /// The reasoning effort, one of [`crate::join::EFFORT_LEVELS`].
+    pub effort: String,
+}
+
+/// A model and effort as the window sends them, in the form that is saved.
+/// An empty model with an empty effort is `None`, no choice. Nothing is
+/// trimmed or changed: what is saved is what the hive's rules were checked
+/// for. A value a relay start would refuse (`check_relay_env_value` in
+/// `hive/hivectl.rs`) is refused here, and so is an effort that is not one
+/// of [`crate::join::EFFORT_LEVELS`], with the sentence to show, so a saved
+/// choice never stops a later start.
+pub fn checked_model(model: &str, effort: &str) -> std::result::Result<Option<SavedModel>, String> {
+    if model.is_empty() && effort.is_empty() {
+        return Ok(None);
+    }
+    let start_accepts = |field: &str, value: &str| {
+        crate::hive::hivectl::check_relay_env_value(field, value).map_err(|e| match e {
+            crate::hive::HiveError::Other(text) => text,
+            other => other.to_string(),
+        })
+    };
+    start_accepts("model", model)?;
+    start_accepts("effort", effort)?;
+    if !crate::join::EFFORT_LEVELS.contains(&effort) {
+        return Err(format!(
+            "the effort {effort:?} is not one Forager offers ({})",
+            crate::join::EFFORT_LEVELS.join(", ")
+        ));
+    }
+    Ok(Some(SavedModel {
+        model: model.to_string(),
+        effort: effort.to_string(),
+    }))
+}
+
 impl Settings {
     pub fn new() -> Self {
         Self {
@@ -90,6 +138,21 @@ impl Settings {
         match role {
             Some(role) => self.relay_roles.insert(relay.to_string(), role),
             None => self.relay_roles.remove(relay),
+        };
+    }
+
+    /// The model and effort the relay saved as `relay` is started with, if
+    /// a choice is saved for it.
+    pub fn relay_model(&self, relay: &str) -> Option<&SavedModel> {
+        self.relay_models.get(relay)
+    }
+
+    /// Save the model and effort the relay saved as `relay` is started
+    /// with; `None` goes back to none saved.
+    pub fn set_relay_model(&mut self, relay: &str, model: Option<SavedModel>) {
+        match model {
+            Some(model) => self.relay_models.insert(relay.to_string(), model),
+            None => self.relay_models.remove(relay),
         };
     }
 }
@@ -240,5 +303,84 @@ mod tests {
         assert!(normalize_role("reviewer; rm -rf").is_err());
         assert!(normalize_role("a=b").is_err());
         assert!(normalize_role(&"r".repeat(MAX_ROLE_LENGTH + 1)).is_err());
+    }
+
+    fn saved(model: &str, effort: &str) -> SavedModel {
+        SavedModel {
+            model: model.into(),
+            effort: effort.into(),
+        }
+    }
+
+    /// The model and effort are kept per relay, the two together, and are
+    /// written to the settings file under `relay_models`.
+    #[test]
+    fn each_relay_keeps_its_own_saved_model_and_effort() {
+        let mut s = Settings::new();
+        assert_eq!(s.relay_model("bees"), None);
+        s.set_relay_model("bees", Some(saved("claude-opus-5-5", "high")));
+        s.set_relay_model("bees-review", Some(saved("claude-sonnet-5-5", "medium")));
+        assert_eq!(s.relay_model("bees"), Some(&saved("claude-opus-5-5", "high")));
+        assert_eq!(s.relay_model("bees-review"), Some(&saved("claude-sonnet-5-5", "medium")));
+        s.set_relay_model("bees", None);
+        assert_eq!(s.relay_model("bees"), None);
+        assert_eq!(s.relay_model("bees-review"), Some(&saved("claude-sonnet-5-5", "medium")));
+
+        let written = serde_json::to_string(&s).unwrap();
+        assert!(
+            written.contains(
+                r#""relay_models":{"bees-review":{"model":"claude-sonnet-5-5","effort":"medium"}}"#
+            ),
+            "{written}"
+        );
+        let read: Settings = serde_json::from_str(&written).unwrap();
+        assert_eq!(read.relay_model("bees-review"), Some(&saved("claude-sonnet-5-5", "medium")));
+    }
+
+    /// Settings written before a model and effort could be saved load with
+    /// none, and settings without one are written as they were before.
+    #[test]
+    fn settings_without_a_saved_model_read_and_write_as_before() {
+        let old = r#"{"start_at_login":false,"quota_reserve_percent":20,"relay_roles":{"bees":"reviewer"}}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert!(s.relay_models.is_empty());
+        assert_eq!(s.relay_model("bees"), None);
+        assert_eq!(s.relay_role("bees"), Some("reviewer"));
+        assert!(!serde_json::to_string(&s).unwrap().contains("relay_models"));
+    }
+
+    /// What a relay start would refuse is refused before it is saved, with
+    /// a sentence that names the field, and so is an effort Forager does
+    /// not offer. An empty model with an empty effort is no choice.
+    #[test]
+    fn a_saved_model_and_effort_are_checked_first() {
+        assert_eq!(
+            checked_model("claude-opus-5-5", "high"),
+            Ok(Some(saved("claude-opus-5-5", "high")))
+        );
+        for effort in crate::join::EFFORT_LEVELS {
+            assert_eq!(checked_model("m", effort), Ok(Some(saved("m", effort))));
+        }
+        assert_eq!(checked_model("", ""), Ok(None));
+
+        let space = "the model for this relay start contains ' ', which a relay's environment cannot carry";
+        let offered = "is not one Forager offers (low, medium, high, xhigh, max)";
+        let refused = [
+            ("claude opus", "high", space.to_string()),
+            (" claude-opus-5-5", "high", space.to_string()),
+            ("", "high", "the model for this relay start is empty".to_string()),
+            ("claude-opus-5-5", "", "the effort for this relay start is empty".to_string()),
+            (
+                "claude-opus-5-5",
+                "$(id)",
+                "the effort for this relay start contains '$', which a relay's environment cannot carry"
+                    .to_string(),
+            ),
+            ("claude-opus-5-5", "extreme", format!("the effort \"extreme\" {offered}")),
+            ("claude-opus-5-5", "HIGH", format!("the effort \"HIGH\" {offered}")),
+        ];
+        for (model, effort, why) in refused {
+            assert_eq!(checked_model(model, effort), Err(why), "{model:?} {effort:?}");
+        }
     }
 }

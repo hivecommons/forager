@@ -140,7 +140,8 @@ report on x86_64 and uploads it to Codecov.
 Besides the suites above, Linux CI runs a Playwright suite against the
 built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
-`choose-hive.spec.ts`, `first-run.spec.ts` and `simple-view.spec.ts` — in
+`choose-hive.spec.ts`, `first-run.spec.ts`, `light-contrast.spec.ts` and
+`simple-view.spec.ts` — in
 WebKit. `./scripts/build-linux.sh --test` does not run this suite, so a
 change can pass locally and still fail the CI gate.
 

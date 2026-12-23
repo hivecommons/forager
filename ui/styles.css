@@ -5,6 +5,17 @@
     sans-serif;
 }
 
+/* In the light scheme the page and the cards are light. The status colours
+   the other stylesheets read from these properties are darker there: each is
+   at least 4.5:1 on every light background it is used on. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --error-color: #b91c1c;
+    --success-color: #15803d;
+    --warning-color: #b45309;
+  }
+}
+
 main {
   max-inline-size: 40rem;
   margin-inline: auto;

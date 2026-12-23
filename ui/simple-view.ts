@@ -13,6 +13,7 @@ import {
   windowTitle,
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
+import { failureText } from "./relay-status.ts";
 import { invoke, listen } from "./tauri.ts";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -165,7 +166,13 @@ async function send(command: string, args?: Record<string, unknown>): Promise<vo
   try {
     receive(await invoke<SimpleState>(command, args));
   } catch (err) {
-    byId("error").textContent = `Forager could not do that: ${err}`;
+    // A command that failed may have changed the state too: a failed start
+    // leaves its reason there. Show that state first, so a failure the
+    // reason line already tells is not told again below.
+    const now = await invoke<SimpleState>("get_state").catch(() => null);
+    if (now) receive(now);
+    const text = failureText(err, state);
+    byId("error").textContent = text === null ? "" : `Forager could not do that: ${text}`;
   }
 }
 

@@ -154,3 +154,12 @@ test("a role that cannot be saved stops the start and says why", async ({ page }
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
   expect(await calls(page)).not.toContain("start");
 });
+
+test("links back to the setup checklist", async ({ page }) => {
+  const link = page.getByRole("link", { name: "Check your setup again" });
+  await expect(link).toBeVisible();
+
+  await link.click();
+
+  await expect(page.getByRole("heading", { name: "Welcome to Forager" })).toBeVisible();
+});

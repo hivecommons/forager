@@ -26,12 +26,17 @@ const START_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 /// ten-second limit and reads the relay's status back.
 const PAUSE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Adding a relay runs hivectl, and removing one stops a running relay
+/// first and then runs it; both hold the service's state lock meanwhile.
+const RELAY_EDIT_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// How long to wait for the service to answer `cmd`.
 fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
         Command::Start { .. } => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,
+        Command::AddRelay { .. } | Command::RemoveRelay { .. } => RELAY_EDIT_REPLY_TIMEOUT,
         _ => REPLY_TIMEOUT,
     }
 }

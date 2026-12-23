@@ -60,6 +60,37 @@ pub struct PollPlan {
     extras: Vec<(String, Relay)>,
 }
 
+/// Why starting the relay `name` for `hive` must be refused, if it must:
+/// when `name` is another joined hive's profile and not a relay saved for
+/// `hive`, hivectl would start that hive's own relay, which the contributor
+/// has not agreed to lend compute to through this hive.
+pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<String> {
+    let hives = match client.joined_hives() {
+        Ok(hives) => hives,
+        Err(e) => return Some(e.to_string()),
+    };
+    let saved = hives
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case(hive))
+        .any(|h| h.relays.iter().any(|r| r.eq_ignore_ascii_case(name)));
+    let other_hive = hives
+        .iter()
+        .any(|h| !h.name.eq_ignore_ascii_case(hive) && h.name.eq_ignore_ascii_case(name));
+    (other_hive && !saved)
+        .then(|| format!("{name} is another hive's profile, not one of {hive}'s relays"))
+}
+
+/// The spelling hivectl lists for the relay `name` saved for `hive`, or
+/// `None` when it lists none.
+fn saved_relay_name(client: &dyn Hive, hive: &str, name: &str) -> Result<Option<String>, HiveError> {
+    Ok(client
+        .joined_hives()?
+        .into_iter()
+        .filter(|h| h.name.eq_ignore_ascii_case(hive))
+        .flat_map(|h| h.relays)
+        .find(|r| r.eq_ignore_ascii_case(name)))
+}
+
 /// What polling one relay found, and the relay it was asked about.
 type PolledOne = (Relay, Result<Poll, HiveError>);
 
@@ -74,8 +105,10 @@ pub struct PolledRelay {
 
 impl PollPlan {
     /// Poll the relays through hivectl, off the async threads. Each relay
-    /// gets a task of its own, so one whose read wedges or crashes does not
-    /// stop the others being checked.
+    /// gets a task of its own, so one whose read crashes does not stop the
+    /// others being checked. They are awaited one after another, so a read
+    /// that wedges delays the checks after it until hivectl's own timeout
+    /// ends it.
     pub async fn run(self) -> PolledRelay {
         let PollPlan {
             client,
@@ -144,6 +177,27 @@ struct NamedRelay {
     poll_failures: u32,
     /// What the window shows for this relay.
     view: RelaySummary,
+}
+
+impl NamedRelay {
+    /// Whether the contributor chose the mode shown — a pause, a "no new
+    /// tasks" drain, a quit that finishes first — which a poll keeps, as
+    /// `status_unreadable` and `apply_observation` keep it for the hive's
+    /// own relay.
+    fn chosen(&self) -> bool {
+        self.before_no_new_tasks.is_some() || self.quitting || self.view.mode == Mode::Paused
+    }
+}
+
+/// Which relay a start that runs outside the state lock is for, fixed when
+/// the start is begun so that [`ServiceStateMachine::finish_start`] does not
+/// have to work it out from state that may have changed since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartKind {
+    /// The joined hive's own relay.
+    Own,
+    /// A relay saved under another name.
+    Named,
 }
 
 /// What Start must still do once its checks have run.
@@ -235,7 +289,7 @@ pub struct ServiceStateMachine {
     /// [`StartPlan::Relay`]); set from [`Self::begin_start`] or
     /// [`Self::begin_start_named`] handing one out — to the profile or relay
     /// name being started — until [`Self::finish_start`] records it.
-    starting: Option<String>,
+    starting: Option<StartKind>,
     /// How many relay polls in a row could not read the status. Reset by the
     /// first successful poll.
     poll_failures: u32,
@@ -530,6 +584,15 @@ impl ServiceStateMachine {
             });
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
+        if self.hive_client.is_some() && self.relay.is_none() {
+            // A named relay's start may be in flight outside the lock: the
+            // own relay's would take over its marker and the two starts'
+            // outcomes would be recorded against the wrong relays.
+            if let Some(error) = self.start_in_progress() {
+                self.outbox.push(error);
+                return StartPlan::Done(std::mem::take(&mut self.outbox));
+            }
+        }
         if let (Some(client), None) = (self.hive_client.clone(), self.relay.as_ref()) {
             let profile = self
                 .state
@@ -537,7 +600,7 @@ impl ServiceStateMachine {
                 .as_ref()
                 .map(|h| h.hive_name.clone())
                 .unwrap_or_default();
-            self.starting = Some(profile.clone());
+            self.starting = Some(StartKind::Own);
             // The relay is saved under the hive's profile name, and so is
             // the role the contributor chose for it.
             let role = self.settings.relay_role(&profile).map(str::to_string);
@@ -593,10 +656,21 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
+        // The name travels to hivectl as an argument: it gets the same
+        // rules a role name gets, as in AddRelay.
+        let Some(name) = self.checked_relay_name(name) else {
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
+        };
+        let name = name.as_str();
         // The hive's own relay is started by `Start` without a name;
         // naming it here would start it a second time beside the
         // supervised one.
-        if self.state.hive.as_ref().is_some_and(|h| h.hive_name == name) {
+        if self
+            .state
+            .hive
+            .as_ref()
+            .is_some_and(|h| h.hive_name.eq_ignore_ascii_case(name))
+        {
             self.outbox.push(Event::Error {
                 code: "RELAY_EXISTS".to_string(),
                 text: format!(
@@ -639,7 +713,7 @@ impl ServiceStateMachine {
             });
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         };
-        self.starting = Some(name.to_string());
+        self.starting = Some(StartKind::Named);
         // The role is kept per relay name, so this one carries its own.
         let role = self.settings.relay_role(name).map(str::to_string);
         // The model and effort saved for it go with it too, as the hive's
@@ -662,15 +736,9 @@ impl ServiceStateMachine {
         started: Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError>,
     ) -> Vec<Event> {
         self.outbox.clear();
-        let starting = self.starting.take();
-        // Which relay the start was for: the hive's own when it was started
-        // under the hive's profile name, a named relay otherwise.
-        let is_own = starting.is_none_or(|name| {
-            self.state
-                .hive
-                .as_ref()
-                .is_some_and(|hive| hive.hive_name == name)
-        });
+        // Which relay the start was for, as `begin_start` or
+        // `begin_start_named` recorded it.
+        let is_own = self.starting.take().is_none_or(|kind| kind == StartKind::Own);
         match started {
             Ok(Ok((mut relay, observation))) => {
                 // The reserve may have changed while the relay started.
@@ -943,10 +1011,7 @@ impl ServiceStateMachine {
                 // A mode the contributor chose — a pause, a "no new tasks"
                 // drain, a quit that finishes first — is kept, as
                 // `apply_observation` keeps it for the hive's own relay.
-                let chosen = entry.before_no_new_tasks.is_some()
-                    || entry.quitting
-                    || entry.view.mode == Mode::Paused;
-                if !chosen {
+                if !entry.chosen() {
                     entry.view.mode = observation.mode;
                     entry.view.reason = observation.reason;
                 }
@@ -986,10 +1051,7 @@ impl ServiceStateMachine {
                     // relay: Resume and the "no new tasks" box still act
                     // on it; only the reason says the status is
                     // unreadable.
-                    let chosen = entry.before_no_new_tasks.is_some()
-                        || entry.quitting
-                        || entry.view.mode == Mode::Paused;
-                    if !chosen {
+                    if !entry.chosen() {
                         entry.view.mode = Mode::NeedsAttention;
                     }
                     entry.view.reason = Some(Reason::relay_status_unreadable());
@@ -1189,6 +1251,9 @@ impl ServiceStateMachine {
                 let entry = &mut self.named[position];
                 entry.paused_at = None;
                 entry.quitting = false;
+                entry.before_no_new_tasks = None;
+                entry.hold_deadline = None;
+                entry.view.mode = Mode::Idle;
                 entry.view.task = None;
                 entry.view.reason = Some(Reason::handed_back());
             }
@@ -1991,24 +2056,10 @@ impl ServiceStateMachine {
         // The name keys hivectl's instance directory and the role setting,
         // and travels to hivectl as an argument: it gets the same rules a
         // role name gets.
-        let name = match crate::settings::normalize_role(&name) {
-            Ok(Some(name)) => name,
-            Ok(None) => {
-                self.outbox.push(Event::Error {
-                    code: "INVALID_RELAY_NAME".to_string(),
-                    text: "A relay name is required".to_string(),
-                });
-                return Ok(());
-            }
-            Err(text) => {
-                self.outbox.push(Event::Error {
-                    code: "INVALID_RELAY_NAME".to_string(),
-                    text,
-                });
-                return Ok(());
-            }
+        let Some(name) = self.checked_relay_name(&name) else {
+            return Ok(());
         };
-        if name == hive {
+        if name.eq_ignore_ascii_case(&hive) {
             self.outbox.push(Event::Error {
                 code: "RELAY_EXISTS".to_string(),
                 text: format!(
@@ -2081,27 +2132,13 @@ impl ServiceStateMachine {
         }
         // The name reaches hivectl as an argument and keys its instance
         // directory: it gets the same rules a role name gets.
-        let name = match crate::settings::normalize_role(&name) {
-            Ok(Some(name)) => name,
-            Ok(None) => {
-                self.outbox.push(Event::Error {
-                    code: "INVALID_RELAY_NAME".to_string(),
-                    text: "A relay name is required".to_string(),
-                });
-                return Ok(());
-            }
-            Err(text) => {
-                self.outbox.push(Event::Error {
-                    code: "INVALID_RELAY_NAME".to_string(),
-                    text,
-                });
-                return Ok(());
-            }
+        let Some(name) = self.checked_relay_name(&name) else {
+            return Ok(());
         };
         // `hivectl hives remove` resolves hive profiles first, so the
         // hive's own name would delete the joined hive's profile and its
         // registration token instead of a relay.
-        if name == hive {
+        if name.eq_ignore_ascii_case(&hive) {
             self.outbox.push(Event::Error {
                 code: "NO_RELAY".to_string(),
                 text: format!(
@@ -2110,6 +2147,7 @@ impl ServiceStateMachine {
             });
             return Ok(());
         }
+        let was_supervised = self.named.iter().any(|entry| entry.name == name);
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
             // Stop it first, as a quit does; a stop that fails refuses the
             // removal, since the relay may still take work.
@@ -2119,6 +2157,45 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         }
+        // `hivectl hives remove` also resolves the name against the hive
+        // profiles, and deletes a hive's registration token with it: only a
+        // relay hivectl lists for the joined hive, or one Forager supervised
+        // a moment ago, goes through.
+        let name = if was_supervised {
+            name
+        } else {
+            let list_client = client.clone();
+            let list_hive = hive.clone();
+            let wanted = name.clone();
+            let saved = tokio::task::spawn_blocking(move || {
+                saved_relay_name(list_client.as_ref(), &list_hive, &wanted)
+            })
+            .await;
+            match saved {
+                Ok(Ok(Some(saved))) => saved,
+                Ok(Ok(None)) => {
+                    self.outbox.push(Event::Error {
+                        code: "NO_RELAY".to_string(),
+                        text: format!("No relay named {name} is saved for {hive}"),
+                    });
+                    return Ok(());
+                }
+                Ok(Err(e)) => {
+                    self.outbox.push(Event::Error {
+                        code: "REMOVE_RELAY_FAILED".to_string(),
+                        text: e.to_string(),
+                    });
+                    return Ok(());
+                }
+                Err(e) => {
+                    self.outbox.push(Event::Error {
+                        code: "REMOVE_RELAY_FAILED".to_string(),
+                        text: e.to_string(),
+                    });
+                    return Ok(());
+                }
+            }
+        };
         let remove_name = name.clone();
         let removed =
             tokio::task::spawn_blocking(move || client.hive_remove_relay(&remove_name)).await;
@@ -2276,6 +2353,37 @@ impl ServiceStateMachine {
                 ),
             });
         }
+        None
+    }
+
+    /// The joined hive's name, for checks that run outside the state lock.
+    pub fn joined_hive_name(&self) -> Option<String> {
+        self.state.hive.as_ref().map(|h| h.hive_name.clone())
+    }
+
+    /// Give up the relay start [`Self::begin_start_named`] handed out,
+    /// before it ran: no relay was launched, and `text` says why.
+    pub fn abort_start(&mut self, code: &str, text: String) -> Vec<Event> {
+        self.outbox.clear();
+        self.starting = None;
+        self.outbox.push(Event::Error {
+            code: code.to_string(),
+            text,
+        });
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// `name` as a relay name, or `None` after queueing why it is not one.
+    fn checked_relay_name(&mut self, name: &str) -> Option<String> {
+        let text = match crate::settings::normalize_role(name) {
+            Ok(Some(name)) => return Some(name),
+            Ok(None) => "A relay name is required".to_string(),
+            Err(text) => text,
+        };
+        self.outbox.push(Event::Error {
+            code: "INVALID_RELAY_NAME".to_string(),
+            text,
+        });
         None
     }
 
@@ -5075,6 +5183,89 @@ mod tests {
                 .iter()
                 .any(|entry| entry.name == "test-hive-review" && entry.quitting)
         );
+    }
+
+    /// A Resume that reaches the own relay's start while a named relay's
+    /// start is in flight outside the lock is refused: it would take over
+    /// the in-flight start's marker and mix the two relays up.
+    #[tokio::test]
+    async fn the_own_relay_does_not_start_while_a_named_start_is_in_flight() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.starting = Some(StartKind::Named);
+        let StartPlan::Done(events) = sm.begin_start().await else {
+            panic!("the own relay's start went ahead beside a named one");
+        };
+        assert!(has_error(&events, "START_IN_PROGRESS"), "{events:?}");
+        assert!(!fake.is_relay_started());
+        assert_eq!(sm.starting, Some(StartKind::Named));
+    }
+
+    /// The hive's own profile is refused as a named start whatever its
+    /// case, so the own relay is not supervised a second time.
+    #[tokio::test]
+    async fn starting_the_hives_own_profile_by_name_is_refused_in_any_case() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        for name in ["test-hive", "TEST-HIVE"] {
+            let events = sm.handle_command(start_named(name)).await.unwrap();
+            assert!(has_error(&events, "RELAY_EXISTS"), "{name}: {events:?}");
+        }
+        assert!(sm.named.is_empty());
+        assert!(!fake.is_relay_started());
+    }
+
+    /// Starting a named relay Forager already supervises takes it out of a
+    /// pause instead of starting it again.
+    #[tokio::test]
+    async fn starting_a_supervised_named_relay_again_takes_it_out_of_a_pause() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.handle_command(ServiceCommand::PauseNamed {
+            name: "test-hive-review".into(),
+        })
+        .await
+        .unwrap();
+        assert!(sm.named.iter().any(|e| e.view.mode == Mode::Paused));
+
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        assert_eq!(sm.named.len(), 1);
+        assert_eq!(sm.named[0].view.mode, Mode::Working);
+        assert!(sm.named[0].paused_at.is_none());
+    }
+
+    /// A named pause handed back without the relay stopping shows Idle, as
+    /// the hive's own relay does for the same outcome.
+    #[tokio::test]
+    async fn a_named_hand_back_that_leaves_the_relay_running_shows_idle() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (clock, now) = manual_clock();
+        let mut sm = consenting_machine(fake.clone()).await.with_clock(clock);
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.handle_command(ServiceCommand::PauseNamed {
+            name: "test-hive-review".into(),
+        })
+        .await
+        .unwrap();
+        fake.set_fail("relay_stop", HiveError::Other("cannot stop".into()));
+
+        advance(&now, 26);
+        let events = sm.poll_relay().await;
+        assert_eq!(hand_back_notices(&events).len(), 1, "{events:?}");
+        let entry = &sm.named[0];
+        assert_eq!(entry.view.mode, Mode::Idle);
+        assert_eq!(entry.view.reason, Some(Reason::handed_back()));
+        assert!(entry.view.task.is_none());
+        assert!(entry.paused_at.is_none());
     }
 
     /// Quitting the service stops the named relays too, so none is left

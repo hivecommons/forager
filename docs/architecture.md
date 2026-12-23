@@ -211,9 +211,12 @@ events a command produced, in command order.
 The window waits 5 s for an ordinary reply, but longer for commands that
 run hivectl: 120 s for `JoinHive` (network registration) and `Start`
 (container launch plus first status read), 30 s for `Pause` (stopping the
-task's agent within its ten-second limit). Commands that would take longer
-than that run off the service's state lock (below) precisely so other
-windows keep getting answers meanwhile.
+task's agent within its ten-second limit), and 120 s for `AddRelay` and
+`RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
+first when removing). `JoinHive` and `Start` run off the service's state
+lock (below), so other windows keep getting answers meanwhile. `AddRelay`
+and `RemoveRelay` do not: they run under it, so polls and other windows'
+commands wait until hivectl answers.
 
 ## Protocol versioning and compatibility
 

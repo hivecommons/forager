@@ -4,7 +4,7 @@ use super::{
     ServiceCommand,
     client::{self, ServiceClient},
     socket::{self, ServiceSocket, SocketConfig},
-    state_machine::{ServiceStateMachine, StartPlan, start_relay},
+    state_machine::{ServiceStateMachine, StartPlan, named_start_refusal, start_relay},
 };
 use crate::{
     hive::{HiveError, hivectl::HivectlClient},
@@ -97,13 +97,14 @@ impl Shared {
 
     async fn start_and_publish(&self, named: Option<String>) -> Event {
         let _one_at_a_time = self.starting.lock().await;
-        let plan = {
+        let (plan, hive) = {
             let _not_while_polling = self.polling.lock().await;
             let mut sm = self.state_machine.lock().await;
-            match named.as_deref() {
+            let plan = match named.as_deref() {
                 Some(name) => sm.begin_start_named(name).await,
                 None => sm.begin_start().await,
-            }
+            };
+            (plan, sm.joined_hive_name())
         };
         let started = match plan {
             StartPlan::Done(events) => {
@@ -116,7 +117,28 @@ impl Shared {
                 reserve,
                 role,
                 model,
-            } => start_relay(client, profile, reserve, role, model).await,
+            } => {
+                // A named start must not reach another hive's profile.
+                let refusal = match (named.as_ref(), hive) {
+                    (Some(_), Some(hive)) => {
+                        let check = client.clone();
+                        let name = profile.clone();
+                        tokio::task::spawn_blocking(move || {
+                            named_start_refusal(check.as_ref(), &hive, &name)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Some(e.to_string()))
+                    }
+                    _ => None,
+                };
+                if let Some(text) = refusal {
+                    let _not_while_polling = self.polling.lock().await;
+                    let mut sm = self.state_machine.lock().await;
+                    let events = sm.abort_start("NOT_A_RELAY", text);
+                    return self.publish(&sm, events);
+                }
+                start_relay(client, profile, reserve, role, model).await
+            }
         };
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;

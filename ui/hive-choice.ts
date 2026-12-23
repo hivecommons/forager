@@ -33,6 +33,8 @@ export interface RulesCheck {
   why: string | null;
   accepted_models: string[];
   accepted_models_are_patterns?: boolean;
+  // The hive has no model list in force. Known only from a check with no model.
+  any_model?: boolean;
   min_effort: string | null;
 }
 
@@ -128,9 +130,11 @@ export function rulesSummary(check: RulesCheck): string {
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
   const acceptance = listed
     ? `This hive accepts: ${models}.`
-    : check.can_start
-      ? "This hive accepts this setup."
-      : "";
+    : check.any_model
+      ? "This hive accepts any model."
+      : check.can_start
+        ? "This hive accepts this setup."
+        : "";
   const effort = check.min_effort ? `Minimum effort: ${check.min_effort}.` : "";
   return [acceptance, effort].filter(Boolean).join(" ");
 }

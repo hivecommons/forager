@@ -67,6 +67,10 @@ pub struct Admission {
     #[serde(default)]
     pub accepted_models_are_patterns: bool,
     pub min_effort: Option<String>,
+    /// Advice the hive sends with an answer that allows. It sends one when
+    /// its model list is in force and the check named no model.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// Relay status from hivectl.

@@ -37,6 +37,9 @@ const byId = <T extends HTMLElement>(id: string): T => {
 
 let state: ForagerState | null = null;
 let rules: RulesCheck | null = null;
+// The chosen hive's answer to a check with no model: what it accepts. Shown
+// while there is no answer for a typed model.
+let accepts: RulesCheck | null = null;
 let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
@@ -180,9 +183,10 @@ function renderSetup(): void {
   byId("btn-consent").textContent =
     consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
 
-  byId("rules").textContent = rules ? rulesSummary(rules) : "";
+  const shown = rules ?? accepts;
+  byId("rules").textContent = shown ? rulesSummary(shown) : "";
   const datalist = byId<HTMLDataListElement>("accepted-models");
-  const models = rules && !rules.accepted_models_are_patterns ? rules.accepted_models : [];
+  const models = shown && !shown.accepted_models_are_patterns ? shown.accepted_models : [];
   datalist.replaceChildren(
     ...models.map((model) => Object.assign(document.createElement("option"), { value: model })),
   );
@@ -228,6 +232,7 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
+    accepts = null;
     // What was said about the last hive's role is not about this one's.
     byId("role-status").textContent = "";
     await refreshJoined();
@@ -261,7 +266,9 @@ async function checkRules(): Promise<void> {
   const request = ++rulesRequest;
   rules = null;
   renderSetup();
-  if (!hive || model === "") return;
+  // With no model typed the hive is still asked: that answer starts nothing,
+  // and says what the hive accepts.
+  if (!hive) return;
   let answer: RulesCheck;
   try {
     answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
@@ -275,6 +282,7 @@ async function checkRules(): Promise<void> {
   }
   if (request !== rulesRequest) return;
   rules = answer;
+  if (model === "") accepts = answer;
   renderSetup();
 }
 
@@ -336,6 +344,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   renderRelay();
   renderRole();
+  // A hive chosen earlier says what it accepts before a model is typed.
+  void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
     state = next;
     renderRelay();

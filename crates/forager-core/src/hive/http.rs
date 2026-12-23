@@ -463,6 +463,7 @@ pub fn parse_admission(data: &serde_json::Value) -> Admission {
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
         min_effort: text("min_reasoning_effort").or_else(|| text("min_effort")),
+        note: text("note"),
     }
 }
 

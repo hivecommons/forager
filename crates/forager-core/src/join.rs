@@ -61,7 +61,14 @@ pub struct RulesCheck {
     pub accepted_models_are_patterns: bool,
     /// The lowest effort the hive reports, if it gives one.
     pub min_effort: Option<String>,
+    /// The hive has no model list in force. Known only from a check made
+    /// with no model; `false` for every other check.
+    pub any_model: bool,
 }
+
+/// Why nothing can start while no model is chosen. The window says the same
+/// before any check (`startBlockedReason` in `ui/hive-choice.ts`).
+const NO_MODEL_YET: &str = "Choose a model and effort to check them against the hive's rules.";
 
 /// Set a hive's answer for `choice` against the choice itself.
 ///
@@ -76,6 +83,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         accepted_models: admission.accepted_models.clone(),
         accepted_models_are_patterns: admission.accepted_models_are_patterns,
         min_effort: admission.min_effort.clone(),
+        any_model: false,
     };
 
     if !admission.allowed {
@@ -85,6 +93,15 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
             .filter(|r| !r.trim().is_empty())
             .unwrap_or_else(|| "This hive does not accept this setup.".to_string());
         return refuse(why);
+    }
+
+    // No model chosen yet: nothing can start, and the answer says what the
+    // hive accepts. A hive with a model list in force sends a note with it.
+    if choice.model.trim().is_empty() {
+        return RulesCheck {
+            any_model: admission.note.is_none() && admission.accepted_models.is_empty(),
+            ..refuse(NO_MODEL_YET.to_string())
+        };
     }
 
     // Patterns are the hive's to match; its answer already applied them.
@@ -124,6 +141,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         accepted_models: admission.accepted_models.clone(),
         accepted_models_are_patterns: admission.accepted_models_are_patterns,
         min_effort: admission.min_effort.clone(),
+        any_model: false,
     }
 }
 

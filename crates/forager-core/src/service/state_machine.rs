@@ -2897,6 +2897,46 @@ mod tests {
         assert_eq!(restarted.state.relay_role.as_deref(), Some("reviewer"));
     }
 
+    /// A restarted service restores the hive's saved role with the hive,
+    /// so the window shows the role that Start then asks the hive for.
+    #[tokio::test]
+    async fn a_restarted_service_shows_the_role_saved_for_its_hive() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let fake = Arc::new(FakeHiveClient::new());
+
+        // The run before the restart: joined, consented, role chosen.
+        let mut sm = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+
+        // The service starts again over the same settings and profiles.
+        let mut restarted = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path);
+        restarted.finish_restore(restore_from(&fake)).await;
+        assert_eq!(
+            restarted.state.relay_role.as_deref(),
+            Some("reviewer"),
+            "the window fills the Agent role box from relay_role"
+        );
+
+        // Start asks the hive for the role the window showed, and the
+        // running relay's role and the saved one agree.
+        restarted.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            fake.relay_starts(),
+            [("test-hive".to_string(), Some("reviewer".to_string()))]
+        );
+        assert_eq!(
+            restarted.state.relay.as_ref().unwrap().role,
+            restarted.state.relay_role
+        );
+    }
+
     #[tokio::test]
     async fn a_role_needs_a_joined_hive_and_a_plain_name() {
         let mut sm = ready_machine_with_hive();

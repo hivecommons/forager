@@ -26,7 +26,7 @@ labels: bug
 
 - State (working, paused, idle, finishing the current task, needs attention, not connected):
 - Reason text or code, if one was shown (see
-  [docs/troubleshooting.md](../../docs/troubleshooting.md) for the codes):
+  [docs/troubleshooting.md](https://github.com/hivecommons/forager/blob/main/docs/troubleshooting.md) for the codes):
 
 ## Environment
 
@@ -39,6 +39,6 @@ labels: bug
 - Linux distribution and version:
 - Desktop environment / display server:
 - Log file for the day of the bug, attached (see
-  [diagnostics](../../docs/troubleshooting.md#diagnostics)), from
+  [diagnostics](https://github.com/hivecommons/forager/blob/main/docs/troubleshooting.md#diagnostics)), from
   `~/.local/state/forager` (Flatpak:
   `~/.var/app/io.github.hivecommons.Forager/state/forager`):

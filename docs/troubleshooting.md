@@ -9,7 +9,7 @@ the runbook for those reasons: what each one means, what to try first, and
 what to attach to a bug report when nothing here fixes it.
 
 The reason codes below are the ones the app surfaces today, in the order
-they appear in `crates/forager-core/src/reason.rs` (18 reasons). The text
+they appear in `crates/forager-core/src/reason.rs` (19 reasons). The text
 in the window is quoted from the app; search for the text you see, or the
 code the bug report asks for.
 
@@ -159,6 +159,15 @@ and resumes the normal display.
 recovers on its own once the status can be read. If it does not recover,
 capture the log (see [diagnostics](#diagnostics)) and file a bug.
 
+### `RELAY_STOPPED` — "The relay stopped"
+
+Forager polled the relay and found it had ended by itself: its container
+exited, was killed, or was stopped from a terminal. Forager did not stop
+it, so no work is running.
+
+*What to do:* click **Start** to run it again. If it stops again right
+away, capture the log (see [diagnostics](#diagnostics)) and file a bug.
+
 ### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
 
 Forager's own check on the relay crashed during a poll, so what the window
@@ -260,8 +269,8 @@ To attach diagnostics to a bug report:
   `RELAY_STATUS_UNREADABLE`);
 - the **`forager.log.<date>` files** from the day the problem happened —
   skim them before attaching and redact anything you would rather not
-  share;
-* your **Forager version** and desktop environment, which the
+  share, such as tokens or API keys, hive URLs and account names;
+- your **Forager version** and desktop environment, which the
   [bug report template](../.github/ISSUE_TEMPLATE/bug_report.md) asks
   for.
 

@@ -17,44 +17,52 @@ test("at the reserve the window says quota reserve reached", () => {
 });
 
 test("an unreadable quota says why no task starts", () => {
-  const reason = JSON.parse('{"QuotaUnmeasurable":{"action":"Use an AI tool with measurable quota, or check your subscription"}}');
+  const reason = JSON.parse(
+    '{"QuotaUnmeasurable":{"action":"Use an AI tool with measurable quota, or check your subscription"}}',
+  );
   assert.match(reasonText(reason), /^Cannot measure quota; not starting work\./);
 });
 
 test("an expired login names which one", () => {
-  assert.match(reasonText({ LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } }), /^GitHub login expired/);
+  assert.match(
+    reasonText({
+      LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" },
+    }),
+    /^GitHub login expired/,
+  );
 });
 
 test("an unreadable relay status says the display may be stale", () => {
   const reason = JSON.parse(
     '{"RelayStatusUnreadable":{"action":"Check that hivectl and the hive are reachable; the display recovers once the status can be read"}}',
   );
-  assert.match(
-    reasonText(reason),
-    /^Cannot read the relay's status; the display may be stale\./,
-  );
+  assert.match(reasonText(reason), /^Cannot read the relay's status; the display may be stale\./);
 });
 
 test("a crashed relay check says the display may be stale", () => {
   const reason = JSON.parse(
     '{"RelaySupervisionCrashed":{"action":"The display recovers once a check succeeds; restart Forager if it keeps happening"}}',
   );
-  assert.match(
-    reasonText(reason),
-    /^Checking the relay crashed; the display may be stale\./,
-  );
+  assert.match(reasonText(reason), /^Checking the relay crashed; the display may be stale\./);
 });
 
 test("a long pause handed back says why nothing runs and how to go on", () => {
-  const handedBack = state('{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":null}');
+  const handedBack = state(
+    '{"mode":"Idle","reason":{"HandedBack":{"action":"Click Start to take a new task"}},"relay":null}',
+  );
   assert.deepEqual(relayStatusLines(handedBack), [
     "Paused too long; the task was handed back to the hive. Click Start to take a new task.",
   ]);
 });
 
 test("a newer release is announced", () => {
-  const lines = relayStatusLines(state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'));
-  assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Forager 0.2.0 is available. Update it from your package source.",
+  ]);
 });
 
 test("a withdrawn release is announced with the version to install instead", () => {
@@ -91,8 +99,14 @@ test("with No new tasks on, the window says so instead of telling the user to wa
   ]);
   // Any other reason is still shown.
   assert.deepEqual(
-    relayStatusLines({ ...noNewTasks, reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } } }),
-    ["GitHub login expired. Sign in to GitHub again from the app.", "Tasks run in a podman container."],
+    relayStatusLines({
+      ...noNewTasks,
+      reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } },
+    }),
+    [
+      "GitHub login expired. Sign in to GitHub again from the app.",
+      "Tasks run in a podman container.",
+    ],
   );
   // Outside Draining, NoWork keeps its own sentence.
   assert.deepEqual(relayStatusLines({ ...noNewTasks, mode: "Idle" }), [
@@ -128,11 +142,19 @@ test("a missing feature is named by what is missing", () => {
     hub_descriptions: "Hub does not provide hive descriptions",
   };
   for (const [what, sentence] of Object.entries(sentences)) {
-    assert.equal(reasonText({ FeatureMissing: { what, action: "Read the notes" } }), `${sentence}. Read the notes.`);
+    assert.equal(
+      reasonText({ FeatureMissing: { what, action: "Read the notes" } }),
+      `${sentence}. Read the notes.`,
+    );
   }
   // A `what` this page does not know keeps the general sentence.
   assert.equal(
-    reasonText({ FeatureMissing: { what: "something_new", action: "Feature unavailable; some behaviour may differ" } }),
+    reasonText({
+      FeatureMissing: {
+        what: "something_new",
+        action: "Feature unavailable; some behaviour may differ",
+      },
+    }),
     "Hive is missing an optional feature. Feature unavailable; some behaviour may differ.",
   );
 });
@@ -141,13 +163,18 @@ test("a relay that could not be started says so and shows what hivectl said", ()
   const failed = state(
     '{"mode":"NeedsAttention","reason":{"RelayStartFailed":{"action":"Error: no such host"}},"relay":null}',
   );
-  assert.deepEqual(relayStatusLines(failed), ["The relay could not be started. Error: no such host."]);
+  assert.deepEqual(relayStatusLines(failed), [
+    "The relay could not be started. Error: no such host.",
+  ]);
 });
 
 test("a relay without a role says nothing about roles", () => {
   const plain = state('{"mode":"Working","reason":null,"relay":{"isolation":"podman"}}');
   assert.equal(roleLine(plain), null);
-  assert.deepEqual(relayStatusLines(plain), ["Working on a task.", "Tasks run in a podman container."]);
+  assert.deepEqual(relayStatusLines(plain), [
+    "Working on a task.",
+    "Tasks run in a podman container.",
+  ]);
   assert.equal(roleLine(state('{"mode":"Idle","reason":null,"relay":null}')), null);
 });
 
@@ -164,18 +191,34 @@ test("a relay that asked for a role shows which", () => {
 
 test("a role chosen before the relay starts is named as the one it will ask for", () => {
   const waiting = state('{"mode":"Idle","reason":null,"relay":null,"relay_role":"scanner"}');
-  assert.equal(roleLine(waiting), 'The relay will ask the hive for the role "scanner" when it starts.');
+  assert.equal(
+    roleLine(waiting),
+    'The relay will ask the hive for the role "scanner" when it starts.',
+  );
 });
 
 test("a role changed while the relay runs applies from the next start", () => {
   const changed = state(
     '{"mode":"Working","reason":null,"relay":{"isolation":"podman","role":"scanner"},"relay_role":"reviewer"}',
   );
-  assert.equal(roleLine(changed), 'This relay asked the hive for the role "scanner". The next start asks for "reviewer".');
-  const cleared = state('{"mode":"Working","reason":null,"relay":{"isolation":"podman","role":"scanner"}}');
-  assert.equal(roleLine(cleared), 'This relay asked the hive for the role "scanner". The next start asks for no role.');
-  const added = state('{"mode":"Working","reason":null,"relay":{"isolation":"podman"},"relay_role":"reviewer"}');
-  assert.equal(roleLine(added), 'This relay asked the hive for no role. The next start asks for "reviewer".');
+  assert.equal(
+    roleLine(changed),
+    'This relay asked the hive for the role "scanner". The next start asks for "reviewer".',
+  );
+  const cleared = state(
+    '{"mode":"Working","reason":null,"relay":{"isolation":"podman","role":"scanner"}}',
+  );
+  assert.equal(
+    roleLine(cleared),
+    'This relay asked the hive for the role "scanner". The next start asks for no role.',
+  );
+  const added = state(
+    '{"mode":"Working","reason":null,"relay":{"isolation":"podman"},"relay_role":"reviewer"}',
+  );
+  assert.equal(
+    roleLine(added),
+    'This relay asked the hive for no role. The next start asks for "reviewer".',
+  );
 });
 
 test("a refused role says why and what to ask the hive's owner for", () => {

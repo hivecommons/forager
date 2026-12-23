@@ -8,5 +8,12 @@
     "outDir": "dist",
     "rewriteRelativeImportExtensions": true
   },
-  "files": ["ui/main.ts", "ui/first-run.ts", "ui/permissions.ts", "ui/choose-hive.ts", "ui/consent.ts", "ui/simple-view.ts"]
+  "files": [
+    "ui/main.ts",
+    "ui/first-run.ts",
+    "ui/permissions.ts",
+    "ui/choose-hive.ts",
+    "ui/consent.ts",
+    "ui/simple-view.ts"
+  ]
 }

@@ -33,7 +33,9 @@ CI additionally runs a Playwright end-to-end suite over the built UI
 ## Code style
 
 Formatting defaults live in `.editorconfig`; please use an editor that
-honours it. Run `cargo fmt` on Rust changes before committing.
+honours it. Run `cargo fmt` on Rust changes before committing, and
+`npm run format` on TypeScript, CSS and HTML changes (the frontend's
+Prettier setup; `npm run format:check` verifies it without writing).
 
 ## Commits and pull requests
 

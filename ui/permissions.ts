@@ -13,18 +13,20 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Host container runtime access",
     type: "process",
-    reason: "Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker installed and shows a setup error until one is. Forager itself never manages containers: starting, stopping and monitoring them belongs to hivectl and the hive relay.",
+    reason:
+      "Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker installed and shows a setup error until one is. Forager itself never manages containers: starting, stopping and monitoring them belongs to hivectl and the hive relay.",
     details: [
       "Runs podman version / docker version during setup to verify a runtime is installed — inside the Flatpak, on the host through the Flatpak portal",
       "Checks the isolation runtime each relay reports is one of podman, docker or krun, and stops a relay that reports none (a relay outside a container must not run)",
-      "Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see \"hivectl execution\")",
+      'Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see "hivectl execution")',
       "The Flatpak manifests request read-only access to the runtime sockets at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them — they remain from the socket-detection design in docs/spikes/flatpak-host-access.md, which the version probe replaced",
     ],
   },
   {
     name: "hivectl execution",
     type: "process",
-    reason: "Forager uses hivectl (the hive command-line tool) for all profile management, relay control, and hive interactions. This ensures Forager stays in sync with hive's CLI and never diverges.",
+    reason:
+      "Forager uses hivectl (the hive command-line tool) for all profile management, relay control, and hive interactions. This ensures Forager stays in sync with hive's CLI and never diverges.",
     details: [
       "Profile creation, listing, and switching",
       "Relay start, stop, pause, resume, status, drain",
@@ -35,11 +37,12 @@ const PERMISSIONS: Permission[] = [
   {
     name: "hive configuration directory (~/.config/hive)",
     type: "filesystem",
-    reason: "hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The sandbox grant is read-only, so Forager never writes to this directory: joining a hive and changing profiles is hivectl's work on the host (see \"hivectl execution\"), and Forager's own settings and consent records live in its settings file, not here. Forager reads the directory for one thing, the stored GitHub sign-in; profiles and relay state are read by spawning hivectl, not through this grant.",
+    reason:
+      "hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The sandbox grant is read-only, so Forager never writes to this directory: joining a hive and changing profiles is hivectl's work on the host (see \"hivectl execution\"), and Forager's own settings and consent records live in its settings file, not here. Forager reads the directory for one thing, the stored GitHub sign-in; profiles and relay state are read by spawning hivectl, not through this grant.",
     details: [
       "The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access, no writes",
       "Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works; inside the Flatpak, a ~/.config/hive created after Forager started is not visible in the sandbox, so the file is read by cat on the host through the Flatpak portal instead",
-      "The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted; verifying a stored sign-in sends it to https://api.github.com/user over HTTPS (see \"Host network access\"), and Forager never writes it anywhere",
+      'The token in gh/hosts.yml is the GitHub CLI\'s plaintext format, not encrypted; verifying a stored sign-in sends it to https://api.github.com/user over HTTPS (see "Host network access"), and Forager never writes it anywhere',
       "Profiles and relay state are read by spawning hivectl on the host (hives list, relay status), never by reading this directory",
       "New profiles, created when you join a hive, are written by hivectl on the host through the Flatpak portal, not through this grant",
       "Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json — inside the Flatpak, ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here",
@@ -48,11 +51,12 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Host network access (outbound HTTPS)",
     type: "network",
-    reason: "Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. All traffic is HTTPS.",
+    reason:
+      "Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. All traffic is HTTPS.",
     details: [
       "GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)",
       "GET https://api.github.com/repos/<owner>/<repo>: a hive's repository description, without sign-in",
-      "GET https://api.github.com/user — verify a stored GitHub sign-in still works; sent with the stored token (see \"hive configuration directory\")",
+      'GET https://api.github.com/user — verify a stored GitHub sign-in still works; sent with the stored token (see "hive configuration directory")',
       "GET /api/contribute/check — verify model and effort against hive requirements",
       "GET /api/contribute/status — check relay status",
       "HTTPS only, no custom ports, no inbound connections",
@@ -61,7 +65,8 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Local Unix socket ($XDG_RUNTIME_DIR/forager/)",
     type: "ipc",
-    reason: "The Forager window communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when the window closes) while the window stays lightweight.",
+    reason:
+      "The Forager window communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when the window closes) while the window stays lightweight.",
     details: [
       "Socket directory created with 0700 permissions (user-only)",
       "Auth token file created with 0600 permissions",
@@ -73,7 +78,8 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Desktop notifications",
     type: "ipc",
-    reason: "Forager shows notifications for login expiry, quota reserve reached, task completion, and when a paused task is handed back to the hive. Uses the platform notification portal (Freedesktop/DBus).",
+    reason:
+      "Forager shows notifications for login expiry, quota reserve reached, task completion, and when a paused task is handed back to the hive. Uses the platform notification portal (Freedesktop/DBus).",
     details: [
       "GitHub login expired",
       "Claude Code login expired",
@@ -87,7 +93,8 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Tray icon (status notifier)",
     type: "ipc",
-    reason: "Forager shows whether it is working, paused, idle or needs attention as an icon in the desktop's tray, where the desktop has one. It asks the session bus whether a tray host (org.kde.StatusNotifierWatcher) is running; without one, the window title and a notification show the state instead.",
+    reason:
+      "Forager shows whether it is working, paused, idle or needs attention as an icon in the desktop's tray, where the desktop has one. It asks the session bus whether a tray host (org.kde.StatusNotifierWatcher) is running; without one, the window title and a notification show the state instead.",
     details: [
       "Talks to org.kde.StatusNotifierWatcher on the session bus",
       "Each state has its own icon shape and colour",
@@ -97,7 +104,8 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Autostart (XDG autostart or Flatpak Background portal)",
     type: "ipc",
-    reason: "Forager can start its background service at login. Inside the Flatpak sandbox it can neither write the session's autostart directory (its own config directory is private to the app) nor name a binary path the host could run, so it asks the Background portal instead: the portal runs on the host, writes the autostart entry there itself, and builds its Exec from the command Forager hands it, so the entry works outside the sandbox. Outside the Flatpak (a build run directly from the repository), Forager writes the standard XDG autostart entry itself. There is no in-app control for start-at-login yet — no Settings screen exists yet.",
+    reason:
+      "Forager can start its background service at login. Inside the Flatpak sandbox it can neither write the session's autostart directory (its own config directory is private to the app) nor name a binary path the host could run, so it asks the Background portal instead: the portal runs on the host, writes the autostart entry there itself, and builds its Exec from the command Forager hands it, so the entry works outside the sandbox. Outside the Flatpak (a build run directly from the repository), Forager writes the standard XDG autostart entry itself. There is no in-app control for start-at-login yet — no Settings screen exists yet.",
     details: [
       "Talks to org.freedesktop.portal.Background on the session bus, to ask for the login entry",
       "Inside the Flatpak the portal writes the autostart entry on the host; Forager writes none itself, and keeps the granted choice in its own settings",
@@ -108,7 +116,8 @@ const PERMISSIONS: Permission[] = [
   {
     name: "Browser integration (GitHub and Claude Code sign-in)",
     type: "network",
-    reason: "Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays a device code and hands the access token to hivectl on standard input. For Claude Code it passes the code you paste to hivectl on standard input. GitHub access tokens stay out of the webview and Forager saves no credentials.",
+    reason:
+      "Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays a device code and hands the access token to hivectl on standard input. For Claude Code it passes the code you paste to hivectl on standard input. GitHub access tokens stay out of the webview and Forager saves no credentials.",
     details: [
       "Opens system browser to github.com/device",
       "Polls GitHub for token completion",
@@ -122,23 +131,29 @@ function renderPermissions(): void {
   const container = document.querySelector(".permissions-list");
   if (!container) return;
 
-  container.innerHTML = PERMISSIONS.map((p) => `
+  container.innerHTML = PERMISSIONS.map(
+    (p) => `
     <article class="permission-item">
       <header class="permission-header">
         <h2 class="permission-name">${escapeHtml(p.name)}</h2>
         <span class="permission-type ${p.type}">${p.type}</span>
       </header>
       <p class="permission-reason">${escapeHtml(p.reason)}</p>
-      ${p.details && p.details.length > 0 ? `
+      ${
+        p.details && p.details.length > 0
+          ? `
         <details class="permission-details">
           <summary>Details</summary>
           <ul>
             ${p.details.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}
           </ul>
         </details>
-      ` : ""}
+      `
+          : ""
+      }
     </article>
-  `).join("");
+  `,
+  ).join("");
 }
 
 function escapeHtml(text: string): string {

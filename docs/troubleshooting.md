@@ -9,7 +9,7 @@ the runbook for those reasons: what each one means, what to try first, and
 what to attach to a bug report when nothing here fixes it.
 
 The reason codes below are the ones the app surfaces today, in the order
-they appear in `crates/forager-core/src/reason.rs` (19 reasons). The text
+they appear in `crates/forager-core/src/reason.rs`. The text
 in the window is quoted from the app; search for the text you see, or the
 code the bug report asks for.
 
@@ -211,12 +211,14 @@ first — it may already be fixed.
 
 Besides the reason states above, relay operations can fail outright.
 Each shows an error notice. Stop and "No new tasks" failures also put
-Forager in a needs-attention state without a reason code, while the relay
-stays supervised and a later poll tries again. A failed start moves
+Forager in a needs-attention state without a reason code. Forager does not
+retry them: the relay stays supervised and may keep taking work, and the
+next poll (about 15 seconds later) replaces the needs-attention state with
+what the relay is actually doing, so act on the notice when you see it. A failed start moves
 Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
-`ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). Pause
-and resume failures only show the notice and leave the current state
-unchanged:
+`ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). A failed
+pause only shows the notice and leaves the state unchanged. A failed resume
+may briefly show Working until the next poll reports the pause again:
 
 - **`RELAY_START_FAILED`** — Start could not launch the relay; see
   [its section above](#relay_start_failed--the-relay-could-not-be-started).
@@ -227,15 +229,18 @@ unchanged:
 - **`RELAY_DRAIN_FAILED`** — "No new tasks" could not drain the relay,
   which may still take work. Try again; check the hive is reachable.
 - **`RELAY_STOP_FAILED`** — the relay could not be stopped and may still
-  take work. Forager keeps supervising it and tries again on later
-  polls; if it persists, the relay may need manual attention —
+  take work. Forager keeps supervising it but does not retry the stop;
+  try Stop again, or if it persists the relay may need manual attention —
   `hivectl relay stop <name>` from a terminal (the name the window
   shows) says what hivectl itself sees.
 
 A **hand-back that fails entirely** is quieter by design: the pause is
 kept, nothing is announced yet, and the next poll tries the hand-back
-again. If a pause far outlasts ~25 minutes with no hand-back notice,
-capture the log and file a bug.
+again. On a hive that reports no hold deadline, a pause far past ~25 minutes
+with no hand-back notice is a bug; on a hive with a hold deadline the
+hand-back comes at the deadline minus a 5-minute margin, which can be much
+later, so a long pause alone is normal. If it outlasts that, capture the
+log and file a bug.
 
 ## "Not connected"
 

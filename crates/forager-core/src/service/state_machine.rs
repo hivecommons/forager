@@ -1926,12 +1926,14 @@ mod tests {
                 hub: "https://alpha.example".into(),
                 active: false,
                 disabled: false,
+                relays: Vec::new(),
             },
             crate::hive::JoinedHive {
                 name: "beta".into(),
                 hub: "https://beta.example".into(),
                 active: true,
                 disabled: false,
+                relays: Vec::new(),
             },
         ];
         sm.finish_restore(Ok(joined)).await;

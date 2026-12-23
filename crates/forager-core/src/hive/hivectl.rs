@@ -217,7 +217,7 @@ fn host_output(program: &str, args: &[&str]) -> Option<Vec<u8>> {
 /// check on a value that comes from the environment, and the relay puts
 /// the model into a command line as it is. `field` is `model` or `effort`,
 /// for the message.
-fn check_relay_env_value(field: &str, value: &str) -> Result<(), HiveError> {
+pub(crate) fn check_relay_env_value(field: &str, value: &str) -> Result<(), HiveError> {
     if value.is_empty() {
         return Err(HiveError::Other(format!(
             "the {field} for this relay start is empty"

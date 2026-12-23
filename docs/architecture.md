@@ -171,6 +171,7 @@ connection gets `unexpected_hello`.
 | `JoinHive` | Join a hive on a hub. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
+| `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -328,6 +329,17 @@ sentences in what hivectl printed). The service still supervises one relay;
 the role is keyed by relay name so that each of several relays can keep its
 own once the service runs more than one
 ([#294](https://github.com/hivecommons/forager/issues/294)).
+
+**Model and effort.** The model and reasoning effort a relay is started
+with are kept the same way, apart from the role: in the settings per relay
+name (`relay_models`), the two together. `SetModel` saves them for the
+joined hive's relay; it names the hive and is refused (`MODEL_NOT_JOINED`)
+for any other. A value a relay start would refuse, or an effort Forager does
+not offer, is refused when it is saved (`INVALID_MODEL`). The snapshot
+carries the joined hive's saved choice as `relay_model`, left out when there
+is none. Start passes it to `hivectl relay start` beside the role; with
+nothing saved it passes none. A profile that saves its own model or effort
+in hivectl keeps it.
 
 **Timers.** The relay poll runs every 15 s; the update check
 (`update_check.rs`) runs at start, then 24 h after a check that got an

@@ -114,6 +114,21 @@ impl Relay {
         reserve_percent: u8,
         role: Option<&str>,
     ) -> Result<(Relay, Observation), Reason> {
+        Self::start_with_model(hive, capabilities, profile, reserve_percent, role, None)
+    }
+
+    /// [`Relay::start_as`] for a relay that is also given the model and
+    /// effort `model`. `None` gives it none, exactly as [`Relay::start_as`]
+    /// does: the relay then runs what its hivectl profile saves, or the AI
+    /// tool's defaults.
+    pub fn start_with_model(
+        hive: &dyn Hive,
+        capabilities: &Capabilities,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        model: Option<crate::hive::RelayModel<'_>>,
+    ) -> Result<(Relay, Observation), Reason> {
         if !capabilities.hivectl_relay_control {
             return Err(Reason::feature_missing("relay_control"));
         }
@@ -121,7 +136,7 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        if let Err(e) = hive.relay_start(profile, reserve_percent, role, None) {
+        if let Err(e) = hive.relay_start(profile, reserve_percent, role, model) {
             // hivectl starts the relay under a detached supervisor, which
             // keeps bringing it up after hivectl stopped waiting or was
             // killed. Stop it, so no relay runs that Forager does not

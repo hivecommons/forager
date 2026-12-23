@@ -103,11 +103,22 @@ pub(super) async fn start_relay(
     profile: String,
     reserve: u8,
     role: Option<String>,
-    _model: Option<crate::settings::SavedModel>,
+    model: Option<crate::settings::SavedModel>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
-        Relay::start_as(client.as_ref(), &capabilities, &profile, reserve, role.as_deref())
+        let model = model.as_ref().map(|saved| crate::hive::RelayModel {
+            model: &saved.model,
+            effort: &saved.effort,
+        });
+        Relay::start_with_model(
+            client.as_ref(),
+            &capabilities,
+            &profile,
+            reserve,
+            role.as_deref(),
+            model,
+        )
     })
     .await
 }
@@ -422,12 +433,15 @@ impl ServiceStateMachine {
             // The relay is saved under the hive's profile name, and so is
             // the role the contributor chose for it.
             let role = self.settings.relay_role(&profile).map(str::to_string);
+            // The model and effort saved for it go with it. With none
+            // saved the relay is given none, as before they could be saved.
+            let model = self.settings.relay_model(&profile).cloned();
             return StartPlan::Relay {
                 client,
                 profile,
                 reserve: self.settings.quota_reserve_percent,
                 role,
-                model: None,
+                model,
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -1200,13 +1214,39 @@ impl ServiceStateMachine {
     }
 
     /// Save the model and effort the relay of `hive` is given the next
-    /// time it starts.
+    /// time it starts. `hive` must be the joined hive: the window checked
+    /// the choice against that hive's rules, so it is never saved for
+    /// another. The choice is kept per relay, under the name the relay is
+    /// saved as, beside its role and apart from it. An empty model with an
+    /// empty effort forgets the choice. A relay that is running keeps what
+    /// it started with; the new choice applies the next time it starts.
     async fn handle_set_model(
         &mut self,
-        _hive: String,
-        _model: String,
-        _effort: String,
+        hive: String,
+        model: String,
+        effort: String,
     ) -> Result<()> {
+        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        if joined != Some(hive.as_str()) {
+            self.outbox.push(Event::Error {
+                code: "MODEL_NOT_JOINED".to_string(),
+                text: format!("Join {hive} before choosing a model and effort for it"),
+            });
+            return Ok(());
+        }
+        let choice = match crate::settings::checked_model(&model, &effort) {
+            Ok(choice) => choice,
+            Err(text) => {
+                self.outbox.push(Event::Error {
+                    code: "INVALID_MODEL".to_string(),
+                    text,
+                });
+                return Ok(());
+            }
+        };
+        self.settings.set_relay_model(&hive, choice.clone());
+        self.save_settings()?;
+        self.state.relay_model = choice;
         self.broadcast_state().await;
         Ok(())
     }
@@ -1319,6 +1359,8 @@ impl ServiceStateMachine {
         };
         // Each hive's relay keeps its own role.
         self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
+        // And its own model and effort.
+        self.state.relay_model = self.settings.relay_model(&joined.hive_name).cloned();
         self.state.hive = Some(joined);
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
@@ -1380,6 +1422,10 @@ impl ServiceStateMachine {
         });
         let consented = consent == CheckResult::Ok;
         self.state.setup.consent = consent;
+        // The model and effort saved for this hive's relay come back with
+        // the hive, as they do on a join: the window shows what Start will
+        // give the relay.
+        self.state.relay_model = self.settings.relay_model(&profile.name).cloned();
         if consented {
             // The setup was lending before the restart: say so instead of
             // looking like a fresh install. Work is not auto-started; one

@@ -85,8 +85,28 @@ pub struct SavedModel {
 /// `hive/hivectl.rs`) is refused here, and so is an effort that is not one
 /// of [`crate::join::EFFORT_LEVELS`], with the sentence to show, so a saved
 /// choice never stops a later start.
-pub fn checked_model(_model: &str, _effort: &str) -> std::result::Result<Option<SavedModel>, String> {
-    Ok(None)
+pub fn checked_model(model: &str, effort: &str) -> std::result::Result<Option<SavedModel>, String> {
+    if model.is_empty() && effort.is_empty() {
+        return Ok(None);
+    }
+    let start_accepts = |field: &str, value: &str| {
+        crate::hive::hivectl::check_relay_env_value(field, value).map_err(|e| match e {
+            crate::hive::HiveError::Other(text) => text,
+            other => other.to_string(),
+        })
+    };
+    start_accepts("model", model)?;
+    start_accepts("effort", effort)?;
+    if !crate::join::EFFORT_LEVELS.contains(&effort) {
+        return Err(format!(
+            "the effort {effort:?} is not one Forager offers ({})",
+            crate::join::EFFORT_LEVELS.join(", ")
+        ));
+    }
+    Ok(Some(SavedModel {
+        model: model.to_string(),
+        effort: effort.to_string(),
+    }))
 }
 
 impl Settings {
@@ -129,7 +149,12 @@ impl Settings {
 
     /// Save the model and effort the relay saved as `relay` is started
     /// with; `None` goes back to none saved.
-    pub fn set_relay_model(&mut self, _relay: &str, _model: Option<SavedModel>) {}
+    pub fn set_relay_model(&mut self, relay: &str, model: Option<SavedModel>) {
+        match model {
+            Some(model) => self.relay_models.insert(relay.to_string(), model),
+            None => self.relay_models.remove(relay),
+        };
+    }
 }
 
 /// Cached capabilities for a hive.

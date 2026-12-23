@@ -392,7 +392,8 @@ Both Forager processes — the window and the `--service` background process —
 write diagnostic logs as daily-rotated `forager.log.<date>` files under the XDG
 state dir. For a binary run from a checkout that is `~/.local/state/forager`;
 the Flatpak runs both processes in its sandbox, where the state dir is the
-app's own, `~/.var/app/io.github.hivecommons.Forager/state/forager`. About a
+app's own,
+`~/.var/app/io.github.hivecommons.Forager/.local/state/forager`. About a
 week of daily files is kept; older ones are removed. Nothing leaves the
 machine.
 

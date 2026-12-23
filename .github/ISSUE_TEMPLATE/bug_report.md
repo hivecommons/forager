@@ -41,4 +41,4 @@ labels: bug
 - Log file for the day of the bug, attached (see
   [diagnostics](https://github.com/hivecommons/forager/blob/main/docs/troubleshooting.md#diagnostics)), from
   `~/.local/state/forager` (Flatpak:
-  `~/.var/app/io.github.hivecommons.Forager/state/forager`):
+  `~/.var/app/io.github.hivecommons.Forager/.local/state/forager`):

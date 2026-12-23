@@ -253,6 +253,9 @@ fn fake_client_can_simulate_missing_hive_capabilities() {
 fn relay_status_maps_to_reasons_correctly() {
     // Test various relay statuses map to correct reasons
     let client = FakeHiveClient::new();
+    // A relay runs for the profile, the way hivectl reports one; without
+    // it the status answers `stopped`.
+    client.start_relay_externally("test-hive");
 
     // Ready with no work -> NoWork reason
     let status = client.relay_status("test-hive").unwrap();

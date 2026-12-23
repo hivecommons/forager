@@ -112,6 +112,101 @@ mod tests {
                 .unwrap()
         );
     }
+
+    #[test]
+    fn help_window_opens_the_built_help_pages() {
+        for page in ["getting-started", "troubleshooting", "permissions"] {
+            assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
+        }
+        assert_eq!(
+            help_path("getting-started", Some("2-choosing-a-hive")),
+            Ok("help/getting-started.html#2-choosing-a-hive".to_string())
+        );
+        assert_eq!(
+            help_path("troubleshooting", Some("relay_stopped--the-relay-stopped")),
+            Ok("help/troubleshooting.html#relay_stopped--the-relay-stopped".to_string())
+        );
+    }
+
+    #[test]
+    fn help_window_refuses_a_page_that_is_not_a_help_page() {
+        for page in [
+            "",
+            "first-run",
+            "getting-started.html",
+            "../first-run",
+            "help/getting-started",
+            "/getting-started",
+            "https://example.com/getting-started",
+            "Getting-Started",
+            "getting-started#after-you-start",
+            "getting-started?x",
+            " getting-started",
+        ] {
+            assert_eq!(
+                help_path(page, Some("after-you-start")),
+                Err(format!("There is no help page named {page:?}."))
+            );
+        }
+    }
+
+    #[test]
+    fn help_window_refuses_a_section_that_is_not_a_heading_id() {
+        for section in [
+            "",
+            "../first-run.html",
+            "a/b",
+            "a#b",
+            "a?b",
+            "a b",
+            "a%2Fb",
+            "a.b",
+            "a:b",
+            "A-Section",
+            "https://example.com",
+            "caf\u{e9}",
+            "a\nb",
+        ] {
+            assert_eq!(
+                help_path("getting-started", Some(section)),
+                Err(format!("{section:?} is not a section of a help page."))
+            );
+        }
+    }
+
+    #[test]
+    fn help_window_keeps_help_pages_and_sends_web_links_to_the_browser() {
+        let link = |address: &str| help_link(&tauri::Url::parse(address).unwrap());
+        for address in [
+            "tauri://localhost/help/getting-started.html",
+            "tauri://localhost/help/getting-started.html#after-you-start",
+            "tauri://localhost/help/troubleshooting.html#diagnostics",
+        ] {
+            assert_eq!(link(address), HelpLink::Show, "{address}");
+        }
+        for address in [
+            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://example.com/",
+        ] {
+            assert_eq!(link(address), HelpLink::Browser, "{address}");
+        }
+        for address in [
+            "tauri://localhost/",
+            "tauri://localhost/first-run.html",
+            "tauri://localhost/help/",
+            "tauri://localhost/help/first-run.html",
+            "tauri://localhost/help/../first-run.html",
+            "tauri://localhost/helpful.html",
+            "tauri://example.com/help/getting-started.html",
+            "http://example.com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hello",
+            "mailto:someone@example.com",
+        ] {
+            assert_eq!(link(address), HelpLink::Refuse, "{address}");
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -272,6 +367,28 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
     .map_err(|e| format!("Failed to open permissions window: {}", e))?;
 
     Ok(())
+}
+
+/// Where a help page is inside the app. Not written yet: it refuses
+/// everything.
+fn help_path(_page: &str, _section: Option<&str>) -> Result<String, String> {
+    Err(String::new())
+}
+
+/// What the Help window does with an address it is asked to show.
+#[derive(Debug, PartialEq)]
+enum HelpLink {
+    /// A help page: show it in the Help window.
+    Show,
+    /// A page on the web: open it in the browser instead.
+    Browser,
+    /// Anything else: do nothing.
+    Refuse,
+}
+
+/// Not written yet: it refuses everything.
+fn help_link(_url: &tauri::Url) -> HelpLink {
+    HelpLink::Refuse
 }
 
 /// Leave the first-run screen for choosing a hive and giving consent.

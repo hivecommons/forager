@@ -63,6 +63,14 @@ const AGENT_ROLE_ENV: &str = "HIVE_AGENT_ROLE";
 /// whether Docker's daemon answers.
 const CONTAINER_RUNTIME_ENV: &str = "HIVE_CONTAINER_RUNTIME";
 
+/// The environment variables hivectl reads a relay's AI tool, model and
+/// reasoning effort from, for each of the three that the profile it starts
+/// does not save itself (hive's `relayLaunchEnv.value`). A value the
+/// profile saves wins over the one given here.
+const AGENT_BACKEND_ENV: &str = "AGENT_BACKEND";
+const AGENT_MODEL_ENV: &str = "AGENT_MODEL";
+const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
+
 /// How long each of the two runtime questions asked before a relay start
 /// may take. A runtime that has not answered by then counts as one that
 /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
@@ -201,6 +209,28 @@ fn host_output(program: &str, args: &[&str]) -> Option<Vec<u8>> {
         .ok()
         .filter(|output| output.status.success())
         .map(|output| output.stdout.into_bytes())
+}
+
+/// Refuse a model or effort that must not go into a relay's environment:
+/// an empty one, or one with a character hivectl refuses in the model a
+/// profile saves (hive's `validateEnvValue`). hivectl does not make that
+/// check on a value that comes from the environment, and the relay puts
+/// the model into a command line as it is. `field` is `model` or `effort`,
+/// for the message.
+fn check_relay_env_value(field: &str, value: &str) -> Result<(), HiveError> {
+    if value.is_empty() {
+        return Err(HiveError::Other(format!(
+            "the {field} for this relay start is empty"
+        )));
+    }
+    let refused =
+        |c: &char| c.is_ascii_control() || matches!(c, ' ' | '"' | '\'' | '$' | '`' | '\\' | ',');
+    match value.chars().find(refused) {
+        Some(c) => Err(HiveError::Other(format!(
+            "the {field} for this relay start contains {c:?}, which a relay's environment cannot carry"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Whether Podman is the only runtime on the host that can run a
@@ -410,7 +440,7 @@ impl HivectlClient {
         profile: &str,
         reserve_percent: u8,
         role: Option<&str>,
-        _model: Option<RelayModel<'_>>,
+        model: Option<RelayModel<'_>>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
     ) -> Result<(), HiveError> {
@@ -423,6 +453,16 @@ impl HivectlClient {
         // environment, and hivectl hands the variable on to the relay it
         // launches. Without a role no role is added.
         let mut env = Vec::from_iter(role.map(|role| (AGENT_ROLE_ENV, role)));
+        // The model and effort go the same way, with the AI tool they are
+        // for. They are checked first, so a refused one starts nothing.
+        // Without them none of the three is added.
+        if let Some(RelayModel { model, effort }) = model {
+            check_relay_env_value("model", model)?;
+            check_relay_env_value("effort", effort)?;
+            env.push((AGENT_BACKEND_ENV, crate::join::DEFAULT_TOOL));
+            env.push((AGENT_MODEL_ENV, model));
+            env.push((AGENT_EFFORT_ENV, effort));
+        }
         // hivectl picks Docker whenever a `docker` program is installed.
         // Where Docker's daemon does not answer and Podman can run
         // containers, that start fails on a host whose setup check passed,

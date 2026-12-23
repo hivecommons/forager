@@ -121,8 +121,9 @@ GitHub browser sign-in needs hivectl's `github.sign_in_stdin` feature.
 Claude Code browser sign-in needs `ai_login.claude` and Claude Code installed
 on the host. First run shows the CLI steps when either browser flow is
 unavailable. After a browser sign-in, hivectl keeps the GitHub token in
-`~/.config/hive/gh/hosts.yml`; Forager only checks that the file exists, so the
-sign-in still counts after a restart. [GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
+`~/.config/hive/gh/hosts.yml`; after a restart Forager reads that file and
+verifies the token with GitHub's API, so a sign-in that still works is
+recognised without signing in again. [GitHub device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
 
 ## Hive hub
 

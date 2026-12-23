@@ -444,12 +444,6 @@ impl ForagerService {
             async move { shared.poll_relay().await }
         });
 
-        // A relay that outlived a previous service instance keeps taking
-        // tasks with nobody supervising it; adopt it, so no relay Forager can find runs
-        // unsupervised.
-        let adopter = shared.clone();
-        tokio::spawn(async move { adopter.adopt_orphaned_relay().await });
-
         // The listener task owns the socket outright: nothing else locks it.
         let listener = tokio::spawn(socket::run_listener(
             socket,
@@ -462,8 +456,16 @@ impl ForagerService {
         // asked to resume rather than left silently idle. Runs off the state
         // lock; windows connecting meanwhile see the initial state and then
         // the restore as an event.
+        // A relay that outlived a previous service instance keeps taking
+        // tasks with nobody supervising it; adopt it, so no relay Forager
+        // can find runs unsupervised. Adoption follows the restore: while it
+        // reads hivectl it marks a relay as starting, which would make the
+        // restore stand down and leave the joined hive forgotten.
         let restorer = shared.clone();
-        tokio::spawn(async move { restorer.restore_joined_hive().await });
+        tokio::spawn(async move {
+            restorer.restore_joined_hive().await;
+            restorer.adopt_orphaned_relay().await;
+        });
 
         info!(
             "Forager service started on {}",

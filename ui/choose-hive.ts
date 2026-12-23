@@ -5,6 +5,7 @@ import {
   EFFORT_LEVELS,
   accessNote,
   canJoin,
+  chosenHives,
   cleanRole,
   describeHive,
   hiveTitle,
@@ -89,7 +90,8 @@ function renderHives(): void {
 
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
-  for (const hive of markJoined(hubHives, joined, hub)) {
+  const chosenOnes = chosenHives(hubHives, state?.hive ?? null, hub);
+  for (const [i, hive] of markJoined(hubHives, joined, hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
     item.dataset.hiveKey = JSON.stringify([hubOrigin(address), hive.name]);
@@ -109,7 +111,7 @@ function renderHives(): void {
     button.type = "button";
     button.className = "btn";
     button.dataset.hiveAction = "join";
-    const chosen = state?.hive?.hive_name === hive.name;
+    const chosen = chosenOnes[i];
     button.textContent = chosen
       ? "Chosen"
       : !canJoin(hive)
@@ -231,7 +233,7 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
     // What was said about the last hive's role is not about this one's.
     byId("role-status").textContent = "";
     await refreshJoined();
-    say(`Joined ${hive}.`);
+    say(`Joined ${state.hive?.hive_name ?? hive}.`);
     render();
     if (state.setup.consent !== "Ok") {
       window.location.href = "consent.html";

@@ -91,9 +91,12 @@ connection is lost.
 periodic jobs: a relay status poll every 15 s and an update check every
 24 h, tried again after 1 h when a check fails. It also adopts a relay
 left running by a previous service once at startup
-(`adopt_orphaned_relay`): it asks hivectl which relays it lists, and
-supervises the one running for a joined profile (or stops it if it fails
-the first-observation checks or belongs to another hive). Reading hivectl
+(`adopt_orphaned_relay`): it asks hivectl for each joined profile's
+`relay status` and supervises the first relay found running (or stops it if
+it fails the first-observation checks or belongs to another hive); a relay
+running for any further profile is stopped, as Forager supervises one.
+Extra named relays (`<hive>-review`) are never looked for, so they are left
+alone. Reading hivectl
 here is best effort and needs no consent of its own, since adoption only
 supervises a relay that already runs. If another service already owns the
 socket, the newcomer exits 0
@@ -290,8 +293,10 @@ The **mode** is one of:
 | `Idle` | Idle; the reason field says why. |
 | `NeedsAttention` | Blocked on something only the contributor can fix. |
 
-**A restart restores the joined hive.** The service begins from an idle
-state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
+**A restart restores the joined hive.** Unless a relay outlived the service
+— then it is adopted at startup, supervision resumes directly in the mode
+the relay reports (`Working`, `Draining` or `Paused`), and no Start is
+needed — the service begins from an idle state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
 `runtime.rs`) and restores the active profile — the hive the relay asks for
 work first — as the joined hive, with its consent read from the persisted
 settings. When consent is recorded, the service enters `NeedsAttention` with

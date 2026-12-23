@@ -2048,15 +2048,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_start_without_relays_in_the_listing_starts_a_new_relay() {
+    async fn a_start_without_relay_control_starts_a_new_relay() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         let mut caps = fake.capabilities().unwrap();
-        caps.hivectl_relays_in_list = false;
+        caps.hivectl_relay_control = false;
         fake.set_capabilities(caps);
         let mut sm = consenting_machine(fake.clone()).await;
         fake.start_relay_externally("test-hive");
 
-        // A hivectl that cannot list relays keeps today's behavior: the
+        // A hivectl without relay control keeps today's behavior: the
         // running relay cannot be found, so Start starts one itself.
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert!(sm.state.relay.is_some());

@@ -1204,11 +1204,11 @@ mod tests {
         // hivectl's detached supervisor, taking tasks with nobody
         // supervising it.
         assert!(fake.is_relay_started());
-        assert!(
-            crate::hive::Hive::joined_hives(fake.as_ref())
+        assert_eq!(
+            crate::hive::Hive::relay_status(fake.as_ref(), "test-hive")
                 .unwrap()
-                .iter()
-                .any(|j| !j.relays.is_empty())
+                .status,
+            "ready"
         );
 
         // A new service instance adopts it instead of showing an empty

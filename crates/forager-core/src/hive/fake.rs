@@ -388,14 +388,9 @@ impl Hive for FakeHiveClient {
             .joined
             .iter()
             .map(|profile| JoinedHive {
-                // A relay hivectl started for the profile appears in its
-                // listing row until it stops.
-                relays: state
-                    .listed_relays
-                    .iter()
-                    .filter(|relay| relay.eq_ignore_ascii_case(&profile.name))
-                    .cloned()
-                    .collect(),
+                // hivectl's listing shows a profile's saved extra relays,
+                // never the default relay Forager starts for it.
+                relays: Vec::new(),
                 ..profile.clone()
             })
             .collect())
@@ -446,7 +441,18 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
         state.relay_status_names.push(name.to_string());
-        Ok(state.relay_status.clone())
+        let mut status = state.relay_status.clone();
+        // hivectl reports `stopped` for a relay that is not running. Once
+        // any relay has run, only the names still running answer otherwise.
+        if state.relay_started
+            && !state
+                .listed_relays
+                .iter()
+                .any(|relay| relay.eq_ignore_ascii_case(name))
+        {
+            status.status = "stopped".to_string();
+        }
+        Ok(status)
     }
 
     fn relay_pause(&self, _name: &str) -> Result<(), HiveError> {
@@ -718,21 +724,15 @@ mod tests {
     }
 
     #[test]
-    fn a_started_relay_shows_in_the_listing_until_it_stops() {
+    fn a_started_relay_reports_running_until_it_stops() {
         let client = FakeHiveClient::new();
         client.join("https://hub.example.com", "bees").unwrap();
-        assert!(client.joined_hives().unwrap()[0].relays.is_empty());
-
-        // A relay started outside Forager, the way one that outlived it
-        // does: the listing shows it taking work.
         client.start_relay_externally("bees");
-        assert_eq!(
-            client.joined_hives().unwrap()[0].relays,
-            vec!["bees".to_string()]
-        );
-
-        // Once it stops, the listing no longer shows it.
-        client.relay_stop("bees").unwrap();
+        assert_eq!(client.relay_status("bees").unwrap().status, "ready");
+        assert_eq!(client.relay_status("other").unwrap().status, "stopped");
         assert!(client.joined_hives().unwrap()[0].relays.is_empty());
+
+        client.relay_stop("bees").unwrap();
+        assert_eq!(client.relay_status("bees").unwrap().status, "stopped");
     }
 }

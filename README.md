@@ -316,7 +316,10 @@ A relay that is already running keeps the role it started with, because
 hivectl does not change a relay that is up. A role you save while it runs is
 used the next time the relay starts. Forager's window has no stop button
 yet; the relay stops when you choose another hive while no task is running,
-when you log out, or when Forager's background service ends.
+or when you log out. If Forager's background service ends while a relay is
+running, hivectl keeps the relay going; when the service starts again it
+adopts that relay and supervises it again (it does not adopt the extra
+named relays below).
 
 **The second relay, and any after it.** Forager runs one relay at a time
 ([#294](https://github.com/hivecommons/forager/issues/294) tracks running

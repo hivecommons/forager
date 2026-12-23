@@ -36,6 +36,7 @@
           No new tasks
         </label>
         <p id="no-new-tasks-hint" class="hint">Finish the current task, then take no more.</p>
+        <button class="btn" id="btn-quit" type="button" disabled>Quit Forager</button>
       </div>
 
       <p id="connection-error" class="error" role="alert"></p>
@@ -43,6 +44,30 @@
       <p id="error" class="error" role="alert"></p>
 
       <p><a href="choose-hive.html">Choose a hive</a></p>
+
+      <!-- Opened by "Quit Forager". The choices follow the state: see renderQuit. -->
+      <dialog id="quit-dialog" aria-labelledby="quit-heading" aria-describedby="quit-what">
+        <h2 id="quit-heading">Quit Forager?</h2>
+        <p id="quit-what">
+          Forager stops the relay and takes no more tasks from the hive. This window stays open, and
+          Forager's background service keeps running without a relay. To contribute again, choose
+          Start on the Choose a hive page.
+        </p>
+        <p id="quit-task-note" hidden>
+          A task is running. Choose whether Forager finishes it first or hands it back to the hive
+          now.
+        </p>
+        <div class="controls">
+          <button class="btn" id="quit-finish" type="button" hidden>
+            Finish the current task, then quit
+          </button>
+          <button class="btn" id="quit-hand-back" type="button" hidden>
+            Hand the task back and quit now
+          </button>
+          <button class="btn" id="quit-now" type="button">Quit</button>
+          <button class="btn" id="quit-cancel" type="button" autofocus>Cancel</button>
+        </div>
+      </dialog>
     </main>
     <script type="module" src="./simple-view.js"></script>
   </body>

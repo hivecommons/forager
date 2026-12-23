@@ -372,6 +372,14 @@ issue or pull request, how long the task has run, its progress, and Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
 
+"Quit Forager", on the same page, stops contributing. It asks first: with a
+task running you choose between finishing that task and handing it back to
+the hive now; either way Forager then stops the relay and takes no more
+tasks. The window stays open and the background service keeps running
+without a relay; Start on the "Choose a hive" screen begins again. Closing
+the window is not a way to stop: the background service and the relay keep
+working without it.
+
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the

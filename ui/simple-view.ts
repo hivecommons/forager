@@ -48,6 +48,17 @@ function renderDetails(): void {
   }
 }
 
+// The quit dialog's choices: with a task running, finish it first or hand
+// it back now; with none there is nothing to choose, so one Quit. They
+// follow the state, so a dialog left open stays true.
+function renderQuit(): void {
+  const running = state !== null && state.task !== null;
+  byId("quit-task-note").hidden = !running;
+  byId("quit-finish").hidden = !running;
+  byId("quit-hand-back").hidden = !running;
+  byId("quit-now").hidden = running;
+}
+
 function render(): void {
   if (!state) return;
   const kind = statusKind(state.mode, state.task !== null);
@@ -67,6 +78,9 @@ function render(): void {
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.disabled = state.mode === "Paused";
   checkbox.checked = state.mode === "Draining";
+
+  byId<HTMLButtonElement>("btn-quit").disabled = false;
+  renderQuit();
 
   const action = byId<HTMLAnchorElement>("attention-action");
   const reason = state.mode === "NeedsAttention" ? state.reason : null;
@@ -140,6 +154,7 @@ function disconnect(): void {
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.checked = false;
   checkbox.disabled = true;
+  byId<HTMLButtonElement>("btn-quit").disabled = true;
   showDisconnected(
     "Forager lost its connection to the background service and is trying to start it again. This window updates again when the service is back.",
   );
@@ -181,6 +196,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     await send("set_no_new_tasks", { enabled: checkbox.checked });
     checkbox.checked = state?.mode === "Draining";
   });
+  // Quit asks first. The dialog is modal: the browser keeps the keyboard
+  // inside it, Escape cancels it, and closing it returns to the button.
+  const quitDialog = byId<HTMLDialogElement>("quit-dialog");
+  byId("btn-quit").addEventListener("click", () => quitDialog.showModal());
+  byId("quit-cancel").addEventListener("click", () => quitDialog.close());
+  const quit = (finishFirst: boolean) => () => {
+    quitDialog.close();
+    void send("quit", { finishFirst });
+  };
+  byId("quit-finish").addEventListener("click", quit(true));
+  byId("quit-hand-back").addEventListener("click", quit(false));
+  // Nothing to finish or hand back: the service stops the relay at once.
+  byId("quit-now").addEventListener("click", quit(false));
 
   try {
     await listen<SimpleState>("forager://state", receive);

@@ -1,0 +1,19 @@
+# Markdown keeps the .editorconfig rules only: trailing double spaces are
+# meaningful hard line breaks, so Prettier's normalisation is skipped for it.
+*.md
+
+# Not frontend sources: the Rust workspace is formatted by rustfmt, and
+# packaging and CI configuration follow .editorconfig.
+/.github/
+/crates/
+/flatpak/
+/src-tauri/
+
+# Generated or vendored content.
+package-lock.json
+/dist/
+/target/
+/node_modules/
+/playwright-report/
+/test-results/
+/ui/prototype/

@@ -10,6 +10,11 @@ on:
       - 'ci/Containerfile'
       - '.github/workflows/release.yml'
       - '.github/workflows/flatpak-check.yml'
+  # Every push to main, with no paths filter, so the newest merged code
+  # always has a bundle a tester can install: the last step keeps it, and
+  # docs/releasing.md ("Test bundles of main") says how to fetch it.
+  push:
+    branches: [main]
   # What this build downloads (the GNOME runtime and SDK, the image's Debian
   # packages, the pinned base images) can change or be withdrawn with no pull
   # request here, so also build main once a week: Mondays at 05:47 UTC.
@@ -40,3 +45,14 @@ jobs:
           FORAGER_TEST_LOGS=target/test-logs ./scripts/flatpak-launch-test.sh
           ./scripts/credential-scan.sh --self-test
           ./scripts/credential-scan.sh target/test-logs
+      # Pull request runs keep nothing, so an artifact with this name always
+      # holds code from a branch of this repository, never from a fork.
+      - name: Keep the bundle for testers
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-x86_64
+          path: |
+            target/flatpak-release/Forager-x86_64.flatpak
+            target/flatpak-release/Forager-x86_64.flatpak.sha256
+          if-no-files-found: error

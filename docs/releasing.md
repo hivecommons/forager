@@ -14,7 +14,35 @@ the install and the launch — the app stays up and its background service
 starts and stops — must pass before the bundle is uploaded, so a bundle
 that cannot install or start fails the release before any asset is
 published. The [Flatpak packaging check](../.github/workflows/flatpak-check.yml)
-runs the same test on pull requests that change the packaging.
+runs the same test on pull requests that change the packaging, and on
+every push to `main`.
+
+## Test bundles of main
+
+On a push to `main`, a scheduled run or a manual run, the Flatpak packaging
+check keeps the x86_64 bundle it built, installed and launched as a workflow
+artifact named `flatpak-x86_64`, so the current `main` can be installed for
+testing without cutting a release. Pull request runs keep nothing.
+Downloading an artifact needs a GitHub sign-in, and artifacts expire (after
+90 days by default). With the GitHub CLI:
+
+```sh
+run=$(gh run list -R hivecommons/forager --workflow flatpak-check.yml \
+  --branch main --event push --status success --limit 1 \
+  --json databaseId --jq '.[0].databaseId')
+gh run download "$run" -R hivecommons/forager -n flatpak-x86_64
+sha256sum --check Forager-x86_64.flatpak.sha256
+flatpak install --user ./Forager-x86_64.flatpak
+```
+
+Every unreleased bundle reports the same version, so when reporting a bug
+name the commit the run built: `gh run view "$run" -R hivecommons/forager
+--json headSha`. Before installing over a Forager that is running, stop it
+(`flatpak kill io.github.hivecommons.Forager`, after its task has finished
+or been handed back): its background service outlives the window and would
+otherwise go on running the older build, as described under
+[Verify before tagging](#verify-before-tagging). These bundles are for
+testing; an ARM64 bundle is built only by the Flatpak release workflow.
 
 ## Verify before tagging
 

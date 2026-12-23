@@ -5,8 +5,9 @@ A Linux desktop application for Hive contributors.
 ## Install
 
 Forager is **not yet released**: the repository has no published GitHub
-release, so today there is nothing to download — [build from
-source](#build-on-linux) to run it. Flathub is the chosen permanent install
+release, so today there is no release to download — [build from
+source](#build-on-linux) to run it, or install a
+[test bundle of `main`](docs/releasing.md#test-bundles-of-main). Flathub is the chosen permanent install
 source, and the first submission is being prepared
 ([#137](https://github.com/hivecommons/forager/issues/137)); once Flathub
 accepts it, install Forager from your software store (GNOME Software,

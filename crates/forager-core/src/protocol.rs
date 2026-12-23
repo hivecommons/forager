@@ -67,6 +67,12 @@ pub enum Command {
     },
     /// Set quota reserve percentage.
     SetReserve { percent: u8 },
+    /// Set the agent role the joined hive's relay asks for the next time
+    /// it starts; no role (or an empty one) goes back to general work.
+    SetRole {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+    },
     /// Give consent for a hive and tool.
     GiveConsent { hive: String, tool: String },
     /// Report the latest host and sign-in checks. Consent is recorded separately.
@@ -165,6 +171,7 @@ mod tests {
             reason: None,
             quota: None,
             update_available: None,
+            relay_role: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -204,6 +211,19 @@ mod tests {
             let line = cmd.to_line().unwrap();
             assert_eq!(Command::from_line(&line).unwrap(), cmd);
         }
+    }
+
+    #[test]
+    fn command_set_role_roundtrip() {
+        for role in [Some("reviewer".to_string()), None] {
+            let cmd = Command::SetRole { role };
+            let line = cmd.to_line().unwrap();
+            assert_eq!(Command::from_line(&line).unwrap(), cmd);
+        }
+        assert_eq!(
+            Command::from_line(r#"{"type":"SetRole"}"#).unwrap(),
+            Command::SetRole { role: None }
+        );
     }
 
     #[test]

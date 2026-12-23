@@ -104,7 +104,8 @@ impl Shared {
                 client,
                 profile,
                 reserve,
-            } => start_relay(client, profile, reserve).await,
+                role,
+            } => start_relay(client, profile, reserve, role).await,
         };
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
@@ -531,8 +532,13 @@ mod tests {
         fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::hive::HiveError> {
             self.inner.hive_version(hive)
         }
-        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::hive::HiveError> {
-            self.inner.relay_start(profile, reserve)
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+        ) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_start(profile, reserve, role)
         }
         fn relay_status(
             &self,
@@ -640,8 +646,13 @@ mod tests {
         fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::hive::HiveError> {
             self.inner.hive_version(hive)
         }
-        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), crate::hive::HiveError> {
-            self.inner.relay_start(profile, reserve)
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+        ) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_start(profile, reserve, role)
         }
         fn relay_status(
             &self,

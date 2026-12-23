@@ -183,8 +183,16 @@ pub trait Hive: Send + Sync {
     /// The version a joined hive reports, or `None` when it reports none.
     fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError>;
 
-    /// Start a relay for a profile with quota reserve.
-    fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError>;
+    /// Start the relay saved as `profile` (a hivectl profile or named
+    /// relay) with a quota reserve. With a `role`, the relay asks the hive
+    /// for that agent role (hive's `HIVE_AGENT_ROLE`); without one it takes
+    /// general work.
+    fn relay_start(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+    ) -> Result<(), HiveError>;
 
     /// Get the status of the relay saved as `name` (the profile it runs
     /// for, or a named relay).

@@ -193,6 +193,7 @@ fn relay_view_serialization() {
         status: RelayStatus::Ready,
         isolation: "podman".to_string(),
         version: "1.2.3".to_string(),
+        role: None,
     };
 
     let json = serde_json::to_string(&relay).unwrap();
@@ -232,6 +233,7 @@ fn forager_state_serialization() {
             status: RelayStatus::Working,
             isolation: "podman".to_string(),
             version: "1.0.0".to_string(),
+            role: None,
         }),
         task: Some(TaskView {
             repository: "owner/repo".to_string(),
@@ -247,6 +249,7 @@ fn forager_state_serialization() {
             window_reset_seconds: Some(7200),
         }),
         update_available: None,
+        relay_role: None,
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {

@@ -59,8 +59,9 @@ pub enum StartPlan {
     /// Nothing: a check refused the Start, or there is no relay to start.
     /// The command's events are returned with the plan.
     Done(Vec<Event>),
-    /// hivectl must start the relay for this profile and reserve; the
-    /// outcome is recorded with
+    /// hivectl must start the relay for this profile and reserve, asking
+    /// the hive for `role` when the contributor set one; the outcome is
+    /// recorded with
     /// [`ServiceStateMachine::finish_start`]. This part runs outside the
     /// state lock: it launches a container and reads the relay's first
     /// status, which outlasts a window's ordinary wait.
@@ -68,6 +69,7 @@ pub enum StartPlan {
         client: Arc<dyn Hive>,
         profile: String,
         reserve: u8,
+        role: Option<String>,
     },
 }
 
@@ -76,10 +78,11 @@ pub(super) async fn start_relay(
     client: Arc<dyn Hive>,
     profile: String,
     reserve: u8,
+    role: Option<String>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
-        Relay::start(client.as_ref(), &capabilities, &profile, reserve)
+        Relay::start_as(client.as_ref(), &capabilities, &profile, reserve, role.as_deref())
     })
     .await
 }
@@ -208,6 +211,7 @@ impl ServiceStateMachine {
             reason: None,
             quota: None,
             update_available: None,
+            relay_role: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -261,6 +265,9 @@ impl ServiceStateMachine {
             } => {
                 self.handle_update_settings(quota_reserve_percent, start_at_login)
                     .await?;
+            }
+            ServiceCommand::SetRole { role } => {
+                self.handle_set_role(role).await?;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
@@ -347,10 +354,14 @@ impl ServiceStateMachine {
                 .map(|h| h.hive_name.clone())
                 .unwrap_or_default();
             self.relay_starting = true;
+            // The relay is saved under the hive's profile name, and so is
+            // the role the contributor chose for it.
+            let role = self.settings.relay_role(&profile).map(str::to_string);
             return StartPlan::Relay {
                 client,
                 profile,
                 reserve: self.settings.quota_reserve_percent,
+                role,
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -427,8 +438,9 @@ impl ServiceStateMachine {
                 client,
                 profile,
                 reserve,
+                role,
             } => {
-                let started = start_relay(client, profile, reserve).await;
+                let started = start_relay(client, profile, reserve, role).await;
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
@@ -1040,6 +1052,36 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// Set the agent role the joined hive's relay asks for. The role is
+    /// kept per relay, under the name the relay is saved as, so another
+    /// relay keeps its own. A relay that is running keeps the role it
+    /// started with (hivectl reports no change for a relay that is already
+    /// up); the new one applies the next time it starts.
+    async fn handle_set_role(&mut self, role: Option<String>) -> Result<()> {
+        let Some(relay) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) else {
+            self.outbox.push(Event::Error {
+                code: "NO_HIVE".to_string(),
+                text: "Join a hive before choosing a role for its relay".to_string(),
+            });
+            return Ok(());
+        };
+        let role = match crate::settings::normalize_role(role.as_deref().unwrap_or("")) {
+            Ok(role) => role,
+            Err(text) => {
+                self.outbox.push(Event::Error {
+                    code: "INVALID_ROLE".to_string(),
+                    text,
+                });
+                return Ok(());
+            }
+        };
+        self.settings.set_relay_role(&relay, role.clone());
+        self.save_settings()?;
+        self.state.relay_role = role;
+        self.broadcast_state().await;
+        Ok(())
+    }
+
     /// Why joining `hive` must wait, if it must: switching hives while a
     /// task may be running would carry work on without the new hive's
     /// consent. A relay start running outside the state lock also holds a
@@ -1146,6 +1188,8 @@ impl ServiceStateMachine {
                 fix: "Review and confirm the consent statement".to_string(),
             }
         };
+        // Each hive's relay keeps its own role.
+        self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
         self.state.hive = Some(joined);
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
@@ -2172,11 +2216,12 @@ mod tests {
             client,
             profile,
             reserve,
+            role,
         } = plan
         else {
             panic!("expected a relay start");
         };
-        let started = start_relay(client, profile, reserve).await;
+        let started = start_relay(client, profile, reserve, role).await;
         sm.finish_start(started).await;
     }
 
@@ -2300,6 +2345,154 @@ mod tests {
         finish_planned_start(&mut sm, plan).await;
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
         assert_eq!(sm.state.setup.consent, CheckResult::Ok);
+    }
+
+    fn set_role(role: &str) -> ServiceCommand {
+        ServiceCommand::SetRole {
+            role: Some(role.to_string()),
+        }
+    }
+
+    /// The default: with no role chosen, Start asks hivectl for none and
+    /// the state carries none.
+    #[tokio::test]
+    async fn start_without_a_role_asks_the_hive_for_none() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_starts(), [("test-hive".to_string(), None)]);
+        assert_eq!(sm.state.relay_role, None);
+        assert_eq!(sm.state.relay.as_ref().unwrap().role, None);
+        let sent = serde_json::to_string(&sm.state).unwrap();
+        assert!(!sent.contains("role"), "{sent}");
+    }
+
+    /// The chosen role reaches the relay's launch and shows on the relay.
+    #[tokio::test]
+    async fn start_asks_the_hive_for_the_chosen_role() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let events = sm.handle_command(set_role(" Reviewer ")).await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })), "{events:?}");
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            fake.relay_starts(),
+            [("test-hive".to_string(), Some("reviewer".to_string()))]
+        );
+        assert_eq!(
+            sm.state.relay.as_ref().unwrap().role.as_deref(),
+            Some("reviewer")
+        );
+        assert_eq!(sm.relay.as_ref().and_then(Relay::role), Some("reviewer"));
+    }
+
+    /// A role changed while the relay runs is kept for the next start; the
+    /// running relay still shows the role it started with.
+    #[tokio::test]
+    async fn a_role_changed_while_the_relay_runs_applies_to_the_next_start() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("scanner")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        sm.poll_relay().await;
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+        assert_eq!(
+            sm.state.relay.as_ref().unwrap().role.as_deref(),
+            Some("scanner")
+        );
+
+        sm.handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            fake.relay_starts().last(),
+            Some(&("test-hive".to_string(), Some("reviewer".to_string())))
+        );
+    }
+
+    /// Clearing the role goes back to general work.
+    #[tokio::test]
+    async fn clearing_the_role_goes_back_to_no_role() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        sm.handle_command(ServiceCommand::SetRole { role: None })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.relay_role, None);
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_starts(), [("test-hive".to_string(), None)]);
+    }
+
+    /// The role is saved per relay, so it survives a restart of the
+    /// service and belongs to that hive's relay only.
+    #[tokio::test]
+    async fn a_role_is_saved_for_its_own_relay() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine()
+            .with_hive(fake.clone())
+            .with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        assert_eq!(sm.settings.relay_role("test-hive"), Some("reviewer"));
+        assert_eq!(sm.settings.relay_role("other-hive"), None);
+
+        let mut restarted = ready_machine().with_hive(fake).with_settings_file(path);
+        assert_eq!(restarted.state.relay_role, None, "no hive is joined yet");
+        restarted.handle_command(join("test-hive")).await.unwrap();
+        assert_eq!(restarted.state.relay_role.as_deref(), Some("reviewer"));
+    }
+
+    #[tokio::test]
+    async fn a_role_needs_a_joined_hive_and_a_plain_name() {
+        let mut sm = ready_machine_with_hive();
+        let events = sm.handle_command(set_role("reviewer")).await.unwrap();
+        assert!(
+            matches!(&events[..], [Event::Error { code, .. }] if code == "NO_HIVE"),
+            "{events:?}"
+        );
+
+        let mut sm = consenting_machine(Arc::new(FakeHiveClient::new())).await;
+        let events = sm.handle_command(set_role("reviewer --all")).await.unwrap();
+        assert!(
+            matches!(&events[..], [Event::Error { code, .. }] if code == "INVALID_ROLE"),
+            "{events:?}"
+        );
+        assert_eq!(sm.state.relay_role, None);
+    }
+
+    /// A hive that refuses the role leaves no relay running, and the window
+    /// is told why in plain words.
+    #[tokio::test]
+    async fn a_role_the_hive_refuses_needs_attention_and_says_why() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        fake.set_fail(
+            "relay_start",
+            HiveError::HivectlFailed {
+                command: "hivectl relay start test-hive".into(),
+                code: 1,
+                stderr: "Authentication with wss://hub.example/contribute failed: agent role \"reviewer\" is not enabled for contributor delegation\n".into(),
+            },
+        );
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(
+            events.iter().any(|e| matches!(e, Event::Error { code, .. } if code == "ROLE_REFUSED")),
+            "{events:?}"
+        );
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert!(sm.relay.is_none());
+        assert_eq!(
+            sm.state.reason,
+            Some(Reason::role_refused("reviewer", crate::reason::RoleRefusal::NotAllowed))
+        );
     }
 
     #[tokio::test]
@@ -2444,8 +2637,13 @@ mod tests {
         fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
             self.inner.hive_version(hive)
         }
-        fn relay_start(&self, profile: &str, reserve: u8) -> Result<(), HiveError> {
-            self.inner.relay_start(profile, reserve)
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+        ) -> Result<(), HiveError> {
+            self.inner.relay_start(profile, reserve, role)
         }
         fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
             self.inner.relay_pause(name)

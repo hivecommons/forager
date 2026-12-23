@@ -207,6 +207,88 @@ Run `hivectl capabilities` to see which relay verbs your hivectl has;
 [What Forager needs on the host](#what-forager-needs-on-the-host) says where
 to get a hivectl that has them.
 
+## Run two or more ClankeRs with different roles
+
+A ClankeR is a relay on your computer that works for a hive. By default a
+relay takes general work. A hive can also let a relay work in one **agent
+role**, such as `scanner` (works on issues) or `reviewer` (reviews pull
+requests). Two relays under one GitHub login can each have their own role,
+for example one scanner and one reviewer.
+
+**What the hive's owner has to do first.** You cannot do these yourself, so
+ask the owner of the hive:
+
+1. Allow the role for your GitHub login. For `reviewer`, the owner permits
+   the role for ClankeRs and grants it to your login (the hive's
+   `hub.clanker_agent_roles` and `hub.clanker_agent_grants` settings). For
+   other roles, the role has to be one the hive lets contributors take
+   (`hub.contribute_delegatable_roles`; `scanner`, `quality` and `outreach`
+   are in it by default), and your trust level on the hive has to be high
+   enough for it.
+2. Set **Acting as** for your login to **relay decides**. If the owner has
+   picked a role there instead, the hive gives that one role to every relay
+   of yours, whatever each relay asks for.
+3. If your grant has a limit on how many relays may run in the role
+   (`max_runners`), leave room for the ones you plan to start.
+
+**The relay Forager runs.** On the "Choose a hive" screen, under "Before you
+start", type the role into **Agent role** and press Start. Leave the box
+empty for general work, which is the default. Forager remembers the role for
+that hive's relay and passes it to hivectl as `HIVE_AGENT_ROLE` each time it
+starts the relay. The window and the tray show the role the relay asked for.
+
+A relay that is already running keeps the role it started with, because
+hivectl does not change a relay that is up. A role you save while it runs is
+used the next time the relay starts. Forager's window has no stop button
+yet; the relay stops when you choose another hive while no task is running,
+when you log out, or when Forager's background service ends.
+
+**The second relay, and any after it.** Forager runs one relay at a time
+([#294](https://github.com/hivecommons/forager/issues/294) tracks running
+several). Until then, start the others with hivectl in a terminal. Each one
+needs its own name, which keeps its files, its container and its place on
+the hive apart from the first:
+
+```sh
+# Save a second relay for a hive you have already joined in Forager.
+# Use the hive's name as "Your hives" shows it, and your own model.
+hivectl hives add <hive> --relay <hive>-review --backend claude --model <model>
+
+# Start it in its role, look at it, and stop it.
+HIVE_AGENT_ROLE=reviewer hivectl relay start <hive>-review
+hivectl relay status <hive>-review
+hivectl relay stop <hive>-review
+```
+
+The hive's dashboard lists each relay with the role it actually has, which
+is the place to confirm that the scanner is a scanner and the reviewer a
+reviewer. hivectl's own status does not report the role.
+
+**When the hive says no.** If the hive refuses the role, the relay does not
+start and Forager says why:
+
+| Forager says | What it means | What to do |
+| --- | --- | --- |
+| This hive does not let your relay take the role "<role>" | The role is not allowed for contributors on this hive, or (for `reviewer`) your login has no ClankeR grant. | Ask the owner for step 1 above. |
+| This hive allows the role "<role>", but your GitHub login has no grant for it | The role is allowed, but not for you yet. | Ask the owner to grant the role to your login. |
+| You already run as many "<role>" relays as the hive's owner allows for your login | Your grant's `max_runners` limit is reached. | Stop one relay in that role, or ask the owner to raise the limit. |
+| Your trust level on this hive is too low for the role "<role>" | The role needs a higher trust level than your login has. | Ask the owner to raise it, or choose another role. |
+| This hive has no role "<role>" that a relay can take | The name is misspelled, or the hive does not have that role switched on. | Check the spelling, or ask the owner which roles it offers. |
+
+In every case you can clear the Agent role box and start again for general
+work. If the relay starts but shows up on the hive in a different role than
+you asked for, the owner's **Acting as** setting is replacing it (step 2).
+Forager reads the refusal from what hivectl prints when the start fails. If
+a relay instead starts and then stops by itself, the hive's own words are in
+that relay's launch log, `~/.config/hive/instances/<name>/relay-launch.log`.
+
+Forager cannot list the roles a hive offers, because neither hivectl nor the
+hive publishes that list to contributors, so the box takes a typed name. The
+hive's own guides have the full picture:
+[Run a hive agent role in your ClankeR](https://github.com/hivecommons/hive/blob/v6/src/docs/clanker-hive-agent-roles.md)
+and
+[Acting as a spoke agent role](https://github.com/hivecommons/hive/blob/v6/src/docs/contributor-relay.md#acting-as-a-spoke-agent-role).
+
 ## Seeing what Forager is doing
 
 Once you start, the window shows the Simple View: the hive, repository,

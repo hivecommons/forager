@@ -4,6 +4,7 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
+use crate::reason::RoleRefusal;
 use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -48,6 +49,12 @@ const REGISTERING_CLIENT: [(&str, &str); 2] = [
     ("HIVE_CLIENT_NAME", "forager"),
     ("HIVE_CLIENT_VERSION", env!("CARGO_PKG_VERSION")),
 ];
+
+/// The environment variable a relay reads the agent role it asks its hive
+/// for from. `hivectl relay start` passes it on to the relay it launches
+/// (hive's `relayLaunchEnvNames`), so setting it on that one call gives
+/// that one relay its role.
+const AGENT_ROLE_ENV: &str = "HIVE_AGENT_ROLE";
 
 /// How long, after hivectl exits, its pipes may stay open before the output
 /// read so far is taken as the whole. A process hivectl started (such as a
@@ -343,6 +350,17 @@ impl HivectlClient {
         self.run_raw_within(limit, args).map(|_| ())
     }
 
+    /// [`Self::run_checked_within`] with `env` added to hivectl's
+    /// environment.
+    fn run_checked_with_env(
+        &self,
+        limit: Duration,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Result<(), HiveError> {
+        self.run_raw_with_env(limit, args, env).map(|_| ())
+    }
+
 }
 
 impl Hive for HivectlClient {
@@ -461,12 +479,23 @@ impl Hive for HivectlClient {
         })
     }
 
-    fn relay_start(&self, profile: &str, reserve_percent: u8) -> Result<(), HiveError> {
+    fn relay_start(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+    ) -> Result<(), HiveError> {
         // docs/hive-changes/hivectl-relay-control.md: the relay holds new
         // work itself once quota left falls to the reserve. Until hivectl
         // prints its `hive.result/v1` object, exit code 0 is success and the
         // stderr text explains a refusal.
-        self.run_checked_within(
+        //
+        // The role is not an argument: the relay reads it from its
+        // environment, and hivectl hands the variable on to the relay it
+        // launches. Without a role nothing is added, so hivectl's
+        // environment is the one it always had.
+        let role_env = role.map(|role| (AGENT_ROLE_ENV, role));
+        self.run_checked_with_env(
             RELAY_START_TIMEOUT,
             &[
                 "relay",
@@ -479,6 +508,7 @@ impl Hive for HivectlClient {
                 "-o",
                 "json",
             ],
+            role_env.as_slice(),
         )
     }
 
@@ -673,6 +703,45 @@ pub fn no_hives_yet(stderr: &str) -> bool {
 pub fn access_not_granted(stderr: &str) -> bool {
     let refused = stderr.contains("returned HTTP 401") || stderr.contains("returned HTTP 403");
     refused && !stderr.to_ascii_lowercase().contains("revoked")
+}
+
+/// Whether `hivectl relay start` failed because the hive refused the agent
+/// role the relay asked for, and if so why and for which role. The relay
+/// prints the hive's refusal as `Authentication with <hub> failed:
+/// <reason>` and exits; hivectl prints the end of the relay's launch log,
+/// so the reason can be on any line. The sentences are the ones hive's
+/// role admission writes. The role is the one the hive names (`agent role
+/// "reviewer"`), when it names one.
+pub fn role_refusal(stderr: &str) -> Option<(RoleRefusal, Option<String>)> {
+    stderr.lines().rev().find_map(|line| {
+        let says = |text: &str| line.contains(text);
+        let why = if says("max_runners limit") {
+            RoleRefusal::RunnerCap
+        } else if says("has no grant to run agent role") || says("requires an operator grant") {
+            RoleRefusal::NoGrant
+        } else if says("is not enabled for contributor delegation")
+            || says("is not permitted to be run by a Clanker")
+        {
+            RoleRefusal::NotAllowed
+        } else if says("cannot claim agent role") {
+            RoleRefusal::TrustTooLow
+        } else if says("unknown agent role")
+            || says("is not configured on this hive")
+            || says("is never runnable by a Clanker")
+            || says("is not delegatable")
+            || (says("agent role ") && says(" is disabled"))
+        {
+            RoleRefusal::UnknownRole
+        } else {
+            return None;
+        };
+        let named = line
+            .split_once("agent role \"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            // Shown to the contributor, so only a name that reads as a role.
+            .and_then(|(role, _)| crate::settings::normalize_role(role).ok().flatten());
+        Some((why, named))
+    })
 }
 
 /// Parse `hivectl hives list -o json`: an array of profile rows, either bare
@@ -1118,7 +1187,7 @@ mod tests {
             echo '{"schema":"hive.result/v1"}'"#,
         );
         let client = client_for(path);
-        match client.relay_start("bees", 20) {
+        match client.relay_start("bees", 20, None) {
             Err(HiveError::HivectlFailed { stderr, .. }) => {
                 assert_eq!(
                     stderr.trim(),
@@ -1127,6 +1196,141 @@ mod tests {
             }
             other => panic!("expected hivectl's arguments back, got {other:?}"),
         }
+    }
+
+    /// A stand-in hivectl whose `relay start <name>` writes the role it
+    /// found in its environment to `<script>.<name>.role`, or `no role`
+    /// when the variable is not set at all.
+    #[cfg(unix)]
+    fn role_recording_hivectl(name: &str) -> String {
+        fake_hivectl(
+            name,
+            r#"[ "$1 $2" = "relay start" ] || exit 1
+            echo "${HIVE_AGENT_ROLE-no role}" > "$0.$3.role""#,
+        )
+    }
+
+    #[cfg(unix)]
+    fn recorded_role(path: &str, relay: &str) -> String {
+        std::fs::read_to_string(format!("{path}.{relay}.role"))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
+    /// The role reaches the relay through hivectl's environment: hivectl
+    /// hands `HIVE_AGENT_ROLE` on to the relay it launches.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_with_a_role_sets_it_in_hivectls_environment() {
+        let path = role_recording_hivectl("start-role");
+        let client = client_for(path.clone());
+        client.relay_start("bees", 20, Some("reviewer")).unwrap();
+        assert_eq!(recorded_role(&path, "bees"), "reviewer");
+    }
+
+    /// Without a role Forager adds nothing to hivectl's environment, so a
+    /// relay starts exactly as it did before roles existed. (The test
+    /// process itself must not carry the variable, or the stand-in would
+    /// inherit it.)
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_without_a_role_leaves_the_environment_alone() {
+        if std::env::var_os(AGENT_ROLE_ENV).is_some() {
+            return;
+        }
+        let path = role_recording_hivectl("start-no-role");
+        let client = client_for(path.clone());
+        client.relay_start("bees", 20, None).unwrap();
+        assert_eq!(recorded_role(&path, "bees"), "no role");
+    }
+
+    /// Two relays under one login: each start names its own relay, so
+    /// hivectl gives each its own instance directory and session, and each
+    /// carries only its own role.
+    #[cfg(unix)]
+    #[test]
+    fn two_relays_start_under_their_own_names_with_their_own_roles() {
+        let path = role_recording_hivectl("start-two-roles");
+        let client = client_for(path.clone());
+        client.relay_start("bees", 20, Some("scanner")).unwrap();
+        client.relay_start("bees-review", 20, Some("reviewer")).unwrap();
+        assert_eq!(recorded_role(&path, "bees"), "scanner");
+        assert_eq!(recorded_role(&path, "bees-review"), "reviewer");
+    }
+
+    /// Inside Flatpak the role has to go to `flatpak-spawn` as an `--env=`
+    /// argument; the sandbox's own environment does not reach hivectl.
+    #[test]
+    fn inside_flatpak_the_role_goes_to_flatpak_spawn() {
+        let env = [(AGENT_ROLE_ENV, "reviewer")];
+        let command = crate::host::command_with_env_for(std::ffi::OsStr::new("hivectl"), &env, true);
+        let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(
+            args,
+            ["--host", "--watch-bus", "--env=HIVE_AGENT_ROLE=reviewer", "hivectl"]
+        );
+    }
+
+    /// The sentences hive's role admission writes, as the relay prints
+    /// them into the launch log hivectl shows when a start fails.
+    #[test]
+    fn a_refused_role_is_recognised_in_hivectls_output() {
+        let log = |reason: &str| {
+            format!(
+                "Error: start relay bees: the relay supervisor exited\nConnected to wss://hub.example/contribute\nAuthentication with wss://hub.example/contribute failed: {reason}\nerror: Recipe `contribute-hive-instance` failed\n"
+            )
+        };
+        let cases = [
+            (
+                r#"agent role "reviewer" is not enabled for contributor delegation"#,
+                RoleRefusal::NotAllowed,
+                "reviewer",
+            ),
+            (
+                r#"agent role "reviewer" is not permitted to be run by a Clanker; add it to hub.clanker_agent_roles"#,
+                RoleRefusal::NotAllowed,
+                "reviewer",
+            ),
+            (
+                r#"contributor "octocat" has no grant to run agent role "reviewer" in a Clanker; add one to hub.clanker_agent_grants"#,
+                RoleRefusal::NoGrant,
+                "reviewer",
+            ),
+            (
+                r#"agent role "architect" requires an operator grant"#,
+                RoleRefusal::NoGrant,
+                "architect",
+            ),
+            (
+                r#"contributor "octocat" is already running 2 Clanker runner(s) of agent role "reviewer", at or over the max_runners limit of 2 on its hub.clanker_agent_grants entry; stop a runner or ask an operator to raise the limit"#,
+                RoleRefusal::RunnerCap,
+                "reviewer",
+            ),
+            (
+                r#"trust tier "newcomer" cannot claim agent role "scanner""#,
+                RoleRefusal::TrustTooLow,
+                "scanner",
+            ),
+            (r#"unknown agent role "reviwer""#, RoleRefusal::UnknownRole, "reviwer"),
+            (r#"agent role "quality" is disabled"#, RoleRefusal::UnknownRole, "quality"),
+        ];
+        for (reason, why, role) in cases {
+            assert_eq!(
+                role_refusal(&log(reason)),
+                Some((why, Some(role.to_string()))),
+                "{reason}"
+            );
+        }
+        // A refusal that names no role still says why.
+        assert_eq!(
+            role_refusal("Authentication with wss://h.example failed: supervisor is not delegatable"),
+            Some((RoleRefusal::UnknownRole, None))
+        );
+        // Any other failed start is not a refused role.
+        assert_eq!(role_refusal("Error: no such host"), None);
+        assert_eq!(role_refusal(&log("Access has been revoked")), None);
+        assert_eq!(role_refusal(""), None);
     }
 
     /// A hivectl built from source reports `(devel)` as its version. Its

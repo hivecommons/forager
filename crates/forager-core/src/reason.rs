@@ -43,8 +43,27 @@ pub enum Reason {
     RelaySupervisionCrashed { action: String },
     /// `hivectl relay start` failed; the action is what hivectl said.
     RelayStartFailed { action: String },
+    /// The hive refused the agent role the relay asked for; the action
+    /// says why and what to ask the hive's owner for.
+    RoleRefused { role: String, action: String },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
+}
+
+/// Why a hive refused the agent role a relay asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoleRefusal {
+    /// The hive does not let contributors' relays take this role.
+    NotAllowed,
+    /// The hive allows the role, but this login holds no grant for it.
+    NoGrant,
+    /// This login already runs as many relays in the role as its grant
+    /// allows.
+    RunnerCap,
+    /// The contributor's trust level on the hive is below the role's floor.
+    TrustTooLow,
+    /// The hive has no such role, or has it switched off.
+    UnknownRole,
 }
 
 /// Which login has expired.
@@ -75,6 +94,7 @@ impl Reason {
             Reason::RelayStatusUnreadable { .. } => "RELAY_STATUS_UNREADABLE",
             Reason::RelaySupervisionCrashed { .. } => "RELAY_SUPERVISION_CRASHED",
             Reason::RelayStartFailed { .. } => "RELAY_START_FAILED",
+            Reason::RoleRefused { .. } => "ROLE_REFUSED",
             Reason::UpdateAvailable { .. } => "UPDATE_AVAILABLE",
         }
     }
@@ -114,6 +134,7 @@ impl Reason {
                 "Checking the relay crashed; the display may be stale"
             }
             Reason::RelayStartFailed { .. } => "The relay could not be started",
+            Reason::RoleRefused { .. } => "The hive refused the role this relay asked for",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         }
     }
@@ -137,6 +158,7 @@ impl Reason {
             Reason::RelayStatusUnreadable { action } => Some(action),
             Reason::RelaySupervisionCrashed { action } => Some(action),
             Reason::RelayStartFailed { action } => Some(action),
+            Reason::RoleRefused { action, .. } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -277,6 +299,34 @@ impl Reason {
             None => "Try Start again".to_string(),
         };
         Reason::RelayStartFailed { action }
+    }
+
+    /// Create a RoleRefused reason for `role`. The action says in plain
+    /// words why the hive refused and what to ask the hive's owner for. In
+    /// every case the contributor can also clear the role in Forager and
+    /// start again for general work.
+    pub fn role_refused(role: &str, why: RoleRefusal) -> Self {
+        let action = match why {
+            RoleRefusal::NotAllowed => format!(
+                "This hive does not let your relay take the role \"{role}\". Ask the hive's owner to allow \"{role}\" for contributors and to grant it to your GitHub login, or clear the role to take general work"
+            ),
+            RoleRefusal::NoGrant => format!(
+                "This hive allows the role \"{role}\", but your GitHub login has no grant for it. Ask the hive's owner to grant \"{role}\" to your login, or clear the role to take general work"
+            ),
+            RoleRefusal::RunnerCap => format!(
+                "You already run as many \"{role}\" relays as the hive's owner allows for your login. Stop one of them, or ask the owner to raise the limit (max_runners) on your \"{role}\" grant"
+            ),
+            RoleRefusal::TrustTooLow => format!(
+                "Your trust level on this hive is too low for the role \"{role}\". Ask the hive's owner to raise it, or choose another role"
+            ),
+            RoleRefusal::UnknownRole => format!(
+                "This hive has no role \"{role}\" that a relay can take. Check the spelling, or ask the hive's owner which roles it offers"
+            ),
+        };
+        Reason::RoleRefused {
+            role: role.to_string(),
+            action,
+        }
     }
 
     /// Create an UpdateAvailable reason with default action.

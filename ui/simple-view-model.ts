@@ -33,7 +33,7 @@ export interface SimpleState extends RelayState {
 
 export interface Field {
   /// Stable key, used as the element's data attribute.
-  key: "hive" | "repository" | "task" | "elapsed" | "progress" | "tool" | "isolation" | "quota";
+  key: "hive" | "role" | "repository" | "task" | "elapsed" | "progress" | "tool" | "isolation" | "quota";
   label: string;
   value: string;
 }
@@ -106,14 +106,30 @@ export function taskText(task: TaskView): string {
   return /^\d+$/.test(name) ? `#${name}` : name;
 }
 
+/// The agent role on the relay's row: the one the running relay asked its
+/// hive for, or the one it will ask for at its next start. Null when there
+/// is none either way.
+export function roleText(state: SimpleState): string | null {
+  const next = state.relay_role ?? null;
+  if (!state.relay) return next ? `${next} (asked for at the next start)` : null;
+  const running = state.relay.role ?? null;
+  if (running === next) return running;
+  if (running === null) return `None (${next} from the next start)`;
+  return next ? `${running} (${next} from the next start)` : `${running} (none from the next start)`;
+}
+
 /// The Simple View's rows, in the order of the mock-up. `sinceSnapshot` is
 /// how many seconds have passed since the state arrived, so the running
 /// time keeps counting between snapshots.
 export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
   const task = state.task;
   const isolation = state.relay?.isolation;
+  const role = roleText(state);
   return [
     { key: "hive", label: "Hive", value: state.hive?.hive_name ?? "None chosen" },
+    // Only a relay with a role has the row: without one the view is as it
+    // was before roles.
+    ...(role === null ? [] : [{ key: "role" as const, label: "Role", value: role }]),
     { key: "repository", label: "Repository", value: task?.repository ?? "—" },
     { key: "task", label: "Working on", value: task ? taskText(task) : "No task" },
     {

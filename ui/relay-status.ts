@@ -2,12 +2,15 @@
 // run, and whether a newer Forager is out. Kept free of the DOM for tests.
 
 /// A reason as the service sends it: `{ "<Code>": { "action": "…" } }`.
-export type Reason = Record<string, { action: string; which?: "github" | "claude"; what?: string }>;
+export type Reason = Record<string, { action: string; which?: "github" | "claude"; what?: string; role?: string }>;
 
 export interface RelayState {
   mode: "Working" | "Paused" | "Draining" | "Idle" | "NeedsAttention";
   reason: Reason | null;
-  relay: { isolation: string } | null;
+  // `role` is the agent role the running relay asked its hive for, if any.
+  relay: { isolation: string; role?: string | null } | null;
+  // The role the relay asks for the next time it starts, if one is set.
+  relay_role?: string | null;
   update_available?: string | null;
 }
 
@@ -28,6 +31,7 @@ const REASON_TEXT: Record<string, string> = {
   RelayStatusUnreadable: "Cannot read the relay's status; the display may be stale",
   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   RelayStartFailed: "The relay could not be started",
+  RoleRefused: "The hive refused the role this relay asked for",
   UpdateAvailable: "A newer Forager version is available",
 };
 
@@ -58,6 +62,19 @@ export function reasonText(reason: Reason): string {
   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
 }
 
+/// What the window says about the relay's agent role, or null when no role
+/// is set and none was asked for. A running relay keeps the role it started
+/// with, so a role chosen since then is named as the next start's.
+export function roleLine(state: RelayState): string | null {
+  const next = state.relay_role ?? null;
+  if (!state.relay) return next ? `The relay will ask the hive for the role "${next}" when it starts.` : null;
+  const running = state.relay.role ?? null;
+  if (running === next) return running ? `This relay asked the hive for the role "${running}".` : null;
+  const now = running ? `This relay asked the hive for the role "${running}".` : "This relay asked the hive for no role.";
+  const later = next ? `The next start asks for "${next}".` : "The next start asks for no role.";
+  return `${now} ${later}`;
+}
+
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelayState): string[] {
   const lines: string[] = [];
@@ -68,6 +85,8 @@ export function relayStatusLines(state: RelayState): string[] {
   else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
+  const role = roleLine(state);
+  if (role !== null) lines.push(role);
   if (state.update_available) {
     lines.push(`Forager ${state.update_available} is available. Update it from your package source.`);
   }

@@ -39,7 +39,11 @@ pub fn command_with_env(program: impl AsRef<OsStr>, env: &[(&str, &str)]) -> Com
 /// --host` does not pass the sandbox's environment to the host program, so
 /// each variable goes to it as an `--env=NAME=VALUE` argument, which must
 /// come before the program's name.
-fn command_with_env_for(program: &OsStr, env: &[(&str, &str)], in_flatpak: bool) -> Command {
+pub(crate) fn command_with_env_for(
+    program: &OsStr,
+    env: &[(&str, &str)],
+    in_flatpak: bool,
+) -> Command {
     if in_flatpak {
         let mut command = Command::new("flatpak-spawn");
         command.arg("--host").arg("--watch-bus");

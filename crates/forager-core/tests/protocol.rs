@@ -18,6 +18,7 @@ fn minimal_state() -> ForagerState {
         reason: None,
         quota: None,
         update_available: None,
+        relay_role: None,
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {

@@ -27,6 +27,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 **Details:**
 - Profile creation, listing, and switching
 - Relay start, stop, pause, resume, status, drain
+- When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
 - hivectl version and capability queries
 - Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)
 

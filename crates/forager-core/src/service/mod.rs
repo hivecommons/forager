@@ -40,6 +40,9 @@ pub enum ServiceCommand {
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,
     },
+    SetRole {
+        role: Option<String>,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -73,6 +76,7 @@ impl From<Command> for ServiceCommand {
                 quota_reserve_percent: Some(percent),
                 start_at_login: None,
             },
+            Command::SetRole { role } => ServiceCommand::SetRole { role },
             Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

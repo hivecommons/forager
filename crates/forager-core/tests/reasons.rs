@@ -1,6 +1,6 @@
 //! Tests for reason codes and text.
 
-use forager_core::reason::{LoginType, Reason};
+use forager_core::reason::{LoginType, Reason, RoleRefusal};
 
 #[test]
 fn every_idle_cause_has_reason_code() {
@@ -23,6 +23,11 @@ fn every_idle_cause_has_reason_code() {
         Reason::consent_needed(),
         Reason::setup_incomplete(),
         Reason::relay_start_failed("Error: no such host"),
+        Reason::role_refused("reviewer", RoleRefusal::NotAllowed),
+        Reason::role_refused("reviewer", RoleRefusal::NoGrant),
+        Reason::role_refused("reviewer", RoleRefusal::RunnerCap),
+        Reason::role_refused("reviewer", RoleRefusal::TrustTooLow),
+        Reason::role_refused("reviewer", RoleRefusal::UnknownRole),
         Reason::update_available(),
         Reason::relay_status_unreadable(),
         Reason::relay_supervision_crashed(),
@@ -57,6 +62,7 @@ fn reason_codes_are_stable() {
         (Reason::consent_needed(), "CONSENT_NEEDED"),
         (Reason::setup_incomplete(), "SETUP_INCOMPLETE"),
         (Reason::relay_start_failed(""), "RELAY_START_FAILED"),
+        (Reason::role_refused("reviewer", RoleRefusal::NoGrant), "ROLE_REFUSED"),
         (Reason::update_available(), "UPDATE_AVAILABLE"),
         (Reason::relay_status_unreadable(), "RELAY_STATUS_UNREADABLE"),
         (Reason::relay_supervision_crashed(), "RELAY_SUPERVISION_CRASHED"),
@@ -169,4 +175,22 @@ fn unknown_feature_falls_back_to_generic_text_and_action() {
     assert_eq!(reason.code(), "FEATURE_MISSING");
     assert_eq!(reason.text(), "Hive is missing an optional feature");
     assert!(reason.action().unwrap().contains("Feature unavailable"));
+}
+
+/// Every refusal of a role names the role, and none sends the contributor
+/// to a setting only the hive's owner can change without saying to ask.
+#[test]
+fn a_refused_role_names_the_role_and_who_can_fix_it() {
+    for why in [
+        RoleRefusal::NotAllowed,
+        RoleRefusal::NoGrant,
+        RoleRefusal::RunnerCap,
+        RoleRefusal::TrustTooLow,
+        RoleRefusal::UnknownRole,
+    ] {
+        let reason = Reason::role_refused("reviewer", why);
+        let action = reason.action().unwrap();
+        assert!(action.contains("\"reviewer\""), "{why:?}: {action}");
+        assert!(action.contains("owner"), "{why:?}: {action}");
+    }
 }

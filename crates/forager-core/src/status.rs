@@ -86,6 +86,12 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         Some(detail) => format!("Forager: {label}: {detail}"),
         None => format!("Forager: {label}"),
     };
+    // A relay that asked its hive for an agent role says which, so two
+    // relays under one login can be told apart at a glance.
+    let summary = match state.relay.as_ref().and_then(|relay| relay.role.as_deref()) {
+        Some(role) => format!("{summary} (role: {role})"),
+        None => summary,
+    };
     StatusSurface {
         kind,
         title: format!("Forager — {label}"),

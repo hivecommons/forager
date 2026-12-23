@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   accessNote,
   canJoin,
+  cleanRole,
   describeHive,
   hiveTitle,
   hubOrigin,
@@ -11,6 +12,7 @@ import {
   latestOnly,
   markJoined,
   openWorkText,
+  roleSavedText,
   rulesSummary,
   startBlockedReason,
   STALE,
@@ -191,4 +193,20 @@ test("a failure for an earlier hub is dropped, and the current hub's failure is 
   answers.b.fail(new Error("hub b is down"));
   assert.equal(await first, STALE);
   await assert.rejects(second, /hub b is down/);
+});
+
+test("a typed role is trimmed and lower-cased, and an empty box is no role", () => {
+  assert.equal(cleanRole("  Reviewer "), "reviewer");
+  assert.equal(cleanRole("scanner"), "scanner");
+  assert.equal(cleanRole(""), null);
+  assert.equal(cleanRole("   "), null);
+});
+
+test("saving a role says what the relay will ask for", () => {
+  assert.equal(roleSavedText("reviewer", false), 'The relay will ask the hive for the role "reviewer".');
+  assert.equal(roleSavedText(null, false), "No role: the relay takes general work.");
+  assert.equal(
+    roleSavedText("reviewer", true),
+    'The relay will ask the hive for the role "reviewer". The relay running now keeps its role until it is stopped and started again.',
+  );
 });

@@ -25,6 +25,11 @@ pub struct ForagerState {
     /// A newer published Forager release, by version, when there is one.
     #[serde(default)]
     pub update_available: Option<String>,
+    /// The agent role the joined hive's relay asks for the next time it
+    /// starts, if the contributor set one. A running relay keeps the role
+    /// it started with, shown on its [`RelayView`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_role: Option<String>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,
@@ -69,6 +74,10 @@ pub struct RelayView {
     pub status: RelayStatus,
     pub isolation: String,
     pub version: String,
+    /// The agent role this relay asked its hive for when it started, if
+    /// any. The hive's owner can still assign the login another role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// Relay status from hivectl.

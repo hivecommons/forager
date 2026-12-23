@@ -94,6 +94,33 @@ Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
 report on x86_64 and uploads it to Codecov.
 
+### End-to-end tests
+
+Besides the suites above, Linux CI runs a Playwright suite against the
+built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
+port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
+`choose-hive.spec.ts`, `first-run.spec.ts` and `simple-view.spec.ts` — in
+WebKit. `./scripts/build-linux.sh --test` does not run this suite, so a
+change can pass locally and still fail the CI gate.
+
+To run it locally, with Node.js installed (CI uses Node.js 22):
+
+```sh
+npm ci
+npm run build
+npx playwright install --with-deps webkit
+npm run test:a11y
+```
+
+`--with-deps` installs WebKit's system libraries and needs sudo. Despite
+the name, `npm run test:a11y` runs all of `tests/ui/`, functional specs
+included, not only the accessibility checks. Playwright starts
+`npx serve dist -l 5173` itself and reuses a server already listening on
+port 5173. `npm run test:a11y:headed` opens the browser window to watch a
+run, and the HTML report lands in `playwright-report/`. As with the other
+test logs, CI scans `playwright-report/` and `test-results/` for
+credentials after the run.
+
 ## Finding your Forager version
 
 Forager does not show the version it is running: the window only names a

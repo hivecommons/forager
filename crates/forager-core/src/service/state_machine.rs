@@ -4,8 +4,8 @@ use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
     state::{
-        Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView,
-        SetupChecks, SetupPrerequisites, TaskView,
+        Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
+        RelayStatus, RelayView, SetupChecks, SetupPrerequisites, TaskView,
     },
 };
 use crate::hive::{Hive, HiveError};
@@ -211,6 +211,7 @@ impl ServiceStateMachine {
             reason: None,
             quota: None,
             update_available: None,
+            known_bad: None,
             relay_role: None,
             hold_deadline: None,
             setup: SetupChecks {
@@ -680,6 +681,17 @@ impl ServiceStateMachine {
         self.outbox.clear();
         if self.state.update_available.as_deref() != Some(version.as_str()) {
             self.state.update_available = Some(version);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record that the running Forager version was withdrawn as faulty,
+    /// with the version to install instead. Returns the events to publish.
+    pub async fn set_known_bad(&mut self, known_bad: KnownBadRelease) -> Vec<Event> {
+        self.outbox.clear();
+        if self.state.known_bad.as_ref() != Some(&known_bad) {
+            self.state.known_bad = Some(known_bad);
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
@@ -2170,6 +2182,19 @@ mod tests {
         assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
         assert_eq!(events.len(), 1);
         assert!(sm.set_update_available("0.2.0".into()).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_release_is_shown_once() {
+        let mut sm = ready_machine();
+        let withdrawn = KnownBadRelease {
+            version: "0.2.1".into(),
+            install: "0.2.0".into(),
+        };
+        let events = sm.set_known_bad(withdrawn.clone()).await;
+        assert_eq!(sm.state.known_bad, Some(withdrawn.clone()));
+        assert_eq!(events.len(), 1);
+        assert!(sm.set_known_bad(withdrawn).await.is_empty());
     }
 
     #[tokio::test]

@@ -10,7 +10,7 @@ use crate::{
     hive::hivectl::HivectlClient,
     protocol::{AuthToken, Command, Event},
     settings::{hivectl_path, settings_path},
-    state::ForagerState,
+    state::{ForagerState, KnownBadRelease},
 };
 use anyhow::Result;
 use std::path::PathBuf;
@@ -209,6 +209,16 @@ impl Shared {
         }
     }
 
+    /// Show that the running Forager version was withdrawn as faulty, and
+    /// which version to install instead.
+    pub async fn set_known_bad(&self, known_bad: KnownBadRelease) {
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.set_known_bad(known_bad).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
     /// Take a snapshot and subscribe to changes after it, under the same lock.
     pub async fn observe(&self) -> (ForagerState, broadcast::Receiver<Event>) {
         let sm = self.state_machine.lock().await;
@@ -270,7 +280,7 @@ pub struct ForagerService {
 
 impl ForagerService {
     /// Start the background service on the default socket, and look for a
-    /// newer Forager release now and daily.
+    /// newer Forager release and a withdrawn running one now and daily.
     pub async fn new() -> Result<Self> {
         let service = Self::start_with(
             SocketConfig::new(AuthToken::new())?,
@@ -288,6 +298,11 @@ impl ForagerService {
                         Ok(Some(version)) => shared.set_update_available(version).await,
                         Ok(None) => {}
                         Err(e) => warn!("Cannot check for a newer Forager release: {}", e),
+                    }
+                    match super::update_check::check_known_bad().await {
+                        Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
+                        Ok(None) => {}
+                        Err(e) => warn!("Cannot check for withdrawn Forager releases: {}", e),
                     }
                 }
             },

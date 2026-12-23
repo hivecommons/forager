@@ -57,6 +57,29 @@ test("a newer release is announced", () => {
   assert.deepEqual(lines, ["Working on a task.", "Forager 0.2.0 is available. Update it from your package source."]);
 });
 
+test("a withdrawn release is announced with the version to install instead", () => {
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"}}'),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
+  ]);
+});
+
+test("a withdrawn release is said before the newer-release line", () => {
+  const lines = relayStatusLines(
+    state(
+      '{"mode":"Working","reason":null,"relay":null,"known_bad":{"version":"0.2.1","install":"0.2.0"},"update_available":"0.2.2"}',
+    ),
+  );
+  assert.deepEqual(lines, [
+    "Working on a task.",
+    "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
+    "Forager 0.2.2 is available. Update it from your package source.",
+  ]);
+});
+
 test("with No new tasks on, the window says so instead of telling the user to wait for work", () => {
   // The service gives every Draining state the NoWork reason.
   const noNewTasks = state(

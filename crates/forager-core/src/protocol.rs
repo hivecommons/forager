@@ -171,6 +171,7 @@ mod tests {
             reason: None,
             quota: None,
             update_available: None,
+            known_bad: None,
             relay_role: None,
             hold_deadline: None,
             setup: SetupChecks {

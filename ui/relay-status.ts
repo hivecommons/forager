@@ -12,6 +12,9 @@ export interface RelayState {
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
   update_available?: string | null;
+  // The running version was withdrawn as faulty; `install` names the
+  // version to install instead.
+  known_bad?: { version: string; install: string } | null;
 }
 
 // The same sentences as Reason::text in forager-core.
@@ -87,6 +90,9 @@ export function relayStatusLines(state: RelayState): string[] {
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
   const role = roleLine(state);
   if (role !== null) lines.push(role);
+  if (state.known_bad) {
+    lines.push(`Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from your package source instead.`);
+  }
   if (state.update_available) {
     lines.push(`Forager ${state.update_available} is available. Update it from your package source.`);
   }

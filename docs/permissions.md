@@ -50,7 +50,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** network
 
-**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists (at startup and once a day; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. All traffic is HTTPS.
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists and reads the repository's list of withdrawn releases (at startup and once a day; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. All traffic is HTTPS.
 
 **Details:**
 - GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)
@@ -58,6 +58,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - GET /api/contribute/check — verify model and effort against hive requirements
 - GET /api/contribute/status — check relay status
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
+- GET https://raw.githubusercontent.com/hivecommons/forager/main/known-bad-releases.json — withdrawn-release list, to warn when the running version was pulled back; no credentials sent, redirects refused
 - POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
 - POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in
 - https://github.com/login/device — the verification page Forager opens in your browser, where you enter the sign-in code; your browser visits it, not Forager

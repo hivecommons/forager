@@ -302,7 +302,9 @@ own once the service runs more than one
 
 **Timers.** The relay poll runs every 15 s; the update check
 (`update_check.rs`) runs at start and every 24 h, and only sets
-`update_available` — Forager never updates itself.
+`update_available` and `known_bad` (the running version was withdrawn as
+faulty, with the version to install instead) — Forager never updates
+itself.
 
 ## How state reaches the window
 

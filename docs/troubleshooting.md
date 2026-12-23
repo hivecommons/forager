@@ -262,7 +262,7 @@ Forager writes a daily-rotated log under your XDG state dir:
 `$XDG_STATE_HOME/forager` — `~/.local/state/forager` by default — as
 `forager.log.<date>` files, keeping about a week. In a Flatpak install
 both processes run in the sandbox and the state dir is the app's own:
-`~/.var/app/io.github.hivecommons.Forager/state/forager`.
+`~/.var/app/io.github.hivecommons.Forager/.local/state/forager`.
 When the directory cannot be written (a read-only home, say), logs fall
 back to stderr. Both the window process and the background service
 write there, side by side.

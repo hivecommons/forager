@@ -4,6 +4,7 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
     RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
+use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
 use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
@@ -55,6 +56,18 @@ const REGISTERING_CLIENT: [(&str, &str); 2] = [
 /// (hive's `relayLaunchEnvNames`), so setting it on that one call gives
 /// that one relay its role.
 const AGENT_ROLE_ENV: &str = "HIVE_AGENT_ROLE";
+
+/// The environment variable hivectl reads the container runtime for a
+/// relay from (`docker` or `podman`). Without it hivectl runs the relay
+/// under Docker whenever a `docker` program is installed, and does not ask
+/// whether Docker's daemon answers.
+const CONTAINER_RUNTIME_ENV: &str = "HIVE_CONTAINER_RUNTIME";
+
+/// How long each of the two runtime questions asked before a relay start
+/// may take. A runtime that has not answered by then counts as one that
+/// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
+/// together stay under the 120 s a window waits for Start.
+const RUNTIME_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// How long, after hivectl exits, its pipes may stay open before the output
 /// read so far is taken as the whole. A process hivectl started (such as a
@@ -178,6 +191,33 @@ fn run_hivectl_with_env(
         stdout: text(stdout),
         stderr: text(stderr),
     })
+}
+
+/// What a host program printed when it ran and exited 0 within
+/// `RUNTIME_PROBE_TIMEOUT`: `None` when it failed, did not answer in time
+/// or is not installed.
+fn host_output(program: &str, args: &[&str]) -> Option<Vec<u8>> {
+    run_hivectl(program, args, RUNTIME_PROBE_TIMEOUT)
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| output.stdout.into_bytes())
+}
+
+/// Whether Podman is the only runtime on the host that can run a
+/// container, asked the way the setup check asks (`container_runtime_with`
+/// in the Tauri app's `setup` module): Docker's daemon does not answer,
+/// and Podman can map the IDs an image needs. `run` gives what a host
+/// command printed when it ran and exited 0.
+fn only_podman_runs_containers(run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>) -> bool {
+    // `docker info` with a format exits 0 without a daemon and prints an
+    // empty line, so an empty answer is no answer.
+    let docker_answers = run("docker", &["info", "--format", "{{.ServerVersion}}"])
+        .is_some_and(|version| !version.trim_ascii().is_empty());
+    if docker_answers {
+        return false;
+    }
+    let podman = run("podman", &["info", "--format", "json"]);
+    podman.as_deref().and_then(podman_maps_subordinate_ids) == Some(true)
 }
 
 /// A child's pipe being read on a thread of its own. The bytes are shared
@@ -361,6 +401,51 @@ impl HivectlClient {
         self.run_raw_with_env(limit, args, env).map(|_| ())
     }
 
+    /// [`Hive::relay_start`] with the host's container runtimes given, for
+    /// tests. `runtime_chosen` is whether `HIVE_CONTAINER_RUNTIME` is set
+    /// in Forager's own environment. `run` gives what a host command
+    /// printed when it ran and exited 0.
+    fn relay_start_on_host(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        runtime_chosen: bool,
+        run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
+    ) -> Result<(), HiveError> {
+        // docs/hive-changes/hivectl-relay-control.md: the relay holds new
+        // work itself once quota left falls to the reserve. Until hivectl
+        // prints its `hive.result/v1` object, exit code 0 is success and the
+        // stderr text explains a refusal.
+        //
+        // The role is not an argument: the relay reads it from its
+        // environment, and hivectl hands the variable on to the relay it
+        // launches. Without a role no role is added.
+        let mut env = Vec::from_iter(role.map(|role| (AGENT_ROLE_ENV, role)));
+        // hivectl picks Docker whenever a `docker` program is installed.
+        // Where Docker's daemon does not answer and Podman can run
+        // containers, that start fails on a host whose setup check passed,
+        // so Forager names Podman. Where Docker answers, or the
+        // contributor set the variable, hivectl's choice is left alone.
+        if !runtime_chosen && only_podman_runs_containers(run) {
+            env.push((CONTAINER_RUNTIME_ENV, "podman"));
+        }
+        self.run_checked_with_env(
+            RELAY_START_TIMEOUT,
+            &[
+                "relay",
+                "start",
+                profile,
+                "--quota-reserve",
+                &reserve_percent.to_string(),
+                "--wait",
+                RELAY_START_WAIT,
+                "-o",
+                "json",
+            ],
+            &env,
+        )
+    }
 }
 
 impl Hive for HivectlClient {
@@ -485,31 +570,10 @@ impl Hive for HivectlClient {
         reserve_percent: u8,
         role: Option<&str>,
     ) -> Result<(), HiveError> {
-        // docs/hive-changes/hivectl-relay-control.md: the relay holds new
-        // work itself once quota left falls to the reserve. Until hivectl
-        // prints its `hive.result/v1` object, exit code 0 is success and the
-        // stderr text explains a refusal.
-        //
-        // The role is not an argument: the relay reads it from its
-        // environment, and hivectl hands the variable on to the relay it
-        // launches. Without a role nothing is added, so hivectl's
-        // environment is the one it always had.
-        let role_env = role.map(|role| (AGENT_ROLE_ENV, role));
-        self.run_checked_with_env(
-            RELAY_START_TIMEOUT,
-            &[
-                "relay",
-                "start",
-                profile,
-                "--quota-reserve",
-                &reserve_percent.to_string(),
-                "--wait",
-                RELAY_START_WAIT,
-                "-o",
-                "json",
-            ],
-            role_env.as_slice(),
-        )
+        // An empty value is no choice: hivectl reads it as not set.
+        let runtime = std::env::var_os(CONTAINER_RUNTIME_ENV);
+        let runtime_chosen = runtime.is_some_and(|runtime| !runtime.is_empty());
+        self.relay_start_on_host(profile, reserve_percent, role, runtime_chosen, host_output)
     }
 
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
@@ -1400,5 +1464,66 @@ mod tests {
             recorded.trim(),
             format!("name=forager version={}", env!("CARGO_PKG_VERSION"))
         );
+    }
+
+    /// hivectl runs the relay under Docker whenever a `docker` program is
+    /// installed, without asking whether its daemon answers. On a host
+    /// where only Podman can run containers Forager has to name Podman, or
+    /// Start fails on a host whose setup check passed. (The test process
+    /// itself must not carry the variable, or the stand-in would inherit
+    /// it.)
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_names_podman_when_docker_cannot_run_containers() {
+        if std::env::var_os("HIVE_CONTAINER_RUNTIME").is_some() {
+            return;
+        }
+        // `podman info --format json` (the part that is read) from rootless
+        // Podman with entries in /etc/subuid and /etc/subgid.
+        const PODMAN_INFO: &str = r#"{"host":{"idMappings":{
+            "gidmap":[{"container_id":0,"host_id":1000,"size":1},{"container_id":1,"host_id":524288,"size":65536}],
+            "uidmap":[{"container_id":0,"host_id":1000,"size":1},{"container_id":1,"host_id":524288,"size":65536}]},
+            "security":{"rootless":true}}}"#;
+        // A host as the setup check asks it: `run` gives what a command
+        // prints when it exits 0. `docker info` with a format exits 0
+        // without a daemon and prints an empty line.
+        fn host(podman: bool, docker: bool) -> impl Fn(&str, &[&str]) -> Option<Vec<u8>> {
+            move |program, args| match (program, args) {
+                ("podman", ["info", "--format", "json"]) if podman => Some(PODMAN_INFO.into()),
+                ("docker", ["info", "--format", _]) if docker => Some(b"29.1.3\n".to_vec()),
+                ("docker", ["info", "--format", _]) => Some(b"\n".to_vec()),
+                _ => None,
+            }
+        }
+        // A stand-in hivectl whose `relay start <name>` writes the runtime
+        // it found in its environment to `<script>.<name>.runtime`, or
+        // `not set` when the variable is not set at all.
+        let path = fake_hivectl(
+            "start-runtime",
+            r#"[ "$1 $2" = "relay start" ] || exit 1
+            echo "${HIVE_CONTAINER_RUNTIME-not set}" > "$0.$3.runtime""#,
+        );
+        let client = client_for(path.clone());
+        // The runtime hivectl is given when `relay` starts on a host where
+        // Podman can run containers (`podman`), Docker's daemon answers
+        // (`docker`), and the contributor set the variable (`chosen`).
+        let runtime_given = |relay: &str, chosen: bool, podman: bool, docker: bool| {
+            client
+                .relay_start_on_host(relay, 20, None, chosen, host(podman, docker))
+                .unwrap();
+            std::fs::read_to_string(format!("{path}.{relay}.runtime"))
+                .unwrap()
+                .trim()
+                .to_string()
+        };
+
+        // Podman passes the setup check and Docker's daemon is stopped.
+        assert_eq!(runtime_given("docker-down", false, true, false), "podman");
+        // Docker answers: hivectl's own choice works, so it is left alone.
+        assert_eq!(runtime_given("both-run", false, true, true), "not set");
+        // Neither can run containers: Forager has no runtime to name.
+        assert_eq!(runtime_given("neither-runs", false, false, false), "not set");
+        // The contributor set the variable: their choice is left alone.
+        assert_eq!(runtime_given("chosen", true, true, false), "not set");
     }
 }

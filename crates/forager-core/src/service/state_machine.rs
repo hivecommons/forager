@@ -4,8 +4,8 @@ use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
     state::{
-        Capabilities, CheckResult, ForagerState, HiveRef, Mode, QuotaView, RelayStatus, RelayView,
-        SetupChecks, SetupPrerequisites, TaskView,
+        Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
+        RelayStatus, RelayView, SetupChecks, SetupPrerequisites, TaskView,
     },
 };
 use crate::hive::{Hive, HiveError};
@@ -182,7 +182,22 @@ impl ServiceStateMachine {
                 }
                 Settings::new()
             }),
-            Err(_) => Settings::new(),
+            // Only a missing file means there are no settings yet.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Settings::new(),
+            Err(e) => {
+                // Kept aside, so the next save does not destroy what is left.
+                let kept = crate::settings::with_suffix(&path, ".unreadable");
+                warn!(
+                    "Ignoring unreadable settings {}: {}; kept as {}",
+                    path.display(),
+                    e,
+                    kept.display()
+                );
+                if let Err(e) = std::fs::rename(&path, &kept) {
+                    warn!("Cannot keep the unreadable settings: {}", e);
+                }
+                Settings::new()
+            }
         };
         self.settings_file = Some(path);
         self
@@ -211,6 +226,7 @@ impl ServiceStateMachine {
             reason: None,
             quota: None,
             update_available: None,
+            known_bad: None,
             relay_role: None,
             hold_deadline: None,
             setup: SetupChecks {
@@ -680,6 +696,17 @@ impl ServiceStateMachine {
         self.outbox.clear();
         if self.state.update_available.as_deref() != Some(version.as_str()) {
             self.state.update_available = Some(version);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record that the running Forager version was withdrawn as faulty,
+    /// with the version to install instead. Returns the events to publish.
+    pub async fn set_known_bad(&mut self, known_bad: KnownBadRelease) -> Vec<Event> {
+        self.outbox.clear();
+        if self.state.known_bad.as_ref() != Some(&known_bad) {
+            self.state.known_bad = Some(known_bad);
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
@@ -2173,6 +2200,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_withdrawn_release_is_shown_once() {
+        let mut sm = ready_machine();
+        let withdrawn = KnownBadRelease {
+            version: "0.2.1".into(),
+            install: "0.2.0".into(),
+        };
+        let events = sm.set_known_bad(withdrawn.clone()).await;
+        assert_eq!(sm.state.known_bad, Some(withdrawn.clone()));
+        assert_eq!(events.len(), 1);
+        assert!(sm.set_known_bad(withdrawn).await.is_empty());
+    }
+
+    #[tokio::test]
     async fn an_expired_login_is_announced_once_and_cleared_by_signing_in() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         let mut sm = consenting_machine(fake.clone()).await;
@@ -2964,6 +3004,26 @@ mod tests {
             "Resume was ignored while the status could not be read: the task is still frozen"
         );
         assert_eq!(sm.state.mode, Mode::Working);
+    }
+
+    #[tokio::test]
+    async fn a_settings_file_that_cannot_be_read_as_text_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // Not valid UTF-8, the usual look of a damaged file: reading it as
+        // text fails before any JSON is parsed.
+        let broken: &[u8] = b"\xff\xfe{\"quota_reserve_percent\": 50}";
+        std::fs::write(&path, broken).unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        assert_eq!(sm.settings.quota_reserve_percent, 20);
+        let kept = dir.path().join("settings.json.unreadable");
+        assert!(
+            kept.exists(),
+            "a settings file that could not be read was not kept aside"
+        );
+        assert_eq!(std::fs::read(&kept).unwrap(), broken);
+        assert!(!path.exists(), "the unreadable file is still in place");
     }
 
     #[tokio::test]

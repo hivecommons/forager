@@ -2,13 +2,53 @@
 
 A Linux desktop application for Hive contributors.
 
+## Install
+
+Forager is **not yet released**: the repository has no published GitHub
+release, so today there is nothing to download — [build from
+source](#build-on-linux) to run it. Flathub is the chosen permanent install
+source, and the first submission is being prepared
+([#137](https://github.com/hivecommons/forager/issues/137)); once Flathub
+accepts it, install Forager from your software store (GNOME Software,
+Discover) or with:
+
+```sh
+flatpak install flathub io.github.hivecommons.Forager
+```
+
+Until Flathub accepts the submission, GitHub releases are the install
+source: each carries Flatpak bundles for x86_64 and ARM64
+(`Forager-x86_64.flatpak`, `Forager-aarch64.flatpak`) plus a matching
+`.sha256` checksum. Once the first release is published, download the pair
+for the architecture `uname -m` reports from the [releases
+page](https://github.com/hivecommons/forager/releases), then verify and
+install it (example for x86_64):
+
+```sh
+sha256sum --check Forager-x86_64.flatpak.sha256
+flatpak install --user ./Forager-x86_64.flatpak
+flatpak run io.github.hivecommons.Forager
+```
+
+The bundle uses the GNOME runtime from Flathub, so the install fetches that
+runtime too; add the Flathub remote first if your distribution has not
+configured it:
+
+```sh
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+[Releasing Forager](docs/releasing.md) documents how the bundles are built,
+tested and published.
+
 ## What Forager needs on the host
 
 Forager does not do hive work by itself: it drives the `hivectl`
 command-line tool for every hive interaction — joining a hive, signing in,
 starting, pausing and stopping the relay — and runs each task the relay
 takes in a container. The first-run screen checks for everything below and
-names a fix for whatever is missing.
+names a fix for whatever is missing; [Getting started](docs/getting-started.md)
+walks through that screen, joining a hive and the consent statement.
 
 - **hivectl**, the hive command-line client. Forager looks for `hivectl` on
   your `PATH` (there is no setting for another path yet) and refuses to
@@ -93,6 +133,33 @@ tests without building Tauri or requiring WebKitGTK.
 Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
 report on x86_64 and uploads it to Codecov.
+
+### End-to-end tests
+
+Besides the suites above, Linux CI runs a Playwright suite against the
+built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
+port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
+`choose-hive.spec.ts`, `first-run.spec.ts` and `simple-view.spec.ts` — in
+WebKit. `./scripts/build-linux.sh --test` does not run this suite, so a
+change can pass locally and still fail the CI gate.
+
+To run it locally, with Node.js installed (CI uses Node.js 22):
+
+```sh
+npm ci
+npm run build
+npx playwright install --with-deps webkit
+npm run test:a11y
+```
+
+`--with-deps` installs WebKit's system libraries and needs sudo. Despite
+the name, `npm run test:a11y` runs all of `tests/ui/`, functional specs
+included, not only the accessibility checks. Playwright starts
+`npx serve dist -l 5173` itself and reuses a server already listening on
+port 5173. `npm run test:a11y:headed` opens the browser window to watch a
+run, and the HTML report lands in `playwright-report/`. As with the other
+test logs, CI scans `playwright-report/` and `test-results/` for
+credentials after the run.
 
 ## Finding your Forager version
 
@@ -201,9 +268,10 @@ The relay verbs Forager drives (`relay start`, `pause`, `resume`, `drain`,
 closed). They reach you with a hivectl release that includes them; an older
 hivectl lacks them. Forager codes against
 [the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
-fails safe: with a hivectl that predates the verbs, Start stops with "This
-hivectl cannot start or control relays yet", and when the relay's status does
-not report the quota it stops with "Cannot measure quota; not starting work".
+fails safe: with a hivectl that predates the verbs, the first-run hivectl
+check fails and Start stops with "This hivectl cannot start or control relays
+yet", and when the relay's status does not report the quota it stops with
+"Cannot measure quota; not starting work".
 Run `hivectl capabilities` to see which relay verbs your hivectl has;
 [What Forager needs on the host](#what-forager-needs-on-the-host) says where
 to get a hivectl that has them.
@@ -334,6 +402,8 @@ for it.
 
 ## More documentation
 
+- [Getting started](docs/getting-started.md): what the first launch checks,
+  how joining a hive works, and what you agree to before any task runs.
 - [Architecture](docs/architecture.md): the window and background-service
   split, its Unix-socket protocol, reason codes and state machine.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles

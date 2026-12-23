@@ -2,6 +2,8 @@
 
 use crate::core::state::{CheckResult, SetupPrerequisites};
 use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState, GitHubStatus};
+use forager_core::hive::hivectl::parse_capabilities;
+use forager_core::Reason;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::time::Duration;
@@ -186,10 +188,23 @@ fn podman_maps_subordinate_ids(info: &[u8]) -> Option<bool> {
 }
 
 async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
-    if command_output(auth::hivectl_program(hivectl_path), &["version"]).await.is_some() {
+    let program = auth::hivectl_program(hivectl_path);
+    if command_output(program, &["version"]).await.is_none() {
+        return missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.");
+    }
+    // Start refuses a hivectl that does not list `relay.start`
+    // (`Relay::start`), so the checklist says it here, before sign-in and
+    // joining. A `capabilities` reply that cannot be read counts as not
+    // listing it: Start cannot read it either.
+    let relay_control = command_output(program, &["capabilities", "-o", "json"])
+        .await
+        .and_then(|output| serde_json::from_slice::<serde_json::Value>(&output.stdout).ok())
+        .is_some_and(|report| parse_capabilities(&report).hivectl_relay_control);
+    if relay_control {
         CheckResult::Ok
     } else {
-        missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.")
+        let reason = Reason::feature_missing("relay_control");
+        missing(&format!("{}. {}", reason.text(), reason.action().unwrap_or_default()))
     }
 }
 
@@ -367,5 +382,39 @@ mod tests {
         assert_eq!(client_id_from(Some("  ".into()), Some("")), DEFAULT_GITHUB_CLIENT_ID);
         assert_eq!(client_id_from(None, Some("build-id")), "build-id");
         assert_eq!(client_id_from(Some("launch-id".into()), Some("build-id")), "launch-id");
+    }
+
+    /// A stand-in hivectl from `tests/fixtures`. The scripts are checked in
+    /// as executables, so no test writes a file and then runs it.
+    fn fake_hivectl(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    const INSTALL_HIVECTL: &str =
+        "Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.";
+    const UPDATE_HIVECTL: &str = "This hivectl cannot start or control relays yet. Update hivectl to a release with relay control (hivecommons/hive#24535)";
+
+    #[tokio::test]
+    async fn a_hivectl_without_relay_start_fails_the_hivectl_check() {
+        let hivectl = fake_hivectl("hivectl-without-relay-start");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, missing(UPDATE_HIVECTL));
+    }
+
+    #[tokio::test]
+    async fn a_hivectl_without_a_capabilities_command_fails_the_hivectl_check() {
+        let hivectl = fake_hivectl("hivectl-without-capabilities");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, missing(UPDATE_HIVECTL));
+    }
+
+    #[tokio::test]
+    async fn a_hivectl_with_relay_start_passes_the_hivectl_check() {
+        let hivectl = fake_hivectl("hivectl-with-relay-start");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, CheckResult::Ok);
+    }
+
+    #[tokio::test]
+    async fn a_hivectl_that_is_not_installed_is_still_told_to_install() {
+        let hivectl = fake_hivectl("no-such-hivectl");
+        assert_eq!(check_hivectl(Some(&hivectl)).await, missing(INSTALL_HIVECTL));
     }
 }

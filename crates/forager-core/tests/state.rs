@@ -249,6 +249,7 @@ fn forager_state_serialization() {
             window_reset_seconds: Some(7200),
         }),
         update_available: None,
+        known_bad: None,
         relay_role: None,
         hold_deadline: None,
         setup: SetupChecks {

@@ -1,8 +1,8 @@
 //! hivectl runner with machine-readable output and capability checks.
 
 use crate::hive::{
-    http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayQuota,
-    RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
+    http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
+    RelayQuota, RelayStatus, RelayTask, MIN_HIVECTL_VERSION,
 };
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
@@ -410,6 +410,7 @@ impl HivectlClient {
         profile: &str,
         reserve_percent: u8,
         role: Option<&str>,
+        _model: Option<RelayModel<'_>>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
     ) -> Result<(), HiveError> {
@@ -569,11 +570,12 @@ impl Hive for HivectlClient {
         profile: &str,
         reserve_percent: u8,
         role: Option<&str>,
+        model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
         // An empty value is no choice: hivectl reads it as not set.
         let runtime = std::env::var_os(CONTAINER_RUNTIME_ENV);
         let runtime_chosen = runtime.is_some_and(|runtime| !runtime.is_empty());
-        self.relay_start_on_host(profile, reserve_percent, role, runtime_chosen, host_output)
+        self.relay_start_on_host(profile, reserve_percent, role, model, runtime_chosen, host_output)
     }
 
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
@@ -1251,7 +1253,7 @@ mod tests {
             echo '{"schema":"hive.result/v1"}'"#,
         );
         let client = client_for(path);
-        match client.relay_start("bees", 20, None) {
+        match client.relay_start("bees", 20, None, None) {
             Err(HiveError::HivectlFailed { stderr, .. }) => {
                 assert_eq!(
                     stderr.trim(),
@@ -1289,7 +1291,7 @@ mod tests {
     fn a_relay_start_with_a_role_sets_it_in_hivectls_environment() {
         let path = role_recording_hivectl("start-role");
         let client = client_for(path.clone());
-        client.relay_start("bees", 20, Some("reviewer")).unwrap();
+        client.relay_start("bees", 20, Some("reviewer"), None).unwrap();
         assert_eq!(recorded_role(&path, "bees"), "reviewer");
     }
 
@@ -1305,7 +1307,7 @@ mod tests {
         }
         let path = role_recording_hivectl("start-no-role");
         let client = client_for(path.clone());
-        client.relay_start("bees", 20, None).unwrap();
+        client.relay_start("bees", 20, None, None).unwrap();
         assert_eq!(recorded_role(&path, "bees"), "no role");
     }
 
@@ -1317,8 +1319,8 @@ mod tests {
     fn two_relays_start_under_their_own_names_with_their_own_roles() {
         let path = role_recording_hivectl("start-two-roles");
         let client = client_for(path.clone());
-        client.relay_start("bees", 20, Some("scanner")).unwrap();
-        client.relay_start("bees-review", 20, Some("reviewer")).unwrap();
+        client.relay_start("bees", 20, Some("scanner"), None).unwrap();
+        client.relay_start("bees-review", 20, Some("reviewer"), None).unwrap();
         assert_eq!(recorded_role(&path, "bees"), "scanner");
         assert_eq!(recorded_role(&path, "bees-review"), "reviewer");
     }
@@ -1509,7 +1511,7 @@ mod tests {
         // (`docker`), and the contributor set the variable (`chosen`).
         let runtime_given = |relay: &str, chosen: bool, podman: bool, docker: bool| {
             client
-                .relay_start_on_host(relay, 20, None, chosen, host(podman, docker))
+                .relay_start_on_host(relay, 20, None, None, chosen, host(podman, docker))
                 .unwrap();
             std::fs::read_to_string(format!("{path}.{relay}.runtime"))
                 .unwrap()
@@ -1525,5 +1527,140 @@ mod tests {
         assert_eq!(runtime_given("neither-runs", false, false, false), "not set");
         // The contributor set the variable: their choice is left alone.
         assert_eq!(runtime_given("chosen", true, true, false), "not set");
+    }
+
+    /// A stand-in hivectl whose `relay start <name>` writes the backend,
+    /// model, effort and role it found in its environment to
+    /// `<script>.<name>.model`, with `not set` for a variable that is not
+    /// set at all.
+    #[cfg(unix)]
+    fn model_recording_hivectl(name: &str) -> String {
+        fake_hivectl(
+            name,
+            r#"[ "$1 $2" = "relay start" ] || exit 1
+            echo "backend=${AGENT_BACKEND-not set} model=${AGENT_MODEL-not set} effort=${AGENT_REASONING_EFFORT-not set} role=${HIVE_AGENT_ROLE-not set}" > "$0.$3.model""#,
+        )
+    }
+
+    /// Where [`model_recording_hivectl`] writes for the relay `relay`.
+    #[cfg(unix)]
+    fn model_record(path: &str, relay: &str) -> std::path::PathBuf {
+        std::path::PathBuf::from(format!("{path}.{relay}.model"))
+    }
+
+    /// The model and effort reach the relay through hivectl's environment,
+    /// beside the role: hivectl reads `AGENT_BACKEND`, `AGENT_MODEL` and
+    /// `AGENT_REASONING_EFFORT` from it for a profile that saves none.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_with_a_model_and_effort_sets_them_in_hivectls_environment() {
+        let path = model_recording_hivectl("start-model");
+        let client = client_for(path.clone());
+        let model = RelayModel {
+            model: "claude-opus-5-5",
+            effort: "high",
+        };
+        client
+            .relay_start("bees", 20, Some("reviewer"), Some(model))
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(model_record(&path, "bees")).unwrap().trim(),
+            "backend=claude model=claude-opus-5-5 effort=high role=reviewer"
+        );
+    }
+
+    /// Without a model and effort Forager adds none of the three, so a
+    /// relay starts exactly as it did before they could be given. (The
+    /// test process itself must not carry the variables, or the stand-in
+    /// would inherit them.)
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_without_a_model_and_effort_adds_none_of_them() {
+        let names = ["AGENT_BACKEND", "AGENT_MODEL", "AGENT_REASONING_EFFORT"];
+        if names.iter().any(|name| std::env::var_os(name).is_some()) {
+            return;
+        }
+        let path = model_recording_hivectl("start-no-model");
+        let client = client_for(path.clone());
+        client
+            .relay_start("bees", 20, Some("reviewer"), None)
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(model_record(&path, "bees")).unwrap().trim(),
+            "backend=not set model=not set effort=not set role=reviewer"
+        );
+    }
+
+    /// hivectl refuses these characters in the model a profile saves, but
+    /// does not make that check on a value that comes from the environment,
+    /// and the relay puts the model into a command line as it is. So
+    /// Forager refuses them itself, and hivectl is never run.
+    #[cfg(unix)]
+    #[test]
+    fn a_model_and_effort_with_an_unsafe_character_are_refused_before_hivectl_runs() {
+        let path = model_recording_hivectl("start-unsafe-model");
+        let client = client_for(path.clone());
+        let record = model_record(&path, "bees");
+        // The field, its value, and the character as the message shows it.
+        let cases = [
+            ("model", "claude opus", "' '"),
+            ("model", "claude\topus", r"'\t'"),
+            ("model", "claude\nopus", r"'\n'"),
+            ("model", "claude\ropus", r"'\r'"),
+            ("model", "claude'opus", r"'\''"),
+            ("model", "claude\"opus", r#"'"'"#),
+            ("model", "claude$opus", "'$'"),
+            ("model", "claude`opus", "'`'"),
+            ("model", "claude\\opus", r"'\\'"),
+            ("model", "claude,opus", "','"),
+            ("model", "claude\u{1}opus", r"'\u{1}'"),
+            ("model", "claude\u{7f}opus", r"'\u{7f}'"),
+            ("effort", "very high", "' '"),
+            ("effort", "$(id)", "'$'"),
+        ];
+        for (field, value, shown) in cases {
+            let model = match field {
+                "model" => RelayModel {
+                    model: value,
+                    effort: "high",
+                },
+                _ => RelayModel {
+                    model: "claude-opus-5-5",
+                    effort: value,
+                },
+            };
+            let _ = std::fs::remove_file(&record);
+            match client.relay_start("bees", 20, None, Some(model)) {
+                Err(HiveError::Other(text)) => assert_eq!(
+                    text,
+                    format!(
+                        "the {field} for this relay start contains {shown}, which a relay's environment cannot carry"
+                    )
+                ),
+                other => panic!("expected the {field} {value:?} to be refused, got {other:?}"),
+            }
+            assert!(!record.exists(), "hivectl was run for the {field} {value:?}");
+        }
+    }
+
+    /// An empty model or effort is no choice at all: it is refused, and
+    /// hivectl is never run.
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_model_and_effort_are_refused_before_hivectl_runs() {
+        let path = model_recording_hivectl("start-empty-model");
+        let client = client_for(path.clone());
+        let record = model_record(&path, "bees");
+        let cases = [("model", "", "high"), ("effort", "claude-opus-5-5", "")];
+        for (field, model, effort) in cases {
+            let _ = std::fs::remove_file(&record);
+            match client.relay_start("bees", 20, None, Some(RelayModel { model, effort })) {
+                Err(HiveError::Other(text)) => {
+                    assert_eq!(text, format!("the {field} for this relay start is empty"))
+                }
+                other => panic!("expected the empty {field} to be refused, got {other:?}"),
+            }
+            assert!(!record.exists(), "hivectl was run for the empty {field}");
+        }
     }
 }

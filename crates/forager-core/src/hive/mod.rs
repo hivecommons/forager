@@ -153,6 +153,15 @@ pub const MIN_HIVECTL_VERSION: &str = "0.1.0";
 /// Minimum required hive API version.
 pub const MIN_HIVE_API_VERSION: &str = "1.0";
 
+/// The model and reasoning effort one relay start asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RelayModel<'a> {
+    /// The model's name, as the AI tool takes it.
+    pub model: &'a str,
+    /// The reasoning effort, such as `high`.
+    pub effort: &'a str,
+}
+
 /// The single boundary to hive. All hivectl invocations and HTTP calls go through this.
 pub trait Hive: Send + Sync {
     /// Get combined capabilities of hivectl and the joined hive.
@@ -186,12 +195,16 @@ pub trait Hive: Send + Sync {
     /// Start the relay saved as `profile` (a hivectl profile or named
     /// relay) with a quota reserve. With a `role`, the relay asks the hive
     /// for that agent role (hive's `HIVE_AGENT_ROLE`); without one it takes
-    /// general work.
+    /// general work. With a `model`, the relay is given that model and
+    /// effort; a model or effort the profile saves in hivectl wins over the
+    /// one given here. Without one it runs what the profile saves, or the
+    /// AI tool's defaults.
     fn relay_start(
         &self,
         profile: &str,
         reserve_percent: u8,
         role: Option<&str>,
+        model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError>;
 
     /// Get the status of the relay saved as `name` (the profile it runs

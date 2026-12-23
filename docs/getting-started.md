@@ -93,10 +93,10 @@ In plain terms:
 - **You stay in control.** You can pause, stop taking new tasks, or quit at
   any time.
 
-To agree, you tick the box that says *"I understand, and I agree to let an AI
-agent work for this hive on this computer."* and choose **Agree**. The box is
-never ticked for you. **Not now** goes back without agreeing, and no task
-runs.
+To agree, you tick the box that says
+*"I understand, and I agree to let an AI agent work for this hive on this computer."*
+and choose **Agree**. The box is never ticked for you. **Not now** goes back
+without agreeing, and no task runs.
 
 Your agreement is recorded for that hive and that AI tool only. Joining
 another hive, or lending a different AI tool, asks again. You can read the

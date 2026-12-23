@@ -2,7 +2,7 @@
 
 import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
-import { channel, invoke } from "./tauri.js";
+import { channel, invoke, listen } from "./tauri.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;
@@ -227,11 +227,19 @@ async function handleContinue(): Promise<void> {
 // doing, and to Pause, does not wait for the checks or for Continue.
 async function showSimpleViewLink(): Promise<void> {
   const link = document.getElementById("simple-view-link") as HTMLElement;
+  // A relay that starts, or a service that comes back without one, while
+  // the checklist is open. A state the service sent is newer than the
+  // answer below, so the answer does not replace it.
+  let heard = false;
+  void listen<{ relay: object | null }>("forager://state", (state) => {
+    heard = true;
+    link.hidden = !state.relay;
+  });
   try {
     const state = await invoke<{ relay: object | null }>("get_state");
-    link.hidden = !state.relay;
+    if (!heard) link.hidden = !state.relay;
   } catch {
-    // The service did not answer: the link stays hidden.
+    // The service did not answer: the link stays hidden until a state arrives.
   }
 }
 

@@ -155,6 +155,75 @@ test("a role that cannot be saved stops the start and says why", async ({ page }
   expect(await calls(page)).not.toContain("start");
 });
 
+// The app's window size (src-tauri/tauri.conf.json) and a hub with more hives
+// than fit in it, as the default hub has. `chosen` is the hive the service
+// already has when the page opens, as it does after the consent page.
+const openLongHub = async (page: Page, chosen: string | null) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  // Runs after the script in beforeEach, which made `__TAURI__`.
+  await page.addInitScript((chosen) => {
+    const hub = "https://hub.example";
+    const hives = [
+      "Alpha",
+      "Beta",
+      "Gamma",
+      "Delta",
+      "Epsilon",
+      "Zeta",
+      "Eta",
+      "Theta",
+      "Iota",
+      "Kappa",
+      "Lambda",
+      "Mu",
+      "Nu",
+      "Xi",
+    ];
+    type Invoke = (command: string, args: unknown) => Promise<unknown>;
+    const core = (window as unknown as { __TAURI__: { core: { invoke: Invoke } } }).__TAURI__.core;
+    const invoke = core.invoke;
+    core.invoke = async (command, args) => {
+      if (command === "list_hub_hives")
+        return hives.map((name) => ({
+          name,
+          description: null,
+          open_work: 3,
+          hub_url: hub,
+          needs_access: true,
+          joined: false,
+        }));
+      const answer = await invoke(command, args);
+      if (command === "get_state" && chosen !== null)
+        return { ...(answer as object), hive: { hub_url: hub, hive_name: chosen } };
+      return answer;
+    };
+  }, chosen);
+  await page.goto("/choose-hive.html");
+  await expect(page.getByRole("status")).toHaveText("14 hives on this hub.");
+};
+
+test("choosing a hive on a long list brings Before you start and Start onto the screen", async ({
+  page,
+}) => {
+  await openLongHub(page, null);
+  await page.getByRole("button", { name: "Join Theta" }).click();
+  await expect(page.getByRole("status")).toHaveText("Joined Theta.");
+
+  await expect(page.getByRole("heading", { name: "Before you start" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeInViewport();
+});
+
+test("a page opened with a hive already chosen shows Before you start on its first screen", async ({
+  page,
+}) => {
+  await openLongHub(page, "Theta");
+  await expect(page.locator("#consent-status")).toHaveText(
+    "You have agreed to let an AI agent work for Theta on this computer.",
+  );
+
+  await expect(page.getByRole("heading", { name: "Before you start" })).toBeInViewport();
+});
+
 test("links back to the setup checklist", async ({ page }) => {
   const link = page.getByRole("link", { name: "Check your setup again" });
   await expect(link).toBeVisible();

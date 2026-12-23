@@ -359,6 +359,18 @@ pub async fn set_relay_role(role: Option<String>) -> Result<ForagerState, String
     send_command(Command::SetRole { role }).await
 }
 
+/// Save the model and effort the relay of `hive` is given the next time it
+/// starts. `hive` must be the joined hive. An empty model with an empty
+/// effort forgets the saved choice.
+#[tauri::command]
+pub async fn set_relay_model(
+    hive: String,
+    model: String,
+    effort: String,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetModel { hive, model, effort }).await
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]

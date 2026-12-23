@@ -43,6 +43,11 @@ pub enum ServiceCommand {
     SetRole {
         role: Option<String>,
     },
+    SetModel {
+        hive: String,
+        model: String,
+        effort: String,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -77,6 +82,9 @@ impl From<Command> for ServiceCommand {
                 start_at_login: None,
             },
             Command::SetRole { role } => ServiceCommand::SetRole { role },
+            Command::SetModel { hive, model, effort } => {
+                ServiceCommand::SetModel { hive, model, effort }
+            }
             Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

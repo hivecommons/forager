@@ -73,6 +73,14 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
     },
+    /// Save the model and effort the relay of `hive` is given the next
+    /// time it starts. `hive` must be the joined hive. An empty model with
+    /// an empty effort forgets the saved choice.
+    SetModel {
+        hive: String,
+        model: String,
+        effort: String,
+    },
     /// Give consent for a hive and tool.
     GiveConsent { hive: String, tool: String },
     /// Report the latest host and sign-in checks. Consent is recorded separately.
@@ -173,6 +181,7 @@ mod tests {
             update_available: None,
             known_bad: None,
             relay_role: None,
+            relay_model: None,
             update_check_failing: false,
             update_check_last_ok: None,
             hold_deadline: None,
@@ -227,6 +236,23 @@ mod tests {
             Command::from_line(r#"{"type":"SetRole"}"#).unwrap(),
             Command::SetRole { role: None }
         );
+    }
+
+    /// The command names the hive, the model and the effort, all three as
+    /// plain text.
+    #[test]
+    fn command_set_model_roundtrip() {
+        let cmd = Command::SetModel {
+            hive: "test-hive".to_string(),
+            model: "claude-opus-5-5".to_string(),
+            effort: "high".to_string(),
+        };
+        let line = cmd.to_line().unwrap();
+        assert_eq!(
+            line.trim(),
+            r#"{"type":"SetModel","hive":"test-hive","model":"claude-opus-5-5","effort":"high"}"#
+        );
+        assert_eq!(Command::from_line(&line).unwrap(), cmd);
     }
 
     #[test]

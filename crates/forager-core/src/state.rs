@@ -35,6 +35,11 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
+    /// The model and effort the joined hive's relay is given the next time
+    /// it starts, if a choice is saved for this hive. A running relay keeps
+    /// what it started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_model: Option<crate::settings::SavedModel>,
     /// Whether the last few checks for a newer release all failed, so
     /// nothing is known about newer releases.
     #[serde(default)]

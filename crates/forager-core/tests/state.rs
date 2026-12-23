@@ -251,6 +251,7 @@ fn forager_state_serialization() {
         update_available: None,
         known_bad: None,
         relay_role: None,
+        relay_model: None,
         update_check_failing: false,
         update_check_last_ok: None,
         hold_deadline: None,

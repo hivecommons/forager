@@ -40,6 +40,10 @@ struct FakeState {
     hive_version: Option<String>,
     /// Every `relay_start`, as the relay's name and the role it asked for.
     relay_starts: Vec<(String, Option<String>)>,
+    /// The model and effort every `relay_start` was given, as (model,
+    /// effort), in the order of `relay_starts`; `None` for a start that
+    /// was given none.
+    relay_start_models: Vec<Option<(String, String)>>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -109,6 +113,7 @@ impl Default for FakeState {
             hive_version: Some("1.2.0".to_string()),
             relay_status_names: Vec::new(),
             relay_starts: Vec::new(),
+            relay_start_models: Vec::new(),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -252,6 +257,13 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_starts.clone()
     }
 
+    /// The model and effort every relay start so far was given, as (model,
+    /// effort), in the order of [`Self::relay_starts`]; `None` for a start
+    /// that was given none (for test assertions).
+    pub fn relay_start_models(&self) -> Vec<Option<(String, String)>> {
+        self.inner.lock().unwrap().relay_start_models.clone()
+    }
+
     /// Check if relay was started.
     pub fn is_relay_started(&self) -> bool {
         self.inner.lock().unwrap().relay_started
@@ -370,8 +382,11 @@ impl Hive for FakeHiveClient {
         profile: &str,
         _reserve_percent: u8,
         role: Option<&str>,
-        _model: Option<RelayModel<'_>>,
+        model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
+        self.inner.lock().unwrap().relay_start_models.push(
+            model.map(|given| (given.model.to_string(), given.effort.to_string())),
+        );
         self.inner
             .lock()
             .unwrap()

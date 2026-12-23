@@ -92,6 +92,8 @@ pub enum StartPlan {
         profile: String,
         reserve: u8,
         role: Option<String>,
+        /// The model and effort saved for the relay, if a choice is saved.
+        model: Option<crate::settings::SavedModel>,
     },
 }
 
@@ -101,6 +103,7 @@ pub(super) async fn start_relay(
     profile: String,
     reserve: u8,
     role: Option<String>,
+    _model: Option<crate::settings::SavedModel>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
@@ -268,6 +271,7 @@ impl ServiceStateMachine {
             update_available: None,
             known_bad: None,
             relay_role: None,
+            relay_model: None,
             update_check_failing: false,
             update_check_last_ok: None,
             hold_deadline: None,
@@ -326,6 +330,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::SetRole { role } => {
                 self.handle_set_role(role).await?;
+            }
+            ServiceCommand::SetModel { hive, model, effort } => {
+                self.handle_set_model(hive, model, effort).await?;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
@@ -420,6 +427,7 @@ impl ServiceStateMachine {
                 profile,
                 reserve: self.settings.quota_reserve_percent,
                 role,
+                model: None,
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -497,8 +505,9 @@ impl ServiceStateMachine {
                 profile,
                 reserve,
                 role,
+                model,
             } => {
-                let started = start_relay(client, profile, reserve, role).await;
+                let started = start_relay(client, profile, reserve, role, model).await;
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
@@ -1186,6 +1195,18 @@ impl ServiceStateMachine {
         self.settings.set_relay_role(&relay, role.clone());
         self.save_settings()?;
         self.state.relay_role = role;
+        self.broadcast_state().await;
+        Ok(())
+    }
+
+    /// Save the model and effort the relay of `hive` is given the next
+    /// time it starts.
+    async fn handle_set_model(
+        &mut self,
+        _hive: String,
+        _model: String,
+        _effort: String,
+    ) -> Result<()> {
         self.broadcast_state().await;
         Ok(())
     }
@@ -2665,11 +2686,12 @@ mod tests {
             profile,
             reserve,
             role,
+            model,
         } = plan
         else {
             panic!("expected a relay start");
         };
-        let started = start_relay(client, profile, reserve, role).await;
+        let started = start_relay(client, profile, reserve, role, model).await;
         sm.finish_start(started).await;
     }
 
@@ -2941,6 +2963,213 @@ mod tests {
             sm.state.reason,
             Some(Reason::role_refused("reviewer", crate::reason::RoleRefusal::NotAllowed))
         );
+    }
+
+    fn set_model(hive: &str, model: &str, effort: &str) -> ServiceCommand {
+        ServiceCommand::SetModel {
+            hive: hive.to_string(),
+            model: model.to_string(),
+            effort: effort.to_string(),
+        }
+    }
+
+    /// The choice the tests save, as the settings and the state carry it.
+    fn opus_high() -> Option<crate::settings::SavedModel> {
+        Some(crate::settings::SavedModel {
+            model: "claude-opus-5-5".to_string(),
+            effort: "high".to_string(),
+        })
+    }
+
+    /// The same choice as the fake hive's `relay_start_models` reports it.
+    fn given_opus_high() -> Option<(String, String)> {
+        Some(("claude-opus-5-5".to_string(), "high".to_string()))
+    }
+
+    /// Save that choice for `test-hive`.
+    async fn save_opus_high(sm: &mut ServiceStateMachine) -> Vec<Event> {
+        sm.handle_command(set_model("test-hive", "claude-opus-5-5", "high")).await.unwrap()
+    }
+
+    /// The one error a refused command answers with, as (code, text).
+    fn refusal(events: &[Event]) -> Option<(&str, &str)> {
+        match events {
+            [Event::Error { code, text }] => Some((code.as_str(), text.as_str())),
+            _ => None,
+        }
+    }
+
+    /// The saved model and effort reach the relay's launch.
+    #[tokio::test]
+    async fn start_gives_the_relay_the_saved_model_and_effort() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let events = save_opus_high(&mut sm).await;
+        assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })), "{events:?}");
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_start_models(), [given_opus_high()]);
+        assert!(sm.relay.is_some());
+    }
+
+    /// The default: with nothing saved, Start gives the relay no model and
+    /// no effort, exactly as before they could be saved, and the state
+    /// carries none.
+    #[tokio::test]
+    async fn start_without_a_saved_model_and_effort_gives_the_relay_none() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })), "{events:?}");
+        assert_eq!(fake.relay_start_models(), [None]);
+        assert!(sm.relay.is_some());
+        assert_eq!(sm.state.relay_model, None);
+        let sent = serde_json::to_string(&sm.state).unwrap();
+        assert!(!sent.contains("relay_model"), "{sent}");
+    }
+
+    /// The window is sent the saved choice in the state, so it can show it.
+    #[tokio::test]
+    async fn the_saved_model_and_effort_are_in_the_state() {
+        let mut sm = consenting_machine(Arc::new(FakeHiveClient::new())).await;
+        let events = save_opus_high(&mut sm).await;
+        assert_eq!(sm.state.relay_model, opus_high());
+        assert!(
+            matches!(&events[..], [Event::State(sent)] if sent.relay_model == opus_high()),
+            "{events:?}"
+        );
+        let sent = serde_json::to_string(&sm.state).unwrap();
+        assert!(
+            sent.contains(r#""relay_model":{"model":"claude-opus-5-5","effort":"high"}"#),
+            "{sent}"
+        );
+    }
+
+    /// An empty model with an empty effort forgets the saved choice.
+    #[tokio::test]
+    async fn an_empty_model_and_effort_forget_the_saved_model_and_effort() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        save_opus_high(&mut sm).await;
+        assert_eq!(sm.settings.relay_model("test-hive"), opus_high().as_ref());
+
+        let events = sm.handle_command(set_model("test-hive", "", "")).await.unwrap();
+        assert!(!events.iter().any(|e| matches!(e, Event::Error { .. })), "{events:?}");
+        assert_eq!(sm.settings.relay_model("test-hive"), None);
+        assert_eq!(sm.state.relay_model, None);
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_start_models(), [None]);
+    }
+
+    /// The choice is saved in the settings file. A restarted service shows
+    /// it with the hive it restores, and the Start that resumes lending
+    /// gives it to the relay.
+    #[tokio::test]
+    async fn a_restarted_service_shows_and_starts_with_the_saved_model_and_effort() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let fake = Arc::new(FakeHiveClient::new());
+
+        // The run before the restart: joined, consented, choice saved.
+        let mut sm = ready_machine().with_hive(fake.clone()).with_settings_file(path.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        save_opus_high(&mut sm).await;
+
+        // The service starts again over the same settings and profiles.
+        let mut restarted = ready_machine().with_hive(fake.clone()).with_settings_file(path);
+        assert_eq!(restarted.state.relay_model, None, "no hive is restored yet");
+        restarted.finish_restore(restore_from(&fake)).await;
+        assert_eq!(
+            restarted.state.relay_model,
+            opus_high(),
+            "the window shows the saved choice from relay_model"
+        );
+
+        restarted.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_start_models(), [given_opus_high()]);
+    }
+
+    /// Each hive keeps its own choice: joining another hive shows that
+    /// hive's, and joining the first one again shows the first one's.
+    #[tokio::test]
+    async fn joining_a_hive_shows_the_saved_model_and_effort_of_that_hive() {
+        let mut sm = consenting_machine(Arc::new(FakeHiveClient::new())).await;
+        save_opus_high(&mut sm).await;
+        sm.handle_command(join("other-hive")).await.unwrap();
+        assert_eq!(sm.state.relay_model, None);
+        assert_eq!(sm.settings.relay_model("other-hive"), None);
+        sm.handle_command(join("test-hive")).await.unwrap();
+        assert_eq!(sm.state.relay_model, opus_high());
+    }
+
+    /// The choice is for the joined hive only, and only values a relay
+    /// start accepts are saved. A refused command changes nothing.
+    #[tokio::test]
+    async fn a_saved_model_and_effort_need_the_joined_hive_and_values_a_start_accepts() {
+        let mut sm = ready_machine_with_hive();
+        let events = save_opus_high(&mut sm).await;
+        assert_eq!(
+            refusal(&events),
+            Some(("MODEL_NOT_JOINED", "Join test-hive before choosing a model and effort for it"))
+        );
+
+        let mut sm = consenting_machine(Arc::new(FakeHiveClient::new())).await;
+        let refused = [
+            (
+                ("other-hive", "claude-opus-5-5", "high"),
+                ("MODEL_NOT_JOINED", "Join other-hive before choosing a model and effort for it"),
+            ),
+            (
+                ("test-hive", "claude opus", "high"),
+                (
+                    "INVALID_MODEL",
+                    "the model for this relay start contains ' ', which a relay's environment cannot carry",
+                ),
+            ),
+            (
+                ("test-hive", "claude-opus-5-5", "extreme"),
+                (
+                    "INVALID_MODEL",
+                    "the effort \"extreme\" is not one Forager offers (low, medium, high, xhigh, max)",
+                ),
+            ),
+        ];
+        for ((hive, model, effort), why) in refused {
+            let events = sm.handle_command(set_model(hive, model, effort)).await.unwrap();
+            assert_eq!(refusal(&events), Some(why));
+        }
+        assert_eq!(sm.state.relay_model, None);
+        assert!(sm.settings.relay_models.is_empty());
+    }
+
+    /// The role and the model are saved apart: setting or clearing one
+    /// leaves the other alone, and a start carries both.
+    #[tokio::test]
+    async fn the_role_and_the_saved_model_are_independent() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(set_role("reviewer")).await.unwrap();
+        save_opus_high(&mut sm).await;
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+        assert_eq!(sm.state.relay_model, opus_high());
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(
+            fake.relay_starts(),
+            [("test-hive".to_string(), Some("reviewer".to_string()))]
+        );
+        assert_eq!(fake.relay_start_models(), [given_opus_high()]);
+
+        sm.handle_command(ServiceCommand::SetRole { role: None }).await.unwrap();
+        assert_eq!(sm.state.relay_role, None);
+        assert_eq!(sm.state.relay_model, opus_high());
+
+        sm.handle_command(set_role("scanner")).await.unwrap();
+        sm.handle_command(set_model("test-hive", "", "")).await.unwrap();
+        assert_eq!(sm.state.relay_model, None);
+        assert_eq!(sm.state.relay_role.as_deref(), Some("scanner"));
+        assert_eq!(sm.settings.relay_role("test-hive"), Some("scanner"));
     }
 
     #[tokio::test]

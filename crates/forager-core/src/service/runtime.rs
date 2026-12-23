@@ -111,7 +111,8 @@ impl Shared {
                 profile,
                 reserve,
                 role,
-            } => start_relay(client, profile, reserve, role).await,
+                model,
+            } => start_relay(client, profile, reserve, role, model).await,
         };
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
@@ -1185,6 +1186,49 @@ mod tests {
             .unwrap();
         assert!(started.relay.is_some());
         assert!(hive.is_relay_started());
+        service.shutdown().await.unwrap();
+    }
+
+    /// The Start a window sends takes the service's own start path, not
+    /// the state machine's: the model and effort a window saved with
+    /// `SetModel` reach the relay's launch that way too.
+    #[tokio::test]
+    async fn a_start_from_a_window_gives_the_relay_the_saved_model_and_effort() {
+        use crate::hive::fake::FakeHiveClient;
+
+        let dir = tempdir().unwrap();
+        let hive = Arc::new(FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+        for command in [
+            join("test-hive"),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+            Command::GiveConsent {
+                hive: "test-hive".into(),
+                tool: crate::join::DEFAULT_TOOL.into(),
+            },
+            Command::SetModel {
+                hive: "test-hive".into(),
+                model: "claude-opus-5-5".into(),
+                effort: "high".into(),
+            },
+            Command::Start,
+        ] {
+            client::send_command_in(dir.path(), command).await.unwrap();
+        }
+        assert_eq!(
+            hive.relay_start_models(),
+            [Some(("claude-opus-5-5".to_string(), "high".to_string()))]
+        );
         service.shutdown().await.unwrap();
     }
 

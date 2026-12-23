@@ -264,6 +264,27 @@ test("update checks that work, or a service that does not report them, add no li
   assert.deepEqual(relayStatusLines(state('{"mode":"Working","reason":null,"relay":null}')), ["Working on a task."]);
 });
 
+test("failing update checks say since when the last one got an answer", () => {
+  // Midnight UTC, 21 December 2026, as the service records it.
+  const answeredAt = Date.UTC(2026, 11, 21) / 1000;
+  const failing = state(
+    `{"mode":"Working","reason":null,"relay":null,"update_check_failing":true,"update_check_last_ok":${answeredAt}}`,
+  );
+  assert.deepEqual(relayStatusLines(failing), [
+    "Working on a task.",
+    "Cannot check for Forager updates since 2026-12-21. Look for a newer version at your package source.",
+  ]);
+  // With a release already shown, the line stays short.
+  const beside = state(
+    `{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0","update_check_failing":true,"update_check_last_ok":${answeredAt}}`,
+  );
+  assert.deepEqual(relayStatusLines(beside), [
+    "Working on a task.",
+    "Forager 0.2.0 is available. Update it from your package source.",
+    "Cannot check for Forager updates since 2026-12-21.",
+  ]);
+});
+
 test("a restart that paused lending says so and how to resume", () => {
   const paused = state(
     '{"mode":"NeedsAttention","reason":{"LendingPausedAfterRestart":{"action":"Click Start to resume lending"}},"relay":null}',

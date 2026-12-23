@@ -39,6 +39,14 @@ pub struct ForagerState {
     /// nothing is known about newer releases.
     #[serde(default)]
     pub update_check_failing: bool,
+    /// When a check for a newer release last got an answer, as seconds
+    /// since the Unix epoch, if one ever did. Kept across service
+    /// restarts, so the window can say how long the check has had no
+    /// answer rather than how long this run has been up. Left out of the
+    /// snapshot when no check ever got one, so a window from before the
+    /// field existed reads the same state it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_check_last_ok: Option<u64>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

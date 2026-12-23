@@ -23,6 +23,21 @@ use tracing::{debug, warn};
 /// The clock the hold timer reads; tests swap in one they move by hand.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
+/// The wall clock the update check's last-answer time reads; tests swap
+/// in one they control. Seconds since the Unix epoch, so the time travels
+/// through the protocol and the settings file as one number.
+pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// Seconds since the Unix epoch now, for the update check's last-answer
+/// time. A clock before the epoch reads as zero: nothing claims a check
+/// got an answer before it ran.
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0)
+}
+
 /// How many consecutive relay polls may fail to read the status before the
 /// service asks for attention. The poll runs every 15 s, so four failures is
 /// about a minute of the display being unverifiable.
@@ -127,6 +142,8 @@ pub struct ServiceStateMachine {
     paused_at: Option<Instant>,
     /// The clock the hold timer reads.
     clock: Clock,
+    /// The wall clock the update check's last-answer time reads.
+    wall_clock: WallClock,
     /// A relay start runs outside the state lock (see
     /// [`StartPlan::Relay`]); set from [`Self::begin_start`] handing one out
     /// until [`Self::finish_start`] records it.
@@ -158,6 +175,7 @@ impl ServiceStateMachine {
             login_notifier: LoginExpiryNotifier::default(),
             paused_at: None,
             clock: Arc::new(Instant::now),
+            wall_clock: Arc::new(unix_now),
             relay_starting: false,
             poll_failures: 0,
             update_check_failures: 0,
@@ -167,6 +185,13 @@ impl ServiceStateMachine {
     /// Read time from `clock` for the hold timer, so a test can move it.
     pub fn with_clock(mut self, clock: Clock) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Read wall time from `clock` for the update check's last-answer
+    /// time, so a test can name it.
+    pub fn with_wall_clock(mut self, clock: WallClock) -> Self {
+        self.wall_clock = clock;
         self
     }
 
@@ -210,6 +235,10 @@ impl ServiceStateMachine {
                 Settings::new()
             }
         };
+        // A restart keeps when the update check last got an answer, so the
+        // window says how stale that is once checks fail again, not how
+        // long this run has been up.
+        self.state.update_check_last_ok = self.settings.update_check_last_ok;
         self.settings_file = Some(path);
         self
     }
@@ -240,6 +269,7 @@ impl ServiceStateMachine {
             known_bad: None,
             relay_role: None,
             update_check_failing: false,
+            update_check_last_ok: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -723,7 +753,9 @@ impl ServiceStateMachine {
     /// version, if there is one, or the error when the check itself failed.
     /// A few failed checks in a row are shown in the state, so the window
     /// can say that updates cannot be checked; the first check that gets an
-    /// answer clears that. Returns the events to publish.
+    /// answer clears that and records when it happened, so the window can
+    /// say since when the check has had no answer. Returns the events to
+    /// publish.
     pub async fn record_update_check(
         &mut self,
         checked: Result<Option<String>, HiveError>,
@@ -734,6 +766,14 @@ impl ServiceStateMachine {
             Ok(newer) => {
                 self.update_check_failures = 0;
                 self.state.update_check_failing = false;
+                // When the last check that got an answer ran, kept in the
+                // settings so a restart does not forget it. A failed check
+                // says nothing about releases and nothing about this time.
+                self.state.update_check_last_ok = Some((self.wall_clock)());
+                self.settings.update_check_last_ok = self.state.update_check_last_ok;
+                if let Err(e) = self.save_settings() {
+                    warn!("Cannot keep when the update check last got an answer: {}", e);
+                }
                 if newer.is_some() {
                     self.state.update_available = newer;
                 }
@@ -1430,9 +1470,15 @@ mod tests {
         assert!(sm.state.reason.is_none());
     }
 
+    /// When the update-check tests' checks got their answer: fixed, so a
+    /// check that gets one records a time the tests can name, and a second
+    /// check with nothing new to say publishes nothing.
+    const ANSWERED_AT: u64 = 1_794_163_200;
+
     fn ready_machine() -> ServiceStateMachine {
         let (tx, _rx) = broadcast::channel(16);
-        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx)
+            .with_wall_clock(Arc::new(|| ANSWERED_AT));
         sm.state.setup.prerequisites = SetupPrerequisites {
             container_runtime: CheckResult::Ok,
             hivectl: CheckResult::Ok,
@@ -2495,6 +2541,9 @@ mod tests {
     #[tokio::test]
     async fn update_checks_that_only_sometimes_fail_are_not_shown() {
         let mut sm = ready_machine();
+        // The first check that gets an answer records when it happened;
+        // with the clock fixed, later ones change nothing.
+        sm.record_update_check(Ok(None)).await;
         // Each check that gets through resets the count.
         for _ in 0..4 {
             for _ in 0..2 {
@@ -2504,6 +2553,34 @@ mod tests {
             assert!(events.is_empty(), "{events:?}");
             assert!(!sm.state.update_check_failing);
         }
+    }
+
+    #[tokio::test]
+    async fn a_check_that_gets_an_answer_records_when_it_last_happened() {
+        let mut sm = ready_machine();
+        assert_eq!(sm.state.update_check_last_ok, None);
+
+        sm.record_update_check(Ok(None)).await;
+        assert_eq!(sm.state.update_check_last_ok, Some(ANSWERED_AT));
+
+        // A failed check says nothing about when the last answer came.
+        sm.record_update_check(failed_update_check()).await;
+        assert_eq!(sm.state.update_check_last_ok, Some(ANSWERED_AT));
+    }
+
+    #[tokio::test]
+    async fn a_restarted_service_remembers_when_the_check_last_got_an_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut sm = ready_machine().with_settings_file(path.clone());
+        sm.record_update_check(Ok(None)).await;
+        assert_eq!(sm.state.update_check_last_ok, Some(ANSWERED_AT));
+
+        // The service starts again over the same settings: the time of the
+        // last answer is still there, so once checks fail again the window
+        // can say since when, not just for this run.
+        let restarted = ready_machine().with_settings_file(path);
+        assert_eq!(restarted.state.update_check_last_ok, Some(ANSWERED_AT));
     }
 
     #[tokio::test]

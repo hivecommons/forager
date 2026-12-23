@@ -27,6 +27,13 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_roles: HashMap<String, String>,
 
+    /// When a check for a newer Forager release last got an answer, as
+    /// seconds since the Unix epoch, so a service restarted while the
+    /// check keeps failing does not forget how stale the update channel's
+    /// last answer is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_check_last_ok: Option<u64>,
+
     /// Window geometry/state preferences.
     #[serde(default)]
     pub window: WindowSettings,
@@ -211,6 +218,17 @@ mod tests {
         let s: Settings = serde_json::from_str(old).unwrap();
         assert!(s.relay_roles.is_empty());
         assert!(!serde_json::to_string(&s).unwrap().contains("relay_roles"));
+    }
+
+    /// Settings written before the update-check timestamp existed load
+    /// with none, and settings without one are written as they were
+    /// before.
+    #[test]
+    fn settings_without_the_update_check_timestamp_read_and_write_as_before() {
+        let old = r#"{"start_at_login":false,"quota_reserve_percent":20}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.update_check_last_ok, None);
+        assert!(!serde_json::to_string(&s).unwrap().contains("update_check_last_ok"));
     }
 
     #[test]

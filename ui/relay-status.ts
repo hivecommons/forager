@@ -19,6 +19,9 @@ export interface RelayState {
   // version to install instead.
   known_bad?: { version: string; install: string } | null;
   update_check_failing?: boolean;
+  // When a check for a newer release last got an answer, as seconds since
+  // the Unix epoch, if one ever did.
+  update_check_last_ok?: number | null;
 }
 
 // The same sentences as Reason::text in forager-core.
@@ -111,12 +114,25 @@ export function relayStatusLines(state: RelayState): string[] {
   }
   if (state.update_check_failing) {
     // With a release already shown, the line above already names the package
-    // source, so this line does not say it again.
+    // source, so this line does not say it again. When a check ever got an
+    // answer, the line says since when none did, so a contributor can tell
+    // a channel dead for weeks from one quiet for an afternoon; without one
+    // there is no date to name.
+    const since = state.update_check_last_ok
+      ? ` since ${lastAnswerDate(state.update_check_last_ok)}`
+      : "";
     lines.push(
       state.update_available
-        ? "Cannot check for Forager updates."
-        : "Cannot check for Forager updates. Look for a newer version at your package source.",
+        ? `Cannot check for Forager updates${since}.`
+        : `Cannot check for Forager updates${since}. Look for a newer version at your package source.`,
     );
   }
   return lines;
+}
+
+/// The day a check for a newer release last got an answer, as "YYYY-MM-DD"
+/// in UTC. The line needs to say which day it was, not the hour, and one
+/// fixed form keeps the sentence the same on every machine.
+function lastAnswerDate(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().slice(0, 10);
 }

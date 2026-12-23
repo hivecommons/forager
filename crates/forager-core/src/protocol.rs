@@ -174,6 +174,7 @@ mod tests {
             known_bad: None,
             relay_role: None,
             update_check_failing: false,
+            update_check_last_ok: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {

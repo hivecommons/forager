@@ -335,11 +335,15 @@ answer and 1 h after a check that failed (`next_update_check` in
 `service/runtime.rs`). Its result goes to `record_update_check`, which sets
 `update_available` when a newer release exists and sets
 `update_check_failing` from the third failed check in a row, clearing it on
-the first check that gets an answer. The failure count is kept in memory, so
-a restart starts it again. The check also reads the repository's list of
-withdrawn releases and sets `known_bad` (the running version was withdrawn
-as faulty, with the version to install instead). Forager never updates
-itself.
+the first check that gets an answer. That check also records
+`update_check_last_ok`, when the last answer came, kept in the settings
+file so a restart does not forget it; the window's failing line says
+"Cannot check for Forager updates since \<date\>", falling back to the line
+without a date when no check ever got an answer. The failure count is kept
+in memory, so a restart starts it again. The check also reads the
+repository's list of withdrawn releases and sets `known_bad` (the running
+version was withdrawn as faulty, with the version to install instead).
+Forager never updates itself.
 
 ## How state reaches the window
 

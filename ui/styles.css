@@ -10,3 +10,15 @@ main {
   margin-inline: auto;
   padding: 2rem 1rem;
 }
+
+/* In the dark scheme the page and the cards are dark. The text colours the
+   other stylesheets read from these properties are lighter there: each is at
+   least 4.5:1 on every dark background it is used on. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --muted-color: #d1d5db;
+    --error-color: #fca5a5;
+    --success-color: #86efac;
+    --warning-color: #fcd34d;
+  }
+}

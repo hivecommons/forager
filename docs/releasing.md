@@ -92,6 +92,12 @@ fixes and behaviour differences — and leave out internal milestone terms
 (spike, gate, CI details) and commit-level detail. A sentence or two is
 enough; an entry without a description ships an empty "What's New".
 
+For the metainfo's screenshot link to resolve, the tagged tree must also
+contain `flatpak/screenshots/simple-view.png`: the metainfo links it from
+the release tag. Until the first Flathub submission that file is not in the
+repository yet — see [flathub.md](flathub.md) for how to capture and commit
+it, and when to refresh it.
+
 ```sh
 git switch main
 git pull --ff-only

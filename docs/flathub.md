@@ -86,13 +86,19 @@ In short:
 2. Make the metainfo's links resolve. Flathub requires graphical
    applications to carry at least one working screenshot, and reviewers
    click the URLs. The homepage, bugtracker and help URLs point at this
-   repository; the screenshot still points at
-   `https://hivecommons.dev/forager/screenshot.png`, which does not exist
-   yet. Capture the Simple View, host the image at that URL (or repoint
+   repository; the screenshot is linked from the release tag, at
+   `https://raw.githubusercontent.com/hivecommons/forager/v0.1.0/flatpak/screenshots/simple-view.png`,
+   so the committed `flatpak/screenshots/simple-view.png` must be inside
+   the tagged tree — an image in a git repository must be linked from a
+   tag or a commit, not a branch. Capture it with the
+   [Screenshot capture](../.github/workflows/screenshot.yml) workflow (or
+   `npm run build && node scripts/capture-screenshot.mjs` locally): it
+   renders the Simple View in headless WebKit with the scripted running
+   task of the test suite, so it needs no hive or relay. Take
+   `simple-view.png` from the workflow artifact, commit it at that path,
+   and confirm every `<url>` and the screenshot link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
-   at wherever it is hosted — an image in a git repository must be linked
-   from a tag or a commit, not a branch), and confirm every `<url>` in
-   the metainfo resolves before going further.
+   resolve before going further.
 3. Render the submission from that tag:
 
    ```sh
@@ -138,6 +144,12 @@ then copy the four rendered items over the old ones in a checkout of that
 repository and open the pull request. The metainfo's `<releases>` entry for
 the new version goes in the same Forager release pull request that bumps
 the version everywhere else (see [releasing.md](releasing.md)).
+
+The screenshot needs no per-release change: it shows the Simple View, not a
+version. When the Simple View itself changes, re-run the capture, commit the
+new `flatpak/screenshots/simple-view.png`, and repoint the metainfo's
+screenshot URL at the release tag that first carries the new file — the URL
+must always name a tag whose tree contains the image it links.
 
 ## Done when
 

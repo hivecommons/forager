@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 // The static pages of the app window design, ui/prototype/app-*.html, styled
-// by ui/app.css alone. issue #334 describes them.
+// by ui/app.css alone. docs/design/app-window.md describes them.
 
 interface Size {
   width: number;

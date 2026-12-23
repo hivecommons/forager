@@ -1,7 +1,7 @@
 /*
  * The look of the redesigned Forager windows: one app window with a sidebar
  * (Status, Hives, Preferences, Help), the first-run Welcome window and the
- * Permissions window. issue #334 describes every token and
+ * Permissions window. docs/design/app-window.md describes every token and
  * component here; the static pages in ui/prototype/app-*.html show them.
  *
  * Only pages built for this design load this file. It sets element styles

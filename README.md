@@ -2,6 +2,45 @@
 
 A Linux desktop application for Hive contributors.
 
+## Install
+
+Forager is **not yet released**: the repository has no published GitHub
+release, so today there is nothing to download — [build from
+source](#build-on-linux) to run it. Flathub is the chosen permanent install
+source, and the first submission is being prepared
+([#137](https://github.com/hivecommons/forager/issues/137)); once Flathub
+accepts it, install Forager from your software store (GNOME Software,
+Discover) or with:
+
+```sh
+flatpak install flathub io.github.hivecommons.Forager
+```
+
+Until Flathub accepts the submission, GitHub releases are the install
+source: each carries Flatpak bundles for x86_64 and ARM64
+(`Forager-x86_64.flatpak`, `Forager-aarch64.flatpak`) plus a matching
+`.sha256` checksum. Once the first release is published, download the pair
+for the architecture `uname -m` reports from the [releases
+page](https://github.com/hivecommons/forager/releases), then verify and
+install it (example for x86_64):
+
+```sh
+sha256sum --check Forager-x86_64.flatpak.sha256
+flatpak install --user ./Forager-x86_64.flatpak
+flatpak run io.github.hivecommons.Forager
+```
+
+The bundle uses the GNOME runtime from Flathub, so the install fetches that
+runtime too; add the Flathub remote first if your distribution has not
+configured it:
+
+```sh
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+[Releasing Forager](docs/releasing.md) documents how the bundles are built,
+tested and published.
+
 ## What Forager needs on the host
 
 Forager does not do hive work by itself: it drives the `hivectl`

@@ -123,6 +123,17 @@ export function markJoined(hives: HubHive[], joined: JoinedHive[], hub: string):
   });
 }
 
+// For each hub hive, whether it is the hive the service has chosen
+// (`state.hive`).
+export function chosenHives(
+  hives: HubHive[],
+  chosen: { hub_url: string; hive_name: string } | null,
+  hub: string,
+): boolean[] {
+  // The rule the page uses today: the names must be equal.
+  return hives.map((hive) => chosen?.hive_name === hive.name);
+}
+
 export function rulesSummary(check: RulesCheck): string {
   const listed = check.accepted_models.join(", ");
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;

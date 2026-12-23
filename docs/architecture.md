@@ -173,6 +173,9 @@ connection gets `unexpected_hello`.
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
+| `GiveConsent` | Record consent for a hive and tool. |
+| `UpdateSetup` | Report the window's latest host and sign-in checks. |
+| `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
 
 The relay commands — `Start`, `Pause`, `Resume`, `NoNewTasks`,
 `AllowNewTasks`, `Quit` and `SetRole` — carry an optional `relay` field
@@ -182,9 +185,6 @@ alone. `ForagerState` carries a `relays` list — the hive's own relay first,
 then one row per named relay, each with its own mode, task, reason, quota
 and role — while the single `relay`, `task`, `reason` and `quota` fields
 keep describing the hive's own relay for windows written before the list.
-| `GiveConsent` | Record consent for a hive and tool. |
-| `UpdateSetup` | Report the window's latest host and sign-in checks. |
-| `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
 
 An unparseable line on an authenticated connection gets `Error` code
 `parse_error` and does not close the connection.
@@ -281,9 +281,10 @@ The service's authority is `ServiceStateMachine`
 (`crates/forager-core/src/service/state_machine.rs`), which owns the
 single `ForagerState` snapshot and turns commands into state changes and
 events. The snapshot (`crates/forager-core/src/state.rs`) carries the
-protocol version, the mode, the joined hive, the relay and task views, the
-current reason, the quota view, an available update, the setup checklist
-and the hive's capabilities. The window renders only this snapshot.
+protocol version, the mode, the joined hive, the relay and task views, one
+row per named relay, the current reason, the quota view, an available
+update, the setup checklist and the hive's capabilities. The window renders
+only this snapshot.
 
 The **mode** is one of:
 
@@ -347,10 +348,9 @@ after a change until the next start. Both fields are left out of the
 snapshot when there is no role, so a window from before roles reads the same
 state it always did. A start the hive refuses for the role ends in
 `ROLE_REFUSED` (`role_refusal` in `hive/hivectl.rs` recognises the hive's
-sentences in what hivectl printed). The service still supervises one relay;
-the role is keyed by relay name so that each of several relays can keep its
-own once the service runs more than one
-([#294](https://github.com/hivecommons/forager/issues/294)).
+sentences in what hivectl printed). The role is keyed by relay name, so
+each supervised relay — the hive's own and every named one — keeps its
+own.
 
 **Model and effort.** The model and reasoning effort a relay is started
 with are kept the same way, apart from the role: in the settings per relay

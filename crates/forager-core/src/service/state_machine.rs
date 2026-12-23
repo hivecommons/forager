@@ -593,6 +593,18 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
+        // The hive's own relay is started by `Start` without a name;
+        // naming it here would start it a second time beside the
+        // supervised one.
+        if self.state.hive.as_ref().is_some_and(|h| h.hive_name == name) {
+            self.outbox.push(Event::Error {
+                code: "RELAY_EXISTS".to_string(),
+                text: format!(
+                    "The hive's own relay already runs under the name {name}; start it without naming a relay"
+                ),
+            });
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
+        }
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
             // A relay Forager already supervises goes back to work: continue
             // the task a pause froze, release the contributor's drain, so it
@@ -608,6 +620,7 @@ impl ServiceStateMachine {
             }
             let entry = &mut self.named[position];
             entry.quitting = false;
+            entry.before_no_new_tasks = None;
             entry.view.mode = Mode::Working;
             entry.view.reason = None;
             // A resume that failed leaves the task frozen: keep the
@@ -629,11 +642,15 @@ impl ServiceStateMachine {
         self.starting = Some(name.to_string());
         // The role is kept per relay name, so this one carries its own.
         let role = self.settings.relay_role(name).map(str::to_string);
+        // The model and effort saved for it go with it too, as the hive's
+        // own relay's do.
+        let model = self.settings.relay_model(name).cloned();
         StartPlan::Relay {
             client,
             profile: name.to_string(),
             reserve: self.settings.quota_reserve_percent,
             role,
+            model,
         }
     }
 
@@ -964,7 +981,17 @@ impl ServiceStateMachine {
                 let entry = &mut self.named[position];
                 entry.poll_failures = failures;
                 if failures >= POLL_FAILURES_BEFORE_ATTENTION {
-                    entry.view.mode = Mode::NeedsAttention;
+                    // A mode the contributor chose is kept, as
+                    // `status_unreadable` keeps it for the hive's own
+                    // relay: Resume and the "no new tasks" box still act
+                    // on it; only the reason says the status is
+                    // unreadable.
+                    let chosen = entry.before_no_new_tasks.is_some()
+                        || entry.quitting
+                        || entry.view.mode == Mode::Paused;
+                    if !chosen {
+                        entry.view.mode = Mode::NeedsAttention;
+                    }
                     entry.view.reason = Some(Reason::relay_status_unreadable());
                 }
             }
@@ -1766,9 +1793,11 @@ impl ServiceStateMachine {
                     }
                 }
                 None => {
-                    // Without a contributor's drain to undo there is nothing
-                    // to restore; the next poll shows what the relay does.
-                    let _ = self.release_named(position).await;
+                    // Without a contributor's drain to undo there is
+                    // nothing to restore, as the own relay's arm does
+                    // nothing here: a release would also undo the hold a
+                    // quit that finishes first put on. The next poll shows
+                    // what the relay does.
                 }
             }
         }
@@ -1955,6 +1984,10 @@ impl ServiceStateMachine {
             });
             return Ok(());
         };
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return Ok(());
+        }
         // The name keys hivectl's instance directory and the role setting,
         // and travels to hivectl as an argument: it gets the same rules a
         // role name gets.
@@ -2028,6 +2061,13 @@ impl ServiceStateMachine {
     /// Remove the relay saved as `name`, stopping it first if Forager
     /// supervises it, and take its role setting with it.
     async fn handle_remove_relay(&mut self, name: String) -> Result<()> {
+        let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) else {
+            self.outbox.push(Event::Error {
+                code: "NO_HIVE".to_string(),
+                text: "Join a hive before removing one of its relays".to_string(),
+            });
+            return Ok(());
+        };
         let Some(client) = self.hive_client.clone() else {
             self.outbox.push(Event::Error {
                 code: "NO_HIVE".to_string(),
@@ -2035,6 +2075,41 @@ impl ServiceStateMachine {
             });
             return Ok(());
         };
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return Ok(());
+        }
+        // The name reaches hivectl as an argument and keys its instance
+        // directory: it gets the same rules a role name gets.
+        let name = match crate::settings::normalize_role(&name) {
+            Ok(Some(name)) => name,
+            Ok(None) => {
+                self.outbox.push(Event::Error {
+                    code: "INVALID_RELAY_NAME".to_string(),
+                    text: "A relay name is required".to_string(),
+                });
+                return Ok(());
+            }
+            Err(text) => {
+                self.outbox.push(Event::Error {
+                    code: "INVALID_RELAY_NAME".to_string(),
+                    text,
+                });
+                return Ok(());
+            }
+        };
+        // `hivectl hives remove` resolves hive profiles first, so the
+        // hive's own name would delete the joined hive's profile and its
+        // registration token instead of a relay.
+        if name == hive {
+            self.outbox.push(Event::Error {
+                code: "NO_RELAY".to_string(),
+                text: format!(
+                    "{name} is the hive's own relay, not a named one; it is not removed here"
+                ),
+            });
+            return Ok(());
+        }
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
             // Stop it first, as a quit does; a stop that fails refuses the
             // removal, since the relay may still take work.
@@ -4929,6 +5004,77 @@ mod tests {
         named_status(&fake, "test-hive-review", "draining", false);
         sm.poll_relay().await;
         assert!(sm.state.relays.iter().all(|r| r.name != "test-hive-review"));
+    }
+
+    /// Turning "no new tasks" off on a named relay restores what the drain
+    /// replaced — and without a drain of its own to undo it does nothing,
+    /// as the hive's own relay's arm does: it must not undo the hold a
+    /// quit that finishes first put on.
+    #[tokio::test]
+    async fn allow_new_tasks_on_a_named_relay_restores_and_leaves_a_quit_alone() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        let row = |sm: &ServiceStateMachine| {
+            sm.state
+                .relays
+                .iter()
+                .find(|r| r.name == "test-hive-review")
+                .unwrap()
+        };
+
+        // A contributor's drain and its release: the row goes back to
+        // working and the relay takes work again. The fake answers a
+        // drain or a release for any relay name through the one status it
+        // keeps, so that reading says whether the named relay was held
+        // and released.
+        sm.handle_command(ServiceCommand::SetNoNewTasksNamed {
+            name: "test-hive-review".into(),
+            enabled: true,
+        })
+        .await
+        .unwrap();
+        assert_eq!(row(&sm).mode, Mode::Draining);
+        assert_eq!(fake.get_relay_status().status, "draining");
+        sm.handle_command(ServiceCommand::SetNoNewTasksNamed {
+            name: "test-hive-review".into(),
+            enabled: false,
+        })
+        .await
+        .unwrap();
+        assert_eq!(row(&sm).mode, Mode::Working);
+        assert_eq!(fake.get_relay_status().status, "working");
+
+        // A quit that finishes first drains again. Turning "no new tasks"
+        // off now has no drain of its own to undo, so the quit's hold
+        // stays: the relay is still drained, and the poll stops it once
+        // its task is done.
+        sm.handle_command(ServiceCommand::QuitNamed {
+            name: "test-hive-review".into(),
+            finish_first: true,
+        })
+        .await
+        .unwrap();
+        assert_eq!(row(&sm).mode, Mode::Draining);
+        assert_eq!(fake.get_relay_status().status, "draining");
+        sm.handle_command(ServiceCommand::SetNoNewTasksNamed {
+            name: "test-hive-review".into(),
+            enabled: false,
+        })
+        .await
+        .unwrap();
+        assert_eq!(row(&sm).mode, Mode::Draining);
+        // The quit's drain is still in place: the relay was not released.
+        assert_eq!(fake.get_relay_status().status, "draining");
+        assert!(
+            sm.named
+                .iter()
+                .any(|entry| entry.name == "test-hive-review" && entry.quitting)
+        );
     }
 
     /// Quitting the service stops the named relays too, so none is left

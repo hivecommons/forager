@@ -660,7 +660,10 @@ impl Hive for HivectlClient {
     }
 
     fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
-        self.run_checked(&["hives", "remove", name, "-o", "json"])
+        // `--yes`: hivectl asks for confirmation otherwise, and Forager
+        // runs it with null stdin, so the prompt would read EOF and leave
+        // the relay saved while the removal still reported success.
+        self.run_checked(&["hives", "remove", name, "--yes", "-o", "json"])
     }
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {

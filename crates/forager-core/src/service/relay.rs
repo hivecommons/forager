@@ -313,8 +313,8 @@ impl Relay {
     /// Read the relay's status and act on it: hold new work while the quota
     /// allows none (stopping the relay when it cannot be held), release
     /// Forager's own hold once it does (a contributor's drain, recorded by
-    /// [`Relay::hold`], always stays), and stop a relay that left its
-    /// container.
+    /// [`Relay::hold`], always stays), and stop a relay that ended by itself
+    /// or left its container.
     pub fn poll(&mut self, hive: &dyn Hive) -> Result<Poll, HiveError> {
         let status = hive.relay_status(&self.profile)?;
         Ok(self.supervise(hive, status))

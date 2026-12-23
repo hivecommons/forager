@@ -39,6 +39,9 @@ test.beforeEach(async ({ page }) => {
                 // Simulate adding a different hive while Forager is in the background.
                 joined.push('Alpha');
                 return;
+              case 'check_hive_rules':
+                // Each hive accepts one model, named after the hive.
+                return { can_start: true, why: null, accepted_models: [`${args.hive}-model`], min_effort: null };
               default:
                 throw new Error(`Unexpected Tauri command: ${command}`);
             }
@@ -71,4 +74,23 @@ test('focuses the joined hive heading when its Join button becomes disabled', as
   await expect(page.getByRole('button', { name: 'Chosen' })).toBeDisabled();
   await expect(page.getByRole('heading', { name: 'Beta' })).toBeFocused();
   await expect(page.getByRole('status')).toHaveText('Joined Beta.');
+});
+
+test('checks the chosen model and effort again for a newly chosen hive', async ({ page }) => {
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  await page.getByRole('button', { name: 'Join Alpha' }).click();
+  await expect(page.getByRole('status')).toHaveText('Joined Alpha.');
+  const model = page.getByLabel('Model');
+  await model.fill('example-model');
+  await model.blur();
+  await expect(page.locator('#rules')).toHaveText('This hive accepts: Alpha-model.');
+  await expect(start).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Join Beta' }).click();
+  await expect(page.getByRole('status')).toHaveText('Joined Beta.');
+
+  await expect(model).toHaveValue('example-model');
+  await expect(page.locator('#start-why')).toHaveText('');
+  await expect(page.locator('#rules')).toHaveText('This hive accepts: Beta-model.');
+  await expect(start).toBeEnabled();
 });

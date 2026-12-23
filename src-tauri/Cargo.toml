@@ -26,8 +26,16 @@ tracing-appender = "0.2"
 dirs = "5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Asks the session bus whether the desktop has a tray (status notifier host).
+# Asks the session bus whether the desktop has a tray (status notifier
+# host), and the Background portal for the login entry inside the Flatpak.
 zbus = "5"
+# Reads the Background portal's answer stream; zbus streams are futures
+# Streams.
+futures-util = "0.3"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+# The autostart entry roundtrips through a directory of the test's own.
+tempfile = "3"

@@ -259,14 +259,28 @@ fn matching_profile<'a>(
 /// an error: the existing profile is used, unchanged. A profile of the same
 /// name on a different hub is refused rather than used in its place.
 pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
+    join_hive_at(client, hub, None, hive)
+}
+
+/// [`join_hive`] for a hive picked from a hub's list: `hub` is the hub the
+/// list came from and `address` is the hive's own address. The hub's list is
+/// read from `hub`, because a hive does not answer for it; hivectl's
+/// profiles are matched against `address`, and a new join registers there.
+/// With no `address`, `hub` is used for both, as [`join_hive`] does.
+pub fn join_hive_at(
+    client: &dyn Hive,
+    hub: &str,
+    address: Option<&str>,
+    hive: &str,
+) -> Result<HiveRef, HiveError> {
     validate_hive_name(hive)?;
-    if let Some(existing) = find_joined(client, hub, hive)? {
-        return Ok(hive_ref(hub, hive, &existing, client));
+    if let Some(existing) = find_joined(client, hub, address, hive)? {
+        return Ok(hive_ref(hub, address.unwrap_or(hub), hive, &existing, client));
     }
 
-    let joined = client.join(hub, hive)?;
+    let joined = client.join(address.unwrap_or(hub), hive)?;
 
-    match find_joined(client, hub, hive)? {
+    match find_joined(client, hub, address, hive)? {
         Some(existing) => Ok(HiveRef {
             hub_url: if existing.hub.is_empty() { joined.hub_url } else { existing.hub },
             ..joined
@@ -277,14 +291,21 @@ pub fn join_hive(client: &dyn Hive, hub: &str, hive: &str) -> Result<HiveRef, Hi
     }
 }
 
-fn find_joined(client: &dyn Hive, hub: &str, hive: &str) -> Result<Option<JoinedHive>, HiveError> {
+fn find_joined(
+    client: &dyn Hive,
+    hub: &str,
+    address: Option<&str>,
+    hive: &str,
+) -> Result<Option<JoinedHive>, HiveError> {
     let profiles = client.joined_hives()?;
     let listings = client.hubs_hives(hub).unwrap_or_default();
-    let address = listings
-        .iter()
-        .find(|l| l.name.eq_ignore_ascii_case(hive))
-        .and_then(|l| l.hub_url.clone())
-        .unwrap_or_else(|| hub.to_string());
+    let address = address.map(str::to_string).unwrap_or_else(|| {
+        listings
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(hive))
+            .and_then(|l| l.hub_url.clone())
+            .unwrap_or_else(|| hub.to_string())
+    });
     // Without a listing for this hive, other hives may share the address.
     let shared = listings.iter().filter(|l| l.name.eq_ignore_ascii_case(hive)).count() != 1
         || listings
@@ -297,20 +318,26 @@ fn find_joined(client: &dyn Hive, hub: &str, hive: &str) -> Result<Option<Joined
     }
     if let Some(profile) = profiles.iter().find(|j| j.name.eq_ignore_ascii_case(hive)) {
         return Err(HiveError::Other(format!(
-            "You already have a hive named {} in hivectl, on {}, not {hub}. Remove or rename it with hivectl first.",
+            "You already have a hive named {} in hivectl, on {}, not {address}. Remove or rename it with hivectl first.",
             profile.name, profile.hub
         )));
     }
     Ok(None)
 }
 
-fn hive_ref(hub: &str, hive: &str, existing: &JoinedHive, client: &dyn Hive) -> HiveRef {
+fn hive_ref(
+    hub: &str,
+    address: &str,
+    hive: &str,
+    existing: &JoinedHive,
+    client: &dyn Hive,
+) -> HiveRef {
     let listing = client
         .hubs_hives(hub)
         .ok()
         .and_then(|hives| hives.into_iter().find(|h| h.name.eq_ignore_ascii_case(hive)));
     HiveRef {
-        hub_url: if existing.hub.is_empty() { hub.to_string() } else { existing.hub.clone() },
+        hub_url: if existing.hub.is_empty() { address.to_string() } else { existing.hub.clone() },
         hive_name: existing.name.clone(),
         description: listing.as_ref().and_then(|l| l.description.clone()),
         open_work_count: listing.and_then(|l| l.open_work).unwrap_or(0),

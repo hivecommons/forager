@@ -2,6 +2,7 @@
 //! status notifier, and the window title and desktop notifications where it
 //! does not. Kept free of any toolkit so the mapping can be tested.
 
+use crate::reason::Reason;
 use crate::state::{ForagerState, Mode};
 
 /// The states a contributor can tell apart on every status surface. The
@@ -75,6 +76,9 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         (Some(task), _) if kind == StatusKind::Working => {
             Some(format!("{} {}", task.repository, task.issue_or_pr))
         }
+        // The service gives every Draining state the NoWork reason. That is
+        // not why nothing new starts, so the label stands alone.
+        (_, Some(Reason::NoWork { .. })) if state.mode == Mode::Draining => None,
         (_, Some(reason)) => Some(reason.text().to_string()),
         _ => None,
     };

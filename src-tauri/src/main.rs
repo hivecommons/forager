@@ -78,6 +78,7 @@ fn main() -> tauri::Result<()> {
             commands::open_permissions,
             commands::proceed_to_consent,
             commands::get_state,
+            commands::restart_service,
             commands::start_contributing,
             commands::pause,
             commands::resume,

@@ -7,12 +7,22 @@ Only after CI passes does it build and package Forager on native x86_64 and
 ARM64 GitHub-hosted runners using the pinned `ci/Containerfile` image.
 Both packaging jobs must pass before the workflow can create a release.
 
+Each packaging job also installs the bundle it just built and launches the
+app on a virtual display on the same runner
+([`scripts/flatpak-launch-test.sh`](../scripts/flatpak-launch-test.sh)):
+the install and the launch — the app stays up and its background service
+starts and stops — must pass before the bundle is uploaded, so a bundle
+that cannot install or start fails the release before any asset is
+published. The [Flatpak packaging check](../.github/workflows/flatpak-check.yml)
+runs the same test on pull requests that change the packaging.
+
 ## Verify before tagging
 
 Run the **Flatpak release** workflow manually from Actions on `main` to run
 all checks and build both bundles without publishing a GitHub release.
 Download the two artifacts and verify the checksums. On each native Linux
-desktop, install the matching bundle and test the app, including the
+desktop, install the matching bundle and test the app. The workflow has
+already proved that each bundle installs and starts, so focus on the
 keyboard-only and screen-reader checks and the permissions documented in
 [permissions.md](permissions.md).
 
@@ -35,6 +45,16 @@ version in `Cargo.toml` (`[workspace.package]`), `package.json` and the first
 `<release>` in `flatpak/io.github.hivecommons.Forager.metainfo.xml`. Bump all
 three in one pull request before tagging; the workflow refuses to publish
 otherwise.
+
+Each new metainfo `<release>` entry must also carry a short, user-facing
+description of what changed in that version, written in the same pull
+request. Flathub and GNOME Software render that description as the app's
+"What's New", and it is the only channel through which release notes reach
+people installing or updating Forager. Write it in plain words for the
+person applying the update — name the visible changes such as new features,
+fixes and behaviour differences — and leave out internal milestone terms
+(spike, gate, CI details) and commit-level detail. A sentence or two is
+enough; an entry without a description ships an empty "What's New".
 
 ```sh
 git switch main

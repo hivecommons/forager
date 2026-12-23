@@ -24,7 +24,7 @@
   </screenshots>
   <releases>
     <release version="0.1.0" date="2026-12-16">
-      <description>Initial spike release demonstrating Flatpak host access and accessibility gate.</description>
+      <description>First release of Forager. Contribute your AI subscription quota to shared development hives: the app picks up tasks in the background, runs them, and opens pull requests under your GitHub identity — no terminal needed. Quota reserve, pause, and safe quitting are built in.</description>
     </release>
   </releases>
   <content_rating type="oars-1.1">

@@ -48,7 +48,9 @@ impl Shared {
     /// observers in command order.
     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
         let cmd = match cmd {
-            ServiceCommand::JoinHive { hub, hive } => return self.join(hub, hive).await,
+            ServiceCommand::JoinHive { hub, address, hive } => {
+                return self.join(hub, address, hive).await;
+            }
             ServiceCommand::Start => return self.start().await,
             other => other,
         };
@@ -113,7 +115,7 @@ impl Shared {
     /// Join a hive. hivectl may take a while, partly over the network, so
     /// it runs without the state lock: other windows keep their answers, and
     /// the state machine re-checks the join when it is recorded.
-    async fn join(&self, hub: String, hive: String) -> Event {
+    async fn join(&self, hub: String, address: Option<String>, hive: String) -> Event {
         let _one_at_a_time = self.joining.lock().await;
         let client = {
             let sm = self.state_machine.lock().await;
@@ -126,7 +128,7 @@ impl Shared {
             Some(client) => {
                 let hive = hive.clone();
                 match tokio::task::spawn_blocking(move || {
-                    crate::join::join_hive(client.as_ref(), &hub, &hive)
+                    crate::join::join_hive_at(client.as_ref(), &hub, address.as_deref(), &hive)
                 })
                 .await
                 {
@@ -385,6 +387,22 @@ impl ForagerService {
         }
         Ok(())
     }
+
+    /// The path a termination signal takes: stop the relay — hivectl hands
+    /// the task it holds back first — then release the socket. A service
+    /// killed by a signal without this leaves its relay running
+    /// unsupervised, so neither the quota holds nor the isolation stops
+    /// the poll enforces keep being enforced. A relay that cannot be
+    /// stopped is reported, not fatal: the socket is still released.
+    pub async fn shutdown_gracefully(&self) -> Result<()> {
+        if let Err(e) = self
+            .send_command(ServiceCommand::Quit { finish_first: false })
+            .await
+        {
+            warn!("Cannot stop the relay before shutting down: {}", e);
+        }
+        self.shutdown().await
+    }
 }
 
 /// Read the running service's state over its socket (window mode).
@@ -469,6 +487,7 @@ mod tests {
     fn join(hive: &str) -> Command {
         Command::JoinHive {
             hub: "https://hub.example.com".into(),
+            address: None,
             hive: hive.into(),
         }
     }
@@ -679,6 +698,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             })
             .await;
@@ -737,6 +757,7 @@ mod tests {
         for cmd in [
             ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             },
             ServiceCommand::GiveConsent {
@@ -787,6 +808,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "other-hive".into(),
             })
             .await;
@@ -835,6 +857,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             })
             .await;
@@ -970,6 +993,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_signal_shutdown_stops_the_relay_and_releases_the_socket() {
+        use crate::hive::fake::FakeHiveClient;
+
+        let dir = tempdir().unwrap();
+        let hive = Arc::new(FakeHiveClient::new());
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(hive.clone()),
+                settings_file: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        client::send_command_in(dir.path(), join("test-hive"))
+            .await
+            .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(
+            dir.path(),
+            Command::GiveConsent {
+                hive: "test-hive".into(),
+                tool: crate::join::DEFAULT_TOOL.into(),
+            },
+        )
+        .await
+        .unwrap();
+        client::send_command_in(dir.path(), Command::Start)
+            .await
+            .unwrap();
+        assert!(hive.is_relay_started());
+
+        // A termination signal (SIGINT or SIGTERM) must not kill the
+        // service with the relay still running: the relay is stopped —
+        // hivectl hands the task it holds back first — before the socket
+        // is released.
+        service.shutdown_gracefully().await.unwrap();
+
+        assert_eq!(hive.get_relay_status().status, "stopped");
+        assert!(!dir.path().join("socket").exists());
+    }
+
+    #[tokio::test]
     async fn window_command_changes_the_running_service() {
         let dir = tempdir().unwrap();
         let service = start_in(dir.path()).await.unwrap();
@@ -1099,6 +1173,7 @@ mod tests {
             .shared
             .handle(ServiceCommand::JoinHive {
                 hub: "https://hub.example.com".into(),
+                address: None,
                 hive: "test-hive".into(),
             })
             .await;

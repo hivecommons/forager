@@ -295,6 +295,13 @@ pub async fn get_state() -> Result<ForagerState, String> {
     get_service_state().await
 }
 
+/// Start the background service again: the recovery action the window
+/// offers while disconnected from it.
+#[tauri::command]
+pub async fn restart_service() -> Result<(), String> {
+    crate::service::restart_service().await.map_err(|e| e.to_string())
+}
+
 /// Start contributing to the joined hive.
 #[tauri::command]
 pub async fn start_contributing(signin: State<'_, SignInState>) -> Result<ForagerState, String> {
@@ -345,10 +352,15 @@ pub async fn update_settings(
     }
 }
 
-/// Join a hive by slug.
+/// Join a hive by slug. `hub` is the hub the hive was listed on and
+/// `address` is the hive's own address.
 #[tauri::command]
-pub async fn join_hive(hub: String, hive: String) -> Result<ForagerState, String> {
-    send_command(Command::JoinHive { hub, hive }).await
+pub async fn join_hive(
+    hub: String,
+    address: Option<String>,
+    hive: String,
+) -> Result<ForagerState, String> {
+    send_command(Command::JoinHive { hub, address, hive }).await
 }
 
 /// Give consent for a hive/tool combination.

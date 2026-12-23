@@ -2,6 +2,68 @@
 
 A Linux desktop application for Hive contributors.
 
+## What Forager needs on the host
+
+Forager does not do hive work by itself: it drives the `hivectl`
+command-line tool for every hive interaction — joining a hive, signing in,
+starting, pausing and stopping the relay — and runs each task the relay
+takes in a container. The first-run screen checks for everything below and
+names a fix for whatever is missing.
+
+- **hivectl**, the hive command-line client. Forager looks for `hivectl` on
+  your `PATH` (there is no setting for another path yet) and refuses to
+  start work when the version it reports is below 0.1.0. Controlling
+  relays also needs a hivectl that carries the relay verbs (`relay start`,
+  `pause`, `resume`, `drain`, `hand-back`, `stop`). They landed in hive's
+  v6 line ([hivecommons/hive#24535](https://github.com/hivecommons/hive/issues/24535),
+  closed) and first shipped in release v6.318.0 (2026-12-19), so any
+  current hivectl has them; run `hivectl capabilities` to see which relay
+  verbs yours reports. Where to get hivectl:
+
+  - Extract it from the hive container image. This needs no Go toolchain,
+    only Podman or Docker — the same runtime Forager needs anyway:
+
+    ```sh
+    mkdir -p ~/.local/bin
+    podman create --name hivectl-extract ghcr.io/hivecommons/hive:stable
+    podman cp hivectl-extract:/usr/local/share/hive/hivectl ~/.local/bin/hivectl
+    podman rm hivectl-extract
+    ```
+
+    Replace `podman` with `docker` to do the same with Docker, and make
+    sure `~/.local/bin` is on your `PATH`. On a host installed with hive's
+    `bin/hive-podman-setup.sh` this is already done: the installer keeps a
+    hivectl at `~/.local/bin/hivectl` (rootless) or
+    `/usr/local/bin/hivectl` (rootful) and refreshes it on every re-run.
+
+  - Build it from a hive source checkout with Go:
+
+    ```sh
+    git clone https://github.com/hivecommons/hive
+    cd hive
+    (cd src && go build -o ../bin/hivectl ./cmd/hivectl)
+    ```
+
+    then put that `bin/hivectl` on your `PATH`, or run hive's
+    `bin/hivectl-bootstrap.sh`, which extracts the binary from a release
+    image into the checkout's `./bin/hivectl` for you.
+
+  hive documents hivectl, and these routes, in
+  [its own docs](https://github.com/hivecommons/hive/blob/v6/src/docs/hivectl.md).
+
+- **A container runtime**: Podman (recommended) or Docker. The relay runs
+  each task in a container, so Forager refuses to start work without one.
+
+- **A GitHub sign-in**: an existing GitHub CLI (`gh`) sign-in, or Forager's
+  browser sign-in; see [Browser sign-in](#browser-sign-in).
+
+- **Claude Code**, installed on the host, to sign in to Claude Code; see
+  [Browser sign-in](#browser-sign-in).
+
+Inside the Flatpak, Forager spawns hivectl, `gh`, `claude` and the
+container runtime on the host through the Flatpak portal, so all of the
+above must be installed on the host itself.
+
 ## Build on Linux
 
 With Podman or Docker installed, run this from the checkout:
@@ -32,6 +94,20 @@ Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
 report on x86_64 and uploads it to Codecov.
 
+## Finding your Forager version
+
+Forager does not show the version it is running: the window only names a
+version when a newer release is available, the tray shows none, and the
+unbundled binary has no `--version` flag. To find the version you are
+running:
+
+- **Flatpak install**: `flatpak info io.github.hivecommons.Forager` prints
+  the version of the installed app.
+- **Built from source**: the `version` under `[workspace.package]` in
+  `Cargo.toml` is the checkout's version. Unreleased checkouts share a
+  version, so also note the commit you built from, `git rev-parse HEAD`
+  in the checkout.
+
 ## Browser sign-in
 
 Forager uses an existing GitHub CLI sign-in. Without one, it signs in to
@@ -54,11 +130,63 @@ Forager lists the hives on `https://hive.hivecommons.dev` unless
 `FORAGER_HUB_URL` names another hub. Set it at launch to point Forager at a
 different hub, such as a self-hosted one.
 
+## The quota reserve
+
+Forager lends the quota of your AI subscription to the hive, but keeps a
+slice for you: the **quota reserve** is the percentage of the quota left
+that Forager will not lend past. It defaults to **20%**, so with the
+default a relay takes new tasks while more than a fifth of your quota is
+left.
+
+When you start work, Forager passes the reserve to the relay
+(`hivectl relay start --quota-reserve 20`) and keeps watching the quota
+reading itself. Once the quota left reaches the reserve, the task that is
+running finishes, no new task starts, and work resumes after the quota
+resets. The Simple View shows where you stand — `58% left · stops at your
+20% reserve`. When the relay reports a reserve of its own, the larger of
+the two holds; and when the quota cannot be read at all, Forager refuses to
+start work rather than spend quota it cannot measure.
+
+To change the reserve, set `quota_reserve_percent` (a whole number from 0
+to 100; anything larger is held at 100) in Forager's settings file,
+`$XDG_CONFIG_HOME/forager/settings.json` — `~/.config/forager/settings.json`
+on a normal install. Under the Flatpak install the sandbox keeps its own
+config, so the file is
+`~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json`,
+and editing `~/.config/forager/settings.json` on the host does nothing.
+
+The file must stay a complete settings file: `start_at_login` is required,
+so a file holding only `quota_reserve_percent` does not load. Instead, add
+the key to the file Forager wrote, or write the smallest file that loads:
+
+```json
+{
+  "start_at_login": false,
+  "quota_reserve_percent": 35
+}
+```
+
+A file the service cannot parse is moved aside as
+`settings.json.unreadable` and the defaults — including the 20% reserve —
+come back, so a mistake here quietly undoes the change rather than
+stopping Forager.
+
+The file is read only when the background service starts. That service is
+a separate `forager --service` process which keeps running after the
+Forager window closes, and which writes the whole file back when settings
+change, overwriting a hand edit — so stop the background service itself
+before editing (closing the window or hiding the status icon leaves it
+running), then start Forager again; the new reserve applies the next time
+work starts. A relay that is already running keeps the reserve it was
+started with, and where the two differ the larger one holds. There is no
+settings screen yet (#181 tracks the gap); until one ships, this file is
+the way to change the reserve.
+
 ## When Forager refuses to start work
 
-Forager starts the relay with your quota reserve and holds new tasks once
-the quota left reaches it, resuming after the reset. It refuses to start, or
-stops, a relay when:
+Forager starts the relay with your [quota reserve](#the-quota-reserve) and
+holds new tasks once the quota left reaches it, resuming after the reset. It
+refuses to start, or stops, a relay when:
 
 - the hive reports no version, or one below the minimum Forager supports;
 - the relay does not run its tasks in a Podman, Docker or krun container;
@@ -75,7 +203,9 @@ hivectl lacks them. Forager codes against
 fails safe: with a hivectl that predates the verbs, Start stops with "This
 hivectl cannot start or control relays yet", and when the relay's status does
 not report the quota it stops with "Cannot measure quota; not starting work".
-Run `hivectl capabilities` to see which relay verbs your hivectl has.
+Run `hivectl capabilities` to see which relay verbs your hivectl has;
+[What Forager needs on the host](#what-forager-needs-on-the-host) says where
+to get a hivectl that has them.
 
 ## Seeing what Forager is doing
 
@@ -88,21 +218,49 @@ Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the
 window or hides the icon. If the background service connection is lost, the
-tray and the window title say "Not connected" until it returns. Launching
-Forager again opens the running one's window rather than adding a second
-icon. Without a tray, the window title carries the state
+tray and the window title say "Not connected": the window process starts the
+service again on its own, up to five times with a growing pause between
+tries, and the tray menu and the disconnected window both offer a "Restart
+service" action, so recovery no longer means quitting and relaunching
+Forager. Launching Forager again opens the running one's window rather than
+adding a second icon. Without a tray, the window title carries the state
 (`Forager — Paused`) and a desktop notification says when Forager comes to
 need attention. Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
 desktop that has one. Forager checks for a tray once, when the window
 process starts.
 
+## Logs
+
+Both Forager processes — the window and the `--service` background process —
+write diagnostic logs as daily-rotated `forager.log.<date>` files under the XDG
+state dir. For a binary run from a checkout that is `~/.local/state/forager`;
+the Flatpak runs both processes in its sandbox, where the state dir is the
+app's own, `~/.var/app/io.github.hivecommons.Forager/state/forager`. About a
+week of daily files is kept; older ones are removed. Nothing leaves the
+machine.
+
+The background service runs with its stderr discarded, so these files are the
+only readable record of service-side failures — service startup errors, socket
+accept errors, the lost-connection warnings behind a tray or title that says
+"Not connected", and update-check failures. If the directory cannot be
+written, say on a read-only home, logs go to stderr instead. When reporting a
+bug, attach the log file for the day it happened; the bug report template asks
+for it.
+
 ## More documentation
 
+- [Architecture](docs/architecture.md): the window and background-service
+  split, its Unix-socket protocol, reason codes and state machine.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
   and publish tagged releases.
 - [Forager on Flathub](docs/flathub.md): the from-source Flathub manifest,
   the CI check that builds it, and the submission steps.
 - [Permissions](docs/permissions.md): what Forager requests beyond the
   standard app sandbox, and why.
+- [Security policy](SECURITY.md): how to report vulnerabilities privately
+  and what Forager treats as security-sensitive.
 - [Hive change proposals](docs/hive-changes/README.md): the changes Forager
-  needs in hive, and what it does until each lands.
+  asked of hive — every one has landed — the contracts it codes against, and
+  the fallback each replaced.
+- [Code of Conduct](CODE_OF_CONDUCT.md): the standards of behavior for
+  everyone taking part in Forager, and where to report problems privately.

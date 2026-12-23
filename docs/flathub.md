@@ -31,8 +31,8 @@ Flathub-shaped manifest that:
   the release bundle carries — the GNOME runtime includes none of them and
   Flathub does not accept prebuilt system libraries;
 - asks for the same host-reaching grants as the release manifest. The
-  render step refuses to produce a Flathub manifest whose `talk-name` or
-  `filesystem` grants drift from the release manifest, so
+  render step refuses to produce a Flathub manifest whose `talk-name`,
+  `own-name` or `filesystem` grants drift from the release manifest, so
   [permissions.md](permissions.md) keeps covering both, except the
   `org.freedesktop.portal.*` bus names: portals need no grant and Flathub's
   linter rejects one (`finish-args-portal-talk-name`). `--share=ipc` is
@@ -69,7 +69,8 @@ test suites, not the packaged app.
 
 The [Flathub manifest check](../.github/workflows/flathub-check.yml)
 workflow runs on pull requests that touch the manifest, the scripts, the
-lockfiles or the container image. It renders the manifest from the current
+lockfiles or the container image, and once a week on `main` (it can also be
+started by hand from Actions). It renders the manifest from the current
 checkout, lints it with Flathub's own `flatpak-builder-lint`, and builds it
 from source in the pinned container. A green run means the manifest
 Flathub will be asked to build actually compiles Forager.

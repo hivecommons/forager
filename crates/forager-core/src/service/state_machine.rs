@@ -1317,8 +1317,9 @@ impl ServiceStateMachine {
             description: None,
             open_work_count: 0,
         });
+        let consented = consent == CheckResult::Ok;
         self.state.setup.consent = consent;
-        if consent == CheckResult::Ok {
+        if consented {
             // The setup was lending before the restart: say so instead of
             // looking like a fresh install. Work is not auto-started; one
             // Start resumes it.

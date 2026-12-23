@@ -1351,6 +1351,9 @@ impl ServiceStateMachine {
                 fix: "Review and confirm the consent statement".to_string(),
             }
         };
+        // The role saved for this hive's relay comes back with the hive,
+        // as it does on a join: the window shows what Start will ask for.
+        self.state.relay_role = self.settings.relay_role(&profile.name).map(str::to_string);
         self.state.hive = Some(HiveRef {
             hub_url: profile.hub.clone(),
             hive_name: profile.name.clone(),

@@ -245,8 +245,9 @@ pub trait Hive: Send + Sync {
     /// (hivectl `hives add <hive> --relay <name>`). The named relay gets
     /// its own instance directory, PID record, supervisor lock, launch log
     /// and container, and uses its name as its session on the hive, so it
-    /// does not collide with the hive's own relay. Backend and model stay
-    /// hivectl's defaults, the ones the hive's own profile uses.
+    /// does not collide with the hive's own relay. The command passes no
+    /// `--backend` or `--model`; a hivectl that requires them refuses the
+    /// add, which surfaces as ADD_RELAY_FAILED.
     ///
     /// The default refuses: an older hivectl without `hives add --relay`
     /// cannot save one, and the contributor runs the second relay with

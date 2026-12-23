@@ -88,7 +88,7 @@ pub enum ServiceCommand {
         name: String,
         role: Option<String>,
     },
-    /// Remove the relay saved as `name`, stopping it first if it runs.
+    /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay {
         name: String,
     },

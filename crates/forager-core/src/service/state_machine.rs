@@ -61,23 +61,16 @@ pub struct PollPlan {
 }
 
 /// Why starting the relay `name` for `hive` must be refused, if it must:
-/// when `name` is another joined hive's profile and not a relay saved for
-/// `hive`, hivectl would start that hive's own relay, which the contributor
-/// has not agreed to lend compute to through this hive.
+/// hivectl resolves a relay name across every hive's profiles, so a name
+/// that is not a relay saved for `hive` could start another hive's relay
+/// (or that hive's own), which the contributor has not agreed to lend
+/// compute to through this hive.
 pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<String> {
-    let hives = match client.joined_hives() {
-        Ok(hives) => hives,
-        Err(e) => return Some(e.to_string()),
-    };
-    let saved = hives
-        .iter()
-        .filter(|h| h.name.eq_ignore_ascii_case(hive))
-        .any(|h| h.relays.iter().any(|r| r.eq_ignore_ascii_case(name)));
-    let other_hive = hives
-        .iter()
-        .any(|h| !h.name.eq_ignore_ascii_case(hive) && h.name.eq_ignore_ascii_case(name));
-    (other_hive && !saved)
-        .then(|| format!("{name} is another hive's profile, not one of {hive}'s relays"))
+    match saved_relay_name(client, hive, name) {
+        Ok(Some(_)) => None,
+        Ok(None) => Some(format!("{name} is not one of {hive}'s saved relays")),
+        Err(e) => Some(e.to_string()),
+    }
 }
 
 /// The spelling hivectl lists for the relay `name` saved for `hive`, or
@@ -2015,6 +2008,10 @@ impl ServiceStateMachine {
     /// next time it starts. The role is kept per relay name, so each relay
     /// keeps its own; a running relay keeps the role it started with.
     async fn handle_set_role_named(&mut self, name: &str, role: Option<String>) -> Result<()> {
+        let Some(name) = self.checked_relay_name(name) else {
+            return Ok(());
+        };
+        let name = name.as_str();
         let role = match crate::settings::normalize_role(role.as_deref().unwrap_or("")) {
             Ok(role) => role,
             Err(text) => {
@@ -2906,6 +2903,19 @@ mod tests {
         );
         let joined = sm.state.hive.clone().unwrap();
         assert_eq!(joined.description.as_deref(), Some("A test hive"));
+    }
+
+    #[test]
+    fn named_start_is_refused_unless_saved_for_the_joined_hive() {
+        let fake = FakeHiveClient::new();
+        fake.join("https://a.example", "alpha").unwrap();
+        fake.join("https://b.example", "beta").unwrap();
+        fake.hive_add_relay("alpha", "alpha-scan").unwrap();
+        fake.hive_add_relay("beta", "beta-scan").unwrap();
+
+        assert!(named_start_refusal(&fake, "alpha", "Alpha-Scan").is_none());
+        assert!(named_start_refusal(&fake, "alpha", "beta-scan").is_some());
+        assert!(named_start_refusal(&fake, "alpha", "beta").is_some());
     }
 
     #[tokio::test]

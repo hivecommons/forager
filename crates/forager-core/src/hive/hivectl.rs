@@ -652,7 +652,8 @@ impl Hive for HivectlClient {
         // `hives add <hive> --relay <name>` saves a second, named relay for
         // a hive that is already joined, the way `hives add <hive> --hub
         // <url>` saves the hive itself. Until it prints a JSON result, exit
-        // code 0 is success; the caller reads `hives list` back to confirm.
+        // code 0 is success. Nothing reads `hives list` back here; a name that
+        // was not saved is caught at start time by `named_start_refusal`.
         // The registration environment names Forager here too.
         let add = ["hives", "add", hive, "--relay", name];
         self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT)

@@ -352,7 +352,7 @@ pub async fn add_relay(name: String, role: Option<String>) -> Result<ForagerStat
     send_command(Command::AddRelay { name, role }).await
 }
 
-/// Remove the relay saved as `name`, stopping it first if it runs.
+/// Remove the relay saved as `name`, stopping it first if Forager runs it.
 #[tauri::command]
 pub async fn remove_relay(name: String) -> Result<ForagerState, String> {
     send_command(Command::RemoveRelay { name }).await

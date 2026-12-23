@@ -98,7 +98,7 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
     },
-    /// Remove the relay saved as `name`, stopping it first if it runs.
+    /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay { name: String },
     /// Set quota reserve percentage.
     SetReserve { percent: u8 },

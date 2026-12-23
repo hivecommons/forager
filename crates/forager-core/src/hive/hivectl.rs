@@ -361,6 +361,21 @@ impl HivectlClient {
         self.run_raw_with_env(limit, args, env).map(|_| ())
     }
 
+    /// [`Hive::relay_start`] with the host's container runtimes given, for
+    /// tests. `runtime_chosen` is whether `HIVE_CONTAINER_RUNTIME` is set
+    /// in Forager's own environment. `run` gives what a host command
+    /// printed when it ran and exited 0.
+    fn relay_start_on_host(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        runtime_chosen: bool,
+        run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
+    ) -> Result<(), HiveError> {
+        let _ = (runtime_chosen, run);
+        self.relay_start(profile, reserve_percent, role)
+    }
 }
 
 impl Hive for HivectlClient {
@@ -1400,5 +1415,66 @@ mod tests {
             recorded.trim(),
             format!("name=forager version={}", env!("CARGO_PKG_VERSION"))
         );
+    }
+
+    /// hivectl runs the relay under Docker whenever a `docker` program is
+    /// installed, without asking whether its daemon answers. On a host
+    /// where only Podman can run containers Forager has to name Podman, or
+    /// Start fails on a host whose setup check passed. (The test process
+    /// itself must not carry the variable, or the stand-in would inherit
+    /// it.)
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_names_podman_when_docker_cannot_run_containers() {
+        if std::env::var_os("HIVE_CONTAINER_RUNTIME").is_some() {
+            return;
+        }
+        // `podman info --format json` (the part that is read) from rootless
+        // Podman with entries in /etc/subuid and /etc/subgid.
+        const PODMAN_INFO: &str = r#"{"host":{"idMappings":{
+            "gidmap":[{"container_id":0,"host_id":1000,"size":1},{"container_id":1,"host_id":524288,"size":65536}],
+            "uidmap":[{"container_id":0,"host_id":1000,"size":1},{"container_id":1,"host_id":524288,"size":65536}]},
+            "security":{"rootless":true}}}"#;
+        // A host as the setup check asks it: `run` gives what a command
+        // prints when it exits 0. `docker info` with a format exits 0
+        // without a daemon and prints an empty line.
+        fn host(podman: bool, docker: bool) -> impl Fn(&str, &[&str]) -> Option<Vec<u8>> {
+            move |program, args| match (program, args) {
+                ("podman", ["info", "--format", "json"]) if podman => Some(PODMAN_INFO.into()),
+                ("docker", ["info", "--format", _]) if docker => Some(b"29.1.3\n".to_vec()),
+                ("docker", ["info", "--format", _]) => Some(b"\n".to_vec()),
+                _ => None,
+            }
+        }
+        // A stand-in hivectl whose `relay start <name>` writes the runtime
+        // it found in its environment to `<script>.<name>.runtime`, or
+        // `not set` when the variable is not set at all.
+        let path = fake_hivectl(
+            "start-runtime",
+            r#"[ "$1 $2" = "relay start" ] || exit 1
+            echo "${HIVE_CONTAINER_RUNTIME-not set}" > "$0.$3.runtime""#,
+        );
+        let client = client_for(path.clone());
+        // The runtime hivectl is given when `relay` starts on a host where
+        // Podman can run containers (`podman`), Docker's daemon answers
+        // (`docker`), and the contributor set the variable (`chosen`).
+        let runtime_given = |relay: &str, chosen: bool, podman: bool, docker: bool| {
+            client
+                .relay_start_on_host(relay, 20, None, chosen, host(podman, docker))
+                .unwrap();
+            std::fs::read_to_string(format!("{path}.{relay}.runtime"))
+                .unwrap()
+                .trim()
+                .to_string()
+        };
+
+        // Podman passes the setup check and Docker's daemon is stopped.
+        assert_eq!(runtime_given("docker-down", false, true, false), "podman");
+        // Docker answers: hivectl's own choice works, so it is left alone.
+        assert_eq!(runtime_given("both-run", false, true, true), "not set");
+        // Neither can run containers: Forager has no runtime to name.
+        assert_eq!(runtime_given("neither-runs", false, false, false), "not set");
+        // The contributor set the variable: their choice is left alone.
+        assert_eq!(runtime_given("chosen", true, true, false), "not set");
     }
 }

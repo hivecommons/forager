@@ -363,6 +363,9 @@ impl Reason {
             action: format!(
                 "{chosen}, but the hive used \"{refused}\" instead and refused it. The hive's owner has most likely assigned \"{refused}\" to your login. Ask them to set \"Acting as\" for you to \"relay decides\""
             ),
+        }
+    }
+
     /// Create a LendingPausedAfterRestart reason with default action.
     pub fn lending_paused_after_restart() -> Self {
         Reason::LendingPausedAfterRestart {

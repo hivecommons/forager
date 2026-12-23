@@ -242,6 +242,7 @@ suggested action:
 | `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |
 | `ROLE_REFUSED` | The hive refused the agent role the relay asked for; the action says why and what to ask the hive's owner for. |
+| `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `UPDATE_AVAILABLE` | A newer Forager version is available. |
 
 The codes are the stable part: they are serialised over the protocol, so

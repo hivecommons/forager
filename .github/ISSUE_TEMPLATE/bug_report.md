@@ -24,7 +24,7 @@ labels: bug
 
 ## What the app showed
 
-- State (working, paused, idle, needs attention, not connected):
+- State (working, paused, idle, finishing the current task, needs attention, not connected):
 - Reason text or code, if one was shown (see
   [docs/troubleshooting.md](../../docs/troubleshooting.md) for the codes):
 

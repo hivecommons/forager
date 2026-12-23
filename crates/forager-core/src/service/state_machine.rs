@@ -5019,13 +5019,13 @@ mod tests {
             .unwrap();
         named_status(&fake, "test-hive-review", "working", true);
         sm.handle_command(start_named("test-hive-review")).await.unwrap();
-        let row = |sm: &ServiceStateMachine| {
+        fn row(sm: &ServiceStateMachine) -> &RelaySummary {
             sm.state
                 .relays
                 .iter()
                 .find(|r| r.name == "test-hive-review")
                 .unwrap()
-        };
+        }
 
         // A contributor's drain and its release: the row goes back to
         // working and the relay takes work again. The fake answers a

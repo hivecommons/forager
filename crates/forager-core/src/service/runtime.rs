@@ -1326,7 +1326,14 @@ mod tests {
             .await
             .unwrap();
         assert!(started.relay.is_some());
-        assert_eq!(service.get_state().await.mode, crate::state::Mode::Working);
+        // The relay is up and waiting for work: no longer paused after the
+        // restart, and Idle until a task arrives.
+        let state = service.get_state().await;
+        assert_eq!(state.mode, crate::state::Mode::Idle);
+        assert_ne!(
+            state.reason,
+            Some(crate::reason::Reason::lending_paused_after_restart())
+        );
         service.shutdown().await.unwrap();
     }
 

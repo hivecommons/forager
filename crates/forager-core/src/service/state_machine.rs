@@ -1715,7 +1715,10 @@ mod tests {
         // One action resumes: Start needs no join and no new consent.
         restarted.handle_command(ServiceCommand::Start).await.unwrap();
         assert!(fake.is_relay_started());
-        assert_eq!(restarted.state.mode, Mode::Working);
+        // The relay is up and waiting for work: no longer paused after the
+        // restart, and Idle until a task arrives.
+        assert_eq!(restarted.state.mode, Mode::Idle);
+        assert_eq!(restarted.state.reason, Some(Reason::no_work()));
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { typeModel } from "./type-model";
 
 // Opens the "Your relays" page on a scripted service that works for the hive
 // "bees". `saved` is what hivectl lists as bees' named relays. As the real
@@ -104,10 +105,10 @@ test("adds a relay with its role, then starts, pauses and stops it alone", async
   await open(page, []);
   await expect(row(page, "bees")).toContainText("Not running.");
   // The model and effort saved for the hive's own relay are filled in.
-  await expect(page.getByLabel("Model")).toHaveValue("opus");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("opus");
   await expect(page.getByLabel("Effort")).toHaveValue("medium");
 
-  await page.getByLabel("Name").fill("bees-review");
+  await page.getByLabel("Name", { exact: true }).fill("bees-review");
   await page.getByLabel("Agent role (optional)").fill("Reviewer");
   await page.getByRole("button", { name: "Add relay" }).click();
   await expect(page.getByRole("status")).toHaveText("Added bees-review. Choose Start to run it.");
@@ -133,8 +134,8 @@ test("adds a relay with its role, then starts, pauses and stops it alone", async
 
 test("does not add a relay with a model the hive refuses", async ({ page }) => {
   await open(page, []);
-  await page.getByLabel("Name").fill("bees-scan");
-  await page.getByLabel("Model").fill("refused");
+  await page.getByLabel("Name", { exact: true }).fill("bees-scan");
+  await typeModel(page, "refused");
   await page.getByRole("button", { name: "Add relay" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "Could not add bees-scan: This hive does not accept that model.",

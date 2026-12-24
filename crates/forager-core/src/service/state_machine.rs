@@ -4,8 +4,8 @@ use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
     state::{
-        Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
-        RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites, TaskView,
+        AfterTask, Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode,
+        QuotaView, RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites, TaskView,
     },
 };
 use crate::hive::{Hive, HiveError};
@@ -473,6 +473,7 @@ impl ServiceStateMachine {
             update_check_last_ok: None,
             relays: Vec::new(),
             relay_roles: Default::default(),
+            after_task: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -519,6 +520,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::Quit { finish_first } => {
                 self.handle_quit(finish_first).await?;
+            }
+            ServiceCommand::KeepContributing => {
+                self.handle_keep_contributing().await;
             }
             ServiceCommand::UpdateSettings {
                 quota_reserve_percent,
@@ -1786,6 +1790,58 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// What Forager does once the running tasks are done, for the state: a
+    /// quit that finishes first ends every relay. A relay no quit waits for
+    /// keeps going. A quit one relay cannot take back keeps waiting for
+    /// that relay, so any relay still on a quit says so: the stop stays in
+    /// sight, and with it the way back.
+    fn after_task(&self) -> Option<AfterTask> {
+        // A poll has the hive's own relay out of the machine and leaves a
+        // copy behind.
+        let own = self.relay.is_some() || self.relay_backup.is_some();
+        let supervised = own || !self.named.is_empty();
+        let any_stop = (own && self.quitting) || self.named.iter().any(|entry| entry.quitting);
+        (supervised && any_stop).then_some(AfterTask::Stop)
+    }
+
+    /// Take back a quit that waits for its task: every relay it drained
+    /// takes tasks again. A relay the quit already stopped stays stopped.
+    /// One that cannot take work again stays drained and keeps waiting for
+    /// its quit, and the error says so.
+    async fn handle_keep_contributing(&mut self) {
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return;
+        }
+        if self.quitting {
+            // A poll has the hive's own relay out of the machine and leaves
+            // a copy behind (see `begin_poll`): `release_relay` would
+            // release nothing, so the quit would be cleared without lifting
+            // the drain on the relay the poll brings back, and nothing would
+            // release it later. The quit stands until the poll is done, and
+            // the contributor is told.
+            if self.relay.is_none() && self.relay_backup.is_some() {
+                self.outbox.push(Event::Error {
+                    code: "POLL_IN_PROGRESS".to_string(),
+                    text: "Forager is reading the relay's status. Try again in a moment.".into(),
+                });
+            } else if self.release_relay().await {
+                self.quitting = false;
+                self.state.mode = Mode::Working;
+                self.state.reason = None;
+            }
+        }
+        for position in 0..self.named.len() {
+            if self.named[position].quitting && self.release_named(position).await {
+                let entry = &mut self.named[position];
+                entry.quitting = false;
+                entry.view.mode = Mode::Working;
+                entry.view.reason = None;
+            }
+        }
+        self.broadcast_state().await;
+    }
+
     /// Drain the supervised relay for a contributor's choice — "no new
     /// tasks", or a quit that finishes first — so it takes no new work
     /// while the window shows Draining. Without a relay there is nothing
@@ -3023,6 +3079,7 @@ impl ServiceStateMachine {
             rows.push(entry.view.clone());
         }
         self.state.relays = rows;
+        self.state.after_task = self.after_task();
         self.state.relay_roles = self.settings.relay_roles.clone();
     }
 }
@@ -6531,5 +6588,189 @@ mod tests {
             Some(80)
         );
         assert_eq!(fake.open_waits(), 0, "the relay could take a task while Forager waited");
+    }
+
+    /// "No new tasks" and a quit that finishes first both show Draining with
+    /// the same reason. The state, and the line on the tray icon, tell them
+    /// apart, also while the relay's status cannot be read.
+    #[tokio::test]
+    async fn a_quit_that_waits_for_its_task_differs_from_no_new_tasks() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.after_task, None);
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Finishing the current task: hivecommons/forager #70"
+        );
+
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Finishing the current task: hivecommons/forager #70 (stopping when the task is done)"
+        );
+
+        // Four polls that cannot read the status change the reason only.
+        fake.set_fail("relay_status", HiveError::Other("no answer".into()));
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+        fake.clear_fail("relay_status");
+
+        // The task ends: the relay stops and nothing waits any more.
+        with_task(&fake, "draining");
+        let mut done = fake.get_relay_status();
+        done.current_task = None;
+        fake.set_relay_status(done);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.after_task, None);
+    }
+
+    /// Taking back a quit that waits lets every relay it drained take tasks
+    /// again, and the task's end then stops nothing.
+    #[tokio::test]
+    async fn keep_contributing_takes_back_a_quit_that_waits() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review"))
+            .await
+            .unwrap();
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        let modes = |sm: &ServiceStateMachine| -> Vec<Mode> {
+            sm.state.relays.iter().map(|row| row.mode).collect()
+        };
+        assert_eq!(modes(&sm), [Mode::Draining, Mode::Draining]);
+
+        sm.handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert_eq!(modes(&sm), [Mode::Working, Mode::Working]);
+        assert_eq!(sm.state.after_task, None);
+        assert_eq!(sm.state.reason, None);
+        assert_eq!(fake.get_relay_status().status, "working");
+
+        named_status(&fake, "test-hive-review", "ready", false);
+        let mut done = fake.get_relay_status();
+        done.status = "ready".into();
+        done.current_task = None;
+        fake.set_relay_status(done);
+        sm.poll_relay().await;
+        assert_eq!(modes(&sm), [Mode::Idle, Mode::Idle]);
+        assert_eq!(fake.get_relay_status().status, "ready");
+    }
+
+    /// A relay that cannot take work again is still drained, so its quit
+    /// keeps waiting, and the contributor is told.
+    #[tokio::test]
+    async fn keep_contributing_that_fails_keeps_the_quit_waiting() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        fake.set_fail("relay_resume", HiveError::Other("hivectl refused".into()));
+
+        let events = sm
+            .handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert!(has_error(&events, "RELAY_RESUME_FAILED"), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Draining);
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+    }
+
+    /// A poll has the hive's own relay out of the machine while its status
+    /// is read. Taking a quit back then must not pretend to release that
+    /// relay: the quit stands — with its drain — until the poll is done,
+    /// and the take-back works once the relay is back.
+    #[tokio::test]
+    async fn keep_contributing_waits_for_a_poll_that_holds_the_relay() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+
+        let plan = sm.begin_poll().expect("the relay is out for the poll");
+        let events = sm
+            .handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert!(has_error(&events, "POLL_IN_PROGRESS"), "{events:?}");
+        // The quit stands: the state still says the relay stops when its
+        // task is done, and the drain the quit put on it is untouched.
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+        assert_eq!(sm.state.mode, Mode::Draining);
+        assert_eq!(fake.get_relay_status().status, "draining");
+
+        sm.finish_poll(plan.run().await).await;
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+        assert_eq!(fake.get_relay_status().status, "draining");
+
+        sm.handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert_eq!(sm.state.after_task, None);
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_eq!(fake.get_relay_status().status, "working");
+    }
+
+    /// One relay's refusal must not hide the stop the other relays still
+    /// wait on: the state keeps saying Forager stops, so the take-back can
+    /// be tried again, and it finishes once hivectl lets it.
+    #[tokio::test]
+    async fn keep_contributing_that_one_relay_refuses_keeps_the_stop_in_sight() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review"))
+            .await
+            .unwrap();
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        let modes = |sm: &ServiceStateMachine| -> Vec<Mode> {
+            sm.state.relays.iter().map(|row| row.mode).collect()
+        };
+        assert_eq!(modes(&sm), [Mode::Draining, Mode::Draining]);
+
+        // The hive's own relay takes work again; the named relay cannot.
+        fake.set_fail_relay(
+            "relay_resume",
+            "test-hive-review",
+            HiveError::Other("hivectl refused".into()),
+        );
+        let events = sm
+            .handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert!(has_error(&events, "RELAY_RESUME_FAILED"), "{events:?}");
+        assert_eq!(modes(&sm), [Mode::Working, Mode::Draining]);
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+
+        fake.clear_fail_relay("relay_resume", "test-hive-review");
+        sm.handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert_eq!(modes(&sm), [Mode::Working, Mode::Working]);
+        assert_eq!(sm.state.after_task, None);
     }
 }

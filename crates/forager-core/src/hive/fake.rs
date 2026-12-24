@@ -62,6 +62,9 @@ struct FakeState {
     relay_paused: bool,
     github_signed_in: bool,
     should_fail: HashMap<String, HiveError>, // operation -> error
+    /// An operation that fails for one relay only, as (operation, relay
+    /// name) -> error: hivectl answers one relay and refuses another.
+    should_fail_relay: HashMap<(String, String), HiveError>,
     /// How long an operation takes before it answers, as hivectl does when busy.
     delays: HashMap<String, std::time::Duration>,
     join_calls: usize,
@@ -195,6 +198,7 @@ impl Default for FakeState {
             relay_paused: false,
             github_signed_in: false,
             should_fail: HashMap::new(),
+            should_fail_relay: HashMap::new(),
             delays: HashMap::new(),
             join_calls: 0,
             relay_start_calls: 0,
@@ -297,6 +301,26 @@ impl FakeHiveClient {
     /// Let an operation made to fail with [`Self::set_fail`] succeed again.
     pub fn clear_fail(&self, operation: &str) {
         self.inner.lock().unwrap().should_fail.remove(operation);
+    }
+
+    /// Make an operation fail with a specific error, but only for the relay
+    /// named `name`: hivectl refuses one relay while it answers another.
+    pub fn set_fail_relay(&self, operation: &str, name: &str, error: HiveError) {
+        self.inner
+            .lock()
+            .unwrap()
+            .should_fail_relay
+            .insert((operation.to_string(), name.to_string()), error);
+    }
+
+    /// Let an operation made to fail for the relay named `name` with
+    /// [`Self::set_fail_relay`] succeed again.
+    pub fn clear_fail_relay(&self, operation: &str, name: &str) {
+        self.inner
+            .lock()
+            .unwrap()
+            .should_fail_relay
+            .remove(&(operation.to_string(), name.to_string()));
     }
 
     /// Make an operation take `delay` before it answers (`Duration::ZERO`
@@ -627,9 +651,15 @@ impl Hive for FakeHiveClient {
         Ok(())
     }
 
-    fn relay_resume(&self, _name: &str) -> Result<(), HiveError> {
+    fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
         let mut state = self.inner.lock().unwrap();
         if let Some(err) = state.should_fail.get("relay_resume") {
+            return Err(err.clone());
+        }
+        if let Some(err) = state
+            .should_fail_relay
+            .get(&("relay_resume".to_string(), name.to_string()))
+        {
             return Err(err.clone());
         }
 

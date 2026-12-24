@@ -26,6 +26,12 @@ button.nav-item {
   content: "· ";
 }
 
+/* "Keep contributing" stands above Pause. Side by side they leave the banner's
+   text so little width that its extra lines push the page out of the window. */
+.status-banner-actions:has(> #btn-keep:not([hidden])) {
+  flex-direction: column;
+}
+
 /* The two error lines under the banner take no room while they are empty. */
 .page-alert:not(:empty) {
   margin-block-start: 0.5625rem;

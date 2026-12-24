@@ -7,9 +7,10 @@ page shows and which prototype file shows it, how today's pages become the
 new ones, in what order, what has been decided, and what the design shows
 that the app cannot do yet.
 
-Two pages of the running app use the design so far: Welcome
-(`ui/first-run.html`, #367) and Status (`ui/simple-view.html`, #359). The
-others still have the old look. The prototypes are static pages in
+Three pages of the running app use the design so far: Welcome
+(`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359) and
+Permissions (`ui/permissions.html`, #394). The others still have the old
+look. The prototypes are static pages in
 `ui/prototype/`, with no script and no data; every value on them is a
 sample.
 
@@ -109,9 +110,13 @@ Permissions" on the left; on the right a note ("All checks passed" or "Fix
 What Forager can reach and why, in its own window. The header, then one
 card per permission: its name, a chip for its kind, the reason in full, and
 a Details list that starts closed (the prototype opens the fourth card's,
-to show one). The action bar holds **Close**. The prototype shows all nine
-cards of `ui/permissions.ts` with their real text, copied when the
-prototype was made; the real page keeps building them from that file.
+to show one). The action bar holds **Close**. The page is one long text to
+read, so the document scrolls and the action bar is sticky at the bottom of
+the viewport, as [app-window.md](app-window.md) describes for this page;
+the prototype keeps the structure `app.css` gives every other window
+without a sidebar. It shows all nine cards of `ui/permissions.ts` with
+their real text, copied when the prototype was made; the real page keeps
+building them from that file.
 
 ## From today's pages to the new ones
 
@@ -121,7 +126,7 @@ prototype was made; the real page keeps building them from that file.
 | `choose-hive.html` | Hives                             | The hub form becomes the toolbar. "Hives on this hub" becomes the row list. "Your hives" and "Before you start" merge into the "Your hive" card: model, effort, role, the rules line, the reason Start is unavailable, and Start. The consent line and "Read what Forager will do" go into the same card, as "Decisions" says. The two status lines (`#status`, which has `role="status"`, and `#relay-status`, which has `aria-live="polite"`) stay as hints under the toolbar, as they are.                                                                                                                                                             |
 | `consent.html`     | Consent, its own page, no sidebar | No prototype. Build it as a window without a sidebar: the `h1`, the sentence, the numbered points in one card, the checkbox and its label under the card, and an action bar with "Not now" on the left and **Agree** (primary) at the end.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `simple-view.html` | Status                            | Done (#359), apart from what "Later" lists. The state mark and label became the banner, and the "why" line its detail. Repository, task, running time and progress are in the banner while a task runs. Hive and AI tool are the two stats. Quota is the usage card. Isolation and Role are in Details, with the quota line. Pause is in the banner. "No new tasks" is a switch and keeps its name; the design calls it "Stop after the current task". "Choose a hive" is the link under Hive ("Choose another" while a relay runs) and an entry in the sidebar. "Quit Forager" and "Other relays", which the mock-up does not draw, are on the page too. |
-| `permissions.html` | Permissions                       | The same cards from `permissions.ts`, with the card, chip and disclosure classes. Close moves into the action bar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `permissions.html` | Permissions                       | Done (#394). The same cards from `permissions.ts`, with the card, chip and disclosure classes. Close moves into the action bar, which is sticky while the document scrolls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | none               | Preferences                       | New page. It takes the place of `settings.html`, which the `show_settings` command opens in a 600 x 500 window of its own but which was never written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `relays.html`      | Your relays, with the sidebar     | No prototype. The page came after the mock-up (#363) and still has the old look. #391 gives it the new one and describes it; it belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | the Help window    | Help                              | New page. The help pages are built into the app and open in a window of their own (`open_help`); the new page shows them inside the app window.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -149,7 +154,7 @@ Things on today's pages that the mock-up does not draw, and where they go:
 ## Order of conversion
 
 One page per step, each a change of its own that leaves the app working.
-Steps 1 and 2 are done; their rows stay so that the numbers keep their
+Steps 1 to 3 are done; their rows stay so that the numbers keep their
 meaning.
 Until step 8, pages in the old look and pages in the new look live side by
 side; that is expected.
@@ -167,7 +172,7 @@ prototype (axe in both schemes, no sideways overflow at 800 x 600 and
 | ---- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1    | The shell, on the Status page               | `ui/simple-view.html`, `ui/simple-view.css`, `ui/simple-view.ts`, `ui/simple-view-model.ts`                             | Done (#359, for #354).                                                                                                                                                                                                                                   |
 | 2    | Welcome                                     | `ui/first-run.html`, `ui/first-run.css`, `ui/first-run.ts`                                                              | Done (#367, for #355).                                                                                                                                                                                                                                   |
-| 3    | Permissions                                 | `ui/permissions.html`, `ui/permissions.css`, `ui/permissions.ts`                                                        | Nothing. #387 is the issue for this step.                                                                                                                                                                                                                |
+| 3    | Permissions                                 | `ui/permissions.html`, `ui/permissions.css`, `ui/permissions.ts`                                                        | Done (#394, for #387).                                                                                                                                                                                                                                   |
 | 4    | Hives                                       | `ui/choose-hive.html`, `ui/choose-hive.css`, `ui/choose-hive.ts`, `ui/hive-choice.ts`                                   | Nothing. No open pull request edits these files.                                                                                                                                                                                                         |
 | 5    | Consent                                     | `ui/consent.html`, `ui/consent.ts`, the rules of `ui/choose-hive.css` that only this page uses                          | Step 4, which shares `choose-hive.css`. `ui/relays.html` loads that stylesheet too, so the file itself can go only after #391.                                                                                                                           |
 | 6    | Preferences, with the rows that exist today | new `ui/preferences.html` and `ui/preferences.ts`; the sidebar of every converted page                                  | Nothing, now that step 1 is done. Each row marked "New" under "Later" is its own later change.                                                                                                                                                           |

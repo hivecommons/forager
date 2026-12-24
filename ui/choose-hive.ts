@@ -27,6 +27,7 @@ import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { relayStopped } from "./relay-status.js";
 import { invoke, listen } from "./tauri.js";
+import { keepInPlace } from "./keep-in-place.js";
 
 interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
@@ -57,6 +58,8 @@ let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
 let rulesRequest = 0;
+// The last save of the share to keep: whether it was made.
+let reserveSaved = Promise.resolve(true);
 // How many saves of the share to keep are on their way.
 let reserveSaves = 0;
 // An answer for a hub that has since been replaced by another load is dropped.
@@ -118,21 +121,34 @@ function renderReserve(): void {
 }
 
 // Save the share picked. When it cannot be saved, the box goes back to the
-// saved one and the line under it says why.
-async function saveReserve(): Promise<void> {
+// saved one and the line under it says why. Says whether it is saved.
+async function saveReserve(): Promise<boolean> {
   const percent = Number(byId<HTMLSelectElement>("reserve").value);
   reserveSaves++;
   let text: string;
+  let saved = true;
   try {
     state = await invoke<ForagerState>("update_settings", { quotaReservePercent: percent });
     text = reserveSavedText(percent, state.relay !== null && !relayStopped(state));
   } catch (err) {
     text = `Could not save what to keep for yourself: ${err}`;
+    saved = false;
   }
   reserveSaves--;
   byId("reserve-status").textContent = text;
   renderReserve();
   renderRelay();
+  return saved;
+}
+
+// Wait for a save of the share to keep that Start must not overtake. Says
+// whether it was made: if not, the line under its box says why.
+async function reserveIsSaved(): Promise<boolean> {
+  byId<HTMLButtonElement>("btn-start").disabled = true;
+  const saved = await reserveSaved;
+  renderSetup();
+  if (!saved) byId("reserve-status").scrollIntoView({ block: "nearest" });
+  return saved;
 }
 
 function renderHives(): void {
@@ -361,6 +377,7 @@ async function checkRules(): Promise<void> {
 }
 
 async function start(): Promise<void> {
+  if (reserveSaves > 0 && !(await reserveIsSaved())) return;
   const button = byId<HTMLButtonElement>("btn-start");
   button.disabled = true;
   // What the hive's rules were checked for when Start was clicked, whatever
@@ -406,6 +423,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
 
+  // Leaving a box saves it, and the text that says so is above Start.
+  keepInPlace(byId("btn-start"), byId("setup"));
+
   byId("hub-form").addEventListener("submit", (event) => {
     event.preventDefault();
     loadHives();
@@ -429,7 +449,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("model").addEventListener("input", edited);
   effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
-  byId("reserve").addEventListener("change", () => void saveReserve());
+  byId("reserve").addEventListener("change", () => {
+    reserveSaved = saveReserve();
+  });
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();

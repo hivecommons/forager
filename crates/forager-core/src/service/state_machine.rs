@@ -939,7 +939,7 @@ impl ServiceStateMachine {
         matches!(
             self.shutdown_rx.try_recv(),
             Ok(())
-                | Err(tokio::sync::broadcast::error::RecvError::Lagged(_))
+                | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
         )
     }
 

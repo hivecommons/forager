@@ -55,12 +55,6 @@ pub struct JoinedHive {
     /// Kept, but taking no new work.
     #[serde(default)]
     pub disabled: bool,
-    /// The profile's saved extra relays, by name, as `hives list` shows
-    /// them whether or not they run. Not a record of running relays, and
-    /// never the default relay Forager starts: `relay status` answers that.
-    /// Empty when none, or when hivectl does not list them.
-    #[serde(default)]
-    pub relays: Vec<String>,
 }
 
 /// Model admission check result.

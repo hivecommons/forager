@@ -216,9 +216,10 @@ impl Relay {
     /// was lost is kept, as "no new tasks"; a quit that was waiting for its
     /// task to finish is not resumed. `Ok(None)` when hivectl's status
     /// shows no running relay for the profile, cannot be read, or hivectl
-    /// lacks the relay control verbs. A relay that cannot be supervised — a hive below the
-    /// version floor, status unreadable, outside a container, quota
-    /// unreadable — is stopped, the way a failed start is.
+    /// lacks the relay control verbs. A relay that cannot be supervised —
+    /// a hive below the version floor, status unreadable, outside a
+    /// container, quota unreadable — is stopped, the way a failed start
+    /// is.
     pub fn adopt(
         hive: &dyn Hive,
         capabilities: &Capabilities,
@@ -580,8 +581,14 @@ fn adopt_profile(
     Ok((relay, observation))
 }
 
-/// A relay adopted at startup, with the hive its profile belongs to.
-pub type AdoptedRelay = (Relay, Observation, HiveRef);
+/// A relay adopted at startup: the relay taken back into Forager's
+/// supervision, its first observation, and the hive its profile belongs
+/// to.
+pub struct AdoptedRelay {
+    pub relay: Relay,
+    pub observation: Observation,
+    pub hive: HiveRef,
+}
 
 /// Adopt a relay hivectl already runs for one of the contributor's
 /// profiles: one that outlived the Forager service that started it — its
@@ -644,7 +651,11 @@ pub fn adopt_running(
         description: None,
         open_work_count: 0,
     };
-    Ok(Some((relay, observation, hive_ref)))
+    Ok(Some(AdoptedRelay {
+        relay,
+        observation,
+        hive: hive_ref,
+    }))
 }
 
 /// Turn a relay status, judged by `verdict`, into Forager's mode, reason and
@@ -1372,7 +1383,6 @@ mod tests {
         let reason = Relay::adopt(&hive, &caps, "test-hive", 20).unwrap_err();
         assert_eq!(reason, Reason::runtime_missing());
         assert_eq!(hive.get_relay_status().status, "stopped");
-        assert_eq!(hive.joined_hives().unwrap()[0].relays, Vec::<String>::new());
     }
 
     #[test]
@@ -1383,7 +1393,11 @@ mod tests {
 
         hive.join("https://hub.example.com", "test-hive").unwrap();
         hive.start_relay_externally("test-hive");
-        let (relay, observation, hive_ref) = adopt_running(&hive, 20)
+        let AdoptedRelay {
+            relay,
+            observation,
+            hive: hive_ref,
+        } = adopt_running(&hive, 20)
             .unwrap()
             .expect("the running relay is adopted");
         assert_eq!(relay.profile(), "test-hive");

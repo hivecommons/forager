@@ -235,7 +235,6 @@ impl FakeHiveClient {
             hub: hub.to_string(),
             active: false,
             disabled: false,
-            relays: Vec::new(),
         });
     }
 
@@ -385,7 +384,6 @@ impl Hive for FakeHiveClient {
                 hub: hub.to_string(),
                 active: first,
                 disabled: false,
-                relays: Vec::new(),
             });
         }
         Ok(hive_ref)
@@ -396,16 +394,7 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
         let state = self.inner.lock().unwrap();
-        Ok(state
-            .joined
-            .iter()
-            .map(|profile| JoinedHive {
-                // hivectl's listing shows a profile's saved extra relays,
-                // never the default relay Forager starts for it.
-                relays: Vec::new(),
-                ..profile.clone()
-            })
-            .collect())
+        Ok(state.joined.clone())
     }
 
     fn hive_version(&self, _hive: &str) -> Result<Option<String>, HiveError> {
@@ -748,7 +737,6 @@ mod tests {
         client.start_relay_externally("bees");
         assert_eq!(client.relay_status("bees").unwrap().status, "ready");
         assert_eq!(client.relay_status("other").unwrap().status, "stopped");
-        assert!(client.joined_hives().unwrap()[0].relays.is_empty());
 
         client.relay_stop("bees").unwrap();
         assert_eq!(client.relay_status("bees").unwrap().status, "stopped");

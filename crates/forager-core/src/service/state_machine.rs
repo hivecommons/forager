@@ -597,43 +597,57 @@ impl ServiceStateMachine {
         self.outbox.clear();
         self.relay_starting = false;
         match adopted {
-            Ok(Ok(Some((relay, observation, hive)))) => {
-                let other_hive = self
-                    .state
-                    .hive
-                    .as_ref()
-                    .is_some_and(|current| !current.hive_name.eq_ignore_ascii_case(&hive.hive_name));
-                if other_hive {
-                    // A relay for a hive other than the one the contributor
-                    // chose would work under the wrong name: stop it.
-                    if let Some(client) = self.hive_client.clone() {
-                        self.finish_quit(relay, client).await;
-                    }
-                } else {
-                    if self.state.hive.is_none() {
-                        self.state.setup.consent =
-                            if self.settings.has_consent(&hive.hive_name, DEFAULT_TOOL) {
-                                CheckResult::Ok
-                            } else {
-                                CheckResult::Missing {
-                                    fix: "Review and confirm the consent statement".to_string(),
-                                }
-                            };
-                        self.state.hive = Some(hive);
-                    }
-                    self.install_relay(relay, observation).await;
-                    self.announce_expired_login();
-                    return std::mem::take(&mut self.outbox);
-                }
-                self.broadcast_state().await;
-            }
+            Ok(Ok(Some(adopted))) => self.adopt_found(adopted).await,
             // Nothing runs that Forager could supervise: the window stays
             // as it was, and a later Start begins from a clean slate.
             Ok(Ok(None)) => {}
             Ok(Err(reason)) => self.refuse_start(reason).await,
-            Err(e) => warn!("Adopting the running relay failed: {}", e),
+            Err(e) => self.outbox.push(Event::Error {
+                code: "RELAY_START_FAILED".to_string(),
+                text: e.to_string(),
+            }),
         }
+        self.announce_expired_login();
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Take a relay the startup adoption found back into supervision: the
+    /// hive its profile belongs to becomes the hive the window shows, so
+    /// choosing another hive stops it like any relay — unless one is
+    /// already chosen, when a relay for any other hive is stopped instead
+    /// of working under the wrong name.
+    async fn adopt_found(&mut self, adopted: AdoptedRelay) {
+        let AdoptedRelay {
+            relay,
+            observation,
+            hive,
+        } = adopted;
+        let other_hive = self
+            .state
+            .hive
+            .as_ref()
+            .is_some_and(|current| !current.hive_name.eq_ignore_ascii_case(&hive.hive_name));
+        if other_hive {
+            // A relay for a hive other than the one the contributor chose
+            // would work under the wrong name: stop it.
+            if let Some(client) = self.hive_client.clone() {
+                self.finish_quit(relay, client).await;
+            }
+            self.broadcast_state().await;
+        } else {
+            if self.state.hive.is_none() {
+                self.state.setup.consent =
+                    if self.settings.has_consent(&hive.hive_name, DEFAULT_TOOL) {
+                        CheckResult::Ok
+                    } else {
+                        CheckResult::Missing {
+                            fix: "Review and confirm the consent statement".to_string(),
+                        }
+                    };
+                self.state.hive = Some(hive);
+            }
+            self.install_relay(relay, observation).await;
+        }
     }
 
     async fn enter_working(&mut self) {
@@ -1996,14 +2010,12 @@ mod tests {
                 hub: "https://alpha.example".into(),
                 active: false,
                 disabled: false,
-                relays: Vec::new(),
             },
             crate::hive::JoinedHive {
                 name: "beta".into(),
                 hub: "https://beta.example".into(),
                 active: true,
                 disabled: false,
-                relays: Vec::new(),
             },
         ];
         sm.finish_restore(Ok(joined)).await;

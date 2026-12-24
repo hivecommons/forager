@@ -296,12 +296,14 @@ The **mode** is one of:
 
 **A restart restores the joined hive.** Unless a relay outlived the service
 — then it is adopted at startup, supervision resumes directly in the mode
-the relay reports (`Working`, `Draining` or `Paused`), and no Start is
-needed — the service begins from an idle state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
-`runtime.rs`) and restores the active profile — the hive the relay asks for
-work first — as the joined hive, with its consent and the role saved for
-its relay read from the persisted settings, so the window shows the role
-Start will ask the hive for. When consent is recorded, the service enters
+the relay reports (`Working`, `Paused`, `Draining`, `Idle` or
+`NeedsAttention`), and no Start is needed — the service begins from an
+idle state, but at startup it reads hivectl's profiles
+(`restore_joined_hive` in `runtime.rs`) and restores the active profile —
+the hive the relay asks for work first — as the joined hive, with its
+consent and the role saved for its relay read from the persisted
+settings, so the window shows the role Start will ask the hive for. When
+consent is recorded, the service enters
 `NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
 auto-starting work or sitting indistinguishable from a fresh install: the
 tray asks for attention and one Start resumes lending.

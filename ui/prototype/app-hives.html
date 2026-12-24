@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Hives (design prototype)</title>
+    <link rel="stylesheet" href="../app.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" /></svg
+        ><span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="app-status.html" title="Status"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" /></svg
+              ><span class="sidebar-text">Status</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-hives.html" title="Hives" aria-current="page"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" /></svg
+              ><span class="sidebar-text">Hives</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-preferences.html" title="Preferences"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" /></svg
+              ><span class="sidebar-text">Preferences</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-help.html" title="Help"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" /></svg
+              ><span class="sidebar-text">Help</span></a
+            >
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" data-kind="idle">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="6" r="4.5" /></svg
+        ><span class="sidebar-text">Waiting for work<br />hivecommons hive</span>
+      </p>
+    </header>
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Hives</h1></div>
+        <div class="page-tools">
+          <a class="btn" href="app-help.html"
+            ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" /></svg
+            ><span>Help with this page</span></a
+          >
+        </div>
+      </header>
+      <div class="toolbar">
+        <label class="toolbar-label" for="hub">Hub</label>
+        <span class="select"
+          ><select id="hub">
+            <option selected>hive.hivecommons.dev</option>
+            <option>Another hub…</option>
+          </select></span
+        >
+        <span class="search"
+          ><svg class="icon" width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
+            <circle cx="5.5" cy="5.5" r="4" />
+            <path d="M8.6 8.6l3 3" /></svg
+          ><input
+            class="field"
+            type="search"
+            id="hive-search"
+            placeholder="Search hives"
+            aria-label="Search hives"
+            autocomplete="off"
+        /></span>
+      </div>
+
+      <section aria-labelledby="your-hive-title">
+        <h2 class="section-title" id="your-hive-title">Your hive</h2>
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">hivecommons hive</h3>
+            <span class="chip chip-success">Chosen</span>
+            <span class="card-meta">No open work right now</span>
+          </div>
+          <p class="card-text">Works on hivecommons/hive, crux, forager, buzzsaw and quorum.</p>
+          <div class="field-row">
+            <div class="labelled">
+              <label for="model">Model</label>
+              <span class="select"
+                ><select id="model" aria-describedby="rules">
+                  <option selected>claude-opus-5-5</option>
+                  <option>claude-sonnet-5-5</option>
+                  <option>claude-fable-5-2</option>
+                </select></span
+              >
+            </div>
+            <div class="labelled">
+              <label for="effort">Effort</label>
+              <span class="select"
+                ><select id="effort" aria-describedby="rules">
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option selected value="high">High</option>
+                  <option value="xhigh">Extra high</option>
+                  <option value="max">Max</option>
+                </select></span
+              >
+            </div>
+            <div class="labelled">
+              <label for="role">Role (optional)</label>
+              <input
+                class="field field-small"
+                type="text"
+                id="role"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="role-hint"
+              />
+            </div>
+            <button class="btn btn-primary field-row-end" type="button" aria-describedby="rules">
+              Start
+            </button>
+          </div>
+          <p class="hint card-hint" id="rules">
+            This hive accepts: claude-opus-5-5, claude-sonnet-5-5, claude-fable-5-2. Minimum effort:
+            medium. <span class="text-success">Your choice is accepted.</span>
+          </p>
+          <p class="hint card-hint" id="role-hint">Leave the role empty to take general work.</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="more-hives-title">
+        <h2 class="section-title" id="more-hives-title">More hives on this hub · 8</h2>
+        <ul class="row-list" role="list">
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-1">Example ingestion pipeline</h3>
+              <p class="row-desc truncate">Turns scanned documents into structured text</p>
+            </div>
+            <span class="row-meta">62 open tasks</span>
+            <button class="btn" type="button" aria-describedby="hive-1">Request access</button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-2">Example initiative editor</h3>
+              <p class="row-desc truncate">
+                Example initiative editor, example-org/initiative-editor
+              </p>
+            </div>
+            <span class="row-meta">No open work right now</span>
+            <button class="btn" type="button" aria-describedby="hive-2">Request access</button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-3">Example build images</h3>
+              <p class="row-desc truncate">Container images for a desktop Linux distribution</p>
+            </div>
+            <span class="row-meta">14 open tasks</span>
+            <button class="btn" type="button" aria-describedby="hive-3">Join</button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-4">Example game engine</h3>
+              <p class="row-desc truncate">
+                An engine that runs a classic role-playing game on modern systems
+              </p>
+            </div>
+            <span class="row-meta" id="hive-4-why">Offline. 9 open tasks</span>
+            <button class="btn" type="button" aria-describedby="hive-4 hive-4-why" disabled>
+              Join
+            </button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-5">Example cluster console</h3>
+              <p class="row-desc truncate">A console for many clusters at once</p>
+            </div>
+            <span class="row-meta">3 open tasks</span>
+            <button class="btn" type="button" aria-describedby="hive-5">Join</button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-6">Example docs site</h3>
+              <p class="row-desc truncate">No description given.</p>
+            </div>
+            <span class="row-meta">1 open task</span>
+            <button class="btn" type="button" aria-describedby="hive-6">Join</button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-7">Example scheduler</h3>
+              <p class="row-desc truncate">Places work across clusters by policy</p>
+            </div>
+            <span class="row-meta">Open work unknown</span>
+            <button class="btn" type="button" aria-describedby="hive-7">Join</button>
+          </li>
+          <li class="row">
+            <div class="row-text">
+              <h3 class="row-label row-label-strong" id="hive-8">
+                Example test fixtures <span class="chip">Joined</span>
+              </h3>
+              <p class="row-desc truncate">Shared fixtures for end-to-end tests</p>
+            </div>
+            <span class="row-meta">27 open tasks</span>
+            <button class="btn" type="button" aria-describedby="hive-8">Work for this hive</button>
+          </li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>

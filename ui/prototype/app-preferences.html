@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Preferences (design prototype)</title>
+    <link rel="stylesheet" href="../app.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" /></svg
+        ><span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="app-status.html" title="Status"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" /></svg
+              ><span class="sidebar-text">Status</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-hives.html" title="Hives"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" /></svg
+              ><span class="sidebar-text">Hives</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-preferences.html" title="Preferences" aria-current="page"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" /></svg
+              ><span class="sidebar-text">Preferences</span></a
+            >
+          </li>
+          <li>
+            <a class="nav-item" href="app-help.html" title="Help"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" /></svg
+              ><span class="sidebar-text">Help</span></a
+            >
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" data-kind="idle">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="6" r="4.5" /></svg
+        ><span class="sidebar-text">Waiting for work<br />hivecommons hive</span>
+      </p>
+    </header>
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Preferences</h1></div>
+        <div class="page-tools">
+          <a class="btn" href="app-help.html"
+            ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" /></svg
+            ><span>Help with this page</span></a
+          >
+        </div>
+      </header>
+      <section aria-labelledby="general">
+        <h2 class="section-title" id="general">General</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="start-at-login">Start Forager when I sign in</label>
+            </div>
+            <input class="switch" type="checkbox" role="switch" id="start-at-login" />
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="status-icon">Show the status icon</label>
+              <p class="row-desc" id="status-icon-desc">In the panel, with Pause and Open.</p>
+            </div>
+            <input
+              class="switch"
+              type="checkbox"
+              role="switch"
+              id="status-icon"
+              aria-describedby="status-icon-desc"
+              checked
+            />
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="contributing">
+        <h2 class="section-title" id="contributing">Contributing</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="reserve">Keep for myself</label>
+              <p class="row-desc" id="reserve-desc">
+                Forager stops taking tasks when this much of your usage is left.
+              </p>
+            </div>
+            <span class="select"
+              ><select id="reserve" aria-describedby="reserve-desc">
+                <option>10%</option>
+                <option selected>20%</option>
+                <option>30%</option>
+                <option>40%</option>
+                <option>50%</option>
+              </select></span
+            >
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="model">Model</label>
+              <p class="row-desc" id="model-desc">
+                Used for the next task. Checked against the hive's rules.
+              </p>
+            </div>
+            <span class="select"
+              ><select id="model" aria-describedby="model-desc">
+                <option selected>claude-opus-5-5</option>
+                <option>claude-sonnet-5-5</option>
+                <option>claude-fable-5-2</option>
+              </select></span
+            >
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="effort">Effort</label>
+            </div>
+            <span class="select"
+              ><select id="effort">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option selected value="high">High</option>
+                <option value="xhigh">Extra high</option>
+                <option value="max">Max</option>
+              </select></span
+            >
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="role">Role</label>
+              <p class="row-desc" id="role-desc">
+                The kind of work to take. Leave it empty for general work.
+              </p>
+            </div>
+            <input
+              class="field field-small"
+              type="text"
+              id="role"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-describedby="role-desc"
+            />
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="runtime">Run containers with</label>
+              <p class="row-desc" id="runtime-desc">
+                Automatic picks what the setup check found working.
+              </p>
+            </div>
+            <span class="select"
+              ><select id="runtime" aria-describedby="runtime-desc">
+                <option selected>Automatic</option>
+                <option>Podman</option>
+                <option>Docker</option>
+              </select></span
+            >
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="setup">
+        <h2 class="section-title" id="setup">Setup and privacy</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label" id="checks-label">Setup checks</p>
+              <p class="row-desc" id="checks-desc">All four are ready.</p>
+            </div>
+            <button class="btn" type="button" aria-describedby="checks-label checks-desc">
+              Check again
+            </button>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label" id="permissions-label">Permissions</p>
+              <p class="row-desc" id="permissions-desc">
+                What Forager can reach on this computer, and why.
+              </p>
+            </div>
+            <a
+              class="btn"
+              href="app-permissions.html"
+              aria-describedby="permissions-label permissions-desc"
+              >View</a
+            >
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label" id="logs-label">Logs</p>
+              <p class="row-desc" id="logs-desc">Useful when you report a problem.</p>
+            </div>
+            <button class="btn" type="button" aria-describedby="logs-label logs-desc">
+              Open folder
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="about">
+        <h2 class="section-title" id="about">About</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label" id="about-forager-label">Forager</p>
+              <p class="row-desc" id="about-forager-desc">Version 0.1.0</p>
+            </div>
+            <button
+              class="btn"
+              type="button"
+              aria-describedby="about-forager-label about-forager-desc"
+            >
+              Check for updates
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

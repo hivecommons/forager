@@ -303,4 +303,65 @@ mod tests {
         .await;
         assert_eq!(known_bad_at(&url, "0.1.0").await.unwrap(), None);
     }
+
+    /// What is wrong with a known-bad list, or `None` when it is sound.
+    /// `known_bad_at` skips whatever it cannot read without saying so, so a
+    /// slip in a hand-edited withdrawal would otherwise reach no one.
+    fn known_bad_list_fault(text: &str) -> Option<String> {
+        let list: serde_json::Value = match serde_json::from_str(text) {
+            Ok(list) => list,
+            Err(e) => return Some(format!("not JSON: {e}")),
+        };
+        if list["schema"].as_u64() != Some(1) {
+            return Some("schema is not 1".to_string());
+        }
+        let Some(entries) = list["known_bad"].as_array() else {
+            return Some("known_bad is not a list".to_string());
+        };
+        let same = |a: &str, b: &str| compare_versions(a, b).is_some_and(|o| o.is_eq());
+        let mut withdrawn: Vec<&str> = Vec::new();
+        for entry in entries {
+            for key in ["version", "install"] {
+                if !entry[key]
+                    .as_str()
+                    .is_some_and(|v| compare_versions(v, v).is_some())
+                {
+                    return Some(format!("{key} is not a version in {entry}"));
+                }
+            }
+            let version = entry["version"].as_str()?;
+            if withdrawn.iter().any(|seen| same(seen, version)) {
+                return Some(format!("{version} is listed twice"));
+            }
+            withdrawn.push(version);
+        }
+        entries
+            .iter()
+            .filter_map(|entry| entry["install"].as_str())
+            .find(|install| withdrawn.iter().any(|bad| same(bad, install)))
+            .map(|install| format!("install {install} is itself withdrawn"))
+    }
+
+    #[test]
+    fn the_published_known_bad_list_is_one_installed_apps_can_act_on() {
+        let published = include_str!("../../../../known-bad-releases.json");
+        assert_eq!(known_bad_list_fault(published), None);
+    }
+
+    #[test]
+    fn a_withdrawal_that_would_reach_no_one_is_a_fault() {
+        let sound = r#"{"schema":1,"known_bad":[{"version":"0.2.1","install":"0.2.0"}]}"#;
+        assert_eq!(known_bad_list_fault(sound), None);
+        for faulty in [
+            r#"{"schema":1,"known_bad":[],}"#,
+            r#"{"schema":"1","known_bad":[]}"#,
+            r#"{"schema":1,"known-bad":[]}"#,
+            r#"{"schema":1,"known_bad":[{"version":"0.2.1"}]}"#,
+            r#"{"schema":1,"known_bad":[{"version":"0.2.x","install":"0.2.0"}]}"#,
+            r#"{"schema":1,"known_bad":[{"version":"0.2.1","install":"0.2.0"},{"version":"v0.2.1","install":"0.1.0"}]}"#,
+            r#"{"schema":1,"known_bad":[{"version":"0.2.1","install":"0.2.0"},{"version":"0.2.0","install":"0.1.0"}]}"#,
+        ] {
+            assert!(known_bad_list_fault(faulty).is_some(), "{faulty}");
+        }
+    }
 }

@@ -394,7 +394,10 @@ for any other. A value a relay start would refuse, or an effort Forager does
 not offer, is refused when it is saved (`INVALID_MODEL`). The snapshot
 carries the joined hive's saved choice as `relay_model`, left out when there
 is none. Start passes it to `hivectl relay start` beside the role; with
-nothing saved it passes none. A profile that saves its own model or effort
+nothing saved it passes none. The model and effort Forager started the
+running relay with are on its relay view (`relay.model`), left out when it
+was given none and for an adopted relay, so the two differ after a change
+until the next start. A profile that saves its own model or effort
 in hivectl keeps it.
 
 **Timers.** The relay poll runs every 15 s; the update check

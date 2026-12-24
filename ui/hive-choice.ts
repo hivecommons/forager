@@ -190,6 +190,18 @@ export function roleSavedText(role: string | null, relayRunning: boolean): strin
     : saved;
 }
 
+// What to say while a relay runs and the model and effort picked are not the
+// ones it was started with, or "" when they are. `running` is null when that is
+// not known. hivectl does not change a relay that is already up.
+export function modelKeptText(
+  picked: { model: string; effort: string },
+  running: { model: string; effort: string } | null,
+): string {
+  if (running && running.model === picked.model && running.effort === picked.effort) return "";
+  const own = running ? ` (${running.model}, ${running.effort})` : "";
+  return `The relay running now keeps its model and effort${own} until it is stopped and started again. Start saves your choice for that next start.`;
+}
+
 // The shares to choose from: the usual ones, and the saved one in its place
 // when it is another, such as one written into the settings file.
 export function reserveOptions(saved: number): number[] {

@@ -73,7 +73,9 @@ stays unavailable until you pick a model and effort it accepts.
 
 **Start** saves that model and effort for the hive. The next time this
 screen opens for that hive they are filled in again, and you can change them
-before you start.
+before you start. A relay that is already running keeps the model and effort
+it was started with until it is stopped and started again: the screen says so
+when your choice is another one, and **Start** then only saves it.
 
 **Start** also stays unavailable until you have agreed to the consent
 statement for that hive. Once you start, Forager opens the Simple View,

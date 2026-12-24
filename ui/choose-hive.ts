@@ -26,6 +26,7 @@ import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice
 import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { relayStopped } from "./relay-status.js";
+import { modelKeptText } from "./hive-choice.js";
 import { invoke, listen } from "./tauri.js";
 
 interface ForagerState extends RelayState {
@@ -71,6 +72,15 @@ function say(text: string): void {
 function renderRelay(): void {
   byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
   byId("simple-view-link").hidden = !state?.relay;
+  renderModelKept();
+}
+
+// Says, before Start is pressed, that a running relay does not take the model
+// and effort picked. Shown once the hive has accepted them.
+function renderModelKept(): void {
+  const relay = state && !relayStopped(state) ? state.relay : null;
+  byId("model-status").textContent =
+    relay && checked && rules?.can_start ? modelKeptText(checked, relay.model ?? null) : "";
 }
 
 // The role saved for the joined hive's relay. Left alone while the
@@ -248,6 +258,7 @@ function renderSetup(): void {
   const why = startBlockedReason(hive, consent, rules);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
+  renderModelKept();
 }
 
 function render(): void {

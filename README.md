@@ -285,8 +285,11 @@ hivectl lacks them. Forager codes against
 [the relay-control contract](docs/hive-changes/hivectl-relay-control.md) and
 fails safe: with a hivectl that predates the verbs, the first-run hivectl
 check fails and Start stops with "This hivectl cannot start or control relays
-yet", and when the relay's status does not report the quota it stops with
-"Cannot measure quota; not starting work".
+yet", and when the relay's quota cannot be measured it stops with
+"Cannot measure quota; not starting work". A relay's first quota reading
+can arrive a moment after the relay itself, so a first Start waits up to
+20 seconds for it — holding the relay from new work while it waits — and
+stops with that reason only when no reading comes in that time.
 Run `hivectl capabilities` to see which relay verbs your hivectl has;
 [What Forager needs on the host](#what-forager-needs-on-the-host) says where
 to get a hivectl that has them.

@@ -54,7 +54,15 @@ lower share under **Keep for myself** on the Choose a hive page. Even with
 
 The hive cannot report how much quota your AI tool has left, so Forager
 cannot keep a reserve and refuses to start work (it will not run a tool
-whose quota it cannot see).
+whose quota it cannot see). A relay's first quota reading can arrive a
+moment after the relay itself starts, so a first Start waits up to
+20 seconds for it — holding the relay from new work while it waits — and
+stops with this reason only when no reading comes in that time. When
+Forager stops a relay for a reason it decided on, the log carries one
+WARN line saying so — `stopping the relay <name>: QUOTA_UNMEASURABLE
+(quota source …, left …, reserve …%)`, with the relay's name, the
+reason's code and the reading that was judged; other reason codes appear
+in the same line (see [diagnostics](#diagnostics)).
 
 *What to do:* use an AI tool with measurable quota, or check your
 subscription — a lapsed or changed subscription can make the quota

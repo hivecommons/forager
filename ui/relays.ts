@@ -1,8 +1,15 @@
 // Your relays: the relays of the chosen hive, each with its role, state and
 // task, and adding, starting, pausing, stopping and removing the named ones.
 
-import { EFFORT_LEVELS, cleanRole, rulesSummary } from "./hive-choice.js";
-import type { JoinedHive, RulesCheck } from "./hive-choice.js";
+import {
+  ANOTHER_MODEL,
+  EFFORT_LEVELS,
+  cleanRole,
+  modelOptions,
+  modelsNote,
+  rulesSummary,
+} from "./hive-choice.js";
+import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
 import { invoke, listen } from "./tauri.js";
@@ -20,8 +27,13 @@ let joined: JoinedHive[] = [];
 let busy = false;
 // What the list shows, so it is rebuilt only when that changes.
 let shown = "";
-// The hive the rules under the form are for.
+// The hive the Model list and the rules under the form are for.
 let rulesFor: string | null = null;
+// Its answer to a check with no model: what it accepts.
+let accepts: RulesCheck | null = null;
+// Which of the Claude models Forager offers it accepts; null while it is being
+// asked.
+let offer: ModelOffer | null = null;
 
 const say = (text: string): void => {
   byId("status").textContent = text;
@@ -106,27 +118,78 @@ async function refreshJoined(): Promise<void> {
   }
 }
 
-// What the hive accepts, asked with no model, and the model and effort saved
-// for the hive's own relay as the ones to begin with.
+// The model picked in the Model list, or the one typed in the Model name box
+// when the list is on "Another model…". "" when there is none yet.
+function chosenModel(): string {
+  const picked = byId<HTMLSelectElement>("model").value;
+  return picked === ANOTHER_MODEL ? byId<HTMLInputElement>("model-name").value.trim() : picked;
+}
+
+// Fill the Model list, show the Model name box when it is asked for, and say
+// what the hive accepts. What is picked stays picked. An unchanged list is left
+// alone, so it does not close while the contributor has it open.
+function renderModels(): void {
+  const select = byId<HTMLSelectElement>("model");
+  const picked = select.value;
+  const kept = [state?.relay_model?.model ?? "", picked === ANOTHER_MODEL ? "" : picked];
+  const values = ["", ...modelOptions(offer, [accepts], kept), ANOTHER_MODEL];
+  if (values.join("\n") !== Array.from(select.options, (option) => option.value).join("\n")) {
+    const text = (value: string) =>
+      value === "" ? "Choose a model" : value === ANOTHER_MODEL ? "Another model…" : value;
+    select.replaceChildren(
+      ...values.map((value) =>
+        Object.assign(document.createElement("option"), { value, text: text(value) }),
+      ),
+    );
+    select.value = picked;
+  }
+  const typed = picked === ANOTHER_MODEL;
+  byId("model-name-label").hidden = !typed;
+  const box = byId<HTMLInputElement>("model-name");
+  box.hidden = !typed;
+  // A hidden box that must be filled in would stop the form without a word.
+  box.required = typed;
+
+  byId("model-note").textContent = modelsNote(offer, [accepts]);
+  // Patterns are of use only when Forager has no model of its own to offer.
+  const withPatterns = offer !== null && offer.models.length === 0;
+  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns) : "";
+}
+
+// Begin the form with the model and effort saved for the own relay of `hive`,
+// and ask the hive what it accepts and which of Forager's models. What was
+// picked or answered for another hive goes.
 async function showRules(hive: string): Promise<void> {
   rulesFor = hive;
+  accepts = null;
+  offer = null;
+  const select = byId<HTMLSelectElement>("model");
+  select.value = "";
+  byId<HTMLInputElement>("model-name").value = "";
+  // Puts the saved model in the list, whether or not the hive accepts it.
+  renderModels();
   const saved = state?.relay_model;
-  const model = byId<HTMLInputElement>("model");
-  if (saved && model.value === "") {
-    model.value = saved.model;
-    byId<HTMLSelectElement>("effort").value = saved.effort;
-  }
+  select.value = saved?.model ?? "";
+  byId<HTMLSelectElement>("effort").value = saved?.effort ?? "high";
+
+  const asked = invoke<ModelOffer>("offered_models", { hive })
+    // The note under the form says that a model can still be typed.
+    .catch(() => ({ models: [], all_answered: false }))
+    .then((answer) => {
+      if (rulesFor !== hive) return;
+      offer = answer;
+      renderModels();
+    });
   const answer = await invoke<RulesCheck>("check_hive_rules", {
     hive,
     model: "",
     effort: "",
   }).catch(() => null);
-  if (rulesFor !== hive) return;
-  byId("rules").textContent = answer ? rulesSummary(answer) : "";
-  const models = answer && !answer.accepted_models_are_patterns ? answer.accepted_models : [];
-  byId("accepted-models").replaceChildren(
-    ...models.map((value) => Object.assign(document.createElement("option"), { value })),
-  );
+  if (rulesFor === hive) {
+    accepts = answer;
+    renderModels();
+  }
+  await asked;
 }
 
 // Run one request and show what came of it. Says whether it went through.
@@ -210,7 +273,7 @@ async function add(): Promise<void> {
   const box = byId<HTMLInputElement>("name");
   const name = box.value.trim();
   const role = cleanRole(byId<HTMLInputElement>("role").value);
-  const model = byId<HTMLInputElement>("model").value.trim();
+  const model = chosenModel();
   const effort = byId<HTMLSelectElement>("effort").value;
   const added = await run(
     `Adding ${name}…`,
@@ -235,6 +298,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   for (const level of EFFORT_LEVELS)
     effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
+  byId("model").addEventListener("change", renderModels);
 
   byId("add-form").addEventListener("submit", (event) => {
     event.preventDefault();

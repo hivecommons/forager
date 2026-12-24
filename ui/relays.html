@@ -61,14 +61,16 @@
             />
 
             <label for="model">Model</label>
+            <select id="model" required aria-describedby="model-note rules"></select>
+
+            <label for="model-name" id="model-name-label" hidden>Model name</label>
             <input
-              id="model"
-              required
-              list="accepted-models"
+              id="model-name"
               autocomplete="off"
-              aria-describedby="rules"
+              autocapitalize="none"
+              spellcheck="false"
+              hidden
             />
-            <datalist id="accepted-models"></datalist>
 
             <label for="effort">Effort</label>
             <select id="effort"></select>
@@ -81,6 +83,7 @@
             Leave the role empty to take general work. The hive's owner has to allow a role for your
             GitHub login first.
           </p>
+          <p id="model-note" class="hint" aria-live="polite"></p>
           <p id="rules" class="rules"></p>
           <button class="btn btn-primary" type="submit">Add relay</button>
         </form>

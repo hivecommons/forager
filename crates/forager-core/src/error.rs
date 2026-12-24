@@ -118,6 +118,8 @@ mod tests {
         assert!(io.source().is_some());
         let json = Error::from(serde_json::from_str::<u8>("x").unwrap_err());
         assert!(json.source().is_some());
+        let toml_err = Error::from(toml::from_str::<toml::Value>("= 1").unwrap_err());
+        assert!(toml_err.source().is_some());
         assert!(Error::Protocol("p".into()).source().is_none());
         assert!(Error::Other("o".into()).source().is_none());
     }
@@ -131,7 +133,23 @@ mod tests {
         assert!(json.to_string().starts_with("JSON error: "));
         let toml: Error = toml::from_str::<toml::Value>("= 1").unwrap_err().into();
         assert!(matches!(toml, Error::Toml(_)));
+        assert!(toml.to_string().starts_with("TOML error: "));
         let utf8: Error = String::from_utf8(vec![0xff]).unwrap_err().into();
         assert!(matches!(utf8, Error::Other(_)));
+    }
+
+    // Error::Http is the one variant left unpinned: reqwest::Error has no
+    // public constructor and cannot be produced without a live request, so
+    // its Display prefix, source() arm and From impl stay unasserted here.
+    #[tokio::test]
+    async fn tokio_task_join_error_display_source_and_from() {
+        let join_err = tokio::spawn(async { panic!("task panicked") })
+            .await
+            .unwrap_err();
+        let err: Error = join_err.into();
+        assert!(matches!(err, Error::TokioTask(_)));
+        assert!(err.to_string().starts_with("Task error: "));
+        use std::error::Error as _;
+        assert!(err.source().is_some());
     }
 }

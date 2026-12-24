@@ -356,3 +356,15 @@ test("one row per named relay beside the hive's own, each with role and task", (
   // A state without the list, as an older service sends, has no rows.
   assert.deepEqual(relayRows({ mode: "Idle", reason: null, relay: null }), []);
 });
+
+test("a stop that waits for its task is told apart from no new tasks", () => {
+  const state: RelayState = {
+    mode: "Draining",
+    reason: { NoWork: { action: "Wait for work to become available" } },
+    relay: null,
+  };
+  assert.deepEqual(relayStatusLines(state), ["Taking no new tasks; the current one will finish."]);
+  assert.deepEqual(relayStatusLines({ ...state, after_task: "Stop" }), [
+    "Forager stops contributing when the current task is done.",
+  ]);
+});

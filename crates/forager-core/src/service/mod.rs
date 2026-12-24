@@ -36,6 +36,8 @@ pub enum ServiceCommand {
     Quit {
         finish_first: bool,
     },
+    /// Take back a quit that waits for its task.
+    KeepContributing,
     UpdateSettings {
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,
@@ -136,6 +138,7 @@ impl From<Command> for ServiceCommand {
                 finish_first,
                 relay: None,
             } => ServiceCommand::Quit { finish_first },
+            Command::KeepContributing => ServiceCommand::KeepContributing,
             Command::JoinHive { hub, address, hive } => {
                 ServiceCommand::JoinHive { hub, address, hive }
             }

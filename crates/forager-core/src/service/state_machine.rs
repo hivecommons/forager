@@ -4,7 +4,7 @@ use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
     state::{
-        Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
+        AfterTask, Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
         RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites, TaskView,
     },
 };
@@ -473,6 +473,7 @@ impl ServiceStateMachine {
             update_check_last_ok: None,
             relays: Vec::new(),
             relay_roles: Default::default(),
+            after_task: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -519,6 +520,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::Quit { finish_first } => {
                 self.handle_quit(finish_first).await?;
+            }
+            ServiceCommand::KeepContributing => {
+                self.broadcast_state().await;
             }
             ServiceCommand::UpdateSettings {
                 quota_reserve_percent,
@@ -6531,5 +6535,106 @@ mod tests {
             Some(80)
         );
         assert_eq!(fake.open_waits(), 0, "the relay could take a task while Forager waited");
+    }
+
+    /// "No new tasks" and a quit that finishes first both show Draining with
+    /// the same reason. The state, and the line on the tray icon, tell them
+    /// apart, also while the relay's status cannot be read.
+    #[tokio::test]
+    async fn a_quit_that_waits_for_its_task_differs_from_no_new_tasks() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.after_task, None);
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Finishing the current task: hivecommons/forager #70"
+        );
+
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+        assert_eq!(
+            crate::status::surface(&sm.state).summary,
+            "Forager: Finishing the current task: hivecommons/forager #70 (stopping when the task is done)"
+        );
+
+        // Four polls that cannot read the status change the reason only.
+        fake.set_fail("relay_status", HiveError::Other("no answer".into()));
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.state.reason, Some(Reason::relay_status_unreadable()));
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
+        fake.clear_fail("relay_status");
+
+        // The task ends: the relay stops and nothing waits any more.
+        with_task(&fake, "draining");
+        let mut done = fake.get_relay_status();
+        done.current_task = None;
+        fake.set_relay_status(done);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::Idle);
+        assert_eq!(sm.state.after_task, None);
+    }
+
+    /// Taking back a quit that waits lets every relay it drained take tasks
+    /// again, and the task's end then stops nothing.
+    #[tokio::test]
+    async fn keep_contributing_takes_back_a_quit_that_waits() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        let modes = |sm: &ServiceStateMachine| -> Vec<Mode> {
+            sm.state.relays.iter().map(|row| row.mode).collect()
+        };
+        assert_eq!(modes(&sm), [Mode::Draining, Mode::Draining]);
+
+        sm.handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert_eq!(modes(&sm), [Mode::Working, Mode::Working]);
+        assert_eq!(sm.state.after_task, None);
+        assert_eq!(sm.state.reason, None);
+        assert_eq!(fake.get_relay_status().status, "working");
+
+        named_status(&fake, "test-hive-review", "ready", false);
+        let mut done = fake.get_relay_status();
+        done.status = "ready".into();
+        done.current_task = None;
+        fake.set_relay_status(done);
+        sm.poll_relay().await;
+        assert_eq!(modes(&sm), [Mode::Idle, Mode::Idle]);
+        assert_eq!(fake.get_relay_status().status, "ready");
+    }
+
+    /// A relay that cannot take work again is still drained, so its quit
+    /// keeps waiting, and the contributor is told.
+    #[tokio::test]
+    async fn keep_contributing_that_fails_keeps_the_quit_waiting() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        fake.set_fail("relay_resume", HiveError::Other("hivectl refused".into()));
+
+        let events = sm
+            .handle_command(ServiceCommand::KeepContributing)
+            .await
+            .unwrap();
+        assert!(has_error(&events, "RELAY_RESUME_FAILED"), "{events:?}");
+        assert_eq!(sm.state.mode, Mode::Draining);
+        assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
     }
 }

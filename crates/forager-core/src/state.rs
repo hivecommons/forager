@@ -66,6 +66,11 @@ pub struct ForagerState {
     /// hive's own relay, whose row this list repeats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relays: Vec<RelaySummary>,
+    /// What Forager does by itself once the task it finishes is done, when
+    /// the contributor asked for that. Left out of the snapshot otherwise:
+    /// "no new tasks" also finishes a task, and keeps the relay afterwards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_task: Option<AfterTask>,
     /// The agent role saved for each relay, by relay name: what a relay
     /// asks its hive for the next time it starts. Unlike `relays`, it also
     /// covers named relays that are not running. A relay without a role has
@@ -83,6 +88,14 @@ pub struct ForagerState {
 
 // Manual Eq implementation skipping hold_deadline (Instant doesn't implement Eq)
 impl Eq for ForagerState {}
+
+/// What Forager does once the task it finishes is done.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+pub enum AfterTask {
+    /// Stop every relay and take no more tasks.
+    Stop,
+}
 
 /// Operational mode of the service.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

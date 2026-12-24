@@ -82,6 +82,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relay: Option<String>,
     },
+    /// Take back a `Quit` that waits for its task: every relay it drained
+    /// takes tasks again.
+    KeepContributing,
     /// Join a hive on a hub. `address` is the hive's own address when the
     /// hive was picked from the hub's list; an older window does not send it.
     JoinHive {
@@ -231,6 +234,7 @@ mod tests {
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
+            after_task: None,
             relay_roles: Default::default(),
             hold_deadline: None,
             setup: SetupChecks {

@@ -278,7 +278,12 @@ impl Relay {
     /// drained first, so it takes no task that nothing measures; the caller's
     /// [`Relay::supervise`] releases that hold once the quota allows a task.
     /// Returns the first status with a reading, or of a relay that ended.
-    /// Stops the relay when it cannot be held or no reading comes in time.
+    /// Stops the relay when it cannot be held, no reading comes in time, or
+    /// a pause asked for to make the relay write its status cannot be given
+    /// back. A pause the contributor makes with hivectl while Forager waits
+    /// is kept — only Resume unfreezes it — and stops the renewal asks, so
+    /// the reading then comes with the contributor's own pause or not at
+    /// all.
     fn first_reading(
         &mut self,
         hive: &dyn Hive,
@@ -290,26 +295,50 @@ impl Relay {
             // The relay writes its status only when something changes, and a
             // drained relay has little to report. Going from drain to pause
             // and back makes it write one, with the quota read again, and
-            // lets it take no task in between.
-            let renew = self.can_pause && check % FIRST_READING_RENEWAL == 0;
-            if renew && let Err(e) = hive.relay_pause(&self.profile) {
-                log_warning(&format!("could not have the relay read its quota again: {e}"));
+            // lets it take no task in between. A pause the contributor made
+            // is not renewed: giving it back would need a resume, which only
+            // Resume may do.
+            let renew = self.can_pause
+                && check % FIRST_READING_RENEWAL == 0
+                && !self.contributor_paused;
+            let mut paused_by_us = false;
+            if renew {
+                match hive.relay_pause(&self.profile) {
+                    Ok(()) => paused_by_us = true,
+                    Err(e) => {
+                        log_warning(&format!(
+                            "could not have the relay read its quota again: {e}"
+                        ));
+                    }
+                }
             }
             let read = hive.relay_status(&self.profile);
-            if renew {
-                self.hold_for_first_reading(hive, &status)?;
-            }
             status = match read {
                 Ok(status) => status,
                 Err(e) => return Err(self.stop_reason(hive, e.to_reason(), None)),
             };
-            if status.status == "stopped"
-                || policy::isolation(&status).is_none()
-                || self.quota_is_readable(&status)
-            {
-                // The pause was Forager's own and is over: it must not be
-                // taken for one the contributor made.
-                if status.status == "paused" {
+            let ended = status.status == "stopped" || policy::isolation(&status).is_none();
+            // The pause was asked for only to have the status written, and
+            // is given back at once — here, inside the look it was asked
+            // in, not when the loop ends — so it cannot leak into the
+            // supervised state and read, at the next poll, as one the
+            // contributor made. A relay that ended needs no give-back.
+            if paused_by_us && !ended {
+                self.give_back_renewal_pause(hive, &status)?;
+            }
+            if !paused_by_us && status.status == "paused" {
+                // No pause of Forager's own stands: the last one was given
+                // back inside its look. This one the contributor made with
+                // hivectl while Forager waited — or a pause whose request
+                // outlived a failed renewal ask, which stays just as well,
+                // for only Resume to undo.
+                self.contributor_paused = true;
+            }
+            if ended || self.quota_is_readable(&status) {
+                if paused_by_us && status.status == "paused" {
+                    // The status was read under Forager's own pause, which
+                    // is given back by now: it must not be taken for one the
+                    // contributor made.
                     let state = if status.current_task.is_some() { "working" } else { "idle" };
                     status.status = state.to_string();
                     status.idle_reason = None;
@@ -318,6 +347,30 @@ impl Relay {
             }
         }
         Err(self.stop_reason(hive, Reason::quota_unmeasurable(), status.quota.as_ref()))
+    }
+
+    /// Give back a pause Forager asked for to have the relay write its
+    /// status again. `hivectl relay resume` clears the pause and the drain
+    /// with it, so the hold is asked for again after it; a pause of
+    /// Forager's own that stayed would read, at the next poll, as one the
+    /// contributor made, which only Resume unfreezes. A contributor pause
+    /// made with hivectl in the moment between Forager's pause and this
+    /// give-back cannot be told from Forager's own, and is undone with it.
+    /// Stops the relay when the pause cannot be given back: a relay Forager
+    /// cannot unpause is not one it can supervise.
+    fn give_back_renewal_pause(
+        &mut self,
+        hive: &dyn Hive,
+        status: &RelayStatus,
+    ) -> Result<(), Reason> {
+        if let Err(e) = hive.relay_resume(&self.profile) {
+            log_warning(&format!("could not give back the pause asked for the status: {e}"));
+            let reason = Reason::relay_start_failed(&format!(
+                "could not take back the relay pause asked for its quota reading: {e}"
+            ));
+            return Err(self.stop_reason(hive, reason, status.quota.as_ref()));
+        }
+        self.hold_for_first_reading(hive, status)
     }
 
     /// Drain the relay until its first quota reading, or stop it when it

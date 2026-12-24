@@ -142,6 +142,7 @@ built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
 `app-prototype.spec.ts`,
 `choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
+`help-page.spec.ts`,
 `hives-page.spec.ts`,
 `light-contrast.spec.ts`,
 `preferences.spec.ts`,
@@ -415,7 +416,7 @@ Once you start, the window shows the Simple View: the hive, repository,
 issue or pull request, how long the task has run, its progress, and Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
-The sidebar leads to the hives and opens the Help window; the role, the
+The sidebar leads to the hives, the preferences and the help; the role, the
 isolation and the quota in words are under "Details".
 
 "Quit Forager", on the same page, stops contributing. It asks first: with a

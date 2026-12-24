@@ -8,7 +8,7 @@ mod commands;
 mod logging;
 mod tray;
 
-use tauri::{Manager, RunEvent, WebviewWindowBuilder, webview::PageLoadEvent};
+use tauri::{Manager, RunEvent, webview::PageLoadEvent};
 use tracing::warn;
 
 fn main() -> tauri::Result<()> {
@@ -55,7 +55,7 @@ fn main() -> tauri::Result<()> {
             // The config marks the window `create: false` so that the
             // background service started above never opens one.
             for window in &app.config().app.windows {
-                WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+                commands::main_window(app.handle(), window)?.build()?;
             }
 
             let handle = app.handle().clone();

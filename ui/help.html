@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Help</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./help.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="preferences.html" title="Preferences">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" />
+              </svg>
+              <span class="sidebar-text">Preferences</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="help.html" title="Help" aria-current="page">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
+
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Help</h1></div>
+        <div class="page-tools">
+          <button class="btn" id="btn-open-window" type="button">Open in a separate window</button>
+        </div>
+      </header>
+
+      <!-- Filled in by scripts/build-help.mjs, once for each document in docs/. -->
+      <!-- The topics and the document. -->
+    </main>
+    <script type="module" src="./help.js"></script>
+  </body>
+</html>

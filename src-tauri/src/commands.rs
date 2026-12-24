@@ -18,7 +18,8 @@ use forager_core::{
     signin::github,
 };
 use std::sync::Mutex;
-use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::utils::config::WindowConfig;
+use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
@@ -437,10 +438,10 @@ fn help_path(page: &str, section: Option<&str>) -> Result<String, String> {
     Ok(format!("help/{page}.html#{section}"))
 }
 
-/// What the Help window does with an address it is asked to show.
+/// What a window does with an address it is asked to show.
 #[derive(Debug, PartialEq)]
 enum HelpLink {
-    /// A help page: show it in the Help window.
+    /// A page of the app that belongs in the window: show it there.
     Show,
     /// A page on the web: open it in the browser instead.
     Browser,
@@ -469,9 +470,35 @@ fn help_link(url: &tauri::Url) -> HelpLink {
     }
 }
 
-/// Decide what the main window does with `url`.
-fn app_link(_url: &tauri::Url) -> HelpLink {
-    HelpLink::Show
+/// Decide what the main window does with `url`: it shows the app's own pages,
+/// and nothing from anywhere else, which would take the app's place.
+fn app_link(url: &tauri::Url) -> HelpLink {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) => HelpLink::Show,
+        ("https", _) => HelpLink::Browser,
+        _ => HelpLink::Refuse,
+    }
+}
+
+/// Do as `link` says with `url`, and say whether the window shows it.
+fn follow(app: &AppHandle, url: &tauri::Url, link: HelpLink) -> bool {
+    if link == HelpLink::Browser {
+        if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
+            tracing::warn!("Could not open a link in the browser: {e}");
+        }
+    }
+    link == HelpLink::Show
+}
+
+/// The main window, from its entry in `tauri.conf.json`. A link that leads
+/// to the web, as the Help page has, opens in the browser.
+pub fn main_window<'a>(
+    app: &'a AppHandle,
+    config: &WindowConfig,
+) -> tauri::Result<WebviewWindowBuilder<'a, Wry, AppHandle>> {
+    let browser = app.clone();
+    Ok(WebviewWindowBuilder::from_config(app, config)?
+        .on_navigation(move |url| follow(&browser, url, app_link(url))))
 }
 
 /// Open the Help window at a help page, and at one section of it when
@@ -506,16 +533,7 @@ pub async fn open_help(
         .title("Forager — Help")
         .inner_size(760.0, 640.0)
         .resizable(true)
-        .on_navigation(move |url| match help_link(url) {
-            HelpLink::Show => true,
-            HelpLink::Browser => {
-                if let Err(e) = browser.opener().open_url(url.as_str(), None::<&str>) {
-                    tracing::warn!("Could not open a help link in the browser: {e}");
-                }
-                false
-            }
-            HelpLink::Refuse => false,
-        })
+        .on_navigation(move |url| follow(&browser, url, help_link(url)))
         .build()
         .map_err(|e| format!("Failed to open help window: {}", e))?;
 

@@ -88,8 +88,10 @@ scrolls itself:
 Main starts with the page header (`.page-header`): the page's name as the
 `h1` on the left and the page's tools on the right. On every page but Help
 the tool is "Help with this page", a link drawn as a button. In the app it
-is to open the Help page at the section about the page it is on; in the
-prototypes it leads to the top of `app-help.html`. On the Help page the
+goes to the Help page, at the section about the page it is on. A page
+without the sidebar (Welcome, consent, Permissions) stays as it is, with
+what was ticked or started there, and the Help window opens beside it. In
+the prototypes it leads to the top of `app-help.html`. On the Help page the
 tool is the button "Open in a separate window".
 
 **Below 720px wide the sidebar collapses to icons.** It becomes 52px wide,

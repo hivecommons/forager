@@ -309,8 +309,9 @@ it exists, the page leaves the control out.
   not a page. "How Forager works" is missing: it needs
   `docs/architecture.md` as a page, and the build refuses the fenced code
   in that document today.
-- "Open in a separate window" is what `open_help` does today; the button is
-  new. "Report a problem" and the "Opened from …" line are new.
+- The Help page has those three topics. The documents are long, so the
+  topics and the "Opened from …" line stay in view while they scroll, and a
+  table is shown as one list for each row.
 
 ### Sidebar
 

@@ -95,4 +95,43 @@ mod tests {
         let err = Error::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "file not found"));
         assert!(err.to_string().contains("I/O error"));
     }
+
+    #[test]
+    fn display_prefixes_every_message_variant() {
+        let cases = [
+            (Error::Protocol("p".into()), "Protocol error: p"),
+            (Error::Hivectl("h".into()), "hivectl error: h"),
+            (Error::Config("c".into()), "Config error: c"),
+            (Error::NotFound("n".into()), "Not found: n"),
+            (Error::PermissionDenied("d".into()), "Permission denied: d"),
+            (Error::Other("o".into()), "Error: o"),
+        ];
+        for (err, want) in cases {
+            assert_eq!(err.to_string(), want);
+        }
+    }
+
+    #[test]
+    fn source_is_exposed_only_for_wrapped_errors() {
+        use std::error::Error as _;
+        let io = Error::Io(std::io::Error::other("boom"));
+        assert!(io.source().is_some());
+        let json = Error::from(serde_json::from_str::<u8>("x").unwrap_err());
+        assert!(json.source().is_some());
+        assert!(Error::Protocol("p".into()).source().is_none());
+        assert!(Error::Other("o".into()).source().is_none());
+    }
+
+    #[test]
+    fn from_conversions_pick_the_matching_variant() {
+        let io: Error = std::io::Error::other("x").into();
+        assert!(matches!(io, Error::Io(_)));
+        let json: Error = serde_json::from_str::<u8>("x").unwrap_err().into();
+        assert!(matches!(json, Error::Json(_)));
+        assert!(json.to_string().starts_with("JSON error: "));
+        let toml: Error = toml::from_str::<toml::Value>("= 1").unwrap_err().into();
+        assert!(matches!(toml, Error::Toml(_)));
+        let utf8: Error = String::from_utf8(vec![0xff]).unwrap_err().into();
+        assert!(matches!(utf8, Error::Other(_)));
+    }
 }

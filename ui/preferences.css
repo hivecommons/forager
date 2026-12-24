@@ -1,0 +1,50 @@
+/* Preferences: only what ui/app.css, the look of every page, has no rule for.
+   Loaded after app.css. */
+
+/* app.css gives buttons and rows a `display`, which would win over the
+   `hidden` attribute. */
+[hidden] {
+  display: none !important;
+}
+
+/* Help in the sidebar is a button drawn as a section link. */
+button.nav-item {
+  inline-size: 100%;
+  border: 0;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The names of a hive and of a model can be long and without a space. */
+.main,
+.sidebar-status {
+  overflow-wrap: anywhere;
+}
+
+/* A page that has nothing to say here leaves no gap for it. */
+#error:empty {
+  position: absolute;
+}
+
+/* `.row-desc` in app.css has a colour of its own. */
+.row-desc.text-danger {
+  color: var(--danger-text);
+}
+
+/* A list or a box takes at most half of its row, and a list's arrow stays
+   inside it. */
+.row > .select,
+.row > .field {
+  flex: 0 1 auto;
+  max-inline-size: 50%;
+}
+
+.row > .field {
+  inline-size: 11rem;
+}
+
+.row select {
+  inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

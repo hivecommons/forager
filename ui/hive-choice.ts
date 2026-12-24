@@ -251,6 +251,20 @@ export function modelKeptText(
   return `The relay running now keeps its model and effort${own} until it is stopped and started again. Start saves your choice for that next start.`;
 }
 
+// What to say once a model and effort are saved by themselves, not by Start.
+// `running` is null when no relay runs; its `choice` is the model and effort the
+// relay was started with, null when that is not known.
+export function modelSavedText(
+  saved: { model: string; effort: string },
+  running: { choice: { model: string; effort: string } | null } | null,
+): string {
+  const text = `Saved: the next start uses ${saved.model} with effort ${saved.effort}.`;
+  const now = running?.choice ?? null;
+  if (!running || (now && now.model === saved.model && now.effort === saved.effort)) return text;
+  const own = now ? ` (${now.model}, ${now.effort})` : "";
+  return `${text} The relay running now keeps its model and effort${own} until it is stopped and started again.`;
+}
+
 // The shares to choose from: the usual ones, and the saved one in its place
 // when it is another, such as one written into the settings file.
 export function reserveOptions(saved: number): number[] {

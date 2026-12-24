@@ -56,8 +56,8 @@ const PAGES = [
     answers: { get_state: idle },
     ready: { at: "#state-label", text: "Idle" },
     opens: { page: "getting-started", section: "after-you-start" },
-    // The three entries of the sidebar: Status, Hives and Help.
-    before: 3,
+    // The four entries of the sidebar: Status, Hives, Preferences and Help.
+    before: 4,
   },
   {
     name: "the Welcome page",
@@ -82,8 +82,8 @@ const PAGES = [
     answers: { get_state: idle, default_hub: hub, list_hub_hives: [], joined_hives: [] },
     ready: { at: "#status", text: "0 hives on this hub." },
     opens: { page: "getting-started", section: "2-choosing-a-hive" },
-    // The three entries of the sidebar: Status, Hives and Help.
-    before: 3,
+    // The four entries of the sidebar: Status, Hives, Preferences and Help.
+    before: 4,
   },
   {
     name: "the consent page",

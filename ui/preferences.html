@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager - Preferences</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./preferences.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="preferences.html" title="Preferences" aria-current="page">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" />
+              </svg>
+              <span class="sidebar-text">Preferences</span>
+            </a>
+          </li>
+          <!-- A button, not a link: it opens the Help window beside this one. -->
+          <li>
+            <button class="nav-item" type="button" title="Help" data-help-page="getting-started">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
+
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Preferences</h1></div>
+        <div class="page-tools">
+          <button
+            class="btn"
+            type="button"
+            data-help-page="getting-started"
+            data-help-section="preferences"
+          >
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" />
+            </svg>
+            Help with this page
+          </button>
+        </div>
+      </header>
+
+      <p id="error" class="text-danger" role="alert"></p>
+
+      <section aria-labelledby="contributing-heading">
+        <h2 class="section-title" id="contributing-heading">Contributing</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="reserve">Keep for myself</label>
+              <p class="row-desc" id="reserve-desc">
+                Forager stops taking tasks when this much of your usage is left. With 0%, it takes
+                tasks until none is left, then waits for your usage to reset.
+              </p>
+              <p class="row-desc" id="reserve-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select id="reserve" aria-describedby="reserve-desc" disabled></select>
+            </span>
+          </div>
+
+          <!-- In place of the rows below while no hive is chosen. -->
+          <div class="row" id="no-hive" hidden>
+            <div class="row-text">
+              <p class="row-label" id="no-hive-label">Model, effort and role</p>
+              <p class="row-desc" id="no-hive-desc">
+                These are saved for the hive you work for. You have not chosen one yet.
+              </p>
+            </div>
+            <a class="btn" href="choose-hive.html" aria-describedby="no-hive-label no-hive-desc"
+              >Choose a hive</a
+            >
+          </div>
+
+          <div class="row" data-of-hive hidden>
+            <div class="row-text">
+              <label class="row-label" for="model">Model</label>
+              <p class="row-desc" id="model-desc">
+                Saved for <span id="for-hive"></span> and used from the next start. Checked against
+                the hive's rules.
+              </p>
+              <p class="row-desc" id="rules"></p>
+              <p class="row-desc" id="model-note" aria-live="polite"></p>
+              <p class="row-desc" id="model-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select id="model" aria-describedby="model-desc rules model-note"></select>
+            </span>
+          </div>
+          <div class="row" id="model-name-row" hidden>
+            <div class="row-text">
+              <label class="row-label" for="model-name">Model name</label>
+              <p class="row-desc" id="model-name-desc">
+                The model's full name. It is saved when you press Enter or leave the box.
+              </p>
+            </div>
+            <input
+              class="field"
+              id="model-name"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-describedby="model-name-desc"
+            />
+          </div>
+          <div class="row" data-of-hive hidden>
+            <div class="row-text">
+              <label class="row-label" for="effort">Effort</label>
+              <p class="row-desc" id="effort-status" aria-live="polite"></p>
+            </div>
+            <span class="select"><select id="effort"></select></span>
+          </div>
+          <div class="row" data-of-hive hidden>
+            <div class="row-text">
+              <label class="row-label" for="role">Role</label>
+              <p class="row-desc" id="role-desc">
+                Leave the role empty to take general work. The hive's owner has to allow a role for
+                your GitHub login first.
+              </p>
+              <p class="row-desc" id="role-status" aria-live="polite"></p>
+            </div>
+            <input
+              class="field"
+              id="role"
+              placeholder="None, general work"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-describedby="role-desc"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="setup-heading">
+        <h2 class="section-title" id="setup-heading">Setup and privacy</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label" id="checks-label">Setup checks</p>
+              <p class="row-desc" id="checks-desc" aria-live="polite"></p>
+            </div>
+            <button
+              class="btn"
+              id="btn-recheck"
+              type="button"
+              aria-describedby="checks-label checks-desc"
+            >
+              Check again
+            </button>
+            <a
+              class="btn"
+              id="setup-link"
+              href="first-run.html"
+              aria-describedby="checks-label checks-desc"
+              hidden
+              >Open setup checklist</a
+            >
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label" id="permissions-label">Permissions</p>
+              <p class="row-desc" id="permissions-desc">
+                What Forager can reach on this computer, and why.
+              </p>
+            </div>
+            <button
+              class="btn"
+              id="btn-permissions"
+              type="button"
+              aria-describedby="permissions-label permissions-desc"
+            >
+              View
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Shown once the app has said its version. -->
+      <section id="about" aria-labelledby="about-heading" hidden>
+        <h2 class="section-title" id="about-heading">About</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <p class="row-label">Forager</p>
+              <p class="row-desc" id="version"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./preferences.js"></script>
+    <script type="module" src="./help-link.js"></script>
+  </body>
+</html>

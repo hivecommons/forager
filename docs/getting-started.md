@@ -138,6 +138,29 @@ it keeps the role it was started with, which Forager cannot see.
 All your relays use the same Claude Code account, and each stops taking
 tasks at the same quota reserve.
 
+## Preferences
+
+The **Preferences** page, in the sidebar, shows the settings Forager keeps.
+Each one is saved as soon as you change it. If it cannot be saved, its row
+says why and shows the saved value again.
+
+- **Keep for myself**: the share of your usage Forager leaves for you, the
+  same for every hive.
+- **Model** and **Effort**: what the hive's own relay is started with. They
+  are saved for the hive you work for, together, and only when that hive
+  accepts them. The **Choose a hive** screen then shows them too.
+- **Role**: the agent role that relay asks the hive for. Leave it empty to
+  take general work.
+- **Setup checks**: whether the four checks of the Welcome screen pass.
+  **Check again** runs them again. When one fails, **Open setup checklist**
+  opens the Welcome screen, which says how to fix it.
+- **Permissions**: **View** lists what Forager can access and why.
+- **About**: the version of Forager you are running.
+
+A relay that is already running keeps its model, effort and role until it is
+stopped and started again. Relays you added on the **Your relays** screen
+have a role, model and effort of their own.
+
 ## After you start
 
 - [The quota reserve](../README.md#the-quota-reserve): how much of your AI

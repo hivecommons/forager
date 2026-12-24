@@ -149,7 +149,7 @@ test("the sidebar marks Status as the section, and its links and Help work", asy
   await expect(status).toHaveAttribute("aria-current", "true");
   await expect(status).toHaveCSS("font-weight", "600");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
-  await expect(nav.locator(".nav-item")).toHaveText(["Status", "Hives", "Help"]);
+  await expect(nav.locator(".nav-item")).toHaveText(["Status", "Hives", "Preferences", "Help"]);
   const hives = nav.getByRole("link", { name: "Hives", exact: true });
   await expect(hives).toHaveAttribute("href", "choose-hive.html");
 

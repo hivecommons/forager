@@ -16,6 +16,7 @@
     "ui/consent.ts",
     "ui/simple-view.ts",
     "ui/relays.ts",
+    "ui/preferences.ts",
     "ui/help-link.ts"
   ]
 }

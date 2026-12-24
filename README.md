@@ -144,6 +144,7 @@ port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
 `choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
 `hives-page.spec.ts`,
 `light-contrast.spec.ts`,
+`preferences.spec.ts`,
 `permissions-page.spec.ts`,
 `status-page.spec.ts` and
 `simple-view.spec.ts` — in
@@ -170,10 +171,9 @@ credentials after the run.
 
 ## Finding your Forager version
 
-Forager does not show the version it is running: the window only names a
-version when a newer release is available, the tray shows none, and the
-unbundled binary has no `--version` flag. To find the version you are
-running:
+The **Preferences** page shows the version Forager is running, under
+**About**. The tray shows none, and the unbundled binary has no `--version`
+flag. To find the version without opening the window:
 
 - **Flatpak install**: `flatpak info io.github.hivecommons.Forager` prints
   the version of the installed app.

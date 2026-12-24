@@ -226,6 +226,33 @@ mod tests {
             assert_eq!(link(address), HelpLink::Refuse, "{address}");
         }
     }
+
+    #[test]
+    fn main_window_keeps_the_app_and_sends_web_links_to_the_browser() {
+        let link = |address: &str| app_link(&tauri::Url::parse(address).unwrap());
+        for address in [
+            "tauri://localhost/first-run.html",
+            "tauri://localhost/help.html#after-you-start",
+            "tauri://localhost/help-troubleshooting.html",
+        ] {
+            assert_eq!(link(address), HelpLink::Show, "{address}");
+        }
+        for address in [
+            "https://github.com/hivecommons/forager/issues/new/choose",
+            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+        ] {
+            assert_eq!(link(address), HelpLink::Browser, "{address}");
+        }
+        for address in [
+            "tauri://example.com/first-run.html",
+            "http://example.com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hello",
+        ] {
+            assert_eq!(link(address), HelpLink::Refuse, "{address}");
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -440,6 +467,11 @@ fn help_link(url: &tauri::Url) -> HelpLink {
     } else {
         HelpLink::Refuse
     }
+}
+
+/// Decide what the main window does with `url`.
+fn app_link(_url: &tauri::Url) -> HelpLink {
+    HelpLink::Show
 }
 
 /// Open the Help window at a help page, and at one section of it when

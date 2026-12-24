@@ -473,9 +473,8 @@ test("Help with this page opens the section about Preferences", async ({ page })
   await open(page, idle);
   await page.getByRole("button", { name: "Help with this page" }).click();
   const section = "preferences";
-  await expect.poll(() => asked(page, "open_help")).toEqual([{ page: "getting-started", section }]);
-  await page.goto("/help/getting-started");
-  await expect(page.locator(`h2#${section}`)).toHaveText("Preferences");
+  await expect(page).toHaveURL(new RegExp(`/help#${section}$`));
+  await expect(page.locator(`h3#${section}`)).toHaveText("Preferences");
 });
 
 // The boxes whose content does not fit sideways; an ellipsis is a cut on

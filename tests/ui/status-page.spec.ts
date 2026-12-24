@@ -127,7 +127,7 @@ const overflow = (page: Page) =>
     };
   });
 
-test("the sidebar leads to Status and Hives, and Help opens the Help window", async ({ page }) => {
+test("the sidebar leads to Status, Hives and Help", async ({ page }) => {
   await open(page, working);
   await expect(page.locator("#state-label")).toHaveText("Working");
 
@@ -140,11 +140,8 @@ test("the sidebar leads to Status and Hives, and Help opens the Help window", as
   // Only what works today: no link to a page that does not exist yet.
   await expect(nav.locator(".nav-item")).toHaveText(["Status", "Hives", "Preferences", "Help"]);
 
-  await nav.getByRole("button", { name: "Help", exact: true }).click();
-  const asked = await page.evaluate(() =>
-    (window as unknown as { calls: [string, unknown][] }).calls.filter(([c]) => c === "open_help"),
-  );
-  expect(asked).toEqual([["open_help", { page: "getting-started", section: null }]]);
+  const help = nav.getByRole("link", { name: "Help", exact: true });
+  await expect(help).toHaveAttribute("href", "help.html");
 
   // The foot of the sidebar says what Forager is doing, and for which hive.
   await expect(page.locator("#sidebar-status")).toHaveText(/^\s*Working\s*example-hive\s*$/);
@@ -167,7 +164,7 @@ test("the narrow window keeps the sidebar's icons and their names", async ({ pag
   await open(page, working);
   await expect(sidebar(page).getByRole("link", { name: "Status", exact: true })).toBeVisible();
   await expect(sidebar(page).getByRole("link", { name: "Hives", exact: true })).toBeVisible();
-  await expect(sidebar(page).getByRole("button", { name: "Help", exact: true })).toBeVisible();
+  await expect(sidebar(page).getByRole("link", { name: "Help", exact: true })).toBeVisible();
   expect((await sidebar(page).boundingBox())?.width).toBeLessThan(60);
 });
 

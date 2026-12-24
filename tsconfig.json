@@ -17,6 +17,7 @@
     "ui/simple-view.ts",
     "ui/relays.ts",
     "ui/preferences.ts",
-    "ui/help-link.ts"
+    "ui/help-link.ts",
+    "ui/help.ts"
   ]
 }

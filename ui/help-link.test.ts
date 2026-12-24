@@ -3,9 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PAGES } from "../scripts/build-help.mjs";
 
-// "Help with this page" opens a help page, and a section of it, in the Help
-// window. The help pages are built from docs/, so a heading renamed there
-// changes the id a page asks for. Runs after `npm run build`.
+// "Help with this page" opens a help page, and a section of it, on the Help page
+// or in the Help window. The help pages are built from docs/, so a heading
+// renamed there changes the id a page asks for. Runs after `npm run build`.
 const ui = new URL("./", import.meta.url);
 const dist = new URL("../dist/", import.meta.url);
 const built = PAGES.map(({ name }) => name);
@@ -51,12 +51,12 @@ for (const page of WITH_HELP) {
   });
 }
 
-test("the sidebar's Help entry opens a help page that is built", () => {
+test("the sidebar's Help entry leads to the Help page, which is built", () => {
   const html = readFileSync(new URL("simple-view.html", ui), "utf8");
   const sidebar = html.match(SIDEBAR)?.[0] ?? "";
-  const asked = [...sidebar.matchAll(/\bdata-help-page="([^"]*)"/g)].map((match) => match[1]);
-  assert.deepEqual(asked, ["getting-started"]);
-  assert.ok(built.includes(asked[0]), `the sidebar asks for the help page "${asked[0]}"`);
+  const asked = [...sidebar.matchAll(/\bhref="(help[^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(asked, ["help.html"]);
+  assert.ok(existsSync(new URL(asked[0], dist)), `${asked[0]} is missing from dist`);
 });
 
 test("the Help window opens the help pages the build makes, and no other", () => {

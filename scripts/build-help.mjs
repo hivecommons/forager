@@ -1,4 +1,6 @@
-// Builds the help pages: the user documents in docs/, as HTML in dist/help/.
+// Builds the help pages: the user documents in docs/, as HTML. Each is built
+// twice: in dist/help/ for the Help window, and into ui/help.html, the Help
+// page of the app window, as dist/help.html and dist/help-<page>.html.
 // `npm run build` runs it after the UI is compiled, so the app carries the
 // documents of its own version and can show them without a network.
 //
@@ -15,6 +17,9 @@ export const PAGES = [
   { name: "troubleshooting", label: "Troubleshooting" },
   { name: "permissions", label: "Permissions" },
 ];
+
+/** Where "Report a problem" leads: GitHub's page for a new issue. */
+const REPORT = "https://github.com/hivecommons/forager/issues/new/choose";
 
 /** Where a link to a file that is not a help page leads. */
 const GITHUB = "https://github.com/hivecommons/forager/blob/main/";
@@ -133,29 +138,74 @@ export function renderMarkdown(markdown, page) {
   return { title, html: blocks.join("\n") };
 }
 
-/** The whole help page for one document. */
-export function renderHelpPage(markdown, page) {
-  const { title, html } = renderMarkdown(markdown, page);
-  const menu = PAGES.map(({ name, label }) => {
-    const current = name === page ? ' aria-current="page"' : "";
-    return `      <a href="${name}.html"${current}>${label}</a>`;
+/** The file of the app window's Help page that shows the document `name`. */
+const appFile = (name) => (name === PAGES[0].name ? "help.html" : `help-${name}.html`);
+
+/** The file in help/ that shows the document `name` in the Help window. */
+const windowFile = (name) => `${name}.html`;
+
+/**
+ * One list for each row of a table, with the name of the column above each
+ * cell: beside the topics there is no room for columns.
+ */
+function rowLists(table) {
+  const [names, ...rows] = [...table.matchAll(/<tr>(.*)<\/tr>/g)].map(([, row]) =>
+    [...row.matchAll(/<t([hd])>(.*?)<\/t\1>/g)].map((cell) => cell[2]),
+  );
+  const list = (row) =>
+    row.map((cell, n) => `<div><dt>${names[n]}</dt><dd>${cell}</dd></div>`).join("");
+  return rows.map((row) => `<dl>${list(row)}</dl>`).join("\n");
+}
+
+/**
+ * The list of topics and, beside it, the document `page`, for a page with
+ * "Help" as its `<h1>`: the document's headings go down one level. `file`
+ * gives the file a topic is in, and `before` comes above the document.
+ */
+function renderTopic(markdown, page, file, before = "") {
+  const html = renderMarkdown(markdown, page)
+    .html.replace(/<table>[^]*?<\/table>/g, rowLists)
+    .replace(/<(\/?)h([1-5])\b/g, (_, end, level) => `<${end}h${Number(level) + 1}`)
+    .replace(/ href="([a-z-]+)\.html(?=[#"])/g, (_, name) => ` href="${file(name)}`);
+  const titleId = /<h2 id="([^"]+)"/.exec(html)?.[1];
+  const topics = PAGES.map(({ name, label }) => {
+    const current = name === page ? ' aria-current="true"' : "";
+    return `<li><a class="nav-item nav-item-small" href="${file(name)}"${current}>${label}</a></li>`;
   });
+  return [
+    '<div class="help">',
+    '<nav class="help-topics" aria-label="Help topics">',
+    '<ul class="nav-list" role="list">',
+    ...topics,
+    "</ul>",
+    '<p class="hint">These pages come with this version of Forager and work offline.</p>',
+    `<p class="hint"><a href="${REPORT}">Report a problem</a></p>`,
+    "</nav>",
+    `<article class="card prose" aria-labelledby="${titleId}">`,
+    `${before}${html}`,
+    "</article>",
+    "</div>",
+  ].join("\n");
+}
+
+/** The page of the Help window for one document. */
+export function renderHelpPage(markdown, page) {
   return [
     "<!doctype html>",
     '<html lang="en">',
     "  <head>",
     '    <meta charset="utf-8" />',
     '    <meta name="viewport" content="width=device-width, initial-scale=1" />',
-    `    <title>Forager Help — ${escapeHtml(title)}</title>`,
-    '    <link rel="stylesheet" href="../styles.css" />',
+    `    <title>Forager Help — ${escapeHtml(renderMarkdown(markdown, page).title)}</title>`,
+    '    <link rel="stylesheet" href="../app.css" />',
     '    <link rel="stylesheet" href="../help.css" />',
     "  </head>",
     "  <body>",
-    '    <nav class="help-menu" aria-label="Help pages">',
-    ...menu,
-    "    </nav>",
-    '    <main class="help">',
-    html,
+    '    <main class="window">',
+    '      <div class="window-body">',
+    '        <header class="page-header"><h1 class="page-title">Help</h1></header>',
+    renderTopic(markdown, page, windowFile),
+    "      </div>",
     "    </main>",
     "  </body>",
     "</html>",
@@ -163,12 +213,24 @@ export function renderHelpPage(markdown, page) {
   ].join("\n");
 }
 
-// Run as a script: write dist/help/<page>.html for each document.
+/** The Help page of the app window for one document: ui/help.html with it filled in. */
+function renderAppPage(template, markdown, page) {
+  const place = "<!-- The topics and the document. -->";
+  if (!template.includes(place)) throw new Error(`ui/help.html has no line ${place}`);
+  // Hidden until ui/help.ts knows which page Help was opened from.
+  const from = `<p class="hint" id="help-from" data-topic="${page}" hidden></p>\n`;
+  return template.replace(place, () => renderTopic(markdown, page, appFile, from));
+}
+
+// Run as a script: write dist/help/<page>.html and the app window's Help page
+// for each document.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = new URL("../", import.meta.url);
+  const template = readFileSync(new URL("ui/help.html", root), "utf8");
   mkdirSync(new URL("dist/help/", root), { recursive: true });
   for (const { name } of PAGES) {
     const markdown = readFileSync(new URL(`docs/${name}.md`, root), "utf8");
-    writeFileSync(new URL(`dist/help/${name}.html`, root), renderHelpPage(markdown, name));
+    writeFileSync(new URL(`dist/help/${windowFile(name)}`, root), renderHelpPage(markdown, name));
+    writeFileSync(new URL(`dist/${appFile(name)}`, root), renderAppPage(template, markdown, name));
   }
 }

@@ -116,6 +116,17 @@ the Permissions window (its own window, 700 x 600, a size set by
   above it. Buttons on its left are secondary actions; `.action-bar-end` on
   the right holds a short note and the main action.
 
+The Permissions page turns this around in its own stylesheet
+(`ui/permissions.css`): the page is one long text to read, so the document
+(`html`) scrolls — `.window` grows with the content and `.window-body`
+overflows visibly — and `.action-bar` is sticky at the bottom of the
+viewport (`position: sticky; inset-block-end: 0`), so Close stays in view
+while the cards scroll behind it. Page Down and the arrow keys then work as
+soon as the window opens, before anything in it has the focus, and
+`scroll-padding-block-end` on `html` keeps a control reached with Tab
+visible above the bar. A window whose content fits, like Welcome, keeps the
+structure above as `app.css` gives it.
+
 ## Tokens
 
 All colours are custom properties on `:root` in `ui/app.css`: the light

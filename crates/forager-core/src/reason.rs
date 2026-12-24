@@ -304,16 +304,11 @@ impl Reason {
         }
     }
 
-    /// Create a RelayStartFailed reason. The action is the last non-empty
-    /// line of `detail` (what hivectl printed), cut to 200 characters, or
-    /// to try again when there is none.
+    /// Create a RelayStartFailed reason. The action is the line of `detail`
+    /// (what hivectl printed) that names the cause, cut to 200 characters,
+    /// or to try again when there is no line at all.
     pub fn relay_start_failed(detail: &str) -> Self {
-        let last_line = detail
-            .lines()
-            .rev()
-            .map(str::trim)
-            .find(|line| !line.is_empty());
-        let action = match last_line {
+        let action = match cause_line(detail) {
             Some(line) => line.chars().take(200).collect(),
             None => "Try Start again".to_string(),
         };
@@ -379,6 +374,56 @@ impl Reason {
             action: "Update Forager from your package source".to_string(),
         }
     }
+}
+
+/// The line of what a failed `hivectl relay start` printed that names the
+/// cause. hivectl prints its own error, then the end of the relay's launch
+/// log, which ends with what each program that ran another one says about
+/// it. So this is the last line that reports an error and names a cause;
+/// without one, the last line that is not known to name none; without that
+/// either, the last line.
+fn cause_line(detail: &str) -> Option<&str> {
+    let lines = || {
+        detail
+            .lines()
+            .rev()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+    };
+    let telling = || lines().filter(|line| !names_no_cause(line));
+    telling()
+        .find(|line| reports_an_error(line))
+        .or_else(|| telling().next())
+        .or_else(|| lines().next())
+}
+
+/// Whether `line` starts the way an error does: hivectl's and Podman's
+/// (`Error: `), hive's launcher's (`ERROR: `, or `✗ ` for its version
+/// check), Docker's (`docker: `), and the relay's when its hive refuses it.
+fn reports_an_error(line: &str) -> bool {
+    let line = line.to_lowercase();
+    ["error: ", "docker: ", "✗ ", "authentication with "]
+        .iter()
+        .any(|start| line.starts_with(start))
+}
+
+/// Whether `line` is one that never says why a start failed: the launcher
+/// hivectl chose, or that a program run by just, by hivectl's supervisor or
+/// by hivectl itself failed. just writes `Recipe` or `recipe`, depending on
+/// its version.
+fn names_no_cause(line: &str) -> bool {
+    let line = line.to_lowercase();
+    let says = |start: &str, words: [&str; 2]| {
+        line.strip_prefix(start)
+            .is_some_and(|rest| words.iter().any(|word| rest.contains(word)))
+    };
+    line.starts_with("relay launcher: ")
+        || says("error: recipe `", ["` failed", "` was terminated"])
+        || says("error: relay ", [": exit status ", ": signal: "])
+        || says(
+            "error: start relay ",
+            [": the relay supervisor exited", ": the relay supervisor died"],
+        )
 }
 
 impl Default for Reason {

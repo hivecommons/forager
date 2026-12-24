@@ -2,7 +2,7 @@
 
 use crate::core::{
     hive::JoinedHive,
-    join::{self, HubHive, ModelChoice, RulesCheck},
+    join::{self, HubHive, ModelChoice, ModelOffer, RulesCheck},
     protocol::Command,
     settings::hivectl_path,
     state::ForagerState,
@@ -698,6 +698,12 @@ pub async fn check_hive_rules(hive: String, model: String, effort: String) -> Re
         effort,
     };
     with_hivectl(move |client| join::check_hive_rules(client, &hive, &choice)).await
+}
+
+/// The Claude models Forager offers that the hive accepts.
+#[tauri::command]
+pub async fn offered_models(hive: String) -> Result<ModelOffer, String> {
+    with_hivectl(move |client| join::offered_models(client, &hive)).await
 }
 
 /// The consent statement and the words of its confirmation.

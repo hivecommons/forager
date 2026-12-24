@@ -12,6 +12,8 @@ import {
   joinFailureText,
   latestOnly,
   markJoined,
+  modelOptions,
+  modelsNote,
   openWorkText,
   roleSavedText,
   rulesSummary,
@@ -284,5 +286,60 @@ test("saving a role says what the relay will ask for", () => {
   assert.equal(
     roleSavedText("reviewer", true),
     'The relay will ask the hive for the role "reviewer". The relay running now keeps its role until it is stopped and started again.',
+  );
+});
+
+const patternAnswer: RulesCheck = {
+  can_start: false,
+  why: null,
+  accepted_models: ["claude-opus-5", "gpt-6-sol"],
+  accepted_models_are_patterns: true,
+  min_effort: "low",
+};
+const nameAnswer: RulesCheck = {
+  ...patternAnswer,
+  accepted_models: ["Claude Opus 5", "claude-opus-7"],
+  accepted_models_are_patterns: false,
+};
+
+test("the Model list has the accepted models, names Claude Code takes, and what was chosen", () => {
+  const offer = { models: ["claude-opus-5-6", "claude-fable-5-2"], all_answered: true };
+  // Patterns are not models to pick.
+  assert.deepEqual(modelOptions(offer, [patternAnswer, null], []), [
+    "claude-opus-5-6",
+    "claude-fable-5-2",
+  ]);
+  // "Claude Opus 5" is a name to read: Claude Code does not take it.
+  assert.deepEqual(modelOptions(offer, [nameAnswer, nameAnswer], []), [
+    "claude-opus-5-6",
+    "claude-fable-5-2",
+    "claude-opus-7",
+  ]);
+  // The saved and the chosen model stay, once each, whatever the hive says.
+  assert.deepEqual(modelOptions(offer, [null], ["my-model", "claude-fable-5-2", ""]), [
+    "claude-opus-5-6",
+    "claude-fable-5-2",
+    "my-model",
+  ]);
+  assert.deepEqual(modelOptions(null, [null], ["my-model"]), ["my-model"]);
+});
+
+test("the note about the Model list says when it is not the whole answer", () => {
+  const some = { models: ["claude-opus-5-6"], all_answered: true };
+  const none = { models: [], all_answered: true };
+  assert.match(modelsNote(null, [null]), /^Asking the hive/);
+  assert.equal(modelsNote(some, [patternAnswer]), "");
+  assert.match(modelsNote({ ...some, all_answered: false }, [patternAnswer]), /did not answer/);
+  assert.match(modelsNote({ ...none, all_answered: false }, [patternAnswer]), /did not answer/);
+  assert.match(modelsNote(none, [patternAnswer]), /^This hive accepts none of/);
+  // A model the hive lists by name is a choice too.
+  assert.equal(modelsNote(none, [nameAnswer]), "");
+});
+
+test("the rules line can leave out a hive's patterns and keeps its minimum effort", () => {
+  assert.equal(rulesSummary(patternAnswer, false), "Minimum effort: low.");
+  assert.equal(
+    rulesSummary(nameAnswer, false),
+    "This hive accepts: Claude Opus 5, claude-opus-7. Minimum effort: low.",
   );
 });

@@ -669,3 +669,165 @@ fn a_failed_relay_start_says_what_hivectl_said_and_is_not_called_an_incomplete_s
         "text that carries a token was shown as the action"
     );
 }
+
+#[test]
+fn a_failed_relay_start_shows_the_line_that_names_the_cause() {
+    // What the window shows as the action when `hivectl relay start` exits
+    // non-zero with `printed` on its standard error.
+    let shown = |printed: &str| {
+        let fake = FakeHiveClient::new();
+        fake.set_fail(
+            "relay_start",
+            HiveError::HivectlFailed {
+                command: "hivectl relay start test-hive".into(),
+                code: 1,
+                stderr: printed.to_string(),
+            },
+        );
+        let capabilities = fake.capabilities().unwrap();
+        let reason = Relay::start(&fake, &capabilities, "test-hive", RESERVE).unwrap_err();
+        assert_eq!(reason.code(), "RELAY_START_FAILED", "{reason:?}");
+        reason.action().unwrap_or_default().to_string()
+    };
+
+    // Each case: what it is, what hivectl prints, and the line that names
+    // the cause. hivectl prints its own error, then the end of the relay's
+    // launch log. The log ends with what each program that ran another one
+    // says about it: just, once for each recipe, and hivectl's supervisor.
+    let cases = [
+        (
+            "Podman cannot pull the image, launched from a hive checkout",
+            r#"
+Relay launcher: /home/dev/hive/Justfile
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+Pulling ghcr.io/hivecommons/hive-contributor:candidate (podman)...
+Pull failed — using local image
+
+Trying to pull ghcr.io/hivecommons/hive-contributor:candidate...
+Error: unable to copy from source docker://ghcr.io/hivecommons/hive-contributor:candidate: pinging container registry ghcr.io: no such host
+error: recipe `contribute-hive` failed with exit code 125
+error: recipe `contribute-hive-instance` failed with exit code 125
+Error: relay test-hive: exit status 125
+"#,
+            "Error: unable to copy from source docker://ghcr.io/hivecommons/hive-contributor:candidate: pinging container registry ghcr.io: no such host",
+        ),
+        (
+            "Docker refuses the container, launched from a hive checkout with an older just",
+            r#"
+Relay launcher: /home/dev/hive/Justfile
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+Pulling ghcr.io/hivecommons/hive-contributor:candidate (docker)...
+
+docker: Error response from daemon: Conflict. The container name is already in use
+
+Run 'docker run --help' for more information
+error: Recipe `contribute-hive` failed with exit code 125
+error: Recipe `contribute-hive-instance` failed with exit code 125
+Error: relay test-hive: exit status 125
+"#,
+            "docker: Error response from daemon: Conflict. The container name is already in use",
+        ),
+        (
+            "the container ends at once, launched from a hive checkout",
+            r#"
+Relay launcher: /home/dev/hive/Justfile
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+ERROR: the contributor container exited during startup.
+  Container: hive-contributor-test-hive
+  Runtime:   podman
+  Exit code: 1
+
+── Container logs ──
+(no logs captured)
+────────────────────
+
+Common causes:
+  * GH_TOKEN empty/expired  — re-run: just contribute-setup claude
+  * config mounts unreadable (rootless docker/podman UID mapping)
+  * missing HIVE_REGISTRATION_TOKEN
+
+Re-run with HIVE_KEEP_CONTAINER=true to keep the container for inspection.
+error: recipe `contribute-hive` failed with exit code 1
+error: recipe `contribute-hive-instance` failed with exit code 1
+Error: relay test-hive: exit status 1
+"#,
+            "ERROR: the contributor container exited during startup.",
+        ),
+        (
+            "the hive checkout is out of date",
+            r#"
+Relay launcher: /home/dev/hive/Justfile
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+✗ Version check failed (local: 1111111, latest: 2222222 on v6)
+  Run: git pull origin v6
+  Or skip: export HIVE_SKIP_VERSION_CHECK=true
+error: recipe `check-version` failed with exit code 1
+error: recipe `contribute-hive-instance` failed with exit code 1
+Error: relay test-hive: exit status 1
+"#,
+            "✗ Version check failed (local: 1111111, latest: 2222222 on v6)",
+        ),
+        (
+            "the log names the cause without calling it an error",
+            r#"
+Relay launcher: /home/dev/hive/Justfile
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+Not set up yet. Run: just contribute-setup <cli>
+error: recipe `contribute-hive-instance` failed with exit code 1
+Error: relay test-hive: exit status 1
+"#,
+            "Not set up yet. Run: just contribute-setup <cli>",
+        ),
+        (
+            "hivectl's built-in launcher finds no container runtime",
+            r#"
+Relay launcher: builtin (contributor image ghcr.io/hivecommons/hive-contributor:candidate)
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+Error: launch relay test-hive: no container runtime found; install docker or podman, or set HIVE_CONTAINER_RUNTIME
+Error: relay test-hive: exit status 1
+"#,
+            "Error: launch relay test-hive: no container runtime found; install docker or podman, or set HIVE_CONTAINER_RUNTIME",
+        ),
+        (
+            "the hive refuses the relay",
+            r#"
+Relay launcher: builtin (contributor image ghcr.io/hivecommons/hive-contributor:candidate)
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status; see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+Authentication with wss://hub.example/contribute failed: this hive is closed
+
+Container hive-contributor-test-hive exited with code 1.
+"#,
+            "Authentication with wss://hub.example/contribute failed: this hive is closed",
+        ),
+        (
+            "the relay writes no status in time",
+            r#"
+Relay launcher: builtin (contributor image ghcr.io/hivecommons/hive-contributor:candidate)
+Error: start relay test-hive: the relay wrote no status within 1m40s; its supervisor is still starting it; see /home/dev/relay-launch.log
+Pulling ghcr.io/hivecommons/hive-contributor:candidate (podman)...
+"#,
+            "Error: start relay test-hive: the relay wrote no status within 1m40s; its supervisor is still starting it; see /home/dev/relay-launch.log",
+        ),
+        // Nothing names a cause: the last line is shown.
+        (
+            "the log says only that the launch failed",
+            r#"
+Relay launcher: /home/dev/hive/Justfile
+Error: start relay test-hive: the relay supervisor exited before the relay wrote its first status (exit status 1); see /home/dev/.config/hive/instances/test-hive/relay-launch.log
+error: recipe `contribute-hive-instance` failed with exit code 1
+Error: relay test-hive: exit status 1
+"#,
+            "Error: relay test-hive: exit status 1",
+        ),
+    ];
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter(|(_, printed, cause)| shown(printed) != *cause)
+        .map(|(case, printed, _)| format!("{case}: {}", shown(printed)))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "failed starts whose cause the window does not show:\n{}",
+        wrong.join("\n")
+    );
+}

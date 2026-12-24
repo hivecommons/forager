@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { typeModel } from "./type-model";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -42,6 +43,8 @@ test.beforeEach(async ({ page }) => {
                 // Simulate adding a different hive while Forager is in the background.
                 joined.push("Alpha");
                 return;
+              case "offered_models":
+                throw "no answer";
               case "check_hive_rules":
                 // Each hive accepts one model, named after the hive.
                 return {
@@ -105,16 +108,14 @@ test("checks the chosen model and effort again for a newly chosen hive", async (
   const start = page.getByRole("button", { name: "Start", exact: true });
   await page.getByRole("button", { name: "Join Alpha" }).click();
   await expect(page.getByRole("status")).toHaveText("Joined Alpha.");
-  const model = page.getByLabel("Model");
-  await model.fill("example-model");
-  await model.blur();
+  await typeModel(page, "example-model");
   await expect(page.locator("#rules")).toHaveText("This hive accepts: Alpha-model.");
   await expect(start).toBeEnabled();
 
   await page.getByRole("button", { name: "Join Beta" }).click();
   await expect(page.getByRole("status")).toHaveText("Joined Beta.");
 
-  await expect(model).toHaveValue("example-model");
+  await expect(page.getByLabel("Model name")).toHaveValue("example-model");
   await expect(page.locator("#start-why")).toHaveText("");
   await expect(page.locator("#rules")).toHaveText("This hive accepts: Beta-model.");
   await expect(start).toBeEnabled();
@@ -140,8 +141,7 @@ test("saves a typed agent role, and clearing the box goes back to no role", asyn
 
 test("Start without a role sets none", async ({ page }) => {
   await page.getByRole("button", { name: "Join Alpha" }).click();
-  await page.getByLabel("Model").fill("Alpha-model");
-  await page.getByLabel("Model").blur();
+  await typeModel(page, "Alpha-model");
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Could not start: refused by the test");
   expect(await calls(page)).toEqual(["start"]);
@@ -149,8 +149,7 @@ test("Start without a role sets none", async ({ page }) => {
 
 test("a role that cannot be saved stops the start and says why", async ({ page }) => {
   await page.getByRole("button", { name: "Join Alpha" }).click();
-  await page.getByLabel("Model").fill("Alpha-model");
-  await page.getByLabel("Model").blur();
+  await typeModel(page, "Alpha-model");
   await page.getByLabel("Agent role").fill("two words");
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator("#role-status")).toHaveText("Could not save the role: not a role name");

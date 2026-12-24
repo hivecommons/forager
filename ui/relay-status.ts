@@ -12,8 +12,14 @@ export interface RelayState {
   reason: Reason | null;
   // `role` is the agent role the running relay asked its hive for, if any.
   // `status` is the relay's status as the service names it: "stopped" once
-  // the relay has stopped.
-  relay: { isolation: string; role?: string | null; status?: unknown } | null;
+  // the relay has stopped. `model` is the model and effort Forager started
+  // the running relay with, if it gave it any.
+  relay: {
+    isolation: string;
+    role?: string | null;
+    status?: unknown;
+    model?: { model: string; effort: string } | null;
+  } | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
   // The model and effort the joined hive's relay is given the next time it

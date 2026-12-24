@@ -4,111 +4,141 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager — Welcome</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./first-run.css" />
   </head>
   <body>
-    <main class="first-run">
-      <header>
-        <h1>Welcome to Forager</h1>
-        <p class="subtitle">Let's make sure everything is ready before you start contributing.</p>
-        <p id="simple-view-link" hidden><a href="simple-view.html">See what Forager is doing</a></p>
-        <p>
+    <main class="window">
+      <div class="window-body">
+        <header class="page-header">
+          <div class="page-heading">
+            <h1 class="page-title">Welcome to Forager</h1>
+            <p class="page-subtitle">
+              Let's make sure everything is ready before you start contributing.
+            </p>
+            <p class="page-subtitle" id="simple-view-link" hidden>
+              <a href="simple-view.html">See what Forager is doing</a>
+            </p>
+          </div>
+          <div class="page-tools">
+            <button
+              class="btn"
+              type="button"
+              data-help-page="getting-started"
+              data-help-section="1-setup-checks"
+            >
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span>Help with this page</span>
+            </button>
+          </div>
+        </header>
+
+        <ul class="check-list" role="list" aria-label="Setup checks">
+          <li class="check" id="check-container-runtime" data-check="container_runtime">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">Container Runtime</h2>
+              <p class="check-desc">Forager runs tasks in containers for isolation.</p>
+              <p class="check-fix" hidden>
+                Install Podman (recommended) or Docker, then restart Forager.
+              </p>
+            </div>
+            <p class="check-status" aria-live="polite"></p>
+          </li>
+
+          <li class="check" id="check-hivectl" data-check="hivectl">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">hivectl</h2>
+              <p class="check-desc">The hive command-line tool for profiles and relays.</p>
+              <p class="check-fix" hidden>
+                Install hivectl from GitHub releases, then restart Forager.
+              </p>
+            </div>
+            <p class="check-status" aria-live="polite"></p>
+          </li>
+
+          <li class="check" id="check-github" data-check="github_signin">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">GitHub Sign-In</h2>
+              <p class="check-desc">Required to open pull requests and comments on your behalf.</p>
+              <p class="check-fix" hidden></p>
+              <p class="check-desc" id="github-device-instructions" aria-live="polite" hidden>
+                Enter this code at github.com/login/device:
+                <strong id="github-device-code"></strong>
+              </p>
+            </div>
+            <div class="check-actions">
+              <button class="btn check-action" id="btn-github-signin" type="button" hidden>
+                Sign in to GitHub
+              </button>
+              <button class="btn" id="btn-cancel-github" type="button" hidden>
+                Cancel GitHub sign-in
+              </button>
+            </div>
+            <p class="check-status" aria-live="polite"></p>
+          </li>
+
+          <li class="check" id="check-claude-code" data-check="claude_signin">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">Claude Code Sign-In</h2>
+              <p class="check-desc">Required to run AI tasks.</p>
+              <p class="check-fix" hidden></p>
+            </div>
+            <div class="check-actions">
+              <button class="btn check-action" id="btn-claude-signin" type="button" hidden>
+                Sign in to Claude Code
+              </button>
+            </div>
+            <p class="check-status" aria-live="polite"></p>
+          </li>
+        </ul>
+
+        <p id="signin-progress" role="status"></p>
+      </div>
+
+      <div class="action-bar">
+        <button class="btn btn-large" id="btn-recheck" type="button">Recheck setup</button>
+        <button class="btn btn-large" id="btn-permissions" type="button">View Permissions</button>
+        <div class="action-bar-end">
+          <p class="action-bar-note" id="continue-hint">Fix the items above to continue.</p>
           <button
-            class="btn"
+            class="btn btn-large btn-primary"
+            id="btn-continue"
             type="button"
-            data-help-page="getting-started"
-            data-help-section="1-setup-checks"
+            aria-describedby="continue-hint"
+            disabled
           >
-            Help with this page
+            Continue
           </button>
-        </p>
-      </header>
-
-      <section class="checks" aria-label="Setup checks">
-        <div class="check" id="check-container-runtime" data-check="container_runtime">
-          <div class="check-icon" aria-hidden="true"></div>
-          <div class="check-content">
-            <h2>Container Runtime</h2>
-            <p class="check-desc">Forager runs tasks in containers for isolation.</p>
-            <p class="check-fix" hidden>
-              Install Podman (recommended) or Docker, then restart Forager.
-            </p>
-          </div>
-          <div class="check-status" aria-live="polite"></div>
         </div>
-
-        <div class="check" id="check-hivectl" data-check="hivectl">
-          <div class="check-icon" aria-hidden="true"></div>
-          <div class="check-content">
-            <h2>hivectl</h2>
-            <p class="check-desc">The hive command-line tool for profiles and relays.</p>
-            <p class="check-fix" hidden>
-              Install hivectl from GitHub releases, then restart Forager.
-            </p>
-          </div>
-          <div class="check-status" aria-live="polite"></div>
-        </div>
-
-        <div class="check" id="check-github" data-check="github_signin">
-          <div class="check-icon" aria-hidden="true"></div>
-          <div class="check-content">
-            <h2>GitHub Sign-In</h2>
-            <p class="check-desc">Required to open pull requests and comments on your behalf.</p>
-            <button class="btn btn-primary check-action" id="btn-github-signin" hidden>
-              Sign in to GitHub
-            </button>
-            <button class="btn btn-secondary" id="btn-cancel-github" type="button" hidden>
-              Cancel GitHub sign-in
-            </button>
-            <p class="check-fix" hidden></p>
-            <p id="github-device-instructions" aria-live="polite" hidden>
-              Enter this code at github.com/login/device: <strong id="github-device-code"></strong>
-            </p>
-          </div>
-          <div class="check-status" aria-live="polite"></div>
-        </div>
-
-        <div class="check" id="check-claude-code" data-check="claude_signin">
-          <div class="check-icon" aria-hidden="true"></div>
-          <div class="check-content">
-            <h2>Claude Code Sign-In</h2>
-            <p class="check-desc">Required to run AI tasks.</p>
-            <button class="btn btn-primary check-action" id="btn-claude-signin" hidden>
-              Sign in to Claude Code
-            </button>
-            <p class="check-fix" hidden></p>
-          </div>
-          <div class="check-status" aria-live="polite"></div>
-        </div>
-      </section>
-
-      <p id="signin-progress" role="status"></p>
-      <section class="permissions-link">
-        <button class="btn btn-secondary" id="btn-recheck">Recheck setup</button>
-        <button class="btn btn-secondary" id="btn-permissions">View Permissions</button>
-        <p class="hint">See what Forager can access and why.</p>
-      </section>
-
-      <footer>
-        <button class="btn btn-primary" id="btn-continue" disabled>Continue</button>
-        <p class="hint" id="continue-hint">Fix the items above to continue.</p>
-      </footer>
+      </div>
     </main>
-    <dialog id="claude-code-dialog" aria-labelledby="claude-code-title">
+    <dialog class="card" id="claude-code-dialog" aria-labelledby="claude-code-title">
       <form>
-        <h2 id="claude-code-title">Finish Claude Code sign-in</h2>
-        <label for="claude-code-input">Paste the sign-in code from Claude in your browser.</label>
-        <input
-          id="claude-code-input"
-          type="password"
-          autocomplete="off"
-          maxlength="4096"
-          required
-          autofocus
-        />
-        <button class="btn btn-primary" type="submit">Submit code</button>
-        <button class="btn btn-secondary" id="btn-cancel-claude" type="button">Cancel</button>
+        <h2 class="card-title" id="claude-code-title">Finish Claude Code sign-in</h2>
+        <div class="labelled">
+          <label for="claude-code-input">Paste the sign-in code from Claude in your browser.</label>
+          <input
+            class="field"
+            id="claude-code-input"
+            type="password"
+            autocomplete="off"
+            maxlength="4096"
+            required
+            autofocus
+          />
+        </div>
+        <div class="field-row">
+          <button class="btn btn-primary" type="submit">Submit code</button>
+          <button class="btn" id="btn-cancel-claude" type="button">Cancel</button>
+        </div>
       </form>
     </dialog>
     <script type="module" src="./first-run.js"></script>

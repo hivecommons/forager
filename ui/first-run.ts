@@ -25,31 +25,29 @@ function getCheckElement(name: CheckName): HTMLElement {
 
 function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boolean): void {
   const el = getCheckElement(name);
-  const icon = el.querySelector(".check-icon") as HTMLElement;
   const fix = el.querySelector(".check-fix") as HTMLElement;
   const action = el.querySelector(".check-action") as HTMLButtonElement | null;
   const status = el.querySelector(".check-status") as HTMLElement;
 
-  icon.classList.remove("pass", "fail", "checking");
+  const hint = fixHint(result);
+  // app.css draws the mark and the colours of the row from this attribute.
+  el.dataset.state = hint === undefined ? "ready" : "failing";
   fix.hidden = true;
   status.textContent = "";
-  status.classList.remove("pass", "fail", "checking");
 
-  const hint = fixHint(result);
   if (action) {
     action.hidden = !canSignIn || (name !== "github_signin" && hint === undefined);
     if (name === "github_signin") {
       action.textContent = hint === undefined ? "Renew GitHub sign-in" : "Sign in to GitHub";
     }
+    // The way to fix a failing check is large and filled; Renew is small.
+    action.classList.toggle("btn-large", hint !== undefined);
+    action.classList.toggle("btn-primary", hint !== undefined);
   }
   if (hint === undefined) {
-    icon.classList.add("pass");
     status.textContent = name.endsWith("_signin") ? "Signed in" : "Ready";
-    status.classList.add("pass");
   } else {
-    icon.classList.add("fail");
     status.textContent = name.endsWith("_signin") ? "Signed out" : "Missing";
-    status.classList.add("fail");
     fix.hidden = false;
     fix.textContent = hint;
   }
@@ -65,12 +63,12 @@ function updateContinueButton(checks: Pick<SetupChecks, CheckName>): void {
     btn.disabled = false;
     btn.textContent = "Continue";
     hint.textContent = "All checks passed. Click Continue to proceed.";
-    hint.style.color = "";
+    hint.classList.remove("text-danger");
   } else {
     btn.disabled = true;
     btn.textContent = "Continue";
     hint.textContent = `Fix the following to continue: ${failing.map((name) => CHECK_LABELS[name]).join(", ")}`;
-    hint.style.color = "var(--error-color, #ef4444)";
+    hint.classList.add("text-danger");
   }
 }
 
@@ -78,11 +76,9 @@ async function runChecks(): Promise<void> {
   (document.getElementById("btn-continue") as HTMLButtonElement).disabled = true;
   for (const name of CHECK_ORDER) {
     const el = getCheckElement(name);
-    const icon = el.querySelector(".check-icon") as HTMLElement;
     const status = el.querySelector(".check-status") as HTMLElement;
-    icon.classList.add("checking");
+    el.dataset.state = "checking";
     status.textContent = "Checking…";
-    status.classList.add("checking");
   }
 
   try {
@@ -98,7 +94,7 @@ async function runChecks(): Promise<void> {
     console.error("Failed to run setup checks:", err);
     const hint = document.getElementById("continue-hint") as HTMLElement;
     hint.textContent = `Could not complete setup checks: ${err}`;
-    hint.style.color = "var(--error-color, #ef4444)";
+    hint.classList.add("text-danger");
   }
 }
 

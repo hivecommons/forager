@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { typeModel } from "./type-model";
 
 // A command the scripted service refuses: what the refusal changes in the
 // service's state, and the error the window process gives the page for it.
@@ -100,6 +101,8 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
                 joined = true;
                 state = { ...state, hive: { hub_url: hub, hive_name: "Alpha" } };
                 return state;
+              case "offered_models":
+                throw "no answer";
               case "check_hive_rules":
                 return {
                   can_start: true,
@@ -124,8 +127,7 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
   }, failure);
   await page.goto("/choose-hive.html");
   await page.getByRole("button", { name: "Join Alpha" }).click();
-  await page.getByLabel("Model").fill("Alpha-model");
-  await page.getByLabel("Model").blur();
+  await typeModel(page, "Alpha-model");
   await page.getByRole("button", { name: "Start", exact: true }).click();
 };
 

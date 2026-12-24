@@ -23,6 +23,12 @@
   margin: 0;
 }
 
+/* A text that has nothing to say takes no row, and stays in the page for
+   screen readers to follow. */
+.choice p:empty {
+  position: absolute;
+}
+
 .hives,
 .joined,
 .consent-points {

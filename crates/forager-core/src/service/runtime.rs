@@ -196,16 +196,20 @@ impl Shared {
         // while it runs sees the adopted relay instead of starting beside
         // it.
         let _one_at_a_time = self.starting.lock().await;
-        let (client, reserve) = {
+        let ((client, reserve), preferred) = {
             let mut sm = self.state_machine.lock().await;
             let Some(taken) = sm.begin_adopt() else {
                 return;
             };
-            taken
+            // The hive the window shows — the one the restore picked, or
+            // one joined while hivectl was read — is the one whose relay
+            // the adoption prefers over hivectl's list order.
+            (taken, sm.joined_hive_name())
         };
-        let found =
-            tokio::task::spawn_blocking(move || relay::adopt_running(client.as_ref(), reserve))
-                .await;
+        let found = tokio::task::spawn_blocking(move || {
+            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
+        })
+        .await;
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_adopt(found).await;

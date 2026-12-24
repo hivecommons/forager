@@ -249,6 +249,16 @@ impl FakeHiveClient {
         });
     }
 
+    /// Mark `name` the profile the relay asks for work first, the way
+    /// hivectl answers `hives list` for the hive it would ask: one profile
+    /// is active, wherever it sits in the list.
+    pub fn set_active_profile(&self, name: &str) {
+        let mut state = self.inner.lock().unwrap();
+        for joined in state.joined.iter_mut() {
+            joined.active = joined.name.eq_ignore_ascii_case(name);
+        }
+    }
+
     /// Start a relay outside Forager, the way `hivectl relay start` run by
     /// hand — or by a Forager service that then died — leaves one running
     /// for a profile: it appears in hivectl's listing and takes work, with

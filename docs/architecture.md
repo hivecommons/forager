@@ -92,11 +92,17 @@ periodic jobs: a relay status poll every 15 s and an update check every
 24 h, tried again after 1 h when a check fails. It also adopts a relay
 left running by a previous service once at startup
 (`adopt_orphaned_relay`): it asks hivectl for each joined profile's
-`relay status` and supervises the first relay found running (or stops it if
-it fails the first-observation checks or belongs to another hive); a relay
-running for any further profile is stopped, as Forager supervises one.
-Extra named relays (`<hive>-review`) are never looked for, so they are left
-alone. Reading hivectl
+`relay status` and supervises the relay found running for the hive the
+window shows — the one the restore picked, else the active profile, else
+the first listed — (or stops it if it fails the first-observation checks
+or belongs to another hive); a relay running for any further profile is
+stopped, as Forager supervises one. Extra named relays (`<hive>-review`)
+are never looked for, so they are left alone. Adoption needs hivectl's
+relay control verbs; an older hivectl that lacks them leaves the relay
+alone, neither adopted nor stopped. A relay found after the service was
+asked to stop is stopped too, not supervised: the quit a graceful
+shutdown sends is refused by the adoption's window, and the process it
+leaves behind would run the relay unsupervised. Reading hivectl
 here is best effort and needs no consent of its own, since adoption only
 supervises a relay that already runs. If another service already owns the
 socket, the newcomer exits 0
@@ -320,7 +326,11 @@ settings, so the window shows the role Start will ask the hive for. When
 consent is recorded, the service enters
 `NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
 auto-starting work or sitting indistinguishable from a fresh install: the
-tray asks for attention and one Start resumes lending.
+tray asks for attention and one Start resumes lending. A drain an adopted
+relay reports is kept as the contributor's "no new tasks" when the quota
+allows a task, and as Forager's own quota hold when it does not, so the
+poll releases it once the quota allows a task again rather than waiting
+for the contributor to release a choice they never made.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

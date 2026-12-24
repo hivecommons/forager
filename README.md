@@ -322,10 +322,14 @@ service restarts (see below) also keeps the role it started with; hivectl
 does not report that role, so the window shows the role saved for the hive,
 which is the one the next start asks for. Forager's window has no stop button
 yet; the relay stops when you choose another hive while no task is running,
-or when you log out. If Forager's background service ends while a relay is
-running, hivectl keeps the relay going; when the service starts again it
-adopts that relay and supervises it again (it does not adopt the extra
-named relays below).
+or when you log out. If Forager's background service ends *without*
+stopping the relay — it crashed, or it was killed with `kill -9` — hivectl
+keeps the relay going; when the service starts again it adopts that relay
+and supervises it again (it does not adopt the extra named relays below).
+The ordinary exits stop the relay first: Ctrl-C, logging out and a newer
+Forager window taking over all hand the task back and stop it. Adopting
+needs hivectl's relay control verbs; with an older hivectl that lacks
+them, a relay left running is neither adopted nor stopped.
 
 **The second relay, and any after it.** Forager's background service can
 supervise several relays at once, each with its own role, and its window

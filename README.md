@@ -341,6 +341,10 @@ hivectl relay status <hive>-review
 hivectl relay stop <hive>-review
 ```
 
+Give each relay a name that no joined hive uses as its own: hivectl
+resolves a hive's profile before a relay of the same name, so Forager
+refuses to save, start or remove a relay named like one of your hives.
+
 The hive's dashboard lists each relay with the role it actually has, which
 is the place to confirm that the scanner is a scanner and the reviewer a
 reviewer. hivectl's own status does not report the role.

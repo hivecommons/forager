@@ -64,12 +64,32 @@ pub struct PollPlan {
 /// hivectl resolves a relay name across every hive's profiles, so a name
 /// that is not a relay saved for `hive` could start another hive's relay
 /// (or that hive's own), which the contributor has not agreed to lend
-/// compute to through this hive.
+/// compute to through this hive. A name that is a joined hive's profile
+/// is refused for the same reason: hivectl resolves the profiles first,
+/// so it would command that hive, not the relay saved under the name —
+/// even when the joined hive has a relay saved under it.
 pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<String> {
-    match saved_relay_name(client, hive, name) {
-        Ok(Some(_)) => None,
-        Ok(None) => Some(format!("{name} is not one of {hive}'s saved relays")),
-        Err(e) => Some(e.to_string()),
+    let hives = match client.joined_hives() {
+        Ok(hives) => hives,
+        Err(e) => return Some(e.to_string()),
+    };
+    if let Some(profile) = hives
+        .iter()
+        .find(|h| h.name.eq_ignore_ascii_case(name))
+        .map(|h| h.name.as_str())
+    {
+        return Some(format!(
+            "{name} is the profile of the joined hive {profile}, which hivectl commands instead of a relay"
+        ));
+    }
+    match hives
+        .into_iter()
+        .filter(|h| h.name.eq_ignore_ascii_case(hive))
+        .flat_map(|h| h.relays)
+        .find(|r| r.eq_ignore_ascii_case(name))
+    {
+        Some(_) => None,
+        None => Some(format!("{name} is not one of {hive}'s saved relays")),
     }
 }
 
@@ -82,6 +102,22 @@ fn saved_relay_name(client: &dyn Hive, hive: &str, name: &str) -> Result<Option<
         .filter(|h| h.name.eq_ignore_ascii_case(hive))
         .flat_map(|h| h.relays)
         .find(|r| r.eq_ignore_ascii_case(name)))
+}
+
+/// The joined hive whose profile is named `name`, if one is. hivectl
+/// resolves a relay name against the hive profiles first, so a relay
+/// named like a profile is commanded as that hive: `relay start` runs its
+/// own relay under the joined hive's consent, and `hives remove` deletes
+/// the profile with its registration token. A name that collides is
+/// refused where a relay is saved, started or removed — including a
+/// relay saved with hivectl in a shell, which the guards on starting and
+/// removing still see.
+fn colliding_profile(client: &dyn Hive, name: &str) -> Result<Option<String>, HiveError> {
+    Ok(client
+        .joined_hives()?
+        .into_iter()
+        .find(|hive| hive.name.eq_ignore_ascii_case(name))
+        .map(|hive| hive.name))
 }
 
 /// What polling one relay found, and the relay it was asked about.
@@ -2092,6 +2128,43 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         };
+        // A name that is a joined hive's profile — the joined hive's own
+        // is refused above, so this is another hive's — is refused too:
+        // hivectl resolves the profiles before relay names, so the relay
+        // would be commanded as that hive, and a later removal would
+        // delete its profile and registration token.
+        let list_client = client.clone();
+        let wanted = name.clone();
+        let collision = tokio::task::spawn_blocking(move || {
+            colliding_profile(list_client.as_ref(), &wanted)
+        })
+        .await;
+        match collision {
+            Ok(Ok(Some(profile))) => {
+                self.outbox.push(Event::Error {
+                    code: "RELAY_EXISTS".to_string(),
+                    text: format!(
+                        "{name} is the name of the joined hive {profile}, which hivectl commands instead of a relay; choose another name"
+                    ),
+                });
+                return Ok(());
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                self.outbox.push(Event::Error {
+                    code: "ADD_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
+            Err(e) => {
+                self.outbox.push(Event::Error {
+                    code: "ADD_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
+        }
         let added = tokio::task::spawn_blocking(move || {
             client.hive_add_relay(&hive, &name).map(|_| name)
         })
@@ -2153,6 +2226,43 @@ impl ServiceStateMachine {
                 ),
             });
             return Ok(());
+        }
+        // A name that is a hive's profile — the joined hive's own is
+        // refused above, so this is another hive's — never reaches
+        // `hives remove`: hivectl resolves the profiles before relay
+        // names, so it would delete that hive's profile and registration
+        // token instead of the relay.
+        let list_client = client.clone();
+        let wanted = name.clone();
+        let collision = tokio::task::spawn_blocking(move || {
+            colliding_profile(list_client.as_ref(), &wanted)
+        })
+        .await;
+        match collision {
+            Ok(Ok(Some(profile))) => {
+                self.outbox.push(Event::Error {
+                    code: "NO_RELAY".to_string(),
+                    text: format!(
+                        "{name} is the name of the joined hive {profile}, which hivectl would remove instead of a relay; take the relay out with hivectl in a shell"
+                    ),
+                });
+                return Ok(());
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(e)) => {
+                self.outbox.push(Event::Error {
+                    code: "REMOVE_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
+            Err(e) => {
+                self.outbox.push(Event::Error {
+                    code: "REMOVE_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
         }
         let was_supervised = self.named.iter().any(|entry| entry.name == name);
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
@@ -2932,6 +3042,25 @@ mod tests {
         assert!(named_start_refusal(&fake, "alpha", "Alpha-Scan").is_none());
         assert!(named_start_refusal(&fake, "alpha", "beta-scan").is_some());
         assert!(named_start_refusal(&fake, "alpha", "beta").is_some());
+    }
+
+    /// A named start is refused for a name that is a joined hive's
+    /// profile even when a relay is saved under it: hivectl commands the
+    /// hive, not the relay.
+    #[test]
+    fn named_start_is_refused_for_a_hive_profile_even_when_a_relay_uses_the_name() {
+        let fake = FakeHiveClient::new();
+        fake.join("https://a.example", "alpha").unwrap();
+        fake.join("https://b.example", "beta").unwrap();
+        // A relay saved under another hive's profile name — the way a
+        // shell can save one, since Forager's own add refuses the name.
+        fake.hive_add_relay("alpha", "beta").unwrap();
+
+        let refusal = named_start_refusal(&fake, "alpha", "beta").unwrap();
+        assert!(refusal.contains("profile of the joined hive"), "{refusal}");
+        // The joined hive's own profile name is refused the same way.
+        fake.hive_add_relay("alpha", "alpha").unwrap();
+        assert!(named_start_refusal(&fake, "alpha", "alpha").is_some());
     }
 
     #[tokio::test]
@@ -5364,7 +5493,7 @@ mod tests {
     }
 
     /// Adding a relay needs a joined hive, a plain name, and a name that is
-    /// not the hive's own relay's.
+    /// neither the hive's own relay's nor a joined hive's profile's.
     #[tokio::test]
     async fn adding_a_relay_needs_a_hive_and_a_name_of_its_own() {
         let mut sm = ready_machine_with_hive();
@@ -5403,7 +5532,69 @@ mod tests {
             matches!(&events[..], [Event::Error { code, .. }] if code == "INVALID_RELAY_NAME"),
             "{events:?}"
         );
+        // A name another joined hive uses as its profile is refused:
+        // hivectl resolves the profiles before relay names, so the relay
+        // would be commanded as that hive.
+        fake.add_joined_externally("other-hive", "https://other.example");
+        let events = sm
+            .handle_command(add_relay("other-hive", None))
+            .await
+            .unwrap();
+        assert!(
+            matches!(&events[..], [Event::Error { code, .. }] if code == "RELAY_EXISTS"),
+            "{events:?}"
+        );
+        let events = sm
+            .handle_command(add_relay("Other-Hive", None))
+            .await
+            .unwrap();
+        assert!(has_error(&events, "RELAY_EXISTS"), "{events:?}");
         assert!(fake.relay_adds().is_empty());
+    }
+
+    /// A relay is not saved when the joined hives cannot be read to check
+    /// the name against their profiles: the check fails closed.
+    #[tokio::test]
+    async fn adding_a_relay_fails_closed_when_the_hives_cannot_be_listed() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        fake.set_fail("joined_hives", HiveError::Other("hives list failed".into()));
+        let events = sm
+            .handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        assert!(has_error(&events, "ADD_RELAY_FAILED"), "{events:?}");
+        assert!(fake.relay_adds().is_empty());
+    }
+
+    /// A relay named like another hive's profile is not removed through
+    /// Forager, even when saved for the joined hive: hivectl resolves the
+    /// profiles first, so the removal would delete that hive's profile
+    /// and registration token instead of the relay.
+    #[tokio::test]
+    async fn removing_a_relay_named_like_a_hive_profile_is_refused() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        // Saved for the joined hive the way the shell workaround does;
+        // Forager's own add refuses the name.
+        fake.hive_add_relay("test-hive", "other-hive").unwrap();
+        fake.add_joined_externally("other-hive", "https://other.example");
+
+        let events = sm
+            .handle_command(ServiceCommand::RemoveRelay {
+                name: "other-hive".into(),
+            })
+            .await
+            .unwrap();
+        assert!(has_error(&events, "NO_RELAY"), "{events:?}");
+        assert!(fake.relay_removes().is_empty());
+        assert!(
+            fake.joined_hives()
+                .unwrap()
+                .iter()
+                .any(|j| j.relays.iter().any(|r| r == "other-hive")),
+            "the relay is still saved"
+        );
     }
 
     #[tokio::test]

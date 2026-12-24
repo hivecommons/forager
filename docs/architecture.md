@@ -169,7 +169,7 @@ connection gets `unexpected_hello`.
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
-| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if Forager runs it. The add passes no `--backend` or `--model`, which today's hivectl requires for a relay, so it fails with `ADD_RELAY_FAILED` until Forager passes them; save the relay with hivectl in a shell meanwhile, as the README shows. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if Forager runs it. The add passes no `--backend` or `--model`, which today's hivectl requires for a relay, so it fails with `ADD_RELAY_FAILED` until Forager passes them; save the relay with hivectl in a shell meanwhile, as the README shows. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
@@ -334,7 +334,11 @@ hive's hivectl profile — the machine supervises any number of named
 relays (`hivectl hives add <hive> --relay <name>`, saved and started
 through `AddRelay` and a `Start` naming the relay), each with its own
 `Relay` supervision, poll crash backup, pause hand-back timer, drain and
-quit state, kept in one entry per relay name. The 15 s poll checks every
+quit state, kept in one entry per relay name. A name that is a joined
+hive's profile is refused — hivectl resolves the profiles before relay
+names, so it would command that hive instead of the relay — on the add,
+the start and the removal alike, covering relays saved with hivectl in a
+shell too. The 15 s poll checks every
 supervised relay, each in a blocking task of its own; a quit stops them
 all, and a hive switch is refused while any of them is working or paused,
 or has a task in flight.

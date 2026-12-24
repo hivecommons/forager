@@ -4,8 +4,8 @@ use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
     reason::{LoginType, Reason},
     state::{
-        AfterTask, Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode, QuotaView,
-        RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites, TaskView,
+        AfterTask, Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode,
+        QuotaView, RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites, TaskView,
     },
 };
 use crate::hive::{Hive, HiveError};
@@ -6644,7 +6644,9 @@ mod tests {
             .await
             .unwrap();
         named_status(&fake, "test-hive-review", "working", true);
-        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.handle_command(start_named("test-hive-review"))
+            .await
+            .unwrap();
         sm.handle_command(ServiceCommand::Quit { finish_first: true })
             .await
             .unwrap();

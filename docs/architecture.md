@@ -180,7 +180,7 @@ connection gets `unexpected_hello`.
 | --- | --- |
 | `Hello` | Handshake: version and token. |
 | `Start` | Start contributing to the joined hive (starts the relay, or adopts one already running for the profile). |
-| `Pause` / `Resume` | Pause the current task's agent / resume it. |
+| `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `KeepContributing` | Take back a `Quit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. |

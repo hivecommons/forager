@@ -426,8 +426,9 @@ working without it.
 
 While Forager finishes the task first, the page and the tray icon's menu say
 that it stops afterwards, and "Keep contributing" on the page takes that
-back. "No new tasks" is different: it keeps the relay, which waits until you
-turn it off again.
+back. Pause is unavailable while it waits, because a paused task never
+finishes. "No new tasks" is different: it keeps the relay, which waits until
+you turn it off again.
 
 After a quit the page says "Not contributing; the relay is stopped" and how
 to start again. Pause, "No new tasks" and "Quit Forager" are unavailable

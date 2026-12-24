@@ -306,10 +306,11 @@ impl FakeHiveClient {
     /// Make an operation fail with a specific error, but only for the relay
     /// named `name`: hivectl refuses one relay while it answers another.
     pub fn set_fail_relay(&self, operation: &str, name: &str, error: HiveError) {
-        self.inner.lock().unwrap().should_fail_relay.insert(
-            (operation.to_string(), name.to_string()),
-            error,
-        );
+        self.inner
+            .lock()
+            .unwrap()
+            .should_fail_relay
+            .insert((operation.to_string(), name.to_string()), error);
     }
 
     /// Let an operation made to fail for the relay named `name` with

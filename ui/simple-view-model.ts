@@ -48,14 +48,23 @@ const MODE_LABEL: Record<Mode, string> = {
   NeedsAttention: "Needs attention",
 };
 
-/// A short mark for each kind, shown beside the words; shape as well as
-/// colour tells the kinds apart, as on the tray icon.
-export const KIND_MARK: Record<StatusKind, string> = {
-  working: "●",
-  paused: "❚❚",
-  idle: "○",
-  attention: "!",
-  disconnected: "×",
+/// The drawing for each kind, as the `d` of an SVG path: `banner` in a 20 x 20
+/// box beside the words, `sidebar` in a 12 x 12 box at the foot of the
+/// sidebar. Shape as well as colour tells the kinds apart, as on the tray icon.
+export const KIND_ICON: Record<StatusKind, { banner: string; sidebar: string }> = {
+  // a play triangle; a dot
+  working: { banner: "M7 5l7 5-7 5z", sidebar: "M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" },
+  // two bars
+  paused: { banner: "M7.5 5.5v9M12.5 5.5v9", sidebar: "M4 2.5v7M8 2.5v7" },
+  // a clock; a ring
+  idle: {
+    banner: "M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM10 6v4l2.5 2",
+    sidebar: "M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z",
+  },
+  // an exclamation mark
+  attention: { banner: "M10 4.5v7M10 15v.1", sidebar: "M6 2v4.5M6 10v.1" },
+  // a cross
+  disconnected: { banner: "M6 6l8 8M14 6l-8 8", sidebar: "M2.5 2.5l7 7M9.5 2.5l-7 7" },
 };
 
 /// The kind a service mode shows as, given whether a task is running.

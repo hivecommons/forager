@@ -3,7 +3,7 @@
 // shape; Pause and "No new tasks".
 
 import {
-  KIND_MARK,
+  KIND_ICON,
   announcement,
   fields,
   modeLabel,
@@ -13,7 +13,7 @@ import {
   whyLine,
   windowTitle,
 } from "./simple-view-model.ts";
-import type { SimpleState } from "./simple-view-model.ts";
+import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
 import { failureText, relayRows } from "./relay-status.ts";
 import { invoke, listen } from "./tauri.ts";
 
@@ -28,11 +28,16 @@ let shown: SimpleState | null = null;
 // When the state arrived, so the running time counts on between snapshots.
 let receivedAt = Date.now();
 
+// The rows shown in the Details card. Every other row of `fields` has its own
+// place on the page, an element with the row's key in `data-field`.
+const IN_DETAILS: Field["key"][] = ["role", "isolation", "quota"];
+
 function renderDetails(): void {
   if (!state) return;
   const since = Math.floor((Date.now() - receivedAt) / 1000);
   const list = byId<HTMLDListElement>("details");
-  const rows = fields(state, since);
+  const all = fields(state, since);
+  const rows = all.filter((row) => IN_DETAILS.includes(row.key));
   if (list.childElementCount !== rows.length * 2) {
     list.replaceChildren(
       ...rows.flatMap((row) => {
@@ -44,10 +49,49 @@ function renderDetails(): void {
       }),
     );
   }
-  for (const row of rows) {
-    const value = list.querySelector<HTMLElement>(`dd[data-field="${row.key}"]`);
+  for (const row of all) {
+    const value = document.querySelector<HTMLElement>(`dd[data-field="${row.key}"]`);
     if (value && value.textContent !== row.value) value.textContent = row.value;
   }
+}
+
+// The state in words, colour and shape: in the banner and at the foot of the
+// sidebar.
+function showKind(kind: StatusKind, label: string, hive: string): void {
+  byId("state").dataset.kind = kind;
+  byId("state-icon").setAttribute("d", KIND_ICON[kind].banner);
+  byId("state-label").textContent = label;
+  byId("sidebar-status").dataset.kind = kind;
+  byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+  byId("sidebar-state").textContent = label;
+  byId("sidebar-hive").textContent = hive;
+}
+
+// The usage card. It is there only once the service has measured the quota.
+function renderUsage(): void {
+  const quota = state?.quota ?? null;
+  byId("usage").hidden = quota === null;
+  if (!quota) return;
+  byId("usage-title").textContent = `${quota.tool} usage`;
+  byId("usage-value").textContent = `${quota.percent_remaining}% left`;
+  const bar = byId<HTMLMeterElement>("usage-bar");
+  // The bar fills with what is used, and changes colour past the reserve.
+  bar.high = 100 - quota.reserve_percent;
+  bar.value = 100 - quota.percent_remaining;
+  byId("usage-meter").style.setProperty("--reserve", `${quota.reserve_percent}%`);
+  byId("usage-note").textContent =
+    `Forager stops taking tasks when ${quota.reserve_percent}% is left, so the rest stays yours.`;
+}
+
+// The AI tool card: the tool the quota was measured for, and the model and
+// effort saved for this hive. A running relay does not say which model it
+// was started with, so the line says what was chosen, not what runs.
+function renderTool(): void {
+  const chosen = state?.relay_model ?? null;
+  byId("tool-card").hidden = !state?.quota && !chosen;
+  byId("model-line").textContent = chosen
+    ? `Chosen: ${chosen.model} · effort ${chosen.effort}`
+    : "";
 }
 
 // The quit dialog's choices: with a task running, finish it first or hand
@@ -64,12 +108,14 @@ function renderQuit(): void {
 function render(): void {
   if (!state) return;
   const kind = statusKind(state.mode, state.task !== null);
-  byId("state").dataset.kind = kind;
-  byId("state-mark").textContent = KIND_MARK[kind];
-  byId("state-label").textContent = modeLabel(state.mode);
+  showKind(kind, modeLabel(state.mode), state.hive?.hive_name ?? "");
   document.title = windowTitle(state.mode);
 
   renderDetails();
+  byId("details-card").hidden = false;
+  byId("task").hidden = state.task === null;
+  renderUsage();
+  renderTool();
   renderRelays();
   byId("why").textContent = whyLine(state);
 
@@ -80,6 +126,8 @@ function render(): void {
   const focused = document.activeElement;
   button.textContent = pause.label;
   button.disabled = pause.disabled;
+  // Resume is the one thing to do while paused.
+  button.classList.toggle("btn-primary", pause.label === "Resume");
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   // Without a running relay there is nothing to finish and nothing to quit.
@@ -88,11 +136,13 @@ function render(): void {
 
   const quit = byId<HTMLButtonElement>("btn-quit");
   quit.disabled = !relayRunning(state);
+  const choose = byId<HTMLAnchorElement>("choose-hive-link");
+  choose.textContent = relayRunning(state) ? "Choose another" : "Choose a hive";
   // The relay stopped while one of these three controls had the keyboard
   // focus. The focus goes to the "Choose a hive" link, the way to Start,
   // instead of being lost. While a relay runs the focus is never moved.
   if (!relayRunning(state) && (focused === button || focused === checkbox || focused === quit))
-    document.querySelector<HTMLAnchorElement>('a[href="choose-hive.html"]')?.focus();
+    choose.focus();
   renderQuit();
 
   const action = byId<HTMLAnchorElement>("attention-action");
@@ -139,7 +189,7 @@ function renderRelays(): void {
       return item;
     }),
   );
-  list.parentElement?.classList.toggle("empty", rows.length === 0);
+  byId("relays-section").hidden = rows.length === 0;
 }
 
 function receive(next: SimpleState): void {
@@ -153,9 +203,7 @@ function receive(next: SimpleState): void {
 }
 
 function showDisconnected(message: string): void {
-  byId("state").dataset.kind = "disconnected";
-  byId("state-mark").textContent = KIND_MARK.disconnected;
-  byId("state-label").textContent = "Not connected";
+  showKind("disconnected", "Not connected", "");
   document.title = "Forager — Not connected";
   byId("connection-error").textContent = message;
   byId<HTMLButtonElement>("btn-restart-service").hidden = false;
@@ -176,11 +224,16 @@ function disconnect(): void {
   shown = null;
   byId("details").replaceChildren();
   byId("relays").replaceChildren();
+  for (const value of document.querySelectorAll("dd[data-field]")) value.textContent = "—";
+  for (const id of ["details-card", "task", "usage", "tool-card", "relays-section"])
+    byId(id).hidden = true;
+  byId("choose-hive-link").textContent = "Choose a hive";
   byId("why").textContent = "";
   byId("attention-action").hidden = true;
   const button = byId<HTMLButtonElement>("btn-pause");
   button.textContent = "Pause";
   button.disabled = true;
+  button.classList.remove("btn-primary");
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.checked = false;
   checkbox.disabled = true;

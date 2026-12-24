@@ -1,101 +1,50 @@
-/* Simple View: the current task and Forager's state */
+/* The Status page: only what ui/app.css, the look of every page, has no rule
+   for. Loaded after app.css. */
 
-.simple-view .state {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0.75rem;
-  border-radius: 999px;
-  font-weight: 600;
-  color: #fff;
-  background: #616161;
+/* app.css gives buttons and cards a `display`, which would win over the
+   `hidden` attribute. */
+[hidden] {
+  display: none !important;
 }
 
-/* Each kind has its own colour and mark; the words name it too. */
-.simple-view .state[data-kind="working"] {
-  background: #2e7d32;
+/* Help in the sidebar is a button drawn as a section link. */
+button.nav-item {
+  inline-size: 100%;
+  border: 0;
+  text-align: start;
+  cursor: pointer;
 }
 
-.simple-view .state[data-kind="paused"] {
-  background: #1565c0;
-}
-
-.simple-view .state[data-kind="idle"] {
-  background: #616161;
-}
-
-.simple-view .state[data-kind="attention"] {
-  background: #c62828;
-}
-
-.simple-view .state[data-kind="disconnected"] {
-  background: #424242;
-}
-
-.details {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1.5rem;
-}
-
-.details dt {
-  font-weight: 600;
-}
-
-.details dd {
-  margin: 0;
+/* The task in the banner: name and value pairs that read as two lines. */
+.task dt,
+.task dd {
+  display: inline;
   overflow-wrap: anywhere;
 }
 
-.why-line {
-  font-size: 1.1rem;
+.task dd + dt + dd::before {
+  content: "· ";
 }
 
-.controls {
-  display: grid;
-  justify-items: start;
-  gap: 0.5rem;
+/* The two error lines under the banner take no room while they are empty. */
+.page-alert:not(:empty) {
+  margin-block-start: 0.5625rem;
+  overflow-wrap: anywhere;
 }
 
-.btn-pause {
-  font-size: 1.25rem;
-  padding: 0.75rem 2.5rem;
-}
-
-.no-new-tasks {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.simple-view .hint {
-  color: var(--muted-color, #595959);
-}
-
-.controls .hint {
-  margin: 0;
-}
-
-.error {
-  color: var(--error-color, #b91c1c);
-}
-
-.visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* One line per named relay beside the hive's own. The section hides itself
-   while only the hive's own relay runs; the rest of the view is its line. */
+/* One line for each named relay. */
 .relays {
-  margin: 0;
-  padding: 0 0 0 1.25rem;
+  list-style: none;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
 }
 
-#relays-section.empty {
-  display: none;
+.quit-dialog {
+  max-inline-size: 30rem;
+  padding: 1.25rem;
+}
+
+.quit-dialog::backdrop {
+  background-color: rgb(0 0 0 / 0.5);
 }

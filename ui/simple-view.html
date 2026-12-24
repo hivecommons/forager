@@ -4,83 +4,234 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./simple-view.css" />
   </head>
-  <body>
-    <main class="simple-view">
-      <h1>Forager</h1>
-      <p>
-        <button
-          class="btn"
-          type="button"
-          data-help-page="getting-started"
-          data-help-section="after-you-start"
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
         >
-          Help with this page
-        </button>
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
       </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status" aria-current="page">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <!-- A button, not a link: it opens the Help window beside this one. -->
+          <li>
+            <button class="nav-item" type="button" title="Help" data-help-page="getting-started">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
 
-      <p class="state" id="state" data-kind="idle">
-        <span class="state-mark" id="state-mark" aria-hidden="true">○</span>
-        <span id="state-label">Connecting to the background service…</span>
-      </p>
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading"><h1 class="page-title">Status</h1></div>
+        <div class="page-tools">
+          <button
+            class="btn"
+            type="button"
+            data-help-page="getting-started"
+            data-help-section="after-you-start"
+          >
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" />
+            </svg>
+            Help with this page
+          </button>
+        </div>
+      </header>
 
       <!-- Says each change of state once, for screen readers. -->
       <p id="announce" class="visually-hidden" role="status" aria-live="polite"></p>
 
-      <section aria-labelledby="task-heading">
-        <h2 id="task-heading" class="visually-hidden">Current task</h2>
-        <dl class="details" id="details"></dl>
-      </section>
-
-      <section aria-labelledby="relays-heading" id="relays-section">
-        <h2 id="relays-heading" class="visually-hidden">Other relays</h2>
-        <ul class="relays" id="relays"></ul>
-      </section>
-
-      <p id="why" class="why-line"></p>
-      <a id="attention-action" hidden></a>
-
-      <div class="controls">
-        <button class="btn btn-primary btn-pause" id="btn-pause" type="button" disabled>
-          Pause
-        </button>
-        <label class="no-new-tasks">
-          <input type="checkbox" id="no-new-tasks" aria-describedby="no-new-tasks-hint" disabled />
-          No new tasks
-        </label>
-        <p id="no-new-tasks-hint" class="hint">Finish the current task, then take no more.</p>
-        <button class="btn" id="btn-quit" type="button" disabled>Quit Forager</button>
+      <div>
+        <section class="card status-banner" id="state" aria-labelledby="state-label">
+          <span class="status-banner-icon" id="state-mark" aria-hidden="true">
+            <svg class="icon" width="20" height="20" viewBox="0 0 20 20">
+              <path id="state-icon" d="M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM10 6v4l2.5 2" />
+            </svg>
+          </span>
+          <div class="status-banner-text">
+            <h2 class="status-banner-title" id="state-label">
+              Connecting to the background service…
+            </h2>
+            <p class="status-banner-detail" id="why"></p>
+            <dl class="task" id="task" hidden>
+              <div class="status-banner-detail">
+                <dt class="visually-hidden">Repository</dt>
+                <dd data-field="repository"></dd>
+                <dt class="visually-hidden">Working on</dt>
+                <dd data-field="task"></dd>
+              </div>
+              <div class="status-banner-note">
+                <dt>Running for</dt>
+                <dd data-field="elapsed"></dd>
+                <dt class="visually-hidden">Progress</dt>
+                <dd data-field="progress"></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="status-banner-actions">
+            <a class="btn btn-medium btn-primary" id="attention-action" hidden></a>
+            <button
+              class="btn btn-medium btn-primary"
+              id="btn-restart-service"
+              type="button"
+              hidden
+            >
+              Restart service
+            </button>
+            <button class="btn btn-medium" id="btn-pause" type="button" disabled>Pause</button>
+          </div>
+        </section>
+        <p id="connection-error" class="page-alert text-danger" role="alert"></p>
+        <p id="error" class="page-alert text-danger" role="alert"></p>
       </div>
 
-      <p id="connection-error" class="error" role="alert"></p>
-      <button class="btn" id="btn-restart-service" type="button" hidden>Restart service</button>
-      <p id="error" class="error" role="alert"></p>
+      <section class="card" id="usage" aria-labelledby="usage-title" hidden>
+        <div class="usage-header">
+          <h2 class="usage-title" id="usage-title"></h2>
+          <p class="usage-value" id="usage-value"></p>
+        </div>
+        <div class="usage-meter" id="usage-meter">
+          <meter
+            id="usage-bar"
+            min="0"
+            max="100"
+            aria-labelledby="usage-title"
+            aria-describedby="usage-value usage-note"
+          ></meter>
+          <span class="usage-meter-reserve" aria-hidden="true"></span>
+        </div>
+        <p class="hint" id="usage-note"></p>
+      </section>
 
-      <p><a href="choose-hive.html">Choose a hive</a></p>
+      <dl class="stat-row">
+        <div class="card stat">
+          <dt class="stat-label">Hive</dt>
+          <dd class="stat-value" data-field="hive">—</dd>
+          <dd class="stat-note">
+            <a id="choose-hive-link" href="choose-hive.html">Choose a hive</a>
+          </dd>
+        </div>
+        <div class="card stat" id="tool-card" hidden>
+          <dt class="stat-label">AI tool</dt>
+          <dd class="stat-value" data-field="tool"></dd>
+          <dd class="stat-note" id="model-line"></dd>
+        </div>
+      </dl>
+
+      <section aria-labelledby="relays-heading" id="relays-section" hidden>
+        <h2 class="section-title" id="relays-heading">Other relays</h2>
+        <ul class="card relays" id="relays" role="list"></ul>
+      </section>
+
+      <div class="row-list">
+        <div class="row">
+          <div class="row-text">
+            <label class="row-label" for="no-new-tasks">No new tasks</label>
+            <p class="row-desc" id="no-new-tasks-hint">
+              Finish the current task, then take no more.
+            </p>
+          </div>
+          <input
+            class="switch"
+            type="checkbox"
+            role="switch"
+            id="no-new-tasks"
+            aria-describedby="no-new-tasks-hint"
+            disabled
+          />
+        </div>
+        <div class="row">
+          <div class="row-text">
+            <p class="row-label">Stop contributing</p>
+            <p class="row-desc" id="quit-hint">Stop the relay and take no more tasks.</p>
+          </div>
+          <button class="btn" id="btn-quit" type="button" aria-describedby="quit-hint" disabled>
+            Quit Forager
+          </button>
+        </div>
+      </div>
+
+      <details class="disclosure card" id="details-card" hidden>
+        <summary>Details</summary>
+        <div class="disclosure-body"><dl class="facts" id="details"></dl></div>
+      </details>
 
       <!-- Opened by "Quit Forager". The choices follow the state: see renderQuit. -->
-      <dialog id="quit-dialog" aria-labelledby="quit-heading" aria-describedby="quit-what">
-        <h2 id="quit-heading">Quit Forager?</h2>
-        <p id="quit-what">
-          Forager stops the relay and takes no more tasks from the hive. This window stays open, and
-          Forager's background service keeps running without a relay. To contribute again, choose
-          Start on the Choose a hive page.
-        </p>
-        <p id="quit-task-note" hidden>
-          A task is running. Choose whether Forager finishes it first or hands it back to the hive
-          now.
-        </p>
-        <div class="controls">
-          <button class="btn" id="quit-finish" type="button" hidden>
+      <dialog
+        class="card quit-dialog"
+        id="quit-dialog"
+        aria-labelledby="quit-heading"
+        aria-describedby="quit-what"
+      >
+        <div class="card-stack">
+          <h2 class="card-title" id="quit-heading">Quit Forager?</h2>
+          <p id="quit-what">
+            Forager stops the relay and takes no more tasks from the hive. This window stays open,
+            and Forager's background service keeps running without a relay. To contribute again,
+            choose Start on the Choose a hive page.
+          </p>
+          <p id="quit-task-note" hidden>
+            A task is running. Choose whether Forager finishes it first or hands it back to the hive
+            now.
+          </p>
+          <button class="btn btn-medium" id="quit-finish" type="button" hidden>
             Finish the current task, then quit
           </button>
-          <button class="btn" id="quit-hand-back" type="button" hidden>
+          <button class="btn btn-medium" id="quit-hand-back" type="button" hidden>
             Hand the task back and quit now
           </button>
-          <button class="btn" id="quit-now" type="button">Quit</button>
-          <button class="btn" id="quit-cancel" type="button" autofocus>Cancel</button>
+          <button class="btn btn-medium" id="quit-now" type="button">Quit</button>
+          <button class="btn btn-medium" id="quit-cancel" type="button" autofocus>Cancel</button>
         </div>
       </dialog>
     </main>

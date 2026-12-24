@@ -44,6 +44,10 @@ pub enum ServiceCommand {
         finish_first: bool,
         anyway: bool,
     },
+    /// Stop every relay because the service ends without the contributor
+    /// asking: a logout, or a newer window taking over. Unlike `Quit`, the
+    /// next service says that lending was interrupted.
+    StopForShutdown,
     UpdateSettings {
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,

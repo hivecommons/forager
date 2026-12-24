@@ -1645,8 +1645,8 @@ mod tests {
             settings_file: Some(settings.clone()),
         };
 
-        // The run before the restart: joined and consented, the consent
-        // saved to the settings file, the profile kept by hivectl.
+        // The run before the restart: joined, consented and started, the
+        // consent saved to the settings file, the profile kept by hivectl.
         {
             let service = ForagerService::start_with(
                 SocketConfig::in_dir(dir.path(), AuthToken::new()),
@@ -1654,6 +1654,7 @@ mod tests {
             )
             .await
             .unwrap();
+            settle_startup_adoption(&service).await;
             client::send_command_in(
                 dir.path(),
                 Command::UpdateSetup {
@@ -1677,8 +1678,10 @@ mod tests {
                     tool: crate::join::DEFAULT_TOOL.into(),
                 })
                 .await;
+            service.shared.handle(ServiceCommand::Start).await;
             assert!(settings.exists());
-            service.shutdown().await.unwrap();
+            // As at a logout: the relay is stopped, and nobody asked for it.
+            service.shutdown_gracefully().await.unwrap();
         }
 
         // The service starts again: the hive it worked for comes back, and
@@ -2044,5 +2047,98 @@ mod tests {
             .expect("the service did not end");
         assert_eq!(hive.get_relay_status().status, "stopped");
         service.shutdown_gracefully().await.unwrap();
+    }
+
+    /// "Quit anyway" ends Forager under relays that did not stop. The next
+    /// service stops them. It does not go on contributing with them, although
+    /// it takes over a relay that outlived a crash.
+    #[tokio::test]
+    async fn a_relay_that_was_quit_anyway_is_stopped_at_the_next_start() {
+        let refused = || crate::hive::HiveError::Other("hivectl refused".into());
+        for stops in [true, false] {
+            let dir = tempdir().unwrap();
+            let hive = Arc::new(crate::hive::fake::FakeHiveClient::new());
+            let start = || async {
+                let options = ServiceOptions {
+                    hive: Some(hive.clone()),
+                    settings_file: Some(dir.path().join("settings.json")),
+                };
+                let config = SocketConfig::in_dir(dir.path(), AuthToken::new());
+                let service = ForagerService::start_with(config, options).await.unwrap();
+                settle_startup_adoption(&service).await;
+                service
+            };
+            let runs = |name: &str| {
+                crate::hive::Hive::relay_status(hive.as_ref(), name).unwrap().status != "stopped"
+            };
+
+            let service = start().await;
+            for cmd in [
+                ServiceCommand::UpdateSetup {
+                    checks: passed_checks(),
+                },
+                ServiceCommand::JoinHive {
+                    hub: "https://hub.example.com".into(),
+                    address: None,
+                    hive: "test-hive".into(),
+                },
+                ServiceCommand::GiveConsent {
+                    hive: "test-hive".into(),
+                    tool: crate::join::DEFAULT_TOOL.into(),
+                },
+                ServiceCommand::Start,
+                ServiceCommand::AddRelay {
+                    name: "test-hive-review".into(),
+                    role: None,
+                    model: "claude-opus-5-5".into(),
+                    effort: "high".into(),
+                },
+                ServiceCommand::StartNamed {
+                    name: "test-hive-review".into(),
+                },
+            ] {
+                service.shared.handle(cmd).await;
+            }
+            hive.set_named_relay_status("test-hive-review", hive.get_relay_status());
+            hive.set_fail("relay_stop", refused());
+            service
+                .shared
+                .handle(ServiceCommand::Exit {
+                    finish_first: false,
+                    anyway: true,
+                })
+                .await;
+            timeout(Duration::from_secs(5), service.stopped())
+                .await
+                .expect("the service did not end");
+            service.shutdown_gracefully().await.unwrap();
+            assert!(runs("test-hive") && runs("test-hive-review"));
+
+            if stops {
+                hive.clear_fail("relay_stop");
+            }
+            let again = start().await;
+            let state = again.get_state().await;
+            if stops {
+                assert!(!runs("test-hive") && !runs("test-hive-review"));
+                assert_eq!((state.mode, state.relay), (crate::state::Mode::Idle, None));
+                assert_eq!(state.reason, None);
+            } else {
+                // Its quota has to be watched, and it is not shown as work the
+                // contributor asked for.
+                assert!(state.relay.is_some());
+                assert_eq!(state.mode, crate::state::Mode::NeedsAttention);
+
+                // The named one is stopped by the first service that can.
+                hive.clear_fail("relay_stop");
+                again.shutdown_gracefully().await.unwrap();
+                assert!(runs("test-hive-review"));
+                let last = start().await;
+                assert!(!runs("test-hive-review"));
+                // Nor is that logout an interruption of anything.
+                assert_eq!(last.get_state().await.reason, None);
+                last.shutdown_gracefully().await.unwrap();
+            }
+        }
     }
 }

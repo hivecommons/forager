@@ -219,3 +219,19 @@ test("a role chosen for the next start is shown as such", () => {
   state.relay_role = "scanner";
   assert.equal(value(state, "role"), "scanner (asked for at the next start)");
 });
+
+test("a hive without a relay is not contributing, and says how to start", () => {
+  const joined = { hub_url: "https://hub.example", hive_name: "example-hive" };
+  const state: SimpleState = {
+    mode: "Idle",
+    reason: null,
+    hive: joined,
+    relay: null,
+    task: null,
+    quota: null,
+  };
+  assert.equal(
+    whyLine(state),
+    "Not contributing. To contribute, choose Start on the Choose a hive page.",
+  );
+});

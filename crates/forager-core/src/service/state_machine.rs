@@ -529,6 +529,9 @@ impl ServiceStateMachine {
             ServiceCommand::Quit { finish_first } => {
                 self.handle_quit(finish_first).await?;
             }
+            ServiceCommand::StopForShutdown => {
+                self.handle_quit(false).await?;
+            }
             ServiceCommand::KeepContributing => {
                 self.handle_keep_contributing().await;
             }
@@ -3504,12 +3507,14 @@ mod tests {
         let path = dir.path().join("settings.json");
         let fake = Arc::new(FakeHiveClient::new());
 
-        // The run before the restart: joined and consented, so lending.
+        // The run before the restart: joined, consented and started, so
+        // lending.
         let mut sm = ready_machine()
             .with_hive(fake.clone())
             .with_settings_file(path.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
         sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
 
         // The service starts again: a new machine over the same settings
         // and the same hivectl profiles.
@@ -7092,5 +7097,91 @@ mod tests {
             sm.poll_relay().await;
         }
         assert!(sm.leaving(), "Forager is still running although no relay is left");
+    }
+
+    /// Only lending that was interrupted asks to be resumed. A contributor
+    /// who agreed and never started, or who stopped, is not contributing.
+    #[tokio::test]
+    async fn a_restart_asks_to_resume_only_lending_that_was_interrupted() {
+        let quit = |finish_first| ServiceCommand::Quit { finish_first };
+        let exit = ServiceCommand::Exit {
+            finish_first: false,
+            anyway: false,
+        };
+        let start = ServiceCommand::Start;
+        let interrupted = Some(Reason::lending_paused_after_restart());
+        for (what, commands, reason) in [
+            ("never started", vec![], None),
+            ("died while lending", vec![start.clone()], interrupted.clone()),
+            (
+                "ended by a logout",
+                vec![start.clone(), ServiceCommand::StopForShutdown],
+                interrupted.clone(),
+            ),
+            ("stopped", vec![start.clone(), quit(false)], None),
+            (
+                "stopped after the task, and a logout before that",
+                vec![start.clone(), quit(true), ServiceCommand::StopForShutdown],
+                None,
+            ),
+            ("quit", vec![start.clone(), exit], None),
+            (
+                "started again",
+                vec![start.clone(), quit(false), start],
+                interrupted,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("settings.json");
+            let fake = Arc::new(FakeHiveClient::new());
+            let mut sm = ready_machine()
+                .with_hive(fake.clone())
+                .with_settings_file(path.clone());
+            sm.handle_command(join("test-hive")).await.unwrap();
+            sm.handle_command(consent("test-hive")).await.unwrap();
+            for command in commands {
+                sm.handle_command(command).await.unwrap();
+            }
+
+            let mut restarted = ready_machine()
+                .with_hive(fake.clone())
+                .with_settings_file(path);
+            restarted.finish_restore(restore_from(&fake)).await;
+            assert_eq!(restarted.state.reason, reason, "{what}");
+            let mode = match reason {
+                Some(_) => Mode::NeedsAttention,
+                None => Mode::Idle,
+            };
+            assert_eq!(restarted.state.mode, mode, "{what}");
+        }
+    }
+
+    /// A stop that waits for its task counts once the relay is stopped, and
+    /// so does a stop after the relay ended by itself.
+    #[tokio::test]
+    async fn a_stop_that_comes_later_is_not_taken_for_an_interruption() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Quit { finish_first: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.settings.lending_for.as_deref(), Some("test-hive"));
+        let mut done = fake.get_relay_status();
+        done.current_task = None;
+        fake.set_relay_status(done);
+        sm.poll_relay().await;
+        assert_eq!(sm.settings.lending_for, None);
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        let mut ended = fake.get_relay_status();
+        ended.status = "stopped".into();
+        fake.set_relay_status(ended);
+        sm.poll_relay().await;
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(sm.settings.lending_for.as_deref(), Some("test-hive"));
+        sm.handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        assert_eq!(sm.settings.lending_for, None);
     }
 }

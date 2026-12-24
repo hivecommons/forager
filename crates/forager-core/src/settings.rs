@@ -41,6 +41,17 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_check_last_ok: Option<u64>,
 
+    /// The hive a relay was started for and not stopped by the contributor
+    /// since. A service that ends with the relay, at a logout or a crash,
+    /// leaves it here, so the next one says that lending was interrupted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lending_for: Option<String>,
+
+    /// The relays that did not stop when the contributor quit Forager anyway.
+    /// The next service stops them instead of going on with them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_running: Vec<String>,
+
     /// Window geometry/state preferences.
     #[serde(default)]
     pub window: WindowSettings,

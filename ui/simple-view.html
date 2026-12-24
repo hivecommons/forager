@@ -155,6 +155,33 @@
         <p id="error" class="page-alert text-danger" role="alert"></p>
       </div>
 
+      <section class="card card-stack" id="agy-sign-in" aria-labelledby="agy-sign-in-title" hidden>
+        <h2 class="card-title" id="agy-sign-in-title">Sign in to agy, once</h2>
+        <ol class="sign-in-steps">
+          <li>
+            Open a terminal and run this command. It opens agy in the relay's container.
+            <div class="command">
+              <code id="agy-command"></code>
+              <button class="btn" id="btn-copy" type="button">Copy</button>
+            </div>
+            <p id="copy-status" class="hint" role="status"></p>
+          </li>
+          <li>
+            Choose the Google sign-in and follow what agy shows: open its address in your browser,
+            and paste back the code if it asks for one.
+          </li>
+          <li>
+            When agy shows its prompt, press <kbd>Ctrl</kbd>+<kbd>B</kbd>, then <kbd>D</kbd>, to
+            leave it running. Do not close it with <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+          </li>
+        </ol>
+        <p class="hint">
+          Work starts within about five minutes of signing in. If agy already shows its prompt, you
+          are signed in and there is nothing to do but wait. hivectl keeps the sign-in on this
+          computer when the relay stops, so the next start needs none.
+        </p>
+      </section>
+
       <section class="card" id="usage" aria-labelledby="usage-title" hidden>
         <div class="usage-header">
           <h2 class="usage-title" id="usage-title"></h2>

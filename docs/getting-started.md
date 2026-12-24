@@ -115,6 +115,26 @@ another hive, or lending a different AI tool, asks again. You can read the
 statement again at any time from **Before you start** on the Choose a hive
 screen.
 
+## Signing in to agy
+
+agy runs inside the relay's container, and you sign in to Google there, once.
+Forager cannot do it for you yet. It needs hivectl 6.401.1 or newer.
+
+1. Choose **Start**. After a moment the **Status** page says "Waiting for agy
+   to be signed in" and shows a command. It takes no task while it waits.
+2. Run that command in a terminal, for example
+   `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
+   hive named `bees`. It opens agy in the relay's container.
+3. Choose the Google sign-in and follow what agy shows: open its address in
+   your browser, and paste back the code if it asks for one.
+4. When agy shows its prompt, press Ctrl+B, then D, to leave it running.
+
+Work starts within about five minutes. hivectl saves the sign-in on this
+computer, in its folder for that hive, each time the relay stops normally, and
+gives it to the next one. You sign in again when you work for another hive,
+when Google ends the sign-in, or when the computer or the container stopped
+without the relay being stopped first.
+
 ## Running more than one relay
 
 A relay takes tasks from your hive and works on them one at a time. To work

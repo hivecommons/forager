@@ -69,6 +69,18 @@ subscription — a lapsed or changed subscription can make the quota
 unreadable. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
+### `AGY_SIGN_IN_NEEDED` — "Waiting for agy to be signed in"
+
+The relay runs agy, and hivectl has no reading of agy's usage. Either agy is
+not signed in (never, or not any more), or it is and the first reading has not
+come yet: hivectl does not say which. The relay takes no task meanwhile.
+
+*What to do:* follow the steps on the Status page (see
+[Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already
+shows its prompt, wait about five minutes. If the reason stays after that,
+check that `hivectl version` says 6.401.1 or newer: an older relay does not
+report a reading that comes while it is held.
+
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 
 The sign-in Forager works through expired: either the GitHub one (used to

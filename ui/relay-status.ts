@@ -26,6 +26,8 @@ export interface RelayState {
   after_task?: "Stop" | "Quit" | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
+  // The AI tool Forager lends. A state without it is Claude Code's.
+  tool?: string;
   // The model and effort the joined hive's relay is given the next time it
   // starts, if a choice is saved for that hive.
   relay_model?: { model: string; effort: string } | null;
@@ -64,6 +66,7 @@ const REASON_TEXT: Record<string, string> = {
   HandedBack: "Paused too long; the task was handed back to the hive",
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",
+  AgySignInNeeded: "Waiting for agy to be signed in",
   ModelNotAccepted: "Chosen model not accepted by this hive",
   HiveTooOld: "Hive version too old for Forager",
   FeatureMissing: "Hive is missing an optional feature",

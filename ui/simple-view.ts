@@ -2,6 +2,7 @@
 // request, running time and progress; Forager's state in words, colour and
 // shape; Pause and "No new tasks".
 
+import { signInCommand } from "./ai-tool.ts";
 import {
   KIND_ICON,
   announcement,
@@ -84,6 +85,29 @@ function renderUsage(): void {
   byId("usage-meter").style.setProperty("--reserve", `${quota.reserve_percent}%`);
   byId("usage-note").textContent =
     `Forager stops taking tasks when ${quota.reserve_percent}% is left, so the rest stays yours.`;
+}
+
+// How to sign in to agy, while the relay waits for that.
+function renderAgySignIn(): void {
+  const waits = Boolean(state?.reason?.AgySignInNeeded) && state?.relay && state.hive;
+  const card = byId("agy-sign-in");
+  // Not said again to someone who has the card open: only a new wait clears it.
+  if (card.hidden && waits) byId("copy-status").textContent = "";
+  card.hidden = !waits;
+  if (!waits || !state?.relay || !state.hive) return;
+  byId("agy-command").textContent = signInCommand(state.hive.hive_name, state.relay.isolation);
+}
+
+// Copy the command, or select it where the clipboard cannot be written.
+async function copyCommand(): Promise<void> {
+  const command = byId("agy-command");
+  try {
+    await navigator.clipboard.writeText(command.textContent ?? "");
+    byId("copy-status").textContent = "Copied.";
+  } catch {
+    window.getSelection()?.selectAllChildren(command);
+    byId("copy-status").textContent = "The command is selected: press Ctrl+C to copy it.";
+  }
 }
 
 // The AI tool card: the tool the quota was measured for, and the model and
@@ -183,6 +207,7 @@ function render(): void {
   byId("task").hidden = state.task === null;
   renderUsage();
   renderTool();
+  renderAgySignIn();
   renderRelays();
   byId("why").textContent = whyLine(state);
 
@@ -302,7 +327,7 @@ function disconnect(): void {
   byId("details").replaceChildren();
   byId("relays").replaceChildren();
   for (const value of document.querySelectorAll("dd[data-field]")) value.textContent = "—";
-  for (const id of ["details-card", "task", "usage", "tool-card", "relays-section"])
+  for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in", "relays-section"])
     byId(id).hidden = true;
   byId("choose-hive-link").textContent = "Choose a hive";
   byId("why").textContent = "";
@@ -355,6 +380,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-pause").addEventListener("click", () => {
     void send(state?.mode === "Paused" ? "resume" : "pause");
   });
+  byId("btn-copy").addEventListener("click", () => void copyCommand());
   byId("btn-restart-service").addEventListener("click", () => {
     void restartService();
   });

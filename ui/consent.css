@@ -9,12 +9,16 @@
   display: none !important;
 }
 
+/* The card-text size of ui/app.css (13px / 18px), not the body size: the
+   statement has to sit with the box to tick above the action bar in the
+   smallest window, 600 x 500, and the body size overflows it. */
 .consent-points {
   display: grid;
   gap: 0.75rem;
   padding-inline-start: 1.375rem;
   color: var(--text-secondary);
-  line-height: 1.3125rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
 }
 
 .consent-points li::marker {

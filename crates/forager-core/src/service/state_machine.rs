@@ -985,6 +985,14 @@ impl ServiceStateMachine {
                             fix: "Review and confirm the consent statement".to_string(),
                         }
                     };
+                // The role, model and effort saved for this hive's relay
+                // come back with the hive, as they do on a restore: the
+                // window shows what the next Start asks for and gives.
+                // hivectl does not say which role the running relay asked
+                // for, so the relay itself carries none.
+                self.state.relay_role =
+                    self.settings.relay_role(&hive.hive_name).map(str::to_string);
+                self.state.relay_model = self.settings.relay_model(&hive.hive_name).cloned();
                 self.state.hive = Some(hive);
             }
             self.install_relay(relay, observation).await;
@@ -3537,6 +3545,24 @@ mod tests {
         assert!(has_error(&events, "SWITCH_WHILE_WORKING"), "{events:?}");
         assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
         assert!(sm.relay.is_some());
+    }
+
+    #[tokio::test]
+    async fn an_adopted_relay_brings_back_the_role_and_model_saved_for_its_hive() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.settings.set_relay_role("test-hive", Some("reviewer".to_string()));
+        sm.settings.set_relay_model("test-hive", opus_high());
+        orphaned_relay(&fake);
+        assert!(sm.state.hive.is_none(), "no hive was restored before adoption");
+
+        adopt_at_startup(&mut sm).await;
+        assert!(sm.relay.is_some());
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+        // The window shows what the next Start asks for and gives, as it
+        // does after a restore or a join.
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+        assert_eq!(sm.state.relay_model, opus_high());
     }
 
     #[tokio::test]

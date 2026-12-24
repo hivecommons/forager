@@ -214,12 +214,14 @@ impl Relay {
     /// checks and pause deadlines resume, instead of a second relay being
     /// started beside it. A drain the contributor chose before the service
     /// was lost is kept, as "no new tasks"; a quit that was waiting for its
-    /// task to finish is not resumed. `Ok(None)` when hivectl's status
+    /// task to finish is kept as a "no new tasks" drain the contributor can
+    /// release, not resumed as a quit. `Ok(None)` when hivectl's status
     /// shows no running relay for the profile, cannot be read, or hivectl
-    /// lacks the relay control verbs. A relay that cannot be supervised —
-    /// a hive below the version floor, status unreadable, outside a
-    /// container, quota unreadable — is stopped, the way a failed start
-    /// is.
+    /// lacks the relay control verbs: no relay was found, so nothing is
+    /// adopted or stopped. A relay that is found but cannot be supervised —
+    /// a hive below the version floor, a status that cannot be read on the
+    /// first observation, outside a container, quota unreadable — is
+    /// stopped, the way a failed start is.
     pub fn adopt(
         hive: &dyn Hive,
         capabilities: &Capabilities,

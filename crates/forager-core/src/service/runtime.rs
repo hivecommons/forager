@@ -198,17 +198,17 @@ impl Shared {
         let _one_at_a_time = self.starting.lock().await;
         let (client, reserve) = {
             let mut sm = self.state_machine.lock().await;
-            let Some(adopted) = sm.begin_adopt() else {
+            let Some(taken) = sm.begin_adopt() else {
                 return;
             };
-            adopted
+            taken
         };
-        let adopted =
+        let found =
             tokio::task::spawn_blocking(move || relay::adopt_running(client.as_ref(), reserve))
                 .await;
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
-        let events = sm.finish_adopt(adopted).await;
+        let events = sm.finish_adopt(found).await;
         if !events.is_empty() {
             self.publish(&sm, events);
         }

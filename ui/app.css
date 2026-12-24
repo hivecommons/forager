@@ -737,6 +737,14 @@ summary:focus-visible {
   cursor: pointer;
 }
 
+.select select:disabled {
+  border-color: transparent;
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+  opacity: 1;
+  cursor: default;
+}
+
 /* The arrow: two borders of a small box, turned. */
 .select::after {
   content: "";

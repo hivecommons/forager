@@ -32,6 +32,7 @@ import { relayStopped } from "./relay-status.js";
 import { modelKeptText } from "./hive-choice.js";
 import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
+import { effortInName, showTool, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 
@@ -56,10 +57,10 @@ let rules: RulesCheck | null = null;
 // The chosen hive's answer to a check with no model: what it accepts. Shown
 // while there is no answer for a typed model.
 let accepts: RulesCheck | null = null;
-// Which of the Claude models Forager offers the hive `offerHive` accepts;
-// null while it is being asked.
+// Which of the models Forager offers for the chosen AI tool the hive accepts;
+// null while it is being asked. `offerFor` is that hive and tool.
 let offer: ModelOffer | null = null;
-let offerHive: string | null = null;
+let offerFor: string | null = null;
 // The hive, model and effort the answer in `rules` is for: what Start saves
 // for the hive's relay.
 let checked: { hive: string; model: string; effort: string } | null = null;
@@ -129,6 +130,47 @@ function renderModelKept(): void {
   const relay = state && !relayStopped(state) ? state.relay : null;
   byId("model-status").textContent =
     relay && checked && rules?.can_start ? modelKeptText(checked, relay.model ?? null) : "";
+}
+
+// The chosen AI tool, and what choosing it brings.
+function renderTool(): void {
+  const runs = state !== null && state.relay !== null && !relayStopped(state);
+  showTool(byId<HTMLSelectElement>("tool"), state, runs);
+  byId("tool-note").textContent = runs
+    ? "To change the AI tool, stop contributing first, on the Status page."
+    : toolOf(state) === "agy"
+      ? "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how."
+      : "";
+}
+
+// Save the AI tool picked. The service answers with the consent, the model and
+// the effort it has for that tool, and the hive is asked again.
+async function saveTool(): Promise<void> {
+  const tool = byId<HTMLSelectElement>("tool").value;
+  try {
+    state = await invoke<ForagerState>("set_tool", { tool });
+  } catch (err) {
+    renderTool();
+    byId("tool-note").textContent = `Could not change the AI tool: ${err}`;
+    return;
+  }
+  renderTool();
+  newTool();
+}
+
+// What was picked and answered for the other tool goes.
+function newTool(): void {
+  rulesRequest++;
+  rules = null;
+  accepts = null;
+  checked = null;
+  choiceEdited = false;
+  byId<HTMLSelectElement>("model").value = "";
+  byId<HTMLInputElement>("model-name").value = "";
+  void loadOffer();
+  showSavedChoice();
+  renderRelay();
+  void checkRules();
 }
 
 // The role saved for the joined hive's relay. Left alone while the
@@ -323,7 +365,7 @@ function renderModels(): void {
   const select = byId<HTMLSelectElement>("model");
   const picked = select.value;
   const kept = [state?.relay_model?.model ?? "", picked === ANOTHER_MODEL ? "" : picked];
-  const models = modelOptions(offer, [accepts, rules], kept);
+  const models = modelOptions(offer, [accepts, rules], kept, toolOf(state));
   const values = ["", ...models, ANOTHER_MODEL];
   if (values.join("\n") !== Array.from(select.options, (option) => option.value).join("\n")) {
     const text = (value: string) =>
@@ -337,6 +379,15 @@ function renderModels(): void {
   }
   const typed = picked === ANOTHER_MODEL;
   byId("model-name-field").hidden = !typed;
+  renderEffort();
+}
+
+// The name of an agy model says its effort, so there is none to pick beside it.
+function renderEffort(): void {
+  const effort = byId<HTMLSelectElement>("effort");
+  const named = effortInName(toolOf(state), chosenModel());
+  if (named !== null) effort.value = named;
+  effort.disabled = named !== null;
 }
 
 // The head of the chosen hive's card. The hub's list has its open work and
@@ -371,7 +422,7 @@ function renderSetup(): void {
   byId("btn-consent").classList.toggle("btn-primary", consent !== "Ok");
 
   renderModels();
-  byId("model-note").textContent = modelsNote(offer, [accepts, rules]);
+  byId("model-note").textContent = modelsNote(offer, [accepts, rules], toolOf(state));
   const shown = rules ?? accepts;
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
@@ -390,6 +441,7 @@ function render(): void {
   renderSetup();
   renderReserve();
   renderRole();
+  renderTool();
 }
 
 async function refreshJoined(): Promise<void> {
@@ -456,13 +508,14 @@ async function openHiveList(hub: string): Promise<void> {
   }
 }
 
-// Ask the chosen hive which of the Claude models Forager offers it accepts,
-// once for each hive that is chosen. An answer for a hive that is no longer
-// the chosen one is dropped.
+// Ask the chosen hive which of the models Forager offers for the chosen AI tool
+// it accepts, once for each hive and tool. An answer for a hive or tool that is
+// no longer the chosen one is dropped.
 async function loadOffer(): Promise<void> {
   const hive = state?.hive?.hive_name ?? null;
-  if (hive === offerHive) return;
-  offerHive = hive;
+  const asked = hive === null ? null : `${hive}/${toolOf(state)}`;
+  if (asked === offerFor) return;
+  offerFor = asked;
   offer = null;
   if (hive === null) return;
   let answer: ModelOffer;
@@ -472,7 +525,7 @@ async function loadOffer(): Promise<void> {
     // The note under the boxes says that a model can still be typed.
     answer = { models: [], all_answered: false };
   }
-  if (hive !== offerHive) return;
+  if (asked !== offerFor) return;
   offer = answer;
   renderSetup();
 }
@@ -495,6 +548,7 @@ function showSavedChoice(): boolean {
 async function checkRules(): Promise<void> {
   const hive = state?.hive?.hive_name;
   const model = chosenModel();
+  renderEffort();
   const effort = byId<HTMLSelectElement>("effort").value;
   // The last answer was for another model or effort: Start waits for this one.
   const request = ++rulesRequest;
@@ -621,6 +675,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.location.href = "consent.html";
   });
   byId("btn-start").addEventListener("click", start);
+  byId("tool").addEventListener("change", () => void saveTool());
   // The last answer is not about the model being typed: Start waits for one
   // that is.
   const dropAnswer = () => {
@@ -663,16 +718,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderRelay();
   renderReserve();
   renderRole();
+  renderTool();
   // A choice saved for a hive chosen earlier is shown and checked. Without
   // one, the hive says what it accepts before a model is typed.
   void loadOffer();
   showSavedChoice();
   void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
+    const before = toolOf(state);
     state = next;
     renderRelay();
     renderReserve();
     renderRole();
+    renderTool();
+    // Chosen on another page or in another window.
+    if (toolOf(state) !== before) return newTool();
     void loadOffer();
     if (showSavedChoice()) void checkRules();
   });

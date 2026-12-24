@@ -13,6 +13,7 @@ import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
 import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import { toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -140,10 +141,13 @@ function render(): void {
   const hive = state?.hive?.hive_name ?? null;
   byId("no-hive").hidden = state === null || hive !== null;
   byId("list-section").hidden = hive === null;
-  byId("add-section").hidden = hive === null;
+  // Another AI tool than Claude Code cannot run a relay beside the hive's own.
+  const agy = toolOf(state) !== "claude";
+  byId("tool-note").hidden = !agy;
+  byId("add-section").hidden = hive === null || agy;
   renderSidebar();
   renderList();
-  if (hive !== null && hive !== rulesFor) void showRules(hive);
+  if (hive !== null && !agy && hive !== rulesFor) void showRules(hive);
 }
 
 async function refreshJoined(): Promise<void> {

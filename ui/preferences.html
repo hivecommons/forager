@@ -112,6 +112,23 @@
         <div class="row-list">
           <div class="row">
             <div class="row-text">
+              <label class="row-label" for="tool">AI tool</label>
+              <p class="row-desc" id="tool-desc">
+                What Forager lends to the hive. Each tool keeps its own model and effort, and asks
+                for your agreement once for each hive.
+              </p>
+              <p class="row-desc" id="tool-status" aria-live="polite"></p>
+              <p class="row-desc" id="tool-consent" hidden>
+                <a href="consent.html">Read and agree to what Forager will do</a> before the next
+                start.
+              </p>
+            </div>
+            <span class="select">
+              <select id="tool" aria-describedby="tool-desc tool-status" disabled></select>
+            </span>
+          </div>
+          <div class="row">
+            <div class="row-text">
               <label class="row-label" for="reserve">Keep for myself</label>
               <p class="row-desc" id="reserve-desc">
                 Forager stops taking tasks when this much of your usage is left. With 0%, it takes

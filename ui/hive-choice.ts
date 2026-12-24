@@ -41,7 +41,8 @@ export interface RulesCheck {
   min_effort: string | null;
 }
 
-// The Claude models Forager offers that the hive accepts (`offered_models`).
+// The models Forager offers for the chosen AI tool that the hive accepts
+// (`offered_models`).
 export interface ModelOffer {
   models: string[];
   // false when the hive gave no answer for one or more of them.
@@ -157,12 +158,15 @@ export function chosenHives(
   return markJoined(unmarked, [profile], hub).map((hive) => hive.joined);
 }
 
-// The names a hive lists that Claude Code takes as a model. Patterns are not
-// names, and a hive may list names to read, such as "Claude Opus 5".
-function listedModels(checks: (RulesCheck | null)[]): string[] {
+// The names a hive lists that `tool` takes as a model. Patterns are not names,
+// and a hive may list names to read, such as "Claude Opus 5". agy has Gemini
+// models, and Claude models whose names end in an effort.
+function listedModels(checks: (RulesCheck | null)[], tool: string): string[] {
+  const takes =
+    tool === "agy" ? /^(gemini-\S+|claude-\S+-(low|medium|high|xhigh|max))$/ : /^claude-\S+$/;
   return checks
     .flatMap((check) => (check && !check.accepted_models_are_patterns ? check.accepted_models : []))
-    .filter((name) => /^claude-\S+$/.test(name));
+    .filter((name) => takes.test(name));
 }
 
 // The models in the Model list: those the hive accepts out of the ones
@@ -172,19 +176,25 @@ export function modelOptions(
   offer: ModelOffer | null,
   checks: (RulesCheck | null)[],
   kept: string[],
+  tool = "claude",
 ): string[] {
-  const models = [...(offer?.models ?? []), ...listedModels(checks), ...kept];
+  const models = [...(offer?.models ?? []), ...listedModels(checks, tool), ...kept];
   return [...new Set(models.filter((model) => model !== ""))];
 }
 
 // What to say about the Model list, or "" when it speaks for itself. `offer`
 // is null while the hive is being asked.
-export function modelsNote(offer: ModelOffer | null, checks: (RulesCheck | null)[]): string {
-  if (offer === null) return "Asking the hive which Claude models it accepts…";
+export function modelsNote(
+  offer: ModelOffer | null,
+  checks: (RulesCheck | null)[],
+  tool = "claude",
+): string {
+  const kind = tool === "agy" ? "agy" : "Claude";
+  if (offer === null) return `Asking the hive which ${kind} models it accepts…`;
   if (!offer.all_answered)
-    return 'The hive did not answer for every Claude model Forager offers. To use one that is not in the list, choose "Another model…" and type its name.';
-  if (offer.models.length === 0 && listedModels(checks).length === 0)
-    return 'This hive accepts none of the Claude models Forager offers. To use another Claude model, choose "Another model…" and type its name.';
+    return `The hive did not answer for every ${kind} model Forager offers. To use one that is not in the list, choose "Another model…" and type its name.`;
+  if (offer.models.length === 0 && listedModels(checks, tool).length === 0)
+    return `This hive accepts none of the ${kind} models Forager offers. To use another ${kind} model, choose "Another model…" and type its name.`;
   return "";
 }
 

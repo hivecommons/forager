@@ -16,6 +16,7 @@
             <p class="page-subtitle">
               Let's make sure everything is ready before you start contributing.
             </p>
+            <p class="page-subtitle text-danger" id="tool-status" aria-live="polite"></p>
             <p class="page-subtitle" id="simple-view-link" hidden>
               <a href="simple-view.html">See what Forager is doing</a>
             </p>
@@ -34,6 +35,8 @@
               </svg>
               <span>Help with this page</span>
             </button>
+            <label class="toolbar-label" for="tool">AI tool</label>
+            <span class="select"><select id="tool" disabled></select></span>
           </div>
         </header>
 
@@ -97,6 +100,20 @@
               </button>
             </div>
             <p class="check-status" aria-live="polite"></p>
+          </li>
+
+          <!-- In place of the row above while agy is the tool. There is nothing
+               to check yet: agy is signed in inside the relay's container. -->
+          <li class="check" id="check-agy" hidden>
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">agy Sign-In</h2>
+              <p class="check-desc">
+                You sign in to Google once, in a terminal. After your first Start, the Status page
+                shows the command. You do not need agy or Claude Code on this computer.
+              </p>
+            </div>
+            <p class="check-status">After Start</p>
           </li>
         </ul>
 

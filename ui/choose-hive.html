@@ -155,6 +155,12 @@
           <div class="choice">
             <div class="field-row">
               <div class="labelled">
+                <label for="tool">AI tool</label>
+                <span class="select">
+                  <select id="tool" aria-describedby="tool-note" disabled></select>
+                </span>
+              </div>
+              <div class="labelled">
                 <label for="model">Model</label>
                 <span class="select">
                   <select id="model" aria-describedby="model-note"></select>
@@ -206,6 +212,7 @@
                  does not move it. -->
             <p id="start-why" class="hint card-hint text-danger" aria-live="polite"></p>
             <p id="rules" class="hint card-hint"></p>
+            <p id="tool-note" class="hint card-hint" aria-live="polite"></p>
             <p id="model-note" class="hint card-hint" aria-live="polite"></p>
             <p id="model-status" class="hint card-hint" aria-live="polite"></p>
             <p id="reserve-status" class="hint card-hint" aria-live="polite"></p>

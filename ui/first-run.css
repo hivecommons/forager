@@ -9,6 +9,12 @@
   display: none !important;
 }
 
+/* The AI tool stands in the header, above the checks that depend on it, and
+   the header's text gives it room. */
+.page-heading {
+  flex: 1 1 16rem;
+}
+
 /* The buttons of a check stand before its status, one above the other. */
 .check-actions {
   display: flex;

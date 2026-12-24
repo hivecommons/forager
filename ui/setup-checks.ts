@@ -33,6 +33,13 @@ export function fixHint(result: CheckResult): string | undefined {
   return result === "Ok" ? undefined : result.Missing.fix;
 }
 
-export function failingChecks(checks: Pick<SetupChecks, CheckName>): CheckName[] {
-  return CHECK_ORDER.filter((name) => checks[name] !== "Ok");
+// The checks that count for `tool`. Claude Code's sign-in is only needed to
+// lend Claude Code; agy is signed in inside the relay's container, which there
+// is none of before the first Start.
+export function checksFor(tool: string): CheckName[] {
+  return CHECK_ORDER.filter((name) => name !== "claude_signin" || tool === "claude");
+}
+
+export function failingChecks(checks: Pick<SetupChecks, CheckName>, tool = "claude"): CheckName[] {
+  return checksFor(tool).filter((name) => checks[name] !== "Ok");
 }

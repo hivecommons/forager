@@ -1,5 +1,6 @@
 // First-run screen logic
 
+import { showTool, toolOf } from "./ai-tool.js";
 import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
 import { channel, invoke, listen } from "./tauri.js";
@@ -16,6 +17,10 @@ type SignInEvent =
   | { event: "need_code"; prompt_id: number };
 
 let signingIn = false;
+// The part of the service's state that says which AI tool is lent, null until
+// the service has answered, and the last answer of the checks.
+let toolState: ServiceSnapshot | null = null;
+let lastChecks: SetupView | null = null;
 
 function getCheckElement(name: CheckName): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-check="${name}"]`);
@@ -57,7 +62,7 @@ function updateContinueButton(checks: Pick<SetupChecks, CheckName>): void {
   const btn = document.getElementById("btn-continue") as HTMLButtonElement;
   const hint = document.getElementById("continue-hint") as HTMLElement;
 
-  const failing = failingChecks(checks);
+  const failing = failingChecks(checks, toolOf(toolState));
 
   if (failing.length === 0) {
     btn.disabled = false;
@@ -72,7 +77,30 @@ function updateContinueButton(checks: Pick<SetupChecks, CheckName>): void {
   }
 }
 
+// The AI tool list, and the sign-in row of the tool in it.
+function renderTool(): void {
+  const running =
+    toolState !== null && toolState.relay !== null && toolState.relay.status !== "stopped";
+  showTool(document.querySelector<HTMLSelectElement>("#tool")!, toolState, running);
+  const agy = toolOf(toolState) === "agy";
+  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = agy;
+  document.querySelector<HTMLElement>("#check-agy")!.hidden = !agy;
+  if (lastChecks !== null && !signingIn) updateContinueButton(lastChecks);
+}
+
+async function saveTool(tool: string): Promise<void> {
+  const status = document.querySelector<HTMLElement>("#tool-status")!;
+  status.textContent = "";
+  try {
+    toolState = await invoke<ServiceSnapshot>("set_tool", { tool });
+  } catch (err) {
+    status.textContent = `Could not change the AI tool: ${err}`;
+  }
+  renderTool();
+}
+
 async function runChecks(): Promise<void> {
+  lastChecks = null;
   (document.getElementById("btn-continue") as HTMLButtonElement).disabled = true;
   for (const name of CHECK_ORDER) {
     const el = getCheckElement(name);
@@ -89,6 +117,7 @@ async function runChecks(): Promise<void> {
         (name === "claude_signin" && checks.claude_browser_signin);
       updateCheckDisplay(name, checks[name], canSignIn);
     }
+    lastChecks = checks;
     updateContinueButton(checks);
   } catch (err) {
     console.error("Failed to run setup checks:", err);
@@ -221,7 +250,8 @@ async function handleContinue(): Promise<void> {
 
 // The part of the service's state this screen reads to place its link.
 interface ServiceSnapshot {
-  relay: object | null;
+  relay: { status?: unknown } | null;
+  tool?: string;
   mode: string;
   reason: Record<string, unknown> | null;
 }
@@ -246,10 +276,15 @@ async function showSimpleViewLink(): Promise<void> {
   void listen<ServiceSnapshot>("forager://state", (state) => {
     heard = true;
     link.hidden = !leadsToSimpleView(state);
+    toolState = state;
+    renderTool();
   });
   try {
     const state = await invoke<ServiceSnapshot>("get_state");
-    if (!heard) link.hidden = !leadsToSimpleView(state);
+    if (heard) return;
+    link.hidden = !leadsToSimpleView(state);
+    toolState = state;
+    renderTool();
   } catch {
     // The service did not answer: the link stays hidden until a state arrives.
   }
@@ -271,6 +306,9 @@ document.addEventListener("DOMContentLoaded", () => {
       button.disabled = signingIn;
     }
   });
+  const tool = document.querySelector<HTMLSelectElement>("#tool")!;
+  tool.addEventListener("change", () => void saveTool(tool.value));
+  renderTool();
   document.getElementById("btn-permissions")?.addEventListener("click", handlePermissions);
   document.getElementById("btn-continue")?.addEventListener("click", handleContinue);
 

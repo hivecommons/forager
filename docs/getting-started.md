@@ -1,7 +1,8 @@
 # Getting started: what Forager asks of you
 
-Forager lends your Claude Code to a hive: a project that takes help from
-contributors' AI tools. This page describes what you see the first time you
+Forager lends your AI tool to a hive: a project that takes help from
+contributors' AI tools. The tool is Claude Code, or agy (Google's Antigravity
+CLI) if you choose it. This page describes what you see the first time you
 start Forager, and what you agree to before any work runs, so you can decide
 before you install it.
 
@@ -16,7 +17,12 @@ The first launch has three steps:
 
 ## 1. Setup checks
 
-The **Welcome to Forager** screen checks four things. Each shows whether it
+Choose the **AI tool** you want to lend at the top of the screen: Claude Code
+or agy. You can change it later, in **Preferences** or on the **Choose a hive**
+screen, while no relay runs.
+
+The **Welcome to Forager** screen checks four things, or three when you lend
+agy. Each shows whether it
 is ready and, when it is not, what to do about it.
 
 - **Container Runtime.** Forager runs every task inside a container, so it
@@ -34,13 +40,15 @@ is ready and, when it is not, what to do about it.
 - **Claude Code Sign-In.** Needed to run the AI tasks. Choose **Sign in to
   Claude Code**, sign in in your browser, then paste the code Claude shows
   you back into Forager. Claude Code must be installed on your computer.
+  This check is not there when you lend agy, which you
+  [sign in to after the first Start](#signing-in-to-agy).
 
 When a sign-in cannot be done in the app, the screen shows the command-line
 steps instead. **Recheck setup** runs the checks again after you fix
 something, and **View Permissions** lists what Forager can access and why
 (also in [Permissions](permissions.md)).
 
-**Continue** becomes available once all four checks pass.
+**Continue** becomes available once all the checks pass.
 
 ## 2. Choosing a hive
 
@@ -57,11 +65,14 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **Model**: the Claude model to lend. The list has the Claude models this
+- **AI tool**: Claude Code or agy. Each keeps its own model and effort, and
+  each needs your agreement for the hive.
+- **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`.
 - **Effort**: how much reasoning the model spends on each task, from `low`
-  to `max`. It starts at `high`.
+  to `max`. It starts at `high`. The name of an agy model says its effort,
+  such as `gemini-helium-high`, so there is nothing to choose for those.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20%, is the same
   for every hive, and is saved as soon as you change it. With 0%, Forager
@@ -155,7 +166,8 @@ A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
-All your relays use the same Claude Code account, and each stops taking
+The relays beside the hive's own run Claude Code, so choose Claude Code as the
+AI tool to use them. All your relays use the same Claude Code account, and each stops taking
 tasks at the same quota reserve.
 
 ## Preferences

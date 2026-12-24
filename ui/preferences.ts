@@ -17,9 +17,10 @@ import {
 import type { ModelOffer, RulesCheck } from "./hive-choice.js";
 import { relayStopped } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
-import { CHECK_LABELS, failingChecks } from "./setup-checks.js";
+import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import { effortInName, showTool, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState {
@@ -28,6 +29,7 @@ interface PreferencesState extends RelayState {
   task?: object | null;
   // The share of the usage kept for the contributor, in percent.
   quota_reserve_percent?: number;
+  setup?: { consent: unknown };
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -44,12 +46,15 @@ let connected = false;
 const saves = { reserve: 0, choice: 0, role: 0 };
 // Counts the choices of a model and effort, so only the last one is saved.
 let choiceRequest = 0;
-// The hive the Model list and the rules are for.
+// The hive, and the AI tool, the Model list and the rules are for.
 let rulesFor: string | null = null;
+let rulesTool = "claude";
+// The last answer of the setup checks.
+let checks: Pick<SetupChecks, CheckName> | null = null;
 // Its answer to a check with no model: what it accepts.
 let accepts: RulesCheck | null = null;
-// Which of the Claude models Forager offers it accepts; null while it is being
-// asked.
+// Which of the models Forager offers for that tool it accepts; null while it is
+// being asked.
 let offer: ModelOffer | null = null;
 let checking = false;
 
@@ -83,6 +88,31 @@ function renderSidebar(): void {
   byId("sidebar-hive").textContent = now?.hive?.hive_name ?? "";
 }
 
+// The chosen AI tool. A running relay keeps its tool.
+function renderTool(): void {
+  showTool(byId<HTMLSelectElement>("tool"), state, relayRuns());
+  if (relayRuns()) say("tool-status", "To change it, stop contributing first, on the Status page.");
+  else if (byId("tool-status").textContent?.startsWith("To change it")) say("tool-status", "");
+  const consent = state?.setup?.consent ?? "Ok";
+  byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
+}
+
+async function saveTool(): Promise<void> {
+  const tool = byId<HTMLSelectElement>("tool").value;
+  try {
+    state = await invoke<PreferencesState>("set_tool", { tool });
+    const signIn = "agy needs a Google sign-in, once, in a terminal.";
+    say(
+      "tool-status",
+      tool === "agy" ? `Saved. ${signIn} After Start, the Status page shows how.` : "Saved.",
+    );
+  } catch (err) {
+    say("tool-status", `Could not change the AI tool: ${err}`, true);
+  }
+  render();
+  showChecks();
+}
+
 function renderReserve(): void {
   const saved = state?.quota_reserve_percent;
   if (saves.reserve > 0 || saved === undefined) return;
@@ -109,7 +139,8 @@ async function saveReserve(): Promise<void> {
 // model…", and what the hive says about models.
 function showModel(model: string): void {
   const saved = state?.relay_model?.model ?? "";
-  const models = modelOptions(offer, [accepts], [saved, model === ANOTHER_MODEL ? "" : model]);
+  const kept = [saved, model === ANOTHER_MODEL ? "" : model];
+  const models = modelOptions(offer, [accepts], kept, toolOf(state));
   const select = byId<HTMLSelectElement>("model");
   // Once a model is saved, there is always one.
   fill(select, [...(saved === "" ? [""] : []), ...models, ANOTHER_MODEL], (value) =>
@@ -120,10 +151,19 @@ function showModel(model: string): void {
   if (document.activeElement === byId("model-name") && model !== ANOTHER_MODEL) select.focus();
   byId("model-name-row").hidden = model !== ANOTHER_MODEL;
 
-  byId("model-note").textContent = modelsNote(offer, [accepts]);
+  byId("model-note").textContent = modelsNote(offer, [accepts], toolOf(state));
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
   byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns) : "";
+  renderEffort(model);
+}
+
+// The name of an agy model says its effort, so there is none to pick beside it.
+function renderEffort(model: string): void {
+  const effort = byId<HTMLSelectElement>("effort");
+  const named = effortInName(toolOf(state), model);
+  if (named !== null) effort.value = named;
+  effort.disabled = named !== null;
 }
 
 // The saved model and effort. Without a saved choice the effort picked stays.
@@ -149,6 +189,7 @@ async function saveChoice(line: "model-status" | "effort-status"): Promise<void>
   const named = picked === ANOTHER_MODEL ? byId<HTMLInputElement>("model-name").value : picked;
   // While a name is still to be typed, an effort is saved with the saved model.
   const model = named.trim() || (state?.relay_model?.model ?? "");
+  renderEffort(model);
   const effort = byId<HTMLSelectElement>("effort").value;
   const request = ++choiceRequest;
   say("model-status", "");
@@ -204,9 +245,12 @@ async function saveRole(): Promise<void> {
 }
 
 // Ask `hive` what it accepts and which of the models Forager offers. What was
-// typed, said or answered for another hive goes.
+// typed, said or answered for another hive or AI tool goes.
 function askHive(hive: string | null): void {
+  const tool = toolOf(state);
+  const current = () => rulesFor === hive && rulesTool === tool;
   rulesFor = hive;
+  rulesTool = tool;
   accepts = null;
   offer = null;
   choiceRequest++;
@@ -218,14 +262,14 @@ function askHive(hive: string | null): void {
     // The note in the row says that a model can still be typed.
     .catch(() => ({ models: [], all_answered: false }))
     .then((answer) => {
-      if (rulesFor !== hive) return;
+      if (!current()) return;
       offer = answer;
       renderChoice();
     });
   void invoke<RulesCheck>("check_hive_rules", { hive, model: "", effort: "" })
     .catch(() => null)
     .then((answer) => {
-      if (rulesFor !== hive) return;
+      if (!current()) return;
       accepts = answer;
       renderChoice();
     });
@@ -239,17 +283,20 @@ function render(): void {
   for (const row of document.querySelectorAll<HTMLElement>("[data-of-hive]"))
     row.hidden = hive === null;
   byId("for-hive").textContent = hive ?? "";
-  if (hive !== rulesFor) askHive(hive);
+  renderTool();
+  if (hive !== rulesFor || toolOf(state) !== rulesTool) askHive(hive);
   renderReserve();
   renderChoice();
   renderRole();
 }
 
 function receive(next: PreferencesState): void {
+  const before = toolOf(state);
   state = next;
   connected = true;
   byId("error").textContent = "";
   render();
+  if (toolOf(state) !== before && !checking) showChecks();
 }
 
 // Run the setup checks and say what is missing. The Welcome page is where that
@@ -259,18 +306,26 @@ async function runChecks(): Promise<void> {
   checking = true;
   say("checks-desc", "Checking…");
   try {
-    const checks = await invoke<Pick<SetupChecks, CheckName>>("run_setup_checks_cmd");
-    const missing = failingChecks(checks).map((name) => CHECK_LABELS[name]);
-    const ready = missing.length === 0;
-    say("checks-desc", ready ? "All four are ready." : `Not ready: ${missing.join(", ")}.`, !ready);
-    const focused = document.activeElement === byId("btn-recheck");
-    byId("btn-recheck").hidden = !ready;
-    byId("setup-link").hidden = ready;
-    if (focused && !ready) byId("setup-link").focus();
+    checks = await invoke<Pick<SetupChecks, CheckName>>("run_setup_checks_cmd");
+    showChecks();
   } catch (err) {
     say("checks-desc", `Could not complete setup checks: ${err}`, true);
   }
   checking = false;
+}
+
+// What the last checks found, for the chosen AI tool.
+function showChecks(): void {
+  if (checks === null) return;
+  const tool = toolOf(state);
+  const missing = failingChecks(checks, tool).map((name) => CHECK_LABELS[name]);
+  const ready = missing.length === 0;
+  const all = checksFor(tool).length === 4 ? "All four" : "All three";
+  say("checks-desc", ready ? `${all} are ready.` : `Not ready: ${missing.join(", ")}.`, !ready);
+  const focused = document.activeElement === byId("btn-recheck");
+  byId("btn-recheck").hidden = !ready;
+  byId("setup-link").hidden = ready;
+  if (focused && !ready) byId("setup-link").focus();
 }
 
 async function showVersion(): Promise<void> {
@@ -287,6 +342,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   fill(effort, [...EFFORT_LEVELS], (level) => level);
   effort.value = "high";
 
+  byId("tool").addEventListener("change", () => void saveTool());
   byId("reserve").addEventListener("change", () => void saveReserve());
   byId("model").addEventListener("change", () => {
     // "Another model…" is saved once its name is typed.

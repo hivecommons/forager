@@ -12,6 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// `task_pause_max_hold_s` of docs/hive-changes/paused-state-and-hand-back.md.
 const MAX_HOLD_SECONDS: u64 = 3600;
 
+/// How long the relay repeats a quota reading in its status before it reads
+/// the quota again (hive's `RELAY_QUOTA_STATUS_CACHE_MS`).
+const STATUS_QUOTA_CACHE: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -64,6 +68,59 @@ struct FakeState {
     /// Forager or outside it — appears there until it stops, the way
     /// `hivectl hives list` shows it.
     listed_relays: Vec<String>,
+    /// The time spent in `wait`.
+    waited: std::time::Duration,
+    /// How many `wait` calls found the relay free to take a task.
+    open_waits: usize,
+    /// A quota reading that exists only once `waited` has reached the time.
+    late_reading: Option<(std::time::Duration, RelayQuota)>,
+    /// When the relay last read the quota for its status.
+    quota_read_at: std::time::Duration,
+    /// What the relay was last told: "drain", "pause", or "" for neither.
+    directive: &'static str,
+    /// When the contributor pauses the relay with hivectl while Forager
+    /// waits for its first quota reading, as a time in `wait`.
+    contributor_pause_at: Option<std::time::Duration>,
+}
+
+impl FakeState {
+    /// Tell the relay `directive`. A relay writes its status again only when
+    /// that changes what it was told before, and then reads the quota again
+    /// only when its last reading is old enough.
+    fn tell(&mut self, directive: &'static str) {
+        if self.directive == directive {
+            return;
+        }
+        self.directive = directive;
+        if self.waited < self.quota_read_at + STATUS_QUOTA_CACHE {
+            return;
+        }
+        self.quota_read_at = self.waited;
+        if let Some((exists_at, quota)) = &self.late_reading {
+            if self.waited >= *exists_at {
+                self.relay_status.quota = Some(quota.clone());
+            }
+        }
+    }
+
+    /// Pause the relay the way `hivectl relay pause` does, whether Forager
+    /// or the contributor asks for it. The hive holds a paused task for up
+    /// to an hour by default
+    /// (docs/hive-changes/paused-state-and-hand-back.md), so the task
+    /// carries a hold deadline an hour out.
+    fn pause(&mut self) {
+        self.relay_paused = true;
+        self.tell("pause");
+        let mut status = self.relay_status.clone();
+        status.status = "paused".to_string();
+        status.idle_reason = Some("user_paused".to_string());
+        if let Some(task) = status.current_task.as_mut() {
+            task.hold_deadline = Some(crate::service::relay::unix_rfc3339(
+                unix_now() + MAX_HOLD_SECONDS,
+            ));
+        }
+        self.relay_status = status;
+    }
 }
 
 impl Default for FakeState {
@@ -138,6 +195,12 @@ impl Default for FakeState {
             join_calls: 0,
             relay_start_calls: 0,
             listed_relays: Vec::new(),
+            waited: std::time::Duration::ZERO,
+            open_waits: 0,
+            late_reading: None,
+            quota_read_at: std::time::Duration::ZERO,
+            directive: "",
+            contributor_pause_at: None,
         }
     }
 }
@@ -315,6 +378,35 @@ impl FakeHiveClient {
     /// How many times `relay start` reached hivectl (for test assertions).
     pub fn relay_start_calls(&self) -> usize {
         self.inner.lock().unwrap().relay_start_calls
+    }
+
+    /// Start with no quota reading, as a relay does before its publisher has
+    /// written one, and let `quota` exist once `after` has been waited.
+    pub fn set_late_reading(&self, after: std::time::Duration, quota: RelayQuota) {
+        let mut state = self.inner.lock().unwrap();
+        state.relay_status.quota = Some(RelayQuota {
+            source: "automatic".to_string(),
+            ..RelayQuota::default()
+        });
+        state.late_reading = Some((after, quota));
+    }
+
+    /// The time spent in `wait` (for test assertions).
+    pub fn waited(&self) -> std::time::Duration {
+        self.inner.lock().unwrap().waited
+    }
+
+    /// Have the contributor pause the relay with hivectl once `wait` has
+    /// reached `at`, the way a pause made by hand does while Forager waits
+    /// for the relay's first quota reading.
+    pub fn set_contributor_pause_during_wait(&self, at: std::time::Duration) {
+        self.inner.lock().unwrap().contributor_pause_at = Some(at);
+    }
+
+    /// How many `wait` calls found the relay free to take a task, neither
+    /// drained nor paused (for test assertions).
+    pub fn open_waits(&self) -> usize {
+        self.inner.lock().unwrap().open_waits
     }
 
     /// Get the current relay status (for test assertions).
@@ -521,18 +613,7 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
 
-        // The hive holds a paused task for up to an hour by default
-        // (docs/hive-changes/paused-state-and-hand-back.md), so the task
-        // carries a hold deadline an hour out.
-        let hold_deadline = unix_now() + MAX_HOLD_SECONDS;
-        state.relay_paused = true;
-        let mut status = state.relay_status.clone();
-        status.status = "paused".to_string();
-        status.idle_reason = Some("user_paused".to_string());
-        if let Some(task) = status.current_task.as_mut() {
-            task.hold_deadline = Some(crate::service::relay::unix_rfc3339(hold_deadline));
-        }
-        state.relay_status = status;
+        state.pause();
         Ok(())
     }
 
@@ -543,6 +624,7 @@ impl Hive for FakeHiveClient {
         }
 
         state.relay_paused = false;
+        state.tell("");
         let mut status = state.relay_status.clone();
         status.status = "working".to_string();
         status.idle_reason = None;
@@ -559,6 +641,7 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
 
+        state.tell("drain");
         // Draining is idempotent, and a paused relay already takes no new
         // work, so a drain leaves the pause in place.
         let mut status = state.relay_status.clone();
@@ -655,6 +738,23 @@ impl Hive for FakeHiveClient {
 
         self.inner.lock().unwrap().github_signed_in = true;
         Ok(())
+    }
+
+    fn wait(&self, how_long: std::time::Duration) {
+        let mut state = self.inner.lock().unwrap();
+        state.waited += how_long;
+        // A pause the contributor makes with hivectl while Forager waits:
+        // it stands beside whatever Forager asked for, and only Resume
+        // undoes it.
+        if let Some(at) = state.contributor_pause_at
+            && state.waited >= at
+            && !state.relay_paused
+        {
+            state.pause();
+        }
+        if state.directive.is_empty() {
+            state.open_waits += 1;
+        }
     }
 }
 

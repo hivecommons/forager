@@ -6365,4 +6365,33 @@ mod tests {
         assert_eq!(sm.settings.quota_reserve_percent, 20);
         assert_eq!(sent_reserve(&sm.state), 20);
     }
+
+    /// A named relay's first quota reading may come late too.
+    #[tokio::test]
+    async fn a_named_relay_waits_for_its_first_quota_reading() {
+        let fake = Arc::new(FakeHiveClient::new());
+        fake.set_late_reading(
+            std::time::Duration::from_secs(2),
+            crate::hive::RelayQuota {
+                source: "automatic".into(),
+                left_percent: Some(80),
+                reserve_percent: Some(20),
+                ..Default::default()
+            },
+        );
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None)).await.unwrap();
+
+        let events = sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        assert!(
+            !has_error(&events, "QUOTA_UNMEASURABLE"),
+            "the named relay was stopped before its first quota reading"
+        );
+        assert_eq!(sm.named.len(), 1);
+        assert_eq!(
+            sm.named[0].view.quota.as_ref().map(|quota| quota.percent_remaining),
+            Some(80)
+        );
+        assert_eq!(fake.open_waits(), 0, "the relay could take a task while Forager waited");
+    }
 }

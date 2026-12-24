@@ -29,8 +29,8 @@ const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long `hivectl relay start` may take. hivectl waits up to
 /// `RELAY_START_WAIT` for the relay's first status (on a first run that
 /// covers pulling the contributor image); the call gets a little longer, so
-/// hivectl reports its own outcome before it is killed. Both stay under the
-/// 120 s a window waits for Start (`START_REPLY_TIMEOUT` in
+/// hivectl reports its own outcome before it is killed. Both stay far under
+/// the 300 s a window waits for Start (`START_REPLY_TIMEOUT` in
 /// service/client.rs).
 const RELAY_START_TIMEOUT: Duration = Duration::from_secs(110);
 
@@ -79,7 +79,7 @@ const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
 /// How long each of the two runtime questions asked before a relay start
 /// may take. A runtime that has not answered by then counts as one that
 /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
-/// together stay under the 120 s a window waits for Start.
+/// together stay far under the 300 s a window waits for Start.
 const RUNTIME_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// How long, after hivectl exits, its pipes may stay open before the output

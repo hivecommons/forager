@@ -286,6 +286,13 @@ pub trait Hive: Send + Sync {
 
     /// Provide GitHub sign-in token via stdin.
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError>;
+
+    /// Let `how_long` pass before asking the relay again. Blocks the calling
+    /// thread. Here so that a test's fake can count the time instead of
+    /// spending it.
+    fn wait(&self, how_long: std::time::Duration) {
+        std::thread::sleep(how_long);
+    }
 }
 
 /// Errors from hive operations.

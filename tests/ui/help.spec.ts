@@ -56,6 +56,8 @@ const PAGES = [
     answers: { get_state: idle },
     ready: { at: "#state-label", text: "Idle" },
     opens: { page: "getting-started", section: "after-you-start" },
+    // The three entries of the sidebar: Status, Hives and Help.
+    before: 3,
   },
   {
     name: "the Welcome page",
@@ -108,7 +110,7 @@ const PAGES = [
   },
 ];
 
-for (const { name, url, answers, ready, opens } of PAGES) {
+for (const { name, url, answers, ready, opens, before = 0 } of PAGES) {
   test(`Help with this page on ${name} opens the help for that page`, async ({ page }) => {
     await open(page, url, { ...answers, open_help: null });
     await expect(page.locator(ready.at).first()).toHaveText(ready.text);
@@ -129,7 +131,9 @@ for (const { name, url, answers, ready, opens } of PAGES) {
       expect(results.violations, `in the ${colorScheme} scheme`).toEqual([]);
     }
 
-    // From the keyboard: Tab reaches the button first, and Enter presses it.
+    // From the keyboard: Tab reaches the button first, after the sidebar when
+    // the page has one, and Enter presses it.
+    for (let i = 0; i < before; i++) await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(help).toBeFocused();
     await page.keyboard.press("Enter");

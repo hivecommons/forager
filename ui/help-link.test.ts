@@ -19,10 +19,14 @@ const WITH_HELP = [
   "permissions.html",
 ];
 
+const SIDEBAR = /<header class="sidebar">[\s\S]*?<\/header>/;
+
 for (const page of WITH_HELP) {
   test(`${page}: "Help with this page" opens a help page and a section that are built`, () => {
     const html = readFileSync(new URL(page, ui), "utf8");
-    const controls = html.match(/<button\b[^>]*\bdata-help-page="[^>]*>/g) ?? [];
+    // The sidebar has a Help entry of its own, tested below.
+    const content = html.replace(SIDEBAR, "");
+    const controls = content.match(/<button\b[^>]*\bdata-help-page="[^>]*>/g) ?? [];
     assert.equal(controls.length, 1, `"Help with this page" buttons on ${page}`);
     const helpPage = controls[0].match(/\bdata-help-page="([^"]*)"/)?.[1] ?? "";
     const section = controls[0].match(/\bdata-help-section="([^"]*)"/)?.[1];
@@ -45,6 +49,14 @@ for (const page of WITH_HELP) {
     );
   });
 }
+
+test("the sidebar's Help entry opens a help page that is built", () => {
+  const html = readFileSync(new URL("simple-view.html", ui), "utf8");
+  const sidebar = html.match(SIDEBAR)?.[0] ?? "";
+  const asked = [...sidebar.matchAll(/\bdata-help-page="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(asked, ["getting-started"]);
+  assert.ok(built.includes(asked[0]), `the sidebar asks for the help page "${asked[0]}"`);
+});
 
 test("the Help window opens the help pages the build makes, and no other", () => {
   const rust = readFileSync(new URL("../src-tauri/src/commands.rs", ui), "utf8");

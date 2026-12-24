@@ -133,8 +133,10 @@ test("tells working, paused, idle and needs-attention apart in words, colour and
     seen.set(mode, {
       label: (await page.locator("#state-label").textContent()) ?? "",
       kind: (await badge.getAttribute("data-kind")) ?? "",
-      mark: (await page.locator("#state-mark").textContent()) ?? "",
-      colour: await badge.evaluate((el) => getComputedStyle(el).backgroundColor),
+      mark: await page.locator("#state-mark").innerHTML(),
+      colour: await page
+        .locator("#state-mark")
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
     });
   }
   for (const key of ["label", "kind", "mark", "colour"] as const) {
@@ -226,7 +228,7 @@ test("shows a lost service connection instead of the last state", async ({ page 
   );
   await expect(page.locator("#details")).toBeEmpty();
   await expect(page.getByRole("button", { name: "Pause" })).toBeDisabled();
-  await expect(page.getByRole("checkbox", { name: "No new tasks" })).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "No new tasks" })).toBeDisabled();
 
   // The next state from the service brings the page back.
   await push(page, {});
@@ -289,7 +291,7 @@ test("reports failure to subscribe to state updates", async ({ page }) => {
   await page.goto(`${simpleViewUrl}?failure=listener`);
   await expect(page.locator("#state")).toHaveAttribute("data-kind", "disconnected");
   await expect(page.locator("#connection-error")).toContainText("Listener unavailable");
-  await expect(page.getByRole("checkbox", { name: "No new tasks" })).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "No new tasks" })).toBeDisabled();
 });
 
 test("Pause and Resume work from the keyboard", async ({ page }) => {
@@ -302,8 +304,11 @@ test("Pause and Resume work from the keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.locator("#state-label")).toHaveText("Working");
 
+  // The link in the Hive card is between the banner and the switch.
   await page.keyboard.press("Tab");
-  const noNew = page.getByRole("checkbox", { name: "No new tasks" });
+  await expect(page.getByRole("link", { name: "Choose another" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  const noNew = page.getByRole("switch", { name: "No new tasks" });
   await expect(noNew).toBeFocused();
   await page.keyboard.press("Space");
   await expect(noNew).toBeChecked();
@@ -315,7 +320,7 @@ test("Pause and Resume work from the keyboard", async ({ page }) => {
 });
 
 test("No new tasks follows service updates into and out of draining", async ({ page }) => {
-  const noNew = page.getByRole("checkbox", { name: "No new tasks" });
+  const noNew = page.getByRole("switch", { name: "No new tasks" });
   await expect(noNew).not.toBeChecked();
   await push(page, { mode: "Draining" });
   await expect(noNew).toBeChecked();
@@ -324,7 +329,7 @@ test("No new tasks follows service updates into and out of draining", async ({ p
 });
 
 test("No new tasks cannot be chosen while paused", async ({ page }) => {
-  const noNew = page.getByRole("checkbox", { name: "No new tasks" });
+  const noNew = page.getByRole("switch", { name: "No new tasks" });
   await push(page, { mode: "Paused" });
   await expect(noNew).toBeDisabled();
   await push(page, { mode: "Working" });
@@ -346,7 +351,7 @@ test("No new tasks reflects the command response rather than the requested setti
       return command === "set_no_new_tasks" ? { ...state, mode: "Paused" } : state;
     };
   });
-  const noNew = page.getByRole("checkbox", { name: "No new tasks" });
+  const noNew = page.getByRole("switch", { name: "No new tasks" });
   await noNew.click();
   await expect(page.locator("#state-label")).toHaveText("Paused");
   await expect(noNew).not.toBeChecked();

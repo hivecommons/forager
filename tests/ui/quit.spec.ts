@@ -290,7 +290,7 @@ test("after a quit the page says the relay is stopped and offers nothing that ca
   await expect.soft(page.getByRole("status")).toHaveText(`Forager: Idle. ${stopped}`);
   // Nothing runs, so there is nothing to pause, to finish or to quit.
   await expect.soft(page.getByRole("button", { name: "Pause" })).toBeDisabled();
-  await expect.soft(page.getByRole("checkbox", { name: "No new tasks" })).toBeDisabled();
+  await expect.soft(page.getByRole("switch", { name: "No new tasks" })).toBeDisabled();
   await expect.soft(quitButton(page)).toBeDisabled();
   // The way back to Start stays.
   await expect.soft(page.getByRole("link", { name: "Choose a hive" })).toBeVisible();

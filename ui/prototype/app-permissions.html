@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Permissions (design prototype)</title>
+    <link rel="stylesheet" href="../app.css" />
+  </head>
+  <body>
+    <main class="window">
+      <div class="window-body">
+        <header class="page-header">
+          <div class="page-heading">
+            <h1 class="page-title">Permissions</h1>
+            <p class="page-subtitle">
+              Forager requests the following permissions beyond the standard app sandbox. Each is
+              required for a specific reason.
+            </p>
+          </div>
+          <div class="page-tools">
+            <a class="btn" href="app-help.html"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" /></svg
+              ><span>Help with this page</span></a
+            >
+          </div>
+        </header>
+        <div class="card-stack">
+          <article class="card" aria-labelledby="permission-1">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-1">Host container runtime access</h2>
+              <span class="chip chip-process">process</span>
+            </div>
+            <p class="card-text card-text-large">
+              Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker
+              installed and shows a setup error until one is. Forager itself never manages
+              containers: starting, stopping and monitoring them belongs to hivectl and the hive
+              relay.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>
+                    Runs podman version / docker version during setup to verify a runtime is
+                    installed — inside the Flatpak, on the host through the Flatpak portal
+                  </li>
+                  <li>
+                    Checks the isolation runtime each relay reports is one of podman, docker or
+                    krun, and stops a relay that reports none (a relay outside a container must not
+                    run)
+                  </li>
+                  <li>
+                    Never starts, stops, pauses or monitors containers itself — relay control goes
+                    through hivectl (see "hivectl execution")
+                  </li>
+                  <li>
+                    The Flatpak manifests request read-only access to the runtime sockets at
+                    $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them —
+                    they remain from the socket-detection design in
+                    docs/spikes/flatpak-host-access.md, which the version probe replaced
+                  </li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-2">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-2">hivectl execution</h2>
+              <span class="chip chip-process">process</span>
+            </div>
+            <p class="card-text card-text-large">
+              Forager uses hivectl (the hive command-line tool) for all profile management, relay
+              control, and hive interactions. This ensures Forager stays in sync with hive's CLI and
+              never diverges.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>Profile creation, listing, and switching</li>
+                  <li>Relay start, stop, pause, resume, status, drain</li>
+                  <li>hivectl version and capability queries</li>
+                  <li>
+                    Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host
+                    through the Flatpak portal (org.freedesktop.Flatpak)
+                  </li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-3">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-3">
+                hive configuration directory (~/.config/hive)
+              </h2>
+              <span class="chip chip-filesystem">filesystem</span>
+            </div>
+            <p class="card-text card-text-large">
+              hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The
+              sandbox grant is read-only, so Forager never writes to this directory: joining a hive
+              and changing profiles is hivectl's work on the host (see "hivectl execution"), and
+              Forager's own settings and consent records live in its settings file, not here.
+              Forager reads the directory for one thing, the stored GitHub sign-in; profiles and
+              relay state are read by spawning hivectl, not through this grant.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>
+                    The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access,
+                    no writes
+                  </li>
+                  <li>
+                    Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in
+                    still works; inside the Flatpak, a ~/.config/hive created after Forager started
+                    is not visible in the sandbox, so the file is read by cat on the host through
+                    the Flatpak portal instead
+                  </li>
+                  <li>
+                    The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted;
+                    verifying a stored sign-in sends it to https://api.github.com/user over HTTPS
+                    (see "Host network access"), and Forager never writes it anywhere
+                  </li>
+                  <li>
+                    Profiles and relay state are read by spawning hivectl on the host (hives list,
+                    relay status), never by reading this directory
+                  </li>
+                  <li>
+                    New profiles, created when you join a hive, are written by hivectl on the host
+                    through the Flatpak portal, not through this grant
+                  </li>
+                  <li>
+                    Forager's own settings and consent records live in its settings file
+                    (&lt;config_dir&gt;/forager/settings.json — inside the Flatpak,
+                    ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here
+                  </li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-4">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-4">Host network access (outbound HTTPS)</h2>
+              <span class="chip chip-network">network</span>
+            </div>
+            <p class="card-text card-text-large">
+              Forager contacts the hive hub API to discover hives, check model/effort requirements,
+              and check for updates. It also asks each listed hive, and GitHub's public API, what
+              the hive works on. All traffic is HTTPS.
+            </p>
+            <details class="disclosure" open>
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>
+                    GET /api/registry: list the hub's public hives with open work (GET /api/hives on
+                    hubs without the registry)
+                  </li>
+                  <li>
+                    GET https://api.github.com/repos/&lt;owner&gt;/&lt;repo&gt;: a hive's repository
+                    description, without sign-in
+                  </li>
+                  <li>
+                    GET https://api.github.com/user — verify a stored GitHub sign-in still works;
+                    sent with the stored token (see "hive configuration directory")
+                  </li>
+                  <li>
+                    GET /api/contribute/check — verify model and effort against hive requirements
+                  </li>
+                  <li>GET /api/contribute/status — check relay status</li>
+                  <li>HTTPS only, no custom ports, no inbound connections</li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-5">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-5">
+                Local Unix socket ($XDG_RUNTIME_DIR/forager/)
+              </h2>
+              <span class="chip chip-ipc">ipc</span>
+            </div>
+            <p class="card-text card-text-large">
+              The Forager window communicates with the background service over an authenticated Unix
+              socket. This keeps your credentials and state in the service (which persists when the
+              window closes) while the window stays lightweight.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>Socket directory created with 0700 permissions (user-only)</li>
+                  <li>Auth token file created with 0600 permissions</li>
+                  <li>Lock file, so a second service leaves a running one's socket alone</li>
+                  <li>Newline-delimited JSON protocol with versioned commands/events</li>
+                  <li>No network exposure — local user only</li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-6">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-6">Desktop notifications</h2>
+              <span class="chip chip-ipc">ipc</span>
+            </div>
+            <p class="card-text card-text-large">
+              Forager shows notifications for login expiry, quota reserve reached, task completion,
+              and when a paused task is handed back to the hive. Uses the platform notification
+              portal (Freedesktop/DBus).
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>GitHub login expired</li>
+                  <li>Claude Code login expired</li>
+                  <li>Quota reserve reached / reset</li>
+                  <li>Task completed or handed back</li>
+                  <li>Update available</li>
+                  <li>Forager needs attention, when the desktop has no tray to show it</li>
+                  <li>Talks to org.freedesktop.Notifications on the session bus</li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-7">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-7">Tray icon (status notifier)</h2>
+              <span class="chip chip-ipc">ipc</span>
+            </div>
+            <p class="card-text card-text-large">
+              Forager shows whether it is working, paused, idle or needs attention as an icon in the
+              desktop's tray, where the desktop has one. It asks the session bus whether a tray host
+              (org.kde.StatusNotifierWatcher) is running; without one, the window title and a
+              notification show the state instead.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>Talks to org.kde.StatusNotifierWatcher on the session bus</li>
+                  <li>Each state has its own icon shape and colour</li>
+                  <li>The tray menu says what Forager is doing and can reopen the window</li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-8">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-8">
+                Autostart (XDG autostart or Flatpak Background portal)
+              </h2>
+              <span class="chip chip-ipc">ipc</span>
+            </div>
+            <p class="card-text card-text-large">
+              Forager can start its background service at login. Inside the Flatpak sandbox it can
+              neither write the session's autostart directory (its own config directory is private
+              to the app) nor name a binary path the host could run, so it asks the Background
+              portal instead: the portal runs on the host, writes the autostart entry there itself,
+              and builds its Exec from the command Forager hands it, so the entry works outside the
+              sandbox. Outside the Flatpak (a build run directly from the repository), Forager
+              writes the standard XDG autostart entry itself. There is no in-app control for
+              start-at-login yet — no Settings screen exists yet.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>
+                    Talks to org.freedesktop.portal.Background on the session bus, to ask for the
+                    login entry
+                  </li>
+                  <li>
+                    Inside the Flatpak the portal writes the autostart entry on the host; Forager
+                    writes none itself, and keeps the granted choice in its own settings
+                  </li>
+                  <li>
+                    Outside the Flatpak, Forager writes ~/.config/autostart/forager.desktop itself,
+                    running the same --service command
+                  </li>
+                  <li>No in-app control for start-at-login exists yet</li>
+                </ul>
+              </div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="permission-9">
+            <div class="card-header">
+              <h2 class="card-title" id="permission-9">
+                Browser integration (GitHub and Claude Code sign-in)
+              </h2>
+              <span class="chip chip-network">network</span>
+            </div>
+            <p class="card-text card-text-large">
+              Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays
+              a device code and hands the access token to hivectl on standard input. For Claude Code
+              it passes the code you paste to hivectl on standard input. GitHub access tokens stay
+              out of the webview and Forager saves no credentials.
+            </p>
+            <details class="disclosure">
+              <summary>Details</summary>
+              <div class="disclosure-body">
+                <ul>
+                  <li>Opens system browser to github.com/device</li>
+                  <li>Polls GitHub for token completion</li>
+                  <li>Token piped directly to hivectl on stdin (never in window memory)</li>
+                  <li>Scopes: repo, read:org, workflow (same as hivectl)</li>
+                </ul>
+              </div>
+            </details>
+          </article>
+        </div>
+      </div>
+      <div class="action-bar">
+        <div class="action-bar-end">
+          <button class="btn btn-large btn-primary" type="button">Close</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

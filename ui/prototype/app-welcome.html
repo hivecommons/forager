@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Welcome (design prototype)</title>
+    <link rel="stylesheet" href="../app.css" />
+  </head>
+  <body>
+    <main class="window">
+      <div class="window-body">
+        <header class="page-header">
+          <div class="page-heading">
+            <h1 class="page-title">Welcome to Forager</h1>
+            <p class="page-subtitle">
+              Let's make sure everything is ready before you start contributing.
+            </p>
+          </div>
+          <div class="page-tools">
+            <a class="btn" href="app-help.html"
+              ><svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" /></svg
+              ><span>Help with this page</span></a
+            >
+          </div>
+        </header>
+        <ul class="check-list" role="list" aria-label="Setup checks">
+          <li class="check" data-check="container_runtime" data-state="ready">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">Container Runtime</h2>
+              <p class="check-desc">Forager runs tasks in containers for isolation.</p>
+            </div>
+            <p class="check-status">Ready</p>
+          </li>
+          <li class="check" data-check="hivectl" data-state="ready">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">hivectl</h2>
+              <p class="check-desc">The hive command-line tool for profiles and relays.</p>
+            </div>
+            <p class="check-status">Ready</p>
+          </li>
+          <li class="check" data-check="github_signin" data-state="ready">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">GitHub Sign-In</h2>
+              <p class="check-desc">Required to open pull requests and comments on your behalf.</p>
+            </div>
+            <button class="btn" type="button">Renew GitHub sign-in</button>
+            <p class="check-status">Signed in</p>
+          </li>
+          <li class="check" data-check="claude_signin" data-state="ready">
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title">Claude Code Sign-In</h2>
+              <p class="check-desc">Required to run AI tasks.</p>
+            </div>
+            <p class="check-status">Signed in</p>
+          </li>
+        </ul>
+      </div>
+      <div class="action-bar">
+        <button class="btn btn-large" type="button">Recheck setup</button>
+        <button class="btn btn-large" type="button">View Permissions</button>
+        <div class="action-bar-end">
+          <p class="action-bar-note" id="continue-hint">All checks passed</p>
+          <button class="btn btn-large btn-primary" type="button" aria-describedby="continue-hint">
+            Continue
+          </button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

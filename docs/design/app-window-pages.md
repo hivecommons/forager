@@ -154,8 +154,8 @@ Things on today's pages that the mock-up does not draw, and where they go:
 ## Order of conversion
 
 One page per step, each a change of its own that leaves the app working.
-Steps 1 to 3 are done; their rows stay so that the numbers keep their
-meaning.
+Steps 1 to 3 and 7 are done; their rows stay so that the numbers keep
+their meaning.
 Until step 8, pages in the old look and pages in the new look live side by
 side; that is expected.
 
@@ -176,8 +176,8 @@ prototype (axe in both schemes, no sideways overflow at 800 x 600 and
 | 4    | Hives                                       | `ui/choose-hive.html`, `ui/choose-hive.css`, `ui/choose-hive.ts`, `ui/hive-choice.ts`                                   | Nothing. No open pull request edits these files.                                                                                                                                                                                                         |
 | 5    | Consent                                     | `ui/consent.html`, `ui/consent.ts`, the rules of `ui/choose-hive.css` that only this page uses                          | Step 4, which shares `choose-hive.css`. `ui/relays.html` loads that stylesheet too, so the file itself can go only after #391.                                                                                                                           |
 | 6    | Preferences, with the rows that exist today | new `ui/preferences.html` and `ui/preferences.ts`; the sidebar of every converted page                                  | Nothing, now that step 1 is done. Each row marked "New" under "Later" is its own later change.                                                                                                                                                           |
-| 7    | Help                                        | new `ui/help.html` and `ui/help.ts`; `scripts/build-help.mjs`; the sidebar of every converted page                      | Nothing, now that step 1 is done and the build makes the help pages (#319). See "Later" for what is missing.                                                                                                                                             |
-| 8    | Clean up                                    | remove `ui/styles.css`, the old stylesheets, `ui/index.html`'s link to them, the prototypes                             | Steps 3 to 7, and #391, which converts `ui/relays.html`. The dark-scheme and light-scheme blocks in `ui/styles.css` (#316, #322) go with the file. The help pages load `styles.css` and `help.css`; give them `app.css` and `.prose` here, or in step 7. |
+| 7    | Help                                        | new `ui/help.html` and `ui/help.ts`; `scripts/build-help.mjs`; the sidebar of every converted page                      | Done (#404, for #395). See "Later" for what is missing.                                                                                                                                                                                                  |
+| 8    | Clean up                                    | remove `ui/styles.css`, the old stylesheets, `ui/index.html`'s link to them, the prototypes                             | Steps 3 to 7, and #391, which converts `ui/relays.html`. The dark-scheme and light-scheme blocks in `ui/styles.css` (#316, #322) go with the file. |
 | 9    | "Waiting for work" in place of "Idle"       | `crates/forager-core/src/status.rs`, `ui/simple-view-model.ts`, `ui/relay-status.ts`, and the tests that quote the word | The open pull request #388, which edits these three files.                                                                                                                                                                                               |
 | 10   | The page a new window opens on              | `src-tauri/tauri.conf.json`, `src-tauri/src/main.rs`, `src-tauri/src/tray.rs`                                           | Nothing, now that steps 1 and 2 are done.                                                                                                                                                                                                                |
 
@@ -187,10 +187,8 @@ Notes on the steps:
   HTML repeated in each page, so the layout needs no script. Only the
   Status page has it so far. The next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
-  apart from `aria-current`. Today the sidebar has two links, Status and
-  Hives (to `choose-hive.html`, still in the old look), and a Help button
-  that opens the Help window. Step 6 adds Preferences, and step 7 makes
-  Help a link to the new page. `ui/simple-view.ts` fills `.sidebar-status`
+  apart from `aria-current`. Today the sidebar has four links: Status,
+  Hives, Preferences and Help. `ui/simple-view.ts` fills `.sidebar-status`
   itself; the next page needs the same from the state a page can ask for
   (`get_state`) and be told about (the `forager://state` and
   `forager://disconnected` events), so move that part to a small shared

@@ -324,11 +324,14 @@ running, hivectl keeps the relay going; when the service starts again it
 adopts that relay and supervises it again (it does not adopt the extra
 named relays below).
 
-**The second relay, and any after it.** Forager runs one relay at a time
-([#294](https://github.com/hivecommons/forager/issues/294) tracks running
-several). Until then, start the others with hivectl in a terminal. Each one
-needs its own name, which keeps its files, its container and its place on
-the hive apart from the first:
+**The second relay, and any after it.** Forager's background service can
+supervise several relays at once, each with its own role, and its window
+shows one row per relay beside the first
+([#294](https://github.com/hivecommons/forager/issues/294) tracks the
+window controls for adding and starting them). Until those land, run the
+others with hivectl in a terminal; a relay started there keeps running
+under hivectl's own supervisor. Each one needs its own name, which keeps
+its files, its container and its place on the hive apart from the first:
 
 ```sh
 # Save a second relay for a hive you have already joined in Forager.
@@ -340,6 +343,11 @@ HIVE_AGENT_ROLE=reviewer hivectl relay start <hive>-review
 hivectl relay status <hive>-review
 hivectl relay stop <hive>-review
 ```
+
+Give each relay a name that no joined hive uses as its own: hivectl
+resolves a hive's profile before a relay of the same name, so Forager
+refuses to save, start or remove a relay named like one of your hives,
+and to join a hive named like a relay it is supervising.
 
 The hive's dashboard lists each relay with the role it actually has, which
 is the place to confirm that the scanner is a scanner and the reviewer a
@@ -385,6 +393,10 @@ tasks. The window stays open and the background service keeps running
 without a relay; Start on the "Choose a hive" screen begins again. Closing
 the window is not a way to stop: the background service and the relay keep
 working without it.
+
+After a quit the page says "Not contributing; the relay is stopped" and how
+to start again. Pause, "No new tasks" and "Quit Forager" are unavailable
+until a relay runs again.
 
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray

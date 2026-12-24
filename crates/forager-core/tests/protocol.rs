@@ -23,6 +23,7 @@ fn minimal_state() -> ForagerState {
         relay_model: None,
         update_check_failing: false,
         update_check_last_ok: None,
+        relays: Vec::new(),
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {
@@ -55,7 +56,7 @@ fn command_hello_serialization() {
 
 #[test]
 fn command_pause_serialization() {
-    let cmd = Command::Pause;
+    let cmd = Command::Pause { relay: None };
     let line = cmd.to_line().unwrap();
     assert_eq!(line, "{\"type\":\"Pause\"}\n");
 
@@ -65,27 +66,27 @@ fn command_pause_serialization() {
 
 #[test]
 fn command_resume_serialization() {
-    let cmd = Command::Resume;
+    let cmd = Command::Resume { relay: None };
     let line = cmd.to_line().unwrap();
     assert_eq!(line, "{\"type\":\"Resume\"}\n");
 }
 
 #[test]
 fn command_no_new_tasks_serialization() {
-    let cmd = Command::NoNewTasks;
+    let cmd = Command::NoNewTasks { relay: None };
     let line = cmd.to_line().unwrap();
     assert_eq!(line, "{\"type\":\"NoNewTasks\"}\n");
 }
 
 #[test]
 fn command_quit_serialization() {
-    let cmd = Command::Quit { finish_first: true };
+    let cmd = Command::Quit { finish_first: true, relay: None };
     let line = cmd.to_line().unwrap();
     assert!(line.contains("\"type\":\"Quit\""));
     assert!(line.contains("\"finish_first\":true"));
     assert!(line.ends_with("\n"));
 
-    let cmd2 = Command::Quit { finish_first: false };
+    let cmd2 = Command::Quit { finish_first: false, relay: None };
     let line2 = cmd2.to_line().unwrap();
     assert!(line2.contains("\"finish_first\":false"));
 }
@@ -232,11 +233,18 @@ fn version_mismatch_event_creation() {
 fn roundtrip_all_commands() {
     let commands = vec![
         Command::Hello { version: 1, token: "token".to_string() },
-        Command::Pause,
-        Command::Resume,
-        Command::NoNewTasks,
-        Command::Quit { finish_first: true },
-        Command::Quit { finish_first: false },
+        Command::Start { relay: None },
+        Command::Start { relay: Some("bees-review".to_string()) },
+        Command::AllowNewTasks { relay: None },
+        Command::AddRelay { name: "bees-review".to_string(), role: Some("reviewer".to_string()) },
+        Command::RemoveRelay { name: "bees-review".to_string() },
+        Command::SetRole { role: Some("reviewer".to_string()), relay: None },
+        Command::SetRole { role: None, relay: Some("bees-review".to_string()) },
+        Command::Pause { relay: None },
+        Command::Resume { relay: None },
+        Command::NoNewTasks { relay: None },
+        Command::Quit { finish_first: true, relay: None },
+        Command::Quit { finish_first: false, relay: None },
         Command::JoinHive { hub: "https://h".to_string(), address: None, hive: "h".to_string() },
         Command::SetReserve { percent: 10 },
         Command::GiveConsent { hive: "h".to_string(), tool: "t".to_string() },
@@ -271,7 +279,7 @@ fn roundtrip_all_events() {
 #[test]
 fn newline_delimited_format() {
     // Each message must end with exactly one newline
-    let cmd = Command::Pause;
+    let cmd = Command::Pause { relay: None };
     let line = cmd.to_line().unwrap();
     assert_eq!(line.matches('\n').count(), 1);
     assert!(line.ends_with('\n'));

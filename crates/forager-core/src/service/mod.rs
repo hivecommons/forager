@@ -60,6 +60,38 @@ pub enum ServiceCommand {
     UpdateSetup {
         checks: SetupPrerequisites,
     },
+    /// The same commands, aimed at one named relay instead of the joined
+    /// hive's own. The name is the hivectl relay name.
+    StartNamed {
+        name: String,
+    },
+    PauseNamed {
+        name: String,
+    },
+    ResumeNamed {
+        name: String,
+    },
+    SetNoNewTasksNamed {
+        name: String,
+        enabled: bool,
+    },
+    QuitNamed {
+        name: String,
+        finish_first: bool,
+    },
+    SetRoleNamed {
+        name: String,
+        role: Option<String>,
+    },
+    /// Save a second, named relay for the joined hive, with its own role.
+    AddRelay {
+        name: String,
+        role: Option<String>,
+    },
+    /// Remove the relay saved as `name`, stopping it first if Forager runs it.
+    RemoveRelay {
+        name: String,
+    },
     Shutdown,
 }
 
@@ -68,20 +100,53 @@ impl From<Command> for ServiceCommand {
     fn from(cmd: Command) -> Self {
         match cmd {
             Command::Hello { version, token } => ServiceCommand::Hello { version, token },
-            Command::Start => ServiceCommand::Start,
-            Command::Pause => ServiceCommand::Pause,
-            Command::Resume => ServiceCommand::Resume,
-            Command::NoNewTasks => ServiceCommand::SetNoNewTasks { enabled: true },
-            Command::AllowNewTasks => ServiceCommand::SetNoNewTasks { enabled: false },
-            Command::Quit { finish_first } => ServiceCommand::Quit { finish_first },
+            Command::Start { relay: Some(name) } => ServiceCommand::StartNamed { name },
+            Command::Start { relay: None } => ServiceCommand::Start,
+            Command::Pause { relay: Some(name) } => ServiceCommand::PauseNamed { name },
+            Command::Pause { relay: None } => ServiceCommand::Pause,
+            Command::Resume { relay: Some(name) } => ServiceCommand::ResumeNamed { name },
+            Command::Resume { relay: None } => ServiceCommand::Resume,
+            Command::NoNewTasks {
+                relay: Some(name),
+            } => ServiceCommand::SetNoNewTasksNamed {
+                name,
+                enabled: true,
+            },
+            Command::NoNewTasks { relay: None } => ServiceCommand::SetNoNewTasks { enabled: true },
+            Command::AllowNewTasks {
+                relay: Some(name),
+            } => ServiceCommand::SetNoNewTasksNamed {
+                name,
+                enabled: false,
+            },
+            Command::AllowNewTasks { relay: None } => {
+                ServiceCommand::SetNoNewTasks { enabled: false }
+            }
+            Command::Quit {
+                finish_first,
+                relay: Some(name),
+            } => ServiceCommand::QuitNamed {
+                name,
+                finish_first,
+            },
+            Command::Quit {
+                finish_first,
+                relay: None,
+            } => ServiceCommand::Quit { finish_first },
             Command::JoinHive { hub, address, hive } => {
                 ServiceCommand::JoinHive { hub, address, hive }
             }
+            Command::AddRelay { name, role } => ServiceCommand::AddRelay { name, role },
+            Command::RemoveRelay { name } => ServiceCommand::RemoveRelay { name },
             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
                 quota_reserve_percent: Some(percent),
                 start_at_login: None,
             },
-            Command::SetRole { role } => ServiceCommand::SetRole { role },
+            Command::SetRole {
+                role,
+                relay: Some(name),
+            } => ServiceCommand::SetRoleNamed { name, role },
+            Command::SetRole { role, relay: None } => ServiceCommand::SetRole { role },
             Command::SetModel { hive, model, effort } => {
                 ServiceCommand::SetModel { hive, model, effort }
             }

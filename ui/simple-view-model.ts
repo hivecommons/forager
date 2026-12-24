@@ -2,8 +2,9 @@
 // tests. The words for each mode match forager-core's `status` module, which
 // sets the window title and the tray icon from the same state.
 
+import { relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
-import type { RelayState } from "./relay-status.ts";
+import type { QuotaView, RelayState, RelaysState } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
 
@@ -17,16 +18,8 @@ export interface TaskView {
   progress: string | null;
 }
 
-export interface QuotaView {
-  tool: string;
-  percent_remaining: number;
-  reserve_percent: number;
-  window_reset_seconds: number | null;
-}
-
 /// The part of the service's state the Simple View reads.
-export interface SimpleState extends RelayState {
-  hive: { hive_name: string } | null;
+export interface SimpleState extends RelaysState {
   task: TaskView | null;
   quota: QuotaView | null;
 }
@@ -168,6 +161,11 @@ export function whyLine(state: SimpleState): string {
   // why nothing new starts, so the Draining line below is shown instead.
   const placeholder =
     state.mode === "Draining" && state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
+  // The service keeps the NoWork reason after a quit. A stopped relay is not
+  // waiting for work, and Start is on the Choose a hive page.
+  const stopped = stoppedText(state);
+  if (stopped !== null)
+    return `${stopped}. To contribute again, choose Start on the Choose a hive page.`;
   if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {
     case "Idle":
@@ -197,7 +195,13 @@ export function announcement(previous: SimpleState | null, state: SimpleState): 
   return why ? `${text} ${why}` : text;
 }
 
+/// Whether a relay is there to act on. Without one, or with one that has
+/// stopped, Pause, "No new tasks" and Quit Forager can do nothing.
+export function relayRunning(state: SimpleState): boolean {
+  return state.relay !== null && !relayStopped(state);
+}
+
 /// Whether the Pause control resumes, and whether it can be used at all.
 export function pauseControl(state: SimpleState): { label: "Pause" | "Resume"; disabled: boolean } {
-  return { label: state.mode === "Paused" ? "Resume" : "Pause", disabled: state.relay === null };
+  return { label: state.mode === "Paused" ? "Resume" : "Pause", disabled: !relayRunning(state) };
 }

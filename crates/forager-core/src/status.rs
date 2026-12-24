@@ -66,12 +66,21 @@ pub struct StatusSurface {
     /// One line saying what Forager is doing or why it is not: the tray
     /// tooltip and the first, read-only, item of the tray menu.
     pub summary: String,
+    /// One line per named relay beside the hive's own — name, role and what
+    /// it is doing — for the surfaces that have room for more than one line
+    /// (the tray tooltip). Empty while only the hive's own relay runs, whose
+    /// state the summary already carries.
+    pub relays: Vec<String>,
 }
 
 /// The status surfaces for a state snapshot.
 pub fn surface(state: &ForagerState) -> StatusSurface {
     let kind = StatusKind::of(state.mode, state.task.is_some());
     let label = mode_label(state.mode);
+    let relay_stopped = state
+        .relay
+        .as_ref()
+        .is_some_and(|relay| relay.status == crate::state::RelayStatus::Stopped);
     let detail = match (&state.task, &state.reason) {
         (Some(task), _) if kind == StatusKind::Working => {
             Some(format!("{} {}", task.repository, task.issue_or_pr))
@@ -79,6 +88,13 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         // The service gives every Draining state the NoWork reason. That is
         // not why nothing new starts, so the label stands alone.
         (_, Some(Reason::NoWork { .. })) if state.mode == Mode::Draining => None,
+        // The service keeps the NoWork reason after a quit, and after
+        // another hive is chosen. A stopped relay is not waiting for work.
+        // The window uses the same words (`stoppedText` in
+        // `ui/relay-status.ts`).
+        (_, Some(Reason::NoWork { .. })) if state.mode == Mode::Idle && relay_stopped => {
+            Some("Not contributing; the relay is stopped".to_string())
+        }
         (_, Some(reason)) => Some(reason.text().to_string()),
         _ => None,
     };
@@ -92,11 +108,40 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         Some(role) => format!("{summary} (role: {role})"),
         None => summary,
     };
+    let relays = relay_lines(state);
     StatusSurface {
         kind,
         title: format!("Forager — {label}"),
         summary,
+        relays,
     }
+}
+
+/// One line per named relay, each with its role, state and task. The hive's
+/// own relay has no line: the summary is its line.
+fn relay_lines(state: &ForagerState) -> Vec<String> {
+    state
+        .relays
+        .iter()
+        .filter(|row| state.hive.as_ref().is_none_or(|hive| hive.hive_name != row.name))
+        .map(|row| {
+            let mut line = format!("{}: {}", row.name, mode_label(row.mode));
+            if let Some(role) = &row.role {
+                line.push_str(&format!(" (role: {role})"));
+            }
+            match &row.task {
+                Some(task) if matches!(row.mode, Mode::Working | Mode::Draining) => {
+                    line.push_str(&format!(" — {} {}", task.repository, task.issue_or_pr));
+                }
+                _ => {
+                    if let Some(reason) = &row.reason {
+                        line.push_str(&format!(" — {}", reason.text()));
+                    }
+                }
+            }
+            line
+        })
+        .collect()
 }
 
 /// What every status surface shows while the service connection is lost.
@@ -107,6 +152,7 @@ pub fn disconnected() -> StatusSurface {
         kind: StatusKind::Disconnected,
         title: "Forager — Not connected".to_string(),
         summary: "Forager: Not connected".to_string(),
+        relays: Vec::new(),
     }
 }
 

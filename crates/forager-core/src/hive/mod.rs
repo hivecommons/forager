@@ -55,6 +55,11 @@ pub struct JoinedHive {
     /// Kept, but taking no new work.
     #[serde(default)]
     pub disabled: bool,
+    /// The named relays saved beside the hive's own (a hivectl `hives add
+    /// <hive> --relay <name>` for each), when hivectl's `hives list`
+    /// reports them. Empty with an older hivectl.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relays: Vec<String>,
 }
 
 /// Model admission check result.
@@ -235,6 +240,34 @@ pub trait Hive: Send + Sync {
 
     /// Stop the relay saved as `name`.
     fn relay_stop(&self, name: &str) -> Result<(), HiveError>;
+
+    /// Save a second, named relay for `hive`, which is already joined
+    /// (hivectl `hives add <hive> --relay <name>`). The named relay gets
+    /// its own instance directory, PID record, supervisor lock, launch log
+    /// and container, and uses its name as its session on the hive, so it
+    /// does not collide with the hive's own relay. The command passes no
+    /// `--backend` or `--model`; a hivectl that requires them refuses the
+    /// add, which surfaces as ADD_RELAY_FAILED.
+    ///
+    /// The default refuses: an older hivectl without `hives add --relay`
+    /// cannot save one, and the contributor runs the second relay with
+    /// hivectl in a shell instead.
+    fn hive_add_relay(&self, _hive: &str, _name: &str) -> Result<(), HiveError> {
+        Err(HiveError::CapabilityMissing {
+            capability: "hives.add.relay".to_string(),
+            fallback: "run the second relay with hivectl in a shell".to_string(),
+        })
+    }
+
+    /// Remove the relay saved as `name` (hivectl `hives remove`), taking its
+    /// instance directory and records with it. A relay that is running must
+    /// be stopped first; hivectl refuses otherwise.
+    fn hive_remove_relay(&self, _name: &str) -> Result<(), HiveError> {
+        Err(HiveError::CapabilityMissing {
+            capability: "hives.remove.relay".to_string(),
+            fallback: "remove the relay with hivectl in a shell".to_string(),
+        })
+    }
 
     /// Provide GitHub sign-in token via stdin.
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError>;

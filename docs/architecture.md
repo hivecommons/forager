@@ -178,12 +178,22 @@ connection gets `unexpected_hello`.
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `JoinHive` | Join a hive on a hub. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role / remove one, stopping it first if Forager runs it. The add passes no `--backend` or `--model`, which today's hivectl requires for a relay, so it fails with `ADD_RELAY_FAILED` until Forager passes them; save the relay with hivectl in a shell meanwhile, as the README shows. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
+
+The relay commands — `Start`, `Pause`, `Resume`, `NoNewTasks`,
+`AllowNewTasks`, `Quit` and `SetRole` — carry an optional `relay` field
+naming the relay they act on. Without it (an older window sends none) they
+act on the joined hive's own relay; with one they act on that named relay
+alone. `ForagerState` carries a `relays` list — the hive's own relay first,
+then one row per named relay, each with its own mode, task, reason, quota
+and role — while the single `relay`, `task`, `reason` and `quota` fields
+keep describing the hive's own relay for windows written before the list.
 
 An unparseable line on an authenticated connection gets `Error` code
 `parse_error` and does not close the connection.
@@ -210,9 +220,12 @@ events a command produced, in command order.
 The window waits 5 s for an ordinary reply, but longer for commands that
 run hivectl: 120 s for `JoinHive` (network registration) and `Start`
 (container launch plus first status read), 30 s for `Pause` (stopping the
-task's agent within its ten-second limit). Commands that would take longer
-than that run off the service's state lock (below) precisely so other
-windows keep getting answers meanwhile.
+task's agent within its ten-second limit), and 120 s for `AddRelay` and
+`RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
+first when removing). `JoinHive` and `Start` run off the service's state
+lock (below), so other windows keep getting answers meanwhile. `AddRelay`
+and `RemoveRelay` do not: they run under it, so polls and other windows'
+commands wait until hivectl answers.
 
 ## Protocol versioning and compatibility
 
@@ -280,9 +293,10 @@ The service's authority is `ServiceStateMachine`
 (`crates/forager-core/src/service/state_machine.rs`), which owns the
 single `ForagerState` snapshot and turns commands into state changes and
 events. The snapshot (`crates/forager-core/src/state.rs`) carries the
-protocol version, the mode, the joined hive, the relay and task views, the
-current reason, the quota view, an available update, the setup checklist
-and the hive's capabilities. The window renders only this snapshot.
+protocol version, the mode, the joined hive, the relay and task views, one
+row per named relay, the current reason, the quota view, an available
+update, the setup checklist and the hive's capabilities. The window renders
+only this snapshot.
 
 The **mode** is one of:
 
@@ -328,6 +342,22 @@ before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
 
+**Named relays.** Beside the joined hive's own relay — named after the
+hive's hivectl profile — the machine supervises any number of named
+relays (`hivectl hives add <hive> --relay <name>`, saved and started
+through `AddRelay` and a `Start` naming the relay), each with its own
+`Relay` supervision, poll crash backup, pause hand-back timer, drain and
+quit state, kept in one entry per relay name. A name that is a joined
+hive's profile is refused — hivectl resolves the profiles before relay
+names, so it would command that hive instead of the relay — on the add,
+the start and the removal alike, covering relays saved with hivectl in a
+shell too. The 15 s poll checks every
+supervised relay, each in a blocking task of its own; a quit stops them
+all, and a hive switch is refused while any of them is working or paused,
+or has a task in flight.
+The quota reserve stays one setting for all of them: the relays share one
+AI account, so each is held at the same threshold.
+
 **Agent roles.** A relay can ask its hive for an agent role (hive's
 `HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings
 per relay name (`relay_roles`), `SetRole` changes it for the joined hive's
@@ -339,10 +369,9 @@ after a change until the next start. Both fields are left out of the
 snapshot when there is no role, so a window from before roles reads the same
 state it always did. A start the hive refuses for the role ends in
 `ROLE_REFUSED` (`role_refusal` in `hive/hivectl.rs` recognises the hive's
-sentences in what hivectl printed). The service still supervises one relay;
-the role is keyed by relay name so that each of several relays can keep its
-own once the service runs more than one
-([#294](https://github.com/hivecommons/forager/issues/294)).
+sentences in what hivectl printed). The role is keyed by relay name, so
+each supervised relay — the hive's own and every named one — keeps its
+own.
 
 **Model and effort.** The model and reasoning effort a relay is started
 with are kept the same way, apart from the role: in the settings per relay

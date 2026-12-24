@@ -8,12 +8,13 @@ import {
   fields,
   modeLabel,
   pauseControl,
+  relayRunning,
   statusKind,
   whyLine,
   windowTitle,
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
-import { failureText } from "./relay-status.ts";
+import { failureText, relayRows } from "./relay-status.ts";
 import { invoke, listen } from "./tauri.ts";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -69,18 +70,29 @@ function render(): void {
   document.title = windowTitle(state.mode);
 
   renderDetails();
+  renderRelays();
   byId("why").textContent = whyLine(state);
 
   const pause = pauseControl(state);
   const button = byId<HTMLButtonElement>("btn-pause");
+  // Read before anything is disabled: a disabled control does not keep the
+  // keyboard focus.
+  const focused = document.activeElement;
   button.textContent = pause.label;
   button.disabled = pause.disabled;
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
-  checkbox.disabled = state.mode === "Paused";
+  // Without a running relay there is nothing to finish and nothing to quit.
+  checkbox.disabled = state.mode === "Paused" || !relayRunning(state);
   checkbox.checked = state.mode === "Draining";
 
-  byId<HTMLButtonElement>("btn-quit").disabled = false;
+  const quit = byId<HTMLButtonElement>("btn-quit");
+  quit.disabled = !relayRunning(state);
+  // The relay stopped while one of these three controls had the keyboard
+  // focus. The focus goes to the "Choose a hive" link, the way to Start,
+  // instead of being lost. While a relay runs the focus is never moved.
+  if (!relayRunning(state) && (focused === button || focused === checkbox || focused === quit))
+    document.querySelector<HTMLAnchorElement>('a[href="choose-hive.html"]')?.focus();
   renderQuit();
 
   const action = byId<HTMLAnchorElement>("attention-action");
@@ -112,6 +124,22 @@ function render(): void {
   const said = announcement(shown, state);
   if (said !== null) byId("announce").textContent = said;
   shown = state;
+}
+
+// One line per named relay beside the hive's own, so a contributor running
+// two relays under one login can tell them apart at a glance.
+function renderRelays(): void {
+  if (!state) return;
+  const list = byId<HTMLUListElement>("relays");
+  const rows = relayRows(state);
+  list.replaceChildren(
+    ...rows.map((row) => {
+      const item = document.createElement("li");
+      item.textContent = row;
+      return item;
+    }),
+  );
+  list.parentElement?.classList.toggle("empty", rows.length === 0);
 }
 
 function receive(next: SimpleState): void {
@@ -147,6 +175,7 @@ function disconnect(): void {
   state = null;
   shown = null;
   byId("details").replaceChildren();
+  byId("relays").replaceChildren();
   byId("why").textContent = "";
   byId("attention-action").hidden = true;
   const button = byId<HTMLButtonElement>("btn-pause");

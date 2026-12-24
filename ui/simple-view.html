@@ -10,6 +10,16 @@
   <body>
     <main class="simple-view">
       <h1>Forager</h1>
+      <p>
+        <button
+          class="btn"
+          type="button"
+          data-help-page="getting-started"
+          data-help-section="after-you-start"
+        >
+          Help with this page
+        </button>
+      </p>
 
       <p class="state" id="state" data-kind="idle">
         <span class="state-mark" id="state-mark" aria-hidden="true">○</span>
@@ -22,6 +32,11 @@
       <section aria-labelledby="task-heading">
         <h2 id="task-heading" class="visually-hidden">Current task</h2>
         <dl class="details" id="details"></dl>
+      </section>
+
+      <section aria-labelledby="relays-heading" id="relays-section">
+        <h2 id="relays-heading" class="visually-hidden">Other relays</h2>
+        <ul class="relays" id="relays"></ul>
       </section>
 
       <p id="why" class="why-line"></p>
@@ -70,5 +85,6 @@
       </dialog>
     </main>
     <script type="module" src="./simple-view.js"></script>
+    <script type="module" src="./help-link.js"></script>
   </body>
 </html>

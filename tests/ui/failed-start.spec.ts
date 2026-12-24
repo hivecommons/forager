@@ -107,6 +107,9 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
                   accepted_models: ["Alpha-model"],
                   min_effort: null,
                 };
+              case "set_relay_model":
+                // The checked model and effort, saved before every start.
+                return state;
               case "start_contributing":
                 state = { ...state, ...failure.change };
                 throw failure.error;

@@ -112,6 +112,101 @@ mod tests {
                 .unwrap()
         );
     }
+
+    #[test]
+    fn help_window_opens_the_built_help_pages() {
+        for page in ["getting-started", "troubleshooting", "permissions"] {
+            assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
+        }
+        assert_eq!(
+            help_path("getting-started", Some("2-choosing-a-hive")),
+            Ok("help/getting-started.html#2-choosing-a-hive".to_string())
+        );
+        assert_eq!(
+            help_path("troubleshooting", Some("relay_stopped--the-relay-stopped")),
+            Ok("help/troubleshooting.html#relay_stopped--the-relay-stopped".to_string())
+        );
+    }
+
+    #[test]
+    fn help_window_refuses_a_page_that_is_not_a_help_page() {
+        for page in [
+            "",
+            "first-run",
+            "getting-started.html",
+            "../first-run",
+            "help/getting-started",
+            "/getting-started",
+            "https://example.com/getting-started",
+            "Getting-Started",
+            "getting-started#after-you-start",
+            "getting-started?x",
+            " getting-started",
+        ] {
+            assert_eq!(
+                help_path(page, Some("after-you-start")),
+                Err(format!("There is no help page named {page:?}."))
+            );
+        }
+    }
+
+    #[test]
+    fn help_window_refuses_a_section_that_is_not_a_heading_id() {
+        for section in [
+            "",
+            "../first-run.html",
+            "a/b",
+            "a#b",
+            "a?b",
+            "a b",
+            "a%2Fb",
+            "a.b",
+            "a:b",
+            "A-Section",
+            "https://example.com",
+            "caf\u{e9}",
+            "a\nb",
+        ] {
+            assert_eq!(
+                help_path("getting-started", Some(section)),
+                Err(format!("{section:?} is not a section of a help page."))
+            );
+        }
+    }
+
+    #[test]
+    fn help_window_keeps_help_pages_and_sends_web_links_to_the_browser() {
+        let link = |address: &str| help_link(&tauri::Url::parse(address).unwrap());
+        for address in [
+            "tauri://localhost/help/getting-started.html",
+            "tauri://localhost/help/getting-started.html#after-you-start",
+            "tauri://localhost/help/troubleshooting.html#diagnostics",
+        ] {
+            assert_eq!(link(address), HelpLink::Show, "{address}");
+        }
+        for address in [
+            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://example.com/",
+        ] {
+            assert_eq!(link(address), HelpLink::Browser, "{address}");
+        }
+        for address in [
+            "tauri://localhost/",
+            "tauri://localhost/first-run.html",
+            "tauri://localhost/help/",
+            "tauri://localhost/help/first-run.html",
+            "tauri://localhost/help/../first-run.html",
+            "tauri://localhost/helpful.html",
+            "tauri://example.com/help/getting-started.html",
+            "http://example.com/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hello",
+            "mailto:someone@example.com",
+        ] {
+            assert_eq!(link(address), HelpLink::Refuse, "{address}");
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -274,6 +369,108 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The help pages `scripts/build-help.mjs` builds from `docs/`.
+const HELP_PAGES: [&str; 3] = ["getting-started", "troubleshooting", "permissions"];
+
+/// Where a help page is inside the app: `help/<page>.html`, with
+/// `#<section>` after it when a section is asked for. `page` must be one of
+/// [`HELP_PAGES`], and `section` may hold only the characters the heading
+/// ids of those pages are made of, so that a page can never use this to
+/// open another file or another site.
+fn help_path(page: &str, section: Option<&str>) -> Result<String, String> {
+    if !HELP_PAGES.contains(&page) {
+        return Err(format!("There is no help page named {page:?}."));
+    }
+    let Some(section) = section else {
+        return Ok(format!("help/{page}.html"));
+    };
+    let in_an_id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_';
+    if section.is_empty() || !section.chars().all(in_an_id) {
+        return Err(format!("{section:?} is not a section of a help page."));
+    }
+    Ok(format!("help/{page}.html#{section}"))
+}
+
+/// What the Help window does with an address it is asked to show.
+#[derive(Debug, PartialEq)]
+enum HelpLink {
+    /// A help page: show it in the Help window.
+    Show,
+    /// A page on the web: open it in the browser instead.
+    Browser,
+    /// Anything else: do nothing.
+    Refuse,
+}
+
+/// Decide what the Help window does with `url`. On Linux the app's own
+/// pages are at `tauri://localhost/`, and the help pages are the files
+/// `help/<page>.html` there.
+fn help_link(url: &tauri::Url) -> HelpLink {
+    if url.scheme() == "tauri" && url.host_str() == Some("localhost") {
+        let page = url
+            .path()
+            .strip_prefix("/help/")
+            .and_then(|file| file.strip_suffix(".html"));
+        if page.is_some_and(|page| HELP_PAGES.contains(&page)) {
+            HelpLink::Show
+        } else {
+            HelpLink::Refuse
+        }
+    } else if url.scheme() == "https" {
+        HelpLink::Browser
+    } else {
+        HelpLink::Refuse
+    }
+}
+
+/// Open the Help window at a help page, and at one section of it when
+/// `section` is given. There is one Help window: asking again moves it to
+/// the new place and brings it to the front. A link on a help page that
+/// leads to the web opens in the browser.
+#[tauri::command]
+pub async fn open_help(
+    app: AppHandle,
+    page: String,
+    section: Option<String>,
+) -> Result<(), String> {
+    let path = help_path(&page, section.as_deref())?;
+
+    if let Some(window) = app.get_webview_window("help") {
+        let url = window
+            .url()
+            .and_then(|url| url.join(&format!("/{path}")).map_err(tauri::Error::InvalidUrl))
+            .map_err(|e| format!("Failed to open help: {}", e))?;
+        window
+            .navigate(url)
+            .map_err(|e| format!("Failed to open help: {}", e))?;
+        let _ = window.unminimize();
+        let _ = window.show();
+        return window
+            .set_focus()
+            .map_err(|e| format!("Failed to focus help window: {}", e));
+    }
+
+    let browser = app.clone();
+    let _window = WebviewWindowBuilder::new(&app, "help", WebviewUrl::App(path.into()))
+        .title("Forager — Help")
+        .inner_size(760.0, 640.0)
+        .resizable(true)
+        .on_navigation(move |url| match help_link(url) {
+            HelpLink::Show => true,
+            HelpLink::Browser => {
+                if let Err(e) = browser.opener().open_url(url.as_str(), None::<&str>) {
+                    tracing::warn!("Could not open a help link in the browser: {e}");
+                }
+                false
+            }
+            HelpLink::Refuse => false,
+        })
+        .build()
+        .map_err(|e| format!("Failed to open help window: {}", e))?;
+
+    Ok(())
+}
+
 /// Leave the first-run screen for choosing a hive and giving consent.
 #[tauri::command]
 pub async fn proceed_to_consent(app: AppHandle) -> Result<(), String> {
@@ -302,40 +499,60 @@ pub async fn restart_service() -> Result<(), String> {
     crate::service::restart_service().await.map_err(|e| e.to_string())
 }
 
-/// Start contributing to the joined hive.
+/// Start contributing to the joined hive. `relay` names a named relay to
+/// start instead of the hive's own.
 #[tauri::command]
-pub async fn start_contributing(signin: State<'_, SignInState>) -> Result<ForagerState, String> {
+pub async fn start_contributing(
+    signin: State<'_, SignInState>,
+    relay: Option<String>,
+) -> Result<ForagerState, String> {
     run_setup_checks_cmd(signin).await?;
-    send_command(Command::Start).await
+    send_command(Command::Start { relay }).await
 }
 
-/// Pause the current task.
+/// Pause the current task, on the named relay when one is given.
 #[tauri::command]
-pub async fn pause() -> Result<ForagerState, String> {
-    send_command(Command::Pause).await
+pub async fn pause(relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::Pause { relay }).await
 }
 
-/// Resume from pause.
+/// Resume from pause, on the named relay when one is given.
 #[tauri::command]
-pub async fn resume() -> Result<ForagerState, String> {
-    send_command(Command::Resume).await
+pub async fn resume(relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::Resume { relay }).await
 }
 
-/// Set "no new tasks" mode.
+/// Set "no new tasks" mode, on the named relay when one is given.
 #[tauri::command]
-pub async fn set_no_new_tasks(enabled: bool) -> Result<ForagerState, String> {
+pub async fn set_no_new_tasks(
+    enabled: bool,
+    relay: Option<String>,
+) -> Result<ForagerState, String> {
     send_command(if enabled {
-        Command::NoNewTasks
+        Command::NoNewTasks { relay }
     } else {
-        Command::AllowNewTasks
+        Command::AllowNewTasks { relay }
     })
     .await
 }
 
-/// Quit with option to finish or hand back.
+/// Quit with option to finish or hand back. `relay` names one relay to stop
+/// alone, keeping the service — and every other relay — running.
 #[tauri::command]
-pub async fn quit(finish_first: bool) -> Result<ForagerState, String> {
-    send_command(Command::Quit { finish_first }).await
+pub async fn quit(finish_first: bool, relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::Quit { finish_first, relay }).await
+}
+
+/// Save a second, named relay for the joined hive, with its own role.
+#[tauri::command]
+pub async fn add_relay(name: String, role: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::AddRelay { name, role }).await
+}
+
+/// Remove the relay saved as `name`, stopping it first if Forager runs it.
+#[tauri::command]
+pub async fn remove_relay(name: String) -> Result<ForagerState, String> {
+    send_command(Command::RemoveRelay { name }).await
 }
 
 /// Update settings. Only the quota reserve belongs to the service;
@@ -352,11 +569,15 @@ pub async fn update_settings(
     }
 }
 
-/// Set the agent role the joined hive's relay asks for the next time it
-/// starts. An empty role, or none, goes back to general work.
+/// Set the agent role a relay asks its hive for the next time it starts.
+/// `relay` names the relay the role is for; without one it is the joined
+/// hive's own. An empty role, or none, goes back to general work.
 #[tauri::command]
-pub async fn set_relay_role(role: Option<String>) -> Result<ForagerState, String> {
-    send_command(Command::SetRole { role }).await
+pub async fn set_relay_role(
+    role: Option<String>,
+    relay: Option<String>,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetRole { role, relay }).await
 }
 
 /// Save the model and effort the relay of `hive` is given the next time it

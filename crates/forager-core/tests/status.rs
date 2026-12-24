@@ -266,3 +266,60 @@ fn the_summary_names_the_relays_role_when_it_has_one() {
         "Forager: Working: example-org/example-repo #123 (role: reviewer)"
     );
 }
+
+/// One line per named relay, each with its name, role and what it is doing;
+/// the hive's own relay has no line, since the summary is its line.
+#[test]
+fn the_surface_carries_one_line_per_named_relay() {
+    let mut working = with_task(state(Mode::Working));
+    working.hive = Some(forager_core::state::HiveRef {
+        hub_url: "https://hub.example.com".to_string(),
+        hive_name: "example-hive".to_string(),
+        description: None,
+        open_work_count: 1,
+    });
+    working.relays = vec![
+        forager_core::state::RelaySummary {
+            name: "example-hive".to_string(),
+            mode: Mode::Working,
+            relay: working.relay.clone(),
+            task: working.task.clone(),
+            reason: None,
+            quota: None,
+            role: Some("reviewer".to_string()),
+        },
+        forager_core::state::RelaySummary {
+            name: "example-hive-scan".to_string(),
+            mode: Mode::Working,
+            relay: None,
+            task: Some(TaskView {
+                repository: "other-org/other-repo".to_string(),
+                issue_or_pr: "#7".to_string(),
+                elapsed_seconds: 60,
+                progress: None,
+            }),
+            reason: None,
+            quota: None,
+            role: Some("scanner".to_string()),
+        },
+        forager_core::state::RelaySummary {
+            name: "example-hive-ci".to_string(),
+            mode: Mode::Paused,
+            relay: None,
+            task: None,
+            reason: Some(Reason::paused()),
+            quota: None,
+            role: None,
+        },
+    ];
+    let surfaced = surface(&working);
+    assert_eq!(
+        surfaced.relays,
+        [
+            "example-hive-scan: Working (role: scanner) — other-org/other-repo #7".to_string(),
+            "example-hive-ci: Paused — Paused by you".to_string(),
+        ]
+    );
+    // The summary still speaks for the hive's own relay alone.
+    assert!(surface(&state(Mode::Idle)).relays.is_empty());
+}

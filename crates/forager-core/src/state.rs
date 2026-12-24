@@ -52,6 +52,13 @@ pub struct ForagerState {
     /// field existed reads the same state it always did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_check_last_ok: Option<u64>,
+    /// Every relay the service supervises: the joined hive's own relay
+    /// (named after its hivectl profile) first, then each named relay
+    /// beside it, one row per relay. Windows that read the single `relay`,
+    /// `task`, `reason` and `quota` fields keep working: they show the
+    /// hive's own relay, whose row this list repeats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relays: Vec<RelaySummary>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,
@@ -113,6 +120,26 @@ pub enum RelayStatus {
     Draining,
     Stopped,
     Error(String),
+}
+
+/// One relay's row in the state's list of relays: what that relay is
+/// doing, on its own, whether it is the joined hive's own relay or a named
+/// relay beside it. The window renders one row per relay from these.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RelaySummary {
+    /// The relay's hivectl name: the hive's profile for the hive's own
+    /// relay, the name it was saved under for a named relay.
+    pub name: String,
+    /// What this relay is doing.
+    pub mode: Mode,
+    pub relay: Option<RelayView>,
+    pub task: Option<TaskView>,
+    pub reason: Option<Reason>,
+    pub quota: Option<QuotaView>,
+    /// The agent role this relay asked its hive for when it started, if
+    /// any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// View of the current task.

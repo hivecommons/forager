@@ -210,7 +210,8 @@ first — it may already be fixed.
 ## Relay verb failures
 
 Besides the reason states above, relay operations can fail outright.
-Each shows an error notice. Stop and "No new tasks" failures also put
+Each shows an error notice: a line in the window with the words in the
+table below. Stop and "No new tasks" failures also put
 Forager in a needs-attention state without a reason code. Forager does not
 retry them: the relay stays supervised and may keep taking work, and the
 next poll (about 15 seconds later) replaces the needs-attention state with
@@ -220,19 +221,18 @@ Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
 pause only shows the notice and leaves the state unchanged. A failed resume
 may briefly show Working until the next poll reports the pause again:
 
-- **`RELAY_START_FAILED`** — Start could not launch the relay; see
-  [its section above](#relay_start_failed--the-relay-could-not-be-started).
-- **`RELAY_PAUSE_FAILED`** — Pause could not pause the relay. The task
-  keeps running; try Pause again, or stop the relay instead.
-- **`RELAY_RESUME_FAILED`** — Resume could not resume the relay. Try
-  again; if it keeps failing, stop the relay and Start again.
-- **`RELAY_DRAIN_FAILED`** — "No new tasks" could not drain the relay,
-  which may still take work. Try again; check the hive is reachable.
-- **`RELAY_STOP_FAILED`** — the relay could not be stopped and may still
-  take work. Forager keeps supervising it but does not retry the stop;
-  try Stop again, or if it persists the relay may need manual attention —
-  `hivectl relay stop <name>` from a terminal (the name the window
-  shows) says what hivectl itself sees.
+| The window says | The log says | Code | What it means and what to do |
+| --- | --- | --- | --- |
+| "The relay could not be started" | "could not start the relay: …" | `RELAY_START_FAILED` | Start could not launch the relay; see [its section above](#relay_start_failed--the-relay-could-not-be-started). |
+| "The relay's task could not be paused and is still running: …" | "Cannot pause the relay: …" | `RELAY_PAUSE_FAILED` | Pause could not pause the relay. The task keeps running; try Pause again, or stop the relay instead. |
+| "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
+| "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, or Resume, could not let the relay take new work again. Try again; if it keeps failing, stop the relay and Start again. |
+| "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
+| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it but does not retry the stop; try Stop again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows) says what hivectl itself sees. |
+
+The "…" stands for what hivectl said. The window does not show the code:
+look a failure up by the words, in the window or in the log (see
+[diagnostics](#diagnostics)), and use the code to name it in a bug report.
 
 A **hand-back that fails entirely** is quieter by design: the pause is
 kept, nothing is announced yet, and the next poll tries the hand-back

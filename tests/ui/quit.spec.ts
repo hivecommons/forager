@@ -273,3 +273,55 @@ test("the quit dialog has no accessibility violations, with and without a task",
   const withoutTask = await new AxeBuilder({ page }).analyze();
   expect(withoutTask.violations).toEqual([]);
 });
+
+test("after a quit the page says the relay is stopped and offers nothing that cannot work", async ({
+  page,
+}) => {
+  await expect(quitButton(page)).toBeEnabled();
+  await quitButton(page).click();
+  await choice(page, handBack).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.locator('dd[data-field="task"]')).toHaveText("No task");
+
+  // Soft checks, so one run shows every one that fails.
+  const stopped =
+    "Not contributing; the relay is stopped. To contribute again, choose Start on the Choose a hive page.";
+  await expect.soft(page.locator("#why")).toHaveText(stopped);
+  await expect.soft(page.getByRole("status")).toHaveText(`Forager: Idle. ${stopped}`);
+  // Nothing runs, so there is nothing to pause, to finish or to quit.
+  await expect.soft(page.getByRole("button", { name: "Pause" })).toBeDisabled();
+  await expect.soft(page.getByRole("checkbox", { name: "No new tasks" })).toBeDisabled();
+  await expect.soft(quitButton(page)).toBeDisabled();
+  // The way back to Start stays.
+  await expect.soft(page.getByRole("link", { name: "Choose a hive" })).toBeVisible();
+  await expect.soft(page.locator("#state-label")).toHaveText("Idle");
+  await expect.soft(page).toHaveTitle("Forager — Idle");
+});
+
+test("a quit moves the keyboard focus to the Choose a hive link, an ordinary update does not", async ({
+  page,
+}) => {
+  await expect(quitButton(page)).toBeEnabled();
+  // An ordinary update: the task ends and the relay waits for the next one.
+  // Pause stays available, and the focus stays on it.
+  const pause = page.getByRole("button", { name: "Pause" });
+  await pause.focus();
+  await push(page, idle);
+  await expect(page.locator("#state-label")).toHaveText("Idle");
+  await expect(pause).toBeEnabled();
+  await expect(pause).toBeFocused();
+
+  // Quit by keyboard. The dialog opens on Cancel; Quit is the button before it.
+  await quitButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(choice(page, "Cancel")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(choice(page, "Quit")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeHidden();
+  expect(await sent(page)).toEqual(["get_state", 'quit:{"finishFirst":false}']);
+
+  // Closing the dialog returned the focus to "Quit Forager", which the quit
+  // made unavailable. The focus is on the one thing left to do.
+  await expect(page.getByRole("link", { name: "Choose a hive" })).toBeFocused();
+});

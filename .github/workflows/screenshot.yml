@@ -1,0 +1,59 @@
+name: Screenshot capture
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/capture-screenshot.mjs'
+      - 'ui/simple-view.html'
+      - 'ui/simple-view.ts'
+      - 'ui/simple-view.css'
+      - 'ui/simple-view-model.ts'
+      - 'ui/styles.css'
+      - '.github/workflows/screenshot.yml'
+  # The capture depends on what it downloads staying installable (the
+  # Playwright WebKit build, the runner's image, Node), so also run it once a
+  # week: Mondays at 05:29 UTC, and keep a fresh artifact around.
+  schedule:
+    - cron: '29 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simple-view:
+    name: Capture the Simple View screenshot (WebKitGTK)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system dependencies (WebKitGTK, Node)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            pkg-config
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build UI for the capture
+        run: npm run build
+      - name: Install Playwright browsers (WebKit)
+        run: npx playwright install --with-deps webkit
+      - name: Capture the Simple View with a scripted running task
+        run: node scripts/capture-screenshot.mjs
+      - name: Scan the capture for credentials
+        run: |
+          ./scripts/credential-scan.sh --self-test
+          ./scripts/credential-scan.sh flatpak/screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simple-view-screenshot
+          path: flatpak/screenshots/simple-view.png
+          if-no-files-found: error

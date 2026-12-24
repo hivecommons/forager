@@ -14,6 +14,7 @@
     "ui/permissions.ts",
     "ui/choose-hive.ts",
     "ui/consent.ts",
-    "ui/simple-view.ts"
+    "ui/simple-view.ts",
+    "ui/help-link.ts"
   ]
 }

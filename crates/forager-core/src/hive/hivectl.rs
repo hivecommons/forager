@@ -648,6 +648,25 @@ impl Hive for HivectlClient {
         self.run_checked(&["relay", "stop", name, "-o", "json"])
     }
 
+    fn hive_add_relay(&self, hive: &str, name: &str) -> Result<(), HiveError> {
+        // `hives add <hive> --relay <name>` saves a second, named relay for
+        // a hive that is already joined, the way `hives add <hive> --hub
+        // <url>` saves the hive itself. Until it prints a JSON result, exit
+        // code 0 is success. Nothing reads `hives list` back here; a name that
+        // was not saved is caught at start time by `named_start_refusal`.
+        // The registration environment names Forager here too.
+        let add = ["hives", "add", hive, "--relay", name];
+        self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT)
+            .map(|_| ())
+    }
+
+    fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
+        // `--yes`: hivectl asks for confirmation otherwise, and Forager
+        // runs it with null stdin, so the prompt would read EOF and leave
+        // the relay saved while the removal still reported success.
+        self.run_checked(&["hives", "remove", name, "--yes", "-o", "json"])
+    }
+
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
         auth::store_github_sign_in(crate::host::command(&self.hivectl_path), token)
     }
@@ -874,11 +893,25 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                 .ok_or_else(|| HiveError::JsonParseFailed("hives list: row without name".to_string()))?;
             let text = |key: &str| row.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
             let flag = |key: &str| row.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+            // A relay row is its name, or an object carrying one; a hivectl
+            // that does not report relays has no `relays` at all.
+            let relay_name = |value: &serde_json::Value| {
+                value
+                    .as_str()
+                    .map(str::to_string)
+                    .or_else(|| value.get("name").and_then(|v| v.as_str()).map(str::to_string))
+            };
+            let relays = row
+                .get("relays")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(relay_name).collect())
+                .unwrap_or_default();
             Ok(JoinedHive {
                 name: name.to_string(),
                 hub: text("hub"),
                 active: flag("active"),
                 disabled: flag("disabled"),
+                relays,
             })
         })
         .collect()
@@ -909,6 +942,23 @@ mod tests {
         assert_eq!(parse_joined_hives(wrapped).unwrap()[0].name, "bees");
         assert!(parse_joined_hives("[]").unwrap().is_empty());
         assert!(parse_joined_hives("not json").is_err());
+    }
+
+    /// A hivectl that reports the `hives.json` feature lists each hive's
+    /// named relays; one that does not leaves the list empty.
+    #[test]
+    fn joined_hives_parse_their_named_relays() {
+        let rows = r#"[
+          {"name":"bees","hub":"wss://bees.example/contribute","active":true,
+           "relays":["bees-review",{"name":"bees-scan"}]},
+          {"name":"wasps","hub":"wss://wasps.example/contribute","active":false}
+        ]"#;
+        let hives = parse_joined_hives(rows).unwrap();
+        assert_eq!(hives[0].relays, ["bees-review", "bees-scan"]);
+        assert_eq!(hives[1].relays, Vec::<String>::new());
+        // A row without relays reads the same as before the field existed.
+        let before = r#"[{"scope":"all","disabled":false,"name":"bees","hub":"wss://bees.example/contribute","active":true}]"#;
+        assert!(parse_joined_hives(before).unwrap()[0].relays.is_empty());
     }
 
     #[test]

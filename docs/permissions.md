@@ -26,6 +26,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Details:**
 - Profile creation, listing, and switching
+- Named relays beside the hive's own: `hives add <hive> --relay <name>` saves one, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
 - Relay start, stop, pause, resume, status, drain
 - When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
 - When a relay is started with a model and effort, Forager adds `AGENT_BACKEND=claude`, `AGENT_MODEL=<model>` and `AGENT_REASONING_EFFORT=<effort>` to the environment of that one `hivectl relay start` call; without them it adds none of the three. Forager refuses, before it runs hivectl, a model or effort that is empty or contains a space, a single or double quote, `$`, a backtick, a backslash, a comma or a control character. A profile that saves its own backend, model or effort in hivectl keeps it: hivectl uses the saved value and not the one Forager adds

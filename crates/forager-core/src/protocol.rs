@@ -45,18 +45,43 @@ pub const MIN_PROTOCOL_VERSION: u32 = 2;
 pub enum Command {
     /// First message: hello with version and auth token.
     Hello { version: u32, token: String },
-    /// Start contributing to the joined hive.
-    Start,
-    /// Pause the current task.
-    Pause,
-    /// Resume a paused task.
-    Resume,
-    /// No new tasks: finish current, take nothing new.
-    NoNewTasks,
-    /// Turn "no new tasks" off again.
-    AllowNewTasks,
-    /// Quit the service.
-    Quit { finish_first: bool },
+    /// Start contributing to the joined hive. `relay` names a named relay
+    /// to start instead of the hive's own; an older window sends none.
+    Start {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
+    /// Pause the current task. `relay` names the relay to pause; without
+    /// one it is the joined hive's own.
+    Pause {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
+    /// Resume a paused task. `relay` names the relay to resume; without one
+    /// it is the joined hive's own.
+    Resume {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
+    /// No new tasks: finish current, take nothing new. `relay` names the
+    /// relay to hold; without one it is the joined hive's own.
+    NoNewTasks {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
+    /// Turn "no new tasks" off again. `relay` names the relay to release;
+    /// without one it is the joined hive's own.
+    AllowNewTasks {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
+    /// Quit the service, or — with `relay` naming one — stop that relay
+    /// alone and keep the service running.
+    Quit {
+        finish_first: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
     /// Join a hive on a hub. `address` is the hive's own address when the
     /// hive was picked from the hub's list; an older window does not send it.
     JoinHive {
@@ -65,13 +90,27 @@ pub enum Command {
         address: Option<String>,
         hive: String,
     },
+    /// Save a second, named relay for the joined hive (hivectl `hives add
+    /// <hive> --relay <name>`), with its own role. Start it afterwards with
+    /// `Start` naming it.
+    AddRelay {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+    },
+    /// Remove the relay saved as `name`, stopping it first if Forager runs it.
+    RemoveRelay { name: String },
     /// Set quota reserve percentage.
     SetReserve { percent: u8 },
-    /// Set the agent role the joined hive's relay asks for the next time
-    /// it starts; no role (or an empty one) goes back to general work.
+    /// Set the agent role a relay asks its hive for the next time it
+    /// starts; no role (or an empty one) goes back to general work.
+    /// `relay` names the relay the role is for; without one it is the
+    /// joined hive's own.
     SetRole {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
     },
     /// Save the model and effort the relay of `hive` is given the next
     /// time it starts. `hive` must be the joined hive. An empty model with
@@ -184,6 +223,7 @@ mod tests {
             relay_model: None,
             update_check_failing: false,
             update_check_last_ok: None,
+            relays: Vec::new(),
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -211,7 +251,7 @@ mod tests {
 
     #[test]
     fn command_pause_roundtrip() {
-        let cmd = Command::Pause;
+        let cmd = Command::Pause { relay: None };
         let line = cmd.to_line().unwrap();
         let parsed = Command::from_line(&line).unwrap();
         assert_eq!(cmd, parsed);
@@ -219,7 +259,10 @@ mod tests {
 
     #[test]
     fn command_start_and_allow_new_tasks_roundtrip() {
-        for cmd in [Command::Start, Command::AllowNewTasks] {
+        for cmd in [
+            Command::Start { relay: None },
+            Command::AllowNewTasks { relay: None },
+        ] {
             let line = cmd.to_line().unwrap();
             assert_eq!(Command::from_line(&line).unwrap(), cmd);
         }
@@ -228,13 +271,16 @@ mod tests {
     #[test]
     fn command_set_role_roundtrip() {
         for role in [Some("reviewer".to_string()), None] {
-            let cmd = Command::SetRole { role };
+            let cmd = Command::SetRole { role, relay: None };
             let line = cmd.to_line().unwrap();
             assert_eq!(Command::from_line(&line).unwrap(), cmd);
         }
         assert_eq!(
             Command::from_line(r#"{"type":"SetRole"}"#).unwrap(),
-            Command::SetRole { role: None }
+            Command::SetRole {
+                role: None,
+                relay: None
+            }
         );
     }
 
@@ -257,10 +303,101 @@ mod tests {
 
     #[test]
     fn command_quit_roundtrip() {
-        let cmd = Command::Quit { finish_first: true };
+        let cmd = Command::Quit {
+            finish_first: true,
+            relay: None,
+        };
         let line = cmd.to_line().unwrap();
         let parsed = Command::from_line(&line).unwrap();
         assert_eq!(cmd, parsed);
+    }
+
+    /// The commands that name a relay keep their wire shape: an older
+    /// window's line, with no `relay`, reads as the hive's own relay, and a
+    /// line naming one round-trips.
+    #[test]
+    fn commands_name_the_relay_they_act_on() {
+        let named = [
+            Command::Start {
+                relay: Some("bees-review".to_string()),
+            },
+            Command::Pause {
+                relay: Some("bees-review".to_string()),
+            },
+            Command::Resume {
+                relay: Some("bees-review".to_string()),
+            },
+            Command::NoNewTasks {
+                relay: Some("bees-review".to_string()),
+            },
+            Command::AllowNewTasks {
+                relay: Some("bees-review".to_string()),
+            },
+            Command::Quit {
+                finish_first: true,
+                relay: Some("bees-review".to_string()),
+            },
+            Command::SetRole {
+                role: Some("reviewer".to_string()),
+                relay: Some("bees-review".to_string()),
+            },
+        ];
+        for cmd in named {
+            let line = cmd.to_line().unwrap();
+            assert_eq!(Command::from_line(&line).unwrap(), cmd, "{line}");
+        }
+        // The lines an older window sends read as before.
+        for (line, expected) in [
+            (
+                r#"{"type":"Start"}"#,
+                Command::Start {
+                    relay: None,
+                },
+            ),
+            (
+                r#"{"type":"Pause"}"#,
+                Command::Pause {
+                    relay: None,
+                },
+            ),
+            (
+                r#"{"type":"NoNewTasks"}"#,
+                Command::NoNewTasks {
+                    relay: None,
+                },
+            ),
+            (
+                r#"{"type":"Quit","finish_first":false}"#,
+                Command::Quit {
+                    finish_first: false,
+                    relay: None,
+                },
+            ),
+        ] {
+            assert_eq!(Command::from_line(line).unwrap(), expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn command_add_and_remove_relay_roundtrip() {
+        let cmd = Command::AddRelay {
+            name: "bees-review".to_string(),
+            role: Some("reviewer".to_string()),
+        };
+        let line = cmd.to_line().unwrap();
+        assert_eq!(Command::from_line(&line).unwrap(), cmd);
+        assert_eq!(
+            Command::from_line(r#"{"type":"AddRelay","name":"bees-review"}"#).unwrap(),
+            Command::AddRelay {
+                name: "bees-review".to_string(),
+                role: None
+            }
+        );
+        let cmd = Command::RemoveRelay {
+            name: "bees-review".to_string(),
+        };
+        let line = cmd.to_line().unwrap();
+        assert_eq!(Command::from_line(&line).unwrap(), cmd);
     }
 
     #[test]

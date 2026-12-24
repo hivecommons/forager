@@ -154,7 +154,14 @@ fn put_on_surfaces(
         if previous != Some(surface.kind) {
             let _ = icon_handle.set_icon(Some(icon(surface.kind)));
         }
-        let _ = icon_handle.set_tooltip(Some(&surface.summary));
+        // One line per named relay goes in the tooltip, where there is room;
+        // the menu keeps its single summary line.
+        let tooltip = if surface.relays.is_empty() {
+            surface.summary.clone()
+        } else {
+            format!("{}\n{}", surface.summary, surface.relays.join("\n"))
+        };
+        let _ = icon_handle.set_tooltip(Some(&tooltip));
         let _ = summary.set_text(&surface.summary);
         // Restarting is the disconnected state's recovery action, so it is
         // the only state that offers it.

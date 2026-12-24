@@ -11,9 +11,14 @@ export interface RelayState {
   mode: "Working" | "Paused" | "Draining" | "Idle" | "NeedsAttention";
   reason: Reason | null;
   // `role` is the agent role the running relay asked its hive for, if any.
-  relay: { isolation: string; role?: string | null } | null;
+  // `status` is the relay's status as the service names it: "stopped" once
+  // the relay has stopped.
+  relay: { isolation: string; role?: string | null; status?: unknown } | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
+  // The model and effort the joined hive's relay is given the next time it
+  // starts, if a choice is saved for that hive.
+  relay_model?: { model: string; effort: string } | null;
   update_available?: string | null;
   // The running version was withdrawn as faulty; `install` names the
   // version to install instead.
@@ -22,6 +27,24 @@ export interface RelayState {
   // When a check for a newer release last got an answer, as seconds since
   // the Unix epoch, if one ever did.
   update_check_last_ok?: number | null;
+}
+
+/// One relay's row in the state's list of relays: the joined hive's own
+/// relay first, then each named relay beside it.
+export interface RelaySummary {
+  name: string;
+  mode: RelayState["mode"];
+  relay: { isolation: string; role?: string | null } | null;
+  task: { repository: string; issue_or_pr: string } | null;
+  reason: Reason | null;
+  quota: QuotaView | null;
+  role?: string | null;
+}
+
+/// The state's list of relays, when the service sends one.
+export interface RelaysState extends RelayState {
+  hive?: { hive_name: string } | null;
+  relays?: RelaySummary[];
 }
 
 // The same sentences as Reason::text in forager-core.
@@ -75,12 +98,31 @@ export function reasonText(reason: Reason): string {
 }
 
 /// What a page says about a command that failed with `error`: the error's
-/// words without the service's code in brackets at the end. Null when the
+/// words, which `invoke` passes on without the service's code. Null when the
 /// reason in `state` already says them, so the failure is not told twice.
 export function failureText(error: unknown, state: RelayState | null): string | null {
-  const text = String(error).replace(/ \([A-Za-z_]+\)$/, "");
+  const text = String(error);
   if (state?.reason && reasonText(state.reason).startsWith(`${text}.`)) return null;
   return text;
+}
+
+/// Whether the relay in `state` has stopped: after a quit, after another
+/// hive was chosen, after a paused task was handed back, or when it ended
+/// by itself. A stopped relay takes no work until Start runs one again.
+export function relayStopped(state: RelayState): boolean {
+  return state.relay?.status === "stopped";
+}
+
+/// What the window says in place of the NoWork sentence while the relay is
+/// stopped, or null in any other state. The service keeps the NoWork reason
+/// after a quit, and after another hive is chosen, and a stopped relay is
+/// not waiting for work. The same words as `surface` in forager-core's
+/// `status` module, which puts them on the status icon.
+export function stoppedText(state: RelayState): string | null {
+  const noWork = state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
+  return state.mode === "Idle" && noWork && relayStopped(state)
+    ? "Not contributing; the relay is stopped"
+    : null;
 }
 
 /// What the window says about the relay's agent role, or null when no role
@@ -100,6 +142,43 @@ export function roleLine(state: RelayState): string | null {
   return `${now} ${later}`;
 }
 
+/// The quota reading a relay's row may carry.
+export interface QuotaView {
+  tool: string;
+  percent_remaining: number;
+  reserve_percent: number;
+  window_reset_seconds: number | null;
+}
+
+/// The mode's label, the same words forager-core's `status` module uses.
+const MODE_LABEL: Record<RelayState["mode"], string> = {
+  Working: "Working",
+  Draining: "Finishing the current task",
+  Paused: "Paused",
+  Idle: "Idle",
+  NeedsAttention: "Needs attention",
+};
+
+/// One line per named relay beside the hive's own, each with its name, role
+/// and what it is doing. The hive's own relay has no line: the rest of the
+/// view is its line.
+export function relayRows(state: RelaysState): string[] {
+  const rows = state.relays ?? [];
+  const own = state.hive?.hive_name ?? null;
+  return rows
+    .filter((row) => row.name !== own)
+    .map((row) => {
+      let line = `${row.name}: ${MODE_LABEL[row.mode]}`;
+      if (row.role) line += ` (role: ${row.role})`;
+      if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
+        line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
+      } else if (row.reason) {
+        line += ` — ${reasonText(row.reason)}`;
+      }
+      return line;
+    });
+}
+
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelayState): string[] {
   const lines: string[] = [];
@@ -107,14 +186,19 @@ export function relayStatusLines(state: RelayState): string[] {
   // why nothing new starts, so the Simple View's Draining line is shown.
   const noNewTasks =
     state.mode === "Draining" && (!state.reason || Object.keys(state.reason)[0] === "NoWork");
+  // This line is on the Choose a hive page, where Start is.
+  const stopped = stoppedText(state);
   if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
+  else if (stopped !== null) lines.push(`${stopped}. To contribute again, choose Start.`);
   else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
   const role = roleLine(state);
   if (role !== null) lines.push(role);
   if (state.known_bad) {
-    lines.push(`Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from your package source instead.`);
+    lines.push(
+      `Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from your package source instead.`,
+    );
   }
   if (state.update_available) {
     lines.push(

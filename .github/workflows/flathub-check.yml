@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'flatpak/flathub/**'
+      - 'flatpak/io.github.hivecommons.Forager.metainfo.xml'
       - 'scripts/update-flathub-manifest.sh'
       - 'scripts/check-flathub-manifest.sh'
       - 'scripts/build-linux.sh'
@@ -39,6 +40,13 @@ jobs:
           docker run --rm --volume "$PWD:/mnt:ro"
           ghcr.io/flathub/flatpak-builder-lint@sha256:7df352e9424df9bbfdedf73d936762bb79485faeef384cf1a31aceac9f88f723
           manifest /mnt/target/flathub/io.github.hivecommons.Forager.json
+      # Offline: the screenshot link names a release tag, so it cannot resolve
+      # until that tag is pushed. docs/flathub.md has the maintainer check it.
+      - name: Validate the metainfo with the linter image's appstreamcli
+        run: >
+          docker run --rm --volume "$PWD:/mnt:ro" --entrypoint appstreamcli
+          ghcr.io/flathub/flatpak-builder-lint@sha256:7df352e9424df9bbfdedf73d936762bb79485faeef384cf1a31aceac9f88f723
+          validate --no-net --explain /mnt/flatpak/io.github.hivecommons.Forager.metainfo.xml
       - name: Build from the manifest in the pinned image
         env:
           CONTAINER_ENGINE: docker

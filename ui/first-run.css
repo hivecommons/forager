@@ -1,232 +1,89 @@
-/* First-run screen styles */
+/*
+ * What the Welcome page needs on top of app.css: the buttons of a check, the
+ * GitHub code, the note beside Continue and the Claude Code dialog. The look
+ * itself (colours, check list, buttons, action bar) comes from app.css.
+ */
 
-.first-run {
-  max-inline-size: 48rem;
-  margin-inline: auto;
-  padding: 2rem 1.5rem;
+/* app.css gives .btn a display of its own, which would show a hidden button. */
+[hidden] {
+  display: none !important;
 }
 
-.first-run header {
-  text-align: center;
-  margin-block-end: 2rem;
-}
-
-.first-run h1 {
-  font-size: 2rem;
-  font-weight: 600;
-  margin-block-end: 0.5rem;
-}
-
-.first-run .subtitle {
-  color: var(--muted-color, #666);
-  font-size: 1.1rem;
-}
-
-.checks {
-  display: grid;
-  gap: 1rem;
-  margin-block-end: 2rem;
-}
-
-.check {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: start;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 0.5rem;
-  background: var(--surface-color, #fff);
-  transition:
-    border-color 0.2s,
-    background 0.2s;
-}
-
-.check:has(.check-icon.pass) {
-  border-color: var(--success-color, #22c55e);
-  background: var(--success-bg, #f0fdf4);
-}
-
-.check:has(.check-icon.fail) {
-  border-color: var(--error-color, #ef4444);
-  background: var(--error-bg, #fef2f2);
-}
-
-.check:has(.check-icon.checking) {
-  border-color: var(--warning-color, #f59e0b);
-  background: var(--warning-bg, #fffbeb);
-}
-
-.check-icon {
-  inline-size: 1.5rem;
-  block-size: 1.5rem;
-  flex-shrink: 0;
-  border-radius: 50%;
+/* The buttons of a check stand before its status, one above the other. */
+.check-actions {
   display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+/* A check that shows its fix has its buttons under the fix, side by side.
+   The rule reads the fix and not data-state, so the buttons stay in place
+   while Recheck runs. */
+.check:has(.check-fix:not([hidden])) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 0.75rem;
+}
+
+.check:has(.check-fix:not([hidden])) .check-actions {
+  flex-flow: row wrap;
   align-items: center;
-  justify-content: center;
-  font-size: 0.875rem;
-  font-weight: bold;
+  grid-row: 2;
+  grid-column: 2;
 }
 
-.check-icon::before {
-  content: "";
-}
-
-.check-icon.checking::before {
-  content: "⟳";
-  animation: spin 1s linear infinite;
-}
-
-.check-icon.pass::before {
-  content: "✓";
-  color: var(--success-color, #22c55e);
-}
-
-.check-icon.fail::before {
-  content: "✕";
-  color: var(--error-color, #ef4444);
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.check-content {
-  min-inline-size: 0;
-}
-
-.check-content h2 {
-  font-size: 1rem;
-  font-weight: 600;
-  margin-block-end: 0.25rem;
-}
-
-.check-desc {
-  font-size: 0.875rem;
-  color: var(--muted-color, #666);
-  margin-block-end: 0.5rem;
-}
-
-.check-fix {
-  font-size: 0.875rem;
-  color: var(--error-color, #ef4444);
-  margin: 0;
-}
-
-.check-action {
+.check:has(.check-fix:not([hidden])) .check-actions > .btn {
   margin-block-start: 0.5rem;
 }
 
-.check-status {
-  font-size: 0.75rem;
-  font-weight: 500;
+/* A fix can hold a long address or a command. */
+.check-fix {
+  overflow-wrap: anywhere;
+}
+
+#github-device-instructions {
+  color: var(--text);
+}
+
+#github-device-code {
+  display: inline-block;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+/* The note takes the room between the buttons and wraps inside it: it can
+   name four checks or carry an error. */
+.action-bar-end {
+  flex: 1 1 14rem;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+}
+
+.action-bar-note {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   text-align: end;
-  white-space: nowrap;
 }
 
-.check-status.pass {
-  color: var(--success-color, #22c55e);
-}
-
-.check-status.fail {
-  color: var(--error-color, #ef4444);
-}
-
-.check-status.checking {
-  color: var(--warning-color, #f59e0b);
-}
-
-.permissions-link {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 0.5rem;
-  background: var(--surface-color, #fff);
-  margin-block-end: 2rem;
-}
-
-.permissions-link .hint {
-  margin: 0;
-  color: var(--muted-color, #666);
-  font-size: 0.875rem;
-}
-
-.first-run footer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  padding-block-start: 1rem;
-  border-block-start: 1px solid var(--border-color, #ddd);
-}
-
-.first-run footer .hint {
-  margin: 0;
-  color: var(--muted-color, #666);
-  font-size: 0.875rem;
-  text-align: center;
-}
-
-@media (prefers-color-scheme: dark) {
-  .check {
-    border-color: #374151;
-    background: #1f2937;
-  }
-
-  .check:has(.check-icon.pass) {
-    border-color: #22c55e;
-    background: #14532d;
-  }
-
-  .check:has(.check-icon.fail) {
-    border-color: #ef4444;
-    background: #7f1d1d;
-  }
-
-  .check:has(.check-icon.checking) {
-    border-color: #f59e0b;
-    background: #78350f;
-  }
-
-  .permissions-link {
-    border-color: #374151;
-    background: #1f2937;
-  }
-
-  .first-run footer {
-    border-block-start-color: #374151;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .check-icon.checking::before {
-    animation: none;
-  }
+.action-bar-note.text-danger {
+  color: var(--danger-text);
 }
 
 #claude-code-dialog {
-  max-inline-size: 28rem;
-  padding: 1.5rem;
-  color: inherit;
-  background: var(--surface-color, Canvas);
-  border: 1px solid var(--border-color, GrayText);
-  border-radius: 0.5rem;
+  inline-size: 28rem;
+  max-inline-size: calc(100% - 2rem);
+  padding: 1.25rem;
 }
 
 #claude-code-dialog::backdrop {
-  background: rgb(0 0 0 / 50%);
+  background-color: rgb(0 0 0 / 50%);
 }
 
-#claude-code-input {
-  display: block;
-  inline-size: 100%;
-  margin-block: 0.5rem 1rem;
+#claude-code-dialog .labelled {
+  margin-block-start: 0.75rem;
 }

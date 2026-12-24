@@ -68,12 +68,14 @@ test suites, not the packaged app.
 ## What CI does
 
 The [Flathub manifest check](../.github/workflows/flathub-check.yml)
-workflow runs on pull requests that touch the manifest, the scripts, the
-lockfiles or the container image, and once a week on `main` (it can also be
-started by hand from Actions). It renders the manifest from the current
-checkout, lints it with Flathub's own `flatpak-builder-lint`, and builds it
-from source in the pinned container. A green run means the manifest
-Flathub will be asked to build actually compiles Forager.
+workflow runs on pull requests that touch the manifest, the metainfo, the
+scripts, the lockfiles or the container image, and once a week on `main`
+(it can also be started by hand from Actions). It renders the manifest from
+the current checkout, lints it with Flathub's own `flatpak-builder-lint`,
+validates the metainfo with `appstreamcli` (offline, so it does not check
+that the links resolve), and builds the manifest from source in the pinned
+container. A green run means the manifest Flathub will be asked to build
+actually compiles Forager.
 
 ## First submission (maintainer)
 

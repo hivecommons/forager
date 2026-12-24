@@ -915,11 +915,11 @@ impl ServiceStateMachine {
     /// it sees the adopted relay instead of starting a second one beside
     /// it. Nothing is taken when a relay is supervised already.
     pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8)> {
-        if self.relay.is_some() || self.relay_starting {
+        if self.relay.is_some() || self.starting.is_some() {
             return None;
         }
         let client = self.hive_client.clone()?;
-        self.relay_starting = true;
+        self.starting = Some(StartKind::Own);
         Some((client, self.settings.quota_reserve_percent))
     }
 
@@ -936,7 +936,7 @@ impl ServiceStateMachine {
         adopted: Result<Result<Option<AdoptedRelay>, Reason>, tokio::task::JoinError>,
     ) -> Vec<Event> {
         self.outbox.clear();
-        self.relay_starting = false;
+        self.starting = None;
         match adopted {
             Ok(Ok(Some(adopted))) => self.adopt_found(adopted).await,
             // Nothing runs that Forager could supervise: the window stays

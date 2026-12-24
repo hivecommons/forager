@@ -4099,6 +4099,59 @@ mod tests {
         assert!(sm.state.hold_deadline.is_none());
     }
 
+    /// Resume on a relay that holds no task: there is no work to go back to,
+    /// so the window shows it waiting, not working, and a Start pressed while
+    /// it waits changes nothing.
+    #[tokio::test]
+    async fn a_relay_without_a_task_is_shown_waiting_after_resume_and_start() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!((sm.state.mode, &sm.state.task), (Mode::Idle, &None));
+        let waiting = sm.state.reason.clone();
+        assert!(waiting.is_some());
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle, "a Start while it waits");
+        assert_eq!(sm.state.reason, waiting);
+
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Paused);
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
+        assert_eq!(sm.state.mode, Mode::Idle, "after Resume");
+        assert_eq!(sm.state.reason, None, "no longer paused");
+    }
+
+    /// The same for a named relay, which has its own Pause and Resume.
+    #[tokio::test]
+    async fn a_named_relay_without_a_task_is_shown_waiting_after_resume_and_start() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let name = "test-hive-review";
+        sm.handle_command(add_relay(name, None)).await.unwrap();
+        named_status(&fake, name, "ready", false);
+        sm.handle_command(start_named(name)).await.unwrap();
+        assert_eq!(sm.named[0].view.mode, Mode::Idle);
+        let waiting = sm.named[0].view.reason.clone();
+
+        sm.handle_command(start_named(name)).await.unwrap();
+        assert_eq!(sm.named[0].view.mode, Mode::Idle, "a Start while it waits");
+        assert_eq!(sm.named[0].view.reason, waiting);
+
+        for resume in ["Resume", "Start"] {
+            sm.handle_command(ServiceCommand::PauseNamed { name: name.into() }).await.unwrap();
+            assert_eq!(sm.named[0].view.mode, Mode::Paused);
+            let command = match resume {
+                "Resume" => ServiceCommand::ResumeNamed { name: name.into() },
+                _ => start_named(name),
+            };
+            sm.handle_command(command).await.unwrap();
+            assert_eq!(sm.named[0].view.mode, Mode::Idle, "after {resume}");
+            assert_eq!(sm.named[0].view.reason, None, "no longer paused");
+        }
+    }
+
     #[tokio::test]
     async fn a_successful_pause_is_shown_when_its_status_read_fails() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());

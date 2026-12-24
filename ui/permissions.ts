@@ -57,7 +57,7 @@ const PERMISSIONS: Permission[] = [
       "GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)",
       "GET https://api.github.com/repos/<owner>/<repo>: a hive's repository description, without sign-in",
       'GET https://api.github.com/user — verify a stored GitHub sign-in still works; sent with the stored token (see "hive configuration directory")',
-      "GET /api/contribute/check — verify model and effort against hive requirements",
+      "GET /api/contribute/check — verify model and effort against hive requirements, and find which of the Claude models Forager offers the hive accepts",
       "GET /api/contribute/status — check relay status",
       "HTTPS only, no custom ports, no inbound connections",
     ],

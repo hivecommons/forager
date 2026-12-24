@@ -113,6 +113,12 @@ pub struct RelayView {
     /// any. The hive's owner can still assign the login another role.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// The model and effort Forager started this relay with, if it gave it
+    /// any. Unlike [`ForagerState::relay_model`], the choice for the next
+    /// start, it stays the same for as long as the relay runs. An adopted
+    /// relay has none: hivectl does not say what it was started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<crate::settings::SavedModel>,
 }
 
 /// Relay status from hivectl.

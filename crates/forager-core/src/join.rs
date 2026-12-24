@@ -17,6 +17,18 @@ use serde::{Deserialize, Serialize};
 /// The AI tool Forager lends in its first version.
 pub const DEFAULT_TOOL: &str = "claude";
 
+/// The Claude models Forager offers, newest first: Claude Code takes each of
+/// these names as it is. This is the only list; a hive is asked which of them
+/// it accepts ([`offered_models`]). A model that is not here can be typed.
+pub const CLAUDE_MODELS: [&str; 6] = [
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
+    "claude-fable-5-2",
+    "claude-haiku-5-5",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+];
+
 /// The statement a contributor confirms, by an explicit action, before the
 /// first task for a hive runs. Each paragraph is one point of the spec's
 /// "Consent before work starts" requirement.
@@ -153,6 +165,32 @@ pub fn check_hive_rules(
 ) -> Result<RulesCheck, HiveError> {
     let admission = client.check_model(hive, &choice.tool, &choice.model, &choice.effort)?;
     Ok(check_rules(choice, &admission))
+}
+
+/// Which of [`CLAUDE_MODELS`] a hive accepts.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModelOffer {
+    /// The models the hive accepts, in the order of [`CLAUDE_MODELS`].
+    pub models: Vec<String>,
+    /// Whether the hive answered for every one of [`CLAUDE_MODELS`].
+    pub all_answered: bool,
+}
+
+/// Ask the hive which of [`CLAUDE_MODELS`] it accepts. They are asked for at
+/// the highest effort, which meets every minimum, so the answer is about the
+/// model alone and holds whatever effort is chosen.
+pub fn offered_models(client: &dyn Hive, hive: &str) -> Result<ModelOffer, HiveError> {
+    let highest = EFFORT_LEVELS[EFFORT_LEVELS.len() - 1];
+    let accepted = client.check_models(hive, DEFAULT_TOOL, &CLAUDE_MODELS, highest)?;
+    Ok(ModelOffer {
+        models: CLAUDE_MODELS
+            .iter()
+            .zip(&accepted)
+            .filter(|(_, accepted)| **accepted == Some(true))
+            .map(|(model, _)| model.to_string())
+            .collect(),
+        all_answered: accepted.iter().all(Option::is_some),
+    })
 }
 
 /// Fails with [`HiveError::ConsentRequired`] until the contributor has

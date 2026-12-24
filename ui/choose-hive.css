@@ -23,6 +23,12 @@
   margin: 0;
 }
 
+/* A text that has nothing to say takes no row, and stays in the page for
+   screen readers to follow. */
+.choice p:empty {
+  position: absolute;
+}
+
 .hives,
 .joined,
 .consent-points {
@@ -42,6 +48,11 @@
 .hives h3 {
   margin: 0;
   font-size: 1.1rem;
+}
+
+/* The buttons of a hive do not touch. */
+.hives .btn {
+  margin-inline-end: 0.5rem;
 }
 
 .hint,

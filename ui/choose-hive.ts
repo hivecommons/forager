@@ -2,6 +2,7 @@
 // chosen hive's rules set against the contributor's model and effort.
 
 import {
+  ANOTHER_MODEL,
   EFFORT_LEVELS,
   accessNote,
   canJoin,
@@ -14,6 +15,8 @@ import {
   joinFailureText,
   latestOnly,
   markJoined,
+  modelOptions,
+  modelsNote,
   openWorkText,
   reserveOptions,
   reserveSavedText,
@@ -22,11 +25,13 @@ import {
   startBlockedReason,
   STALE,
 } from "./hive-choice.js";
-import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice.js";
+import type { CheckResult, HubHive, JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { relayStopped } from "./relay-status.js";
+import { modelKeptText } from "./hive-choice.js";
 import { invoke, listen } from "./tauri.js";
+import { keepInPlace } from "./keep-in-place.js";
 
 interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
@@ -47,30 +52,62 @@ let rules: RulesCheck | null = null;
 // The chosen hive's answer to a check with no model: what it accepts. Shown
 // while there is no answer for a typed model.
 let accepts: RulesCheck | null = null;
+// Which of the Claude models Forager offers the hive `offerHive` accepts;
+// null while it is being asked.
+let offer: ModelOffer | null = null;
+let offerHive: string | null = null;
 // The hive, model and effort the answer in `rules` is for: what Start saves
 // for the hive's relay.
 let checked: { hive: string; model: string; effort: string } | null = null;
-// Whether a model was typed or an effort picked in this visit. From then on
-// a saved choice no longer replaces what the two boxes show.
+// Whether a model was picked or typed or an effort picked in this visit. From
+// then on a saved choice no longer replaces what is shown.
 let choiceEdited = false;
 let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
 let rulesRequest = 0;
+// The last save of the share to keep: whether it was made.
+let reserveSaved = Promise.resolve(true);
 // How many saves of the share to keep are on their way.
 let reserveSaves = 0;
+// Whether a start is on its way: Start was pressed and has no answer yet.
+let starting = false;
 // An answer for a hub that has since been replaced by another load is dropped.
 const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
+// Put the status line and the relay line after `id`: the hub form at the top
+// of the page, or the Start button once it is pressed, so that what Start did
+// is said where the contributor is looking.
+function showNewsAfter(id: "hub-form" | "btn-start"): void {
+  const status = byId("status");
+  if (byId(id).nextElementSibling !== status) byId(id).after(status, byId("relay-status"));
+}
+
+// Say something in the status line. What Start did stays there until another
+// control is used: a list of hives that arrives late does not replace it.
 function say(text: string): void {
+  if (byId("btn-start").nextElementSibling === byId("status")) return;
   byId("status").textContent = text;
 }
 
 // Why no task is running, where tasks run, and whether a newer Forager is
 // out, as the service reports it.
 function renderRelay(): void {
-  byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
+  // While a start is on its way, the reason the last one failed is not news.
+  const text = state && !starting ? relayStatusLines(state).join(" ") : "";
+  // The same text put in again would be read out again.
+  const line = byId("relay-status");
+  if (line.textContent !== text) line.textContent = text;
   byId("simple-view-link").hidden = !state?.relay;
+  renderModelKept();
+}
+
+// Says, before Start is pressed, that a running relay does not take the model
+// and effort picked. Shown once the hive has accepted them.
+function renderModelKept(): void {
+  const relay = state && !relayStopped(state) ? state.relay : null;
+  byId("model-status").textContent =
+    relay && checked && rules?.can_start ? modelKeptText(checked, relay.model ?? null) : "";
 }
 
 // The role saved for the joined hive's relay. Left alone while the
@@ -118,21 +155,34 @@ function renderReserve(): void {
 }
 
 // Save the share picked. When it cannot be saved, the box goes back to the
-// saved one and the line under it says why.
-async function saveReserve(): Promise<void> {
+// saved one and the line under it says why. Says whether it is saved.
+async function saveReserve(): Promise<boolean> {
   const percent = Number(byId<HTMLSelectElement>("reserve").value);
   reserveSaves++;
   let text: string;
+  let saved = true;
   try {
     state = await invoke<ForagerState>("update_settings", { quotaReservePercent: percent });
     text = reserveSavedText(percent, state.relay !== null && !relayStopped(state));
   } catch (err) {
     text = `Could not save what to keep for yourself: ${err}`;
+    saved = false;
   }
   reserveSaves--;
   byId("reserve-status").textContent = text;
   renderReserve();
   renderRelay();
+  return saved;
+}
+
+// Wait for a save of the share to keep that Start must not overtake. Says
+// whether it was made: if not, the line under its box says why.
+async function reserveIsSaved(): Promise<boolean> {
+  byId<HTMLButtonElement>("btn-start").disabled = true;
+  const saved = await reserveSaved;
+  renderSetup();
+  if (!saved) byId("reserve-status").scrollIntoView({ block: "nearest" });
+  return saved;
 }
 
 function renderHives(): void {
@@ -223,6 +273,37 @@ function renderJoined(): void {
   }
 }
 
+// The model picked in the Model list, or the one typed in the Model name box
+// when the list is on "Another model…". "" when there is none yet.
+function chosenModel(): string {
+  const picked = byId<HTMLSelectElement>("model").value;
+  return picked === ANOTHER_MODEL ? byId<HTMLInputElement>("model-name").value.trim() : picked;
+}
+
+// Fill the Model list and show the Model name box when it is asked for. What
+// is picked stays picked. An unchanged list is left alone, so it does not
+// close while the contributor has it open.
+function renderModels(): void {
+  const select = byId<HTMLSelectElement>("model");
+  const picked = select.value;
+  const kept = [state?.relay_model?.model ?? "", picked === ANOTHER_MODEL ? "" : picked];
+  const models = modelOptions(offer, [accepts, rules], kept);
+  const values = ["", ...models, ANOTHER_MODEL];
+  if (values.join("\n") !== Array.from(select.options, (option) => option.value).join("\n")) {
+    const text = (value: string) =>
+      value === "" ? "Choose a model" : value === ANOTHER_MODEL ? "Another model…" : value;
+    select.replaceChildren(
+      ...values.map((value) =>
+        Object.assign(document.createElement("option"), { value, text: text(value) }),
+      ),
+    );
+    select.value = picked;
+  }
+  const typed = picked === ANOTHER_MODEL;
+  byId("model-name-label").hidden = !typed;
+  byId("model-name").hidden = !typed;
+}
+
 function renderSetup(): void {
   const section = byId("setup");
   const hive = state?.hive?.hive_name ?? null;
@@ -237,17 +318,18 @@ function renderSetup(): void {
   byId("btn-consent").textContent =
     consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
 
+  renderModels();
+  byId("model-note").textContent = modelsNote(offer, [accepts, rules]);
   const shown = rules ?? accepts;
-  byId("rules").textContent = shown ? rulesSummary(shown) : "";
-  const datalist = byId<HTMLDataListElement>("accepted-models");
-  const models = shown && !shown.accepted_models_are_patterns ? shown.accepted_models : [];
-  datalist.replaceChildren(
-    ...models.map((model) => Object.assign(document.createElement("option"), { value: model })),
-  );
+  // Patterns are of use only when Forager has no model of its own to offer.
+  const withPatterns = offer !== null && offer.models.length === 0;
+  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns) : "";
 
-  const why = startBlockedReason(hive, consent, rules);
+  // While a start is on its way, Start is unavailable and needs no reason.
+  const why = starting ? "" : startBlockedReason(hive, consent, rules);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
+  renderModelKept();
 }
 
 function render(): void {
@@ -282,12 +364,15 @@ async function loadHives(): Promise<void> {
 }
 
 async function join(hub: string, address: string, hive: string): Promise<void> {
+  showNewsAfter("hub-form");
+  byId("rules").hidden = false;
   say(`Joining ${hive}…`);
   try {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
     rulesRequest++;
     rules = null;
     accepts = null;
+    void loadOffer();
     // A choice saved for this hive is what the rules are checked for below.
     showSavedChoice();
     // What was said about the last hive's role is not about this one's.
@@ -309,6 +394,7 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
 }
 
 async function openHiveList(hub: string): Promise<void> {
+  showNewsAfter("hub-form");
   try {
     await invoke("open_hive_list", { hub });
     say("Request access on the hub's page, then come back to join once it is approved.");
@@ -317,23 +403,45 @@ async function openHiveList(hub: string): Promise<void> {
   }
 }
 
+// Ask the chosen hive which of the Claude models Forager offers it accepts,
+// once for each hive that is chosen. An answer for a hive that is no longer
+// the chosen one is dropped.
+async function loadOffer(): Promise<void> {
+  const hive = state?.hive?.hive_name ?? null;
+  if (hive === offerHive) return;
+  offerHive = hive;
+  offer = null;
+  if (hive === null) return;
+  let answer: ModelOffer;
+  try {
+    answer = await invoke<ModelOffer>("offered_models", { hive });
+  } catch {
+    // The note under the boxes says that a model can still be typed.
+    answer = { models: [], all_answered: false };
+  }
+  if (hive !== offerHive) return;
+  offer = answer;
+  renderSetup();
+}
+
 // Put the model and effort saved for the chosen hive's relay in the Model and
-// Effort boxes, unless the contributor has typed or picked one in this
-// visit. Says whether a box changed, so the caller checks the rules again.
+// Effort lists, unless the contributor has typed or picked one in this
+// visit. Says whether a list changed, so the caller checks the rules again.
 function showSavedChoice(): boolean {
   const saved = state?.relay_model;
   if (!saved || choiceEdited) return false;
-  const model = byId<HTMLInputElement>("model");
   const effort = byId<HTMLSelectElement>("effort");
-  if (model.value === saved.model && effort.value === saved.effort) return false;
-  model.value = saved.model;
+  if (chosenModel() === saved.model && effort.value === saved.effort) return false;
+  // Puts the saved model in the list, whether or not the hive accepts it.
+  renderModels();
+  byId<HTMLSelectElement>("model").value = saved.model;
   effort.value = saved.effort;
   return true;
 }
 
 async function checkRules(): Promise<void> {
   const hive = state?.hive?.hive_name;
-  const model = byId<HTMLInputElement>("model").value.trim();
+  const model = chosenModel();
   const effort = byId<HTMLSelectElement>("effort").value;
   // The last answer was for another model or effort: Start waits for this one.
   const request = ++rulesRequest;
@@ -360,16 +468,57 @@ async function checkRules(): Promise<void> {
   renderSetup();
 }
 
+// Make a change to the page without moving the Start button in the window:
+// the lines that change are partly above it.
+function keepStartInPlace(change: () => void): void {
+  const top = () => byId("btn-start").getBoundingClientRect().top;
+  const before = top();
+  change();
+  window.scrollBy(0, top() - before);
+}
+
+// Say beside the Start button that the relay did not start. `text` is empty
+// when the relay line says why. `focused` is whether Start had the focus when
+// it was pressed: it lost it when it was disabled.
+function startFailed(text: string, focused: boolean): void {
+  starting = false;
+  keepStartInPlace(() => {
+    // "This hive accepts this setup." would contradict a refusal below it.
+    byId("rules").hidden = true;
+    renderSetup();
+    // Without a hive there is no Start button to say it beside.
+    showNewsAfter(byId("setup").hidden ? "hub-form" : "btn-start");
+    byId("status").textContent = text;
+    renderRelay();
+  });
+  if (focused && document.activeElement === document.body)
+    byId("btn-start").focus({ preventScroll: true });
+  byId(text === "" ? "relay-status" : "status").scrollIntoView({ block: "nearest" });
+}
+
 async function start(): Promise<void> {
+  if (reserveSaves > 0 && !(await reserveIsSaved())) return;
   const button = byId<HTMLButtonElement>("btn-start");
+  const focused = document.activeElement === button;
   button.disabled = true;
+  starting = true;
+  keepStartInPlace(() => {
+    showNewsAfter("btn-start");
+    renderRelay();
+    byId("status").textContent = "Starting…";
+  });
+  byId("status").scrollIntoView({ block: "nearest" });
   // What the hive's rules were checked for when Start was clicked, whatever
   // is typed into the boxes while the start is on its way.
   const choice = checked;
   // A role typed but not yet saved is saved first; a role that cannot be
   // saved stops the start, and the line under the box says why.
   if (!(await saveRole())) {
-    renderSetup();
+    startFailed(
+      "Could not start: the role is not saved. The line under its box says why.",
+      focused,
+    );
+    byId("role-status").scrollIntoView({ block: "nearest" });
     return;
   }
   // The checked model and effort are saved for the hive's relay, so the
@@ -380,24 +529,20 @@ async function start(): Promise<void> {
       await invoke<ForagerState>("set_relay_model", choice);
     } catch (err) {
       const text = failureText(err, state);
-      say(text === null ? "" : `Could not save the model and effort: ${text}`);
-      renderSetup();
+      startFailed(text === null ? "" : `Could not save the model and effort: ${text}`, focused);
       return;
     }
   }
   try {
     state = await invoke<ForagerState>("start_contributing");
-    say("Started.");
+    byId("status").textContent = "Started.";
     window.location.href = "simple-view.html";
-    return;
   } catch (err) {
     state = await invoke<ForagerState>("get_state").catch(() => state);
-    // A failure the relay line below already tells is not told again here.
+    // A failure the relay line already tells is not told again here.
     const text = failureText(err, state);
-    say(text === null ? "" : `Could not start: ${text}`);
+    startFailed(text === null ? "" : `Could not start: ${text}`, focused);
   }
-  renderSetup();
-  renderRelay();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -406,30 +551,46 @@ document.addEventListener("DOMContentLoaded", async () => {
     effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
 
+  // Leaving a box saves it, and the text that says so is above Start.
+  keepInPlace(byId("btn-start"), byId("setup"));
+
   byId("hub-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    showNewsAfter("hub-form");
     loadHives();
   });
   byId("btn-consent").addEventListener("click", () => {
     window.location.href = "consent.html";
   });
   byId("btn-start").addEventListener("click", start);
-  byId("model").addEventListener("change", checkRules);
-  // Typing a new model already makes the last answer stale.
-  byId("model").addEventListener("input", () => {
+  // The last answer is not about the model being typed: Start waits for one
+  // that is.
+  const dropAnswer = () => {
     rulesRequest++;
     rules = null;
     renderSetup();
+  };
+  byId("model").addEventListener("change", () => {
+    // "Another model…" with nothing typed yet is no question for a hive that
+    // has already said what it accepts.
+    const typing = byId<HTMLSelectElement>("model").value === ANOTHER_MODEL;
+    if (typing && chosenModel() === "" && accepts !== null) dropAnswer();
+    else void checkRules();
   });
+  byId("model-name").addEventListener("change", checkRules);
+  byId("model-name").addEventListener("input", dropAnswer);
   effort.addEventListener("change", checkRules);
-  // A model typed or an effort picked is the contributor's own choice.
+  // A model picked or typed or an effort picked is the contributor's own choice.
   const edited = () => {
     choiceEdited = true;
   };
-  byId("model").addEventListener("input", edited);
+  byId("model").addEventListener("change", edited);
+  byId("model-name").addEventListener("input", edited);
   effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
-  byId("reserve").addEventListener("change", () => void saveReserve());
+  byId("reserve").addEventListener("change", () => {
+    reserveSaved = saveReserve();
+  });
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();
@@ -446,6 +607,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderRole();
   // A choice saved for a hive chosen earlier is shown and checked. Without
   // one, the hive says what it accepts before a model is typed.
+  void loadOffer();
   showSavedChoice();
   void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
@@ -453,6 +615,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     renderRelay();
     renderReserve();
     renderRole();
+    void loadOffer();
     if (showSavedChoice()) void checkRules();
   });
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");

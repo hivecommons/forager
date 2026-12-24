@@ -57,8 +57,9 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **Model**: the Claude model to lend. When the hive lists the models it
-  accepts, they are offered as suggestions.
+- **Model**: the Claude model to lend. The list has the Claude models this
+  hive accepts. To use one that is not in the list, choose
+  **Another model…** and type its full name, such as `claude-opus-5-6`.
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
@@ -73,12 +74,15 @@ stays unavailable until you pick a model and effort it accepts.
 
 **Start** saves that model and effort for the hive. The next time this
 screen opens for that hive they are filled in again, and you can change them
-before you start.
+before you start. A relay that is already running keeps the model and effort
+it was started with until it is stopped and started again: the screen says so
+when your choice is another one, and **Start** then only saves it.
 
 **Start** also stays unavailable until you have agreed to the consent
 statement for that hive. Once you start, Forager opens the Simple View,
 which shows what it is working on (see
 [Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
+If the relay does not start, the line under **Start** says why.
 
 ## 3. Consent: what Forager will do
 

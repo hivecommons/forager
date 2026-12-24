@@ -283,6 +283,18 @@ pub(super) async fn start_relay(
     .await
 }
 
+/// Show a relay that goes back to work after a pause, a drain or a Start: at
+/// work when it has a task. One that has none waits for the hive's next task;
+/// if it was waiting already, it still waits for the same reason. The next
+/// poll shows what the relay is really doing.
+fn back_to_work(mode: &mut Mode, reason: &mut Option<Reason>, has_task: bool) {
+    if !has_task && matches!(mode, Mode::Idle | Mode::NeedsAttention) {
+        return;
+    }
+    *mode = if has_task { Mode::Working } else { Mode::Idle };
+    *reason = None;
+}
+
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
@@ -670,8 +682,8 @@ impl ServiceStateMachine {
         }
         self.before_no_new_tasks = None;
         self.quitting = false;
-        self.state.mode = Mode::Working;
-        self.state.reason = None;
+        let has_task = self.relay.is_none() || self.state.task.is_some();
+        back_to_work(&mut self.state.mode, &mut self.state.reason, has_task);
         self.state.hold_deadline = None;
         // A resume that failed leaves the task frozen: keep the hand-back
         // timer running, so the task still goes back before the hold limit.
@@ -739,8 +751,8 @@ impl ServiceStateMachine {
             let entry = &mut self.named[position];
             entry.quitting = false;
             entry.before_no_new_tasks = None;
-            entry.view.mode = Mode::Working;
-            entry.view.reason = None;
+            let has_task = entry.view.task.is_some();
+            back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
             // A resume that failed leaves the task frozen: keep the
             // hand-back timer running, so the task still goes back before
             // the hold limit.
@@ -2017,8 +2029,8 @@ impl ServiceStateMachine {
         }
         self.resume_named(position).await;
         let entry = &mut self.named[position];
-        entry.view.mode = Mode::Working;
-        entry.view.reason = None;
+        let has_task = entry.view.task.is_some();
+        back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
         // A resume that failed leaves the task frozen: keep the hand-back
         // timer running, so the task still goes back before the hold limit.
         if !entry.relay.is_paused() {
@@ -4099,6 +4111,59 @@ mod tests {
         assert!(sm.state.hold_deadline.is_none());
     }
 
+    /// Resume on a relay that holds no task: there is no work to go back to,
+    /// so the window shows it waiting, not working, and a Start pressed while
+    /// it waits changes nothing.
+    #[tokio::test]
+    async fn a_relay_without_a_task_is_shown_waiting_after_resume_and_start() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!((sm.state.mode, &sm.state.task), (Mode::Idle, &None));
+        let waiting = sm.state.reason.clone();
+        assert!(waiting.is_some());
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Idle, "a Start while it waits");
+        assert_eq!(sm.state.reason, waiting);
+
+        sm.handle_command(ServiceCommand::Pause).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Paused);
+        sm.handle_command(ServiceCommand::Resume).await.unwrap();
+        assert!(!fake.is_relay_paused());
+        assert_eq!(sm.state.mode, Mode::Idle, "after Resume");
+        assert_eq!(sm.state.reason, None, "no longer paused");
+    }
+
+    /// The same for a named relay, which has its own Pause and Resume.
+    #[tokio::test]
+    async fn a_named_relay_without_a_task_is_shown_waiting_after_resume_and_start() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let name = "test-hive-review";
+        sm.handle_command(add_relay(name, None)).await.unwrap();
+        named_status(&fake, name, "ready", false);
+        sm.handle_command(start_named(name)).await.unwrap();
+        assert_eq!(sm.named[0].view.mode, Mode::Idle);
+        let waiting = sm.named[0].view.reason.clone();
+
+        sm.handle_command(start_named(name)).await.unwrap();
+        assert_eq!(sm.named[0].view.mode, Mode::Idle, "a Start while it waits");
+        assert_eq!(sm.named[0].view.reason, waiting);
+
+        for resume in ["Resume", "Start"] {
+            sm.handle_command(ServiceCommand::PauseNamed { name: name.into() }).await.unwrap();
+            assert_eq!(sm.named[0].view.mode, Mode::Paused);
+            let command = match resume {
+                "Resume" => ServiceCommand::ResumeNamed { name: name.into() },
+                _ => start_named(name),
+            };
+            sm.handle_command(command).await.unwrap();
+            assert_eq!(sm.named[0].view.mode, Mode::Idle, "after {resume}");
+            assert_eq!(sm.named[0].view.reason, None, "no longer paused");
+        }
+    }
+
     #[tokio::test]
     async fn a_successful_pause_is_shown_when_its_status_read_fails() {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
@@ -5113,6 +5178,33 @@ mod tests {
         assert_eq!(sm.state.relay_model, None);
         assert_eq!(sm.state.relay_role.as_deref(), Some("scanner"));
         assert_eq!(sm.settings.relay_role("test-hive"), Some("scanner"));
+    }
+
+    /// A running relay keeps the model and effort it was started with, so
+    /// the state carries those beside the choice saved for the next start,
+    /// and the window can tell the two apart.
+    #[tokio::test]
+    async fn the_state_has_what_the_running_relay_was_started_with() {
+        // What the window reads: the JSON of the relay's own view.
+        fn started_with(sm: &ServiceStateMachine) -> serde_json::Value {
+            serde_json::to_value(&sm.state).unwrap()["relay"]["model"].clone()
+        }
+        let high = serde_json::json!({ "model": "claude-opus-5-5", "effort": "high" });
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        save_opus_high(&mut sm).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(started_with(&sm), high, "after the start");
+
+        // Another effort is chosen and Start is pressed again. The relay is
+        // up already, so hivectl is not asked for a second start.
+        sm.handle_command(set_model("test-hive", "claude-opus-5-5", "max")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_start_models(), [given_opus_high()]);
+        sm.poll_relay().await;
+        assert_eq!(started_with(&sm), high, "the relay still runs with this");
+        let saved = sm.state.relay_model.as_ref().map(|saved| saved.effort.as_str());
+        assert_eq!(saved, Some("max"), "the choice for the next start");
     }
 
     #[tokio::test]

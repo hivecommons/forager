@@ -42,11 +42,20 @@
 
         <div class="choice">
           <label for="model">Model</label>
-          <input id="model" list="accepted-models" autocomplete="off" />
-          <datalist id="accepted-models"></datalist>
+          <select id="model" aria-describedby="model-note"></select>
+
+          <label for="model-name" id="model-name-label" hidden>Model name</label>
+          <input
+            id="model-name"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            hidden
+          />
 
           <label for="effort">Effort</label>
           <select id="effort"></select>
+          <p id="model-status" class="status" aria-live="polite"></p>
 
           <label for="reserve">Keep for myself</label>
           <select id="reserve" aria-describedby="reserve-hint"></select>
@@ -73,6 +82,7 @@
         </p>
         <p id="role-status" class="status" aria-live="polite"></p>
 
+        <p id="model-note" class="hint" aria-live="polite"></p>
         <p id="rules" class="rules"></p>
         <p id="start-why" class="why" aria-live="polite"></p>
         <button

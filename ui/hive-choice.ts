@@ -38,6 +38,17 @@ export interface RulesCheck {
   min_effort: string | null;
 }
 
+// The Claude models Forager offers that the hive accepts (`offered_models`).
+export interface ModelOffer {
+  models: string[];
+  // false when the hive gave no answer for one or more of them.
+  all_answered: boolean;
+}
+
+// The value of the Model list's last entry, which reveals the box to type a
+// model in. No model name has a space in it.
+export const ANOTHER_MODEL = "another model";
+
 // Rust's CheckResult: "Ok", or { Missing: { fix } }.
 export type CheckResult = "Ok" | { Missing: { fix: string } };
 
@@ -143,8 +154,43 @@ export function chosenHives(
   return markJoined(unmarked, [profile], hub).map((hive) => hive.joined);
 }
 
-export function rulesSummary(check: RulesCheck): string {
-  const listed = check.accepted_models.join(", ");
+// The names a hive lists that Claude Code takes as a model. Patterns are not
+// names, and a hive may list names to read, such as "Claude Opus 5".
+function listedModels(checks: (RulesCheck | null)[]): string[] {
+  return checks
+    .flatMap((check) => (check && !check.accepted_models_are_patterns ? check.accepted_models : []))
+    .filter((name) => /^claude-\S+$/.test(name));
+}
+
+// The models in the Model list: those the hive accepts out of the ones
+// Forager offers, then those the hive lists by name, then `kept`, the saved
+// and the chosen model, which stay in the list whatever the hive says.
+export function modelOptions(
+  offer: ModelOffer | null,
+  checks: (RulesCheck | null)[],
+  kept: string[],
+): string[] {
+  const models = [...(offer?.models ?? []), ...listedModels(checks), ...kept];
+  return [...new Set(models.filter((model) => model !== ""))];
+}
+
+// What to say about the Model list, or "" when it speaks for itself. `offer`
+// is null while the hive is being asked.
+export function modelsNote(offer: ModelOffer | null, checks: (RulesCheck | null)[]): string {
+  if (offer === null) return "Asking the hive which Claude models it accepts…";
+  if (!offer.all_answered)
+    return 'The hive did not answer for every Claude model Forager offers. To use one that is not in the list, choose "Another model…" and type its name.';
+  if (offer.models.length === 0 && listedModels(checks).length === 0)
+    return 'This hive accepts none of the Claude models Forager offers. To use another Claude model, choose "Another model…" and type its name.';
+  return "";
+}
+
+// What the hive accepts, in one line. `withPatterns` is false when the Model
+// list already has what a contributor needs from a hive's patterns, most of
+// which are for tools Forager does not run.
+export function rulesSummary(check: RulesCheck, withPatterns = true): string {
+  const hidden = check.accepted_models_are_patterns && !withPatterns;
+  const listed = hidden ? "" : check.accepted_models.join(", ");
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
   const acceptance = listed
     ? `This hive accepts: ${models}.`
@@ -188,6 +234,18 @@ export function roleSavedText(role: string | null, relayRunning: boolean): strin
   return relayRunning
     ? `${saved} The relay running now keeps its role until it is stopped and started again.`
     : saved;
+}
+
+// What to say while a relay runs and the model and effort picked are not the
+// ones it was started with, or "" when they are. `running` is null when that is
+// not known. hivectl does not change a relay that is already up.
+export function modelKeptText(
+  picked: { model: string; effort: string },
+  running: { model: string; effort: string } | null,
+): string {
+  if (running && running.model === picked.model && running.effort === picked.effort) return "";
+  const own = running ? ` (${running.model}, ${running.effort})` : "";
+  return `The relay running now keeps its model and effort${own} until it is stopped and started again. Start saves your choice for that next start.`;
 }
 
 // The shares to choose from: the usual ones, and the saved one in its place

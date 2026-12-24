@@ -194,6 +194,7 @@ fn relay_view_serialization() {
         isolation: "podman".to_string(),
         version: "1.2.3".to_string(),
         role: None,
+        model: None,
     };
 
     let json = serde_json::to_string(&relay).unwrap();
@@ -234,6 +235,7 @@ fn forager_state_serialization() {
             isolation: "podman".to_string(),
             version: "1.0.0".to_string(),
             role: None,
+            model: None,
         }),
         task: Some(TaskView {
             repository: "owner/repo".to_string(),

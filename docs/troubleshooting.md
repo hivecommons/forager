@@ -291,7 +291,9 @@ both processes run in the sandbox and the state dir is the app's own:
 `~/.var/app/io.github.hivecommons.Forager/.local/state/forager`.
 When the directory cannot be written (a read-only home, say), logs fall
 back to stderr. Both the window process and the background service
-write there, side by side.
+write there, side by side. A panic in either process is logged there
+too: one `ERROR forager::panic` line with the thread, where it happened
+and the message.
 
 To attach diagnostics to a bug report:
 

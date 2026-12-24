@@ -5718,4 +5718,61 @@ mod tests {
         sm.handle_command(ServiceCommand::Resume).await.unwrap();
         assert!(!fake.is_relay_paused());
     }
+
+    /// A change of the share of the quota kept for the contributor, as the
+    /// window sends it.
+    fn set_reserve(percent: u8) -> ServiceCommand {
+        ServiceCommand::UpdateSettings {
+            quota_reserve_percent: Some(percent),
+            start_at_login: None,
+        }
+    }
+
+    /// The reserve in the state as the window reads it, from the JSON.
+    fn sent_reserve(state: &ForagerState) -> serde_json::Value {
+        serde_json::to_value(state).unwrap()["quota_reserve_percent"].clone()
+    }
+
+    /// The window shows the reserve before anything is started, so the state
+    /// carries the saved one while there is no relay and no quota reading.
+    #[tokio::test]
+    async fn the_reserve_is_in_the_state_while_no_relay_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (tx, _rx) = broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        assert!(sm.state.relay.is_none() && sm.state.quota.is_none());
+        assert_eq!(sent_reserve(&sm.state), 20, "the reserve nobody has changed yet");
+
+        let events = sm.handle_command(set_reserve(0)).await.unwrap();
+        assert!(
+            matches!(&events[..], [Event::State(sent)] if sent_reserve(sent) == 0),
+            "{events:?}"
+        );
+
+        // A restarted service sends the saved one.
+        let (tx, _rx) = broadcast::channel(16);
+        let restarted = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path);
+        assert_eq!(sent_reserve(&restarted.state), 0);
+    }
+
+    /// The window goes back to the saved reserve when a save fails, so the
+    /// service must not go on with the one it could not save.
+    #[tokio::test]
+    async fn a_reserve_that_cannot_be_saved_is_not_applied() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sm = consenting_machine(Arc::new(FakeHiveClient::new()))
+            .await
+            .with_settings_file(dir.path().join("settings.json"));
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.relay.as_ref().map(Relay::reserve_percent), Some(20));
+
+        // A directory stands where the temporary file goes.
+        std::fs::create_dir(dir.path().join("settings.json.tmp")).unwrap();
+        assert!(sm.handle_command(set_reserve(60)).await.is_err());
+        assert_eq!(sm.relay.as_ref().map(Relay::reserve_percent), Some(20));
+        assert_eq!(sm.settings.quota_reserve_percent, 20);
+        assert_eq!(sent_reserve(&sm.state), 20);
+    }
 }

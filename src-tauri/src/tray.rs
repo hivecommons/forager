@@ -11,7 +11,7 @@ use forager_core::status::{self, ICON_SIZE, StatusKind};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Manager, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_notification::NotificationExt;
 use tracing::{info, warn};
 
@@ -244,7 +244,7 @@ pub fn open_window(app: &AppHandle) {
     let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") else {
         return;
     };
-    match WebviewWindowBuilder::from_config(app, config).and_then(|builder| builder.build()) {
+    match crate::commands::main_window(app, config).and_then(|builder| builder.build()) {
         Ok(window) => {
             let title = app
                 .try_state::<StatusSurfaces>()

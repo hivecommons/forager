@@ -9,6 +9,16 @@ const dist = new URL("../dist/", import.meta.url);
 const docs = new URL("../docs/", import.meta.url);
 const PAGES = ["getting-started", "troubleshooting", "permissions"];
 const GITHUB = "https://github.com/hivecommons/forager/blob/main/";
+const REPORT = "https://github.com/hivecommons/forager/issues/new/choose";
+
+// Each document is built twice: for the Help window, in dist/help/, and into
+// the Help page of the app window. `topic` is the file of another document.
+const windowFile = (page: string) => `${page}.html`;
+const appFile = (page: string) => (page === "getting-started" ? "help.html" : `help-${page}.html`);
+const BUILT = PAGES.flatMap((page) => [
+  { page, name: `help/${windowFile(page)}`, topic: windowFile, styles: "../" },
+  { page, name: appFile(page), topic: appFile, styles: "./" },
+]);
 
 test("help pages: each kind of Markdown the documents use becomes HTML", () => {
   const markdown = [
@@ -118,47 +128,52 @@ test("help pages: Markdown the builder cannot show stops the build", () => {
   }
 });
 
-for (const page of PAGES) {
-  test(`help pages: ${page}.html is built from docs/${page}.md`, () => {
-    const file = new URL(`help/${page}.html`, dist);
-    assert.ok(existsSync(file), `help/${page}.html is missing from dist`);
+for (const { page, name, topic, styles } of BUILT) {
+  test(`help pages: ${name} is built from docs/${page}.md`, () => {
+    const file = new URL(name, dist);
+    assert.ok(existsSync(file), `${name} is missing from dist`);
     const html = readFileSync(file, "utf8");
     const markdown = readFileSync(new URL(`${page}.md`, docs), "utf8");
 
-    // Every heading of the document is on the page and has an id.
+    // Every heading of the document is on the page, one level down because the
+    // page's own heading is "Help", and has an id of its own.
     for (const level of [1, 2, 3]) {
       const written = markdown.match(new RegExp(`^${"#".repeat(level)} `, "gm"))?.length ?? 0;
-      const built = html.match(new RegExp(`<h${level} id="[^"]+">`, "g"))?.length ?? 0;
-      assert.equal(built, written, `<h${level}> headings on ${page}.html`);
+      const built = html.match(new RegExp(`<h${level + 1} id="[^"]+">`, "g"))?.length ?? 0;
+      assert.equal(built, written, `<h${level}> headings on ${name}`);
     }
-    const title = markdown.match(/^# (.+)$/m)?.[1];
-    assert.ok(html.includes(`<title>Forager Help — ${title}</title>`), `the title of ${page}.html`);
+    assert.equal(html.match(/<h1\b/g)?.length, 1, `<h1> headings on ${name}`);
+    const ids = [...html.matchAll(/ id="([^"]*)"/g)].map((match) => match[1]);
+    assert.deepEqual(ids, [...new Set(ids)], `an id is on ${name} twice`);
+    const title = topic === windowFile ? `Help — ${markdown.match(/^# (.+)$/m)?.[1]}` : "— Help";
+    assert.ok(html.includes(`<title>Forager ${title}</title>`), `the title of ${name}`);
 
     // No Markdown is left on the page as text.
-    assert.equal(html.match(/\*\*|\]\(|`/)?.[0], undefined, `Markdown left on ${page}.html`);
+    assert.equal(html.match(/\*\*|\]\(|`/)?.[0], undefined, `Markdown left on ${name}`);
 
     // The page has a menu of all the help pages and marks itself in it.
     for (const other of PAGES) {
-      const current = other === page ? ' aria-current="page"' : "";
+      const current = other === page ? ' aria-current="true"' : "";
       assert.ok(
-        html.includes(`<a href="${other}.html"${current}>`),
-        `${page}.html has no menu entry for ${other}.html`,
+        html.includes(`<a class="nav-item nav-item-small" href="${topic(other)}"${current}>`),
+        `${name} has no menu entry for ${topic(other)}`,
       );
     }
 
     // Every link and stylesheet leads to a built file, and to a heading in it.
     const links = [...html.matchAll(/ href="([^"]*)"/g)].map((match) => match[1]);
-    assert.ok(links.includes("../styles.css"), `${page}.html does not load ../styles.css`);
-    assert.ok(links.includes("../help.css"), `${page}.html does not load ../help.css`);
-    for (const href of links.filter((href) => !href.startsWith(GITHUB))) {
-      assert.doesNotMatch(href, /^[a-z]+:|\.md(#|$)/, `${page}.html links to ${href}`);
+    for (const file of [`${styles}app.css`, `${styles}help.css`, REPORT]) {
+      assert.ok(links.includes(file), `${name} has no link to ${file}`);
+    }
+    for (const href of links.filter((href) => !href.startsWith(GITHUB) && href !== REPORT)) {
+      assert.doesNotMatch(href, /^[a-z]+:|\.md(#|$)/, `${name} links to ${href}`);
       const [path, id] = href.split("#");
       const target = path === "" ? file : new URL(path, file);
-      assert.ok(existsSync(target), `${page}.html links to ${href}, which is missing from dist`);
+      assert.ok(existsSync(target), `${name} links to ${href}, which is missing from dist`);
       if (id) {
         assert.ok(
           readFileSync(target, "utf8").includes(` id="${id}"`),
-          `${page}.html links to ${href}, and no heading there has that id`,
+          `${name} links to ${href}, and no heading there has that id`,
         );
       }
     }

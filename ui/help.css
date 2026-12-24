@@ -1,36 +1,74 @@
-/* The help pages that scripts/build-help.mjs builds from docs/. */
+/* The documents that scripts/build-help.mjs builds from docs/: only what
+   ui/app.css, the look of every page, has no rule for. Loaded after app.css. */
 
-.help-menu {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  max-inline-size: 40rem;
-  margin-inline: auto;
-  padding: 1rem 1rem 0;
-}
-
-.help-menu [aria-current="page"] {
-  font-weight: 600;
-}
-
-.help {
+/* A command or a path is long and has no space to break at. */
+.main,
+.window-body,
+.sidebar-status {
   overflow-wrap: anywhere;
 }
 
-/* A heading opened by a link is not stuck to the top edge of the window. */
-.help :target {
-  scroll-margin-block-start: 1rem;
+/* The documents are long: the topics, and the way back at the top of the
+   document, stay in view. */
+.help-topics,
+#help-from {
+  position: sticky;
+  inset-block-start: 0;
 }
 
-.help table {
-  inline-size: 100%;
-  border-collapse: collapse;
+/* Up to the edge of `.main`, over its padding, so no text shows above it. */
+#help-from {
+  inset-block-start: -1.125rem;
+  margin-block: -0.625rem 0;
+  padding-block: 0.625rem;
+  background-color: var(--surface);
 }
 
-.help th,
-.help td {
-  padding: 0.25rem 0.5rem;
-  border: 1px solid;
-  text-align: start;
-  vertical-align: top;
+/* A heading opened by a link is not under the way back. */
+.prose [id] {
+  scroll-margin-block-start: 3rem;
+}
+
+/* A heading in focus was opened by a link: nothing to press. */
+.prose [tabindex="-1"]:focus {
+  outline: none;
+}
+
+.prose h4 {
+  margin: 1rem 0 0;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.prose ol {
+  margin-block-start: 0.5rem;
+  padding-inline-start: 1.5rem;
+}
+
+.prose hr {
+  margin-block: 1rem 0;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+}
+
+/* A row of a table in docs/: its columns one under the other. */
+.prose dl {
+  margin-block-start: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.prose dl div + div {
+  margin-block-start: 0.375rem;
+}
+
+.prose dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
 }

@@ -153,11 +153,8 @@ test("the sidebar marks Status as the section, and its links and Help work", asy
   const hives = nav.getByRole("link", { name: "Hives", exact: true });
   await expect(hives).toHaveAttribute("href", "choose-hive.html");
 
-  await nav.getByRole("button", { name: "Help", exact: true }).click();
-  const asked = await page.evaluate(() =>
-    (window as unknown as { calls: [string, unknown][] }).calls.filter(([c]) => c === "open_help"),
-  );
-  expect(asked).toEqual([["open_help", { page: "getting-started", section: null }]]);
+  const help = nav.getByRole("link", { name: "Help", exact: true });
+  await expect(help).toHaveAttribute("href", "help.html");
 
   await status.click();
   await expect(page.getByRole("heading", { name: "Status", level: 1 })).toBeVisible();
@@ -240,7 +237,7 @@ test("the narrow window keeps the sidebar's icons and their names", async ({ pag
   await open(page, working, saved);
   await expect(sidebar(page).getByRole("link", { name: "Status", exact: true })).toBeVisible();
   await expect(sidebar(page).getByRole("link", { name: "Hives", exact: true })).toBeVisible();
-  await expect(sidebar(page).getByRole("button", { name: "Help", exact: true })).toBeVisible();
+  await expect(sidebar(page).getByRole("link", { name: "Help", exact: true })).toBeVisible();
   expect((await sidebar(page).boundingBox())?.width).toBeLessThan(60);
 });
 

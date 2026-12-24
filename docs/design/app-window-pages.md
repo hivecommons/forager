@@ -7,10 +7,12 @@ page shows and which prototype file shows it, how today's pages become the
 new ones, in what order, what has been decided, and what the design shows
 that the app cannot do yet.
 
-Three pages of the running app use the design so far: Welcome
-(`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359) and
-Permissions (`ui/permissions.html`, #394). The others still have the old
-look. The prototypes are static pages in
+Seven pages of the running app use the design so far: Welcome
+(`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359),
+Permissions (`ui/permissions.html`, #394), Hives (`ui/choose-hive.html`,
+#398), Your relays (`ui/relays.html`, #399), Preferences
+(`ui/preferences.html`, #401) and Help (`ui/help.html`, #404). Consent
+(`ui/consent.html`) still has the old look. The prototypes are static pages in
 `ui/prototype/`, with no script and no data; every value on them is a
 sample.
 
@@ -128,7 +130,7 @@ building them from that file.
 | `simple-view.html` | Status                            | Done (#359), apart from what "Later" lists. The state mark and label became the banner, and the "why" line its detail. Repository, task, running time and progress are in the banner while a task runs. Hive and AI tool are the two stats. Quota is the usage card. Isolation and Role are in Details, with the quota line. Pause is in the banner. "No new tasks" is a switch and keeps its name; the design calls it "Stop after the current task". "Choose a hive" is the link under Hive ("Choose another" while a relay runs) and an entry in the sidebar. "Quit Forager" and "Other relays", which the mock-up does not draw, are on the page too. |
 | `permissions.html` | Permissions                       | Done (#394). The same cards from `permissions.ts`, with the card, chip and disclosure classes. Close moves into the action bar, which is sticky while the document scrolls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | none               | Preferences                       | New page. It takes the place of `settings.html`, which the `show_settings` command opens in a 600 x 500 window of its own but which was never written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `relays.html`      | Your relays, with the sidebar     | No prototype. The page came after the mock-up (#363) and still has the old look. #391 gives it the new one and describes it; it belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `relays.html`      | Your relays, with the sidebar     | Done (#399, for #391). No prototype: the page came after the mock-up (#363). It belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | the Help window    | Help                              | New page. The help pages are built into the app and open in a window of their own (`open_help`); the new page shows them inside the app window.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Things on today's pages that the mock-up does not draw, and where they go:
@@ -154,8 +156,8 @@ Things on today's pages that the mock-up does not draw, and where they go:
 ## Order of conversion
 
 One page per step, each a change of its own that leaves the app working.
-Steps 1 to 3 are done; their rows stay so that the numbers keep their
-meaning.
+Steps 1 to 4, 6 and 7 are done; their rows stay so that the numbers keep
+their meaning.
 Until step 8, pages in the old look and pages in the new look live side by
 side; that is expected.
 
@@ -173,24 +175,22 @@ prototype (axe in both schemes, no sideways overflow at 800 x 600 and
 | 1    | The shell, on the Status page               | `ui/simple-view.html`, `ui/simple-view.css`, `ui/simple-view.ts`, `ui/simple-view-model.ts`                             | Done (#359, for #354).                                                                                                                                                                                                                                   |
 | 2    | Welcome                                     | `ui/first-run.html`, `ui/first-run.css`, `ui/first-run.ts`                                                              | Done (#367, for #355).                                                                                                                                                                                                                                   |
 | 3    | Permissions                                 | `ui/permissions.html`, `ui/permissions.css`, `ui/permissions.ts`                                                        | Done (#394, for #387).                                                                                                                                                                                                                                   |
-| 4    | Hives                                       | `ui/choose-hive.html`, `ui/choose-hive.css`, `ui/choose-hive.ts`, `ui/hive-choice.ts`                                   | Nothing. No open pull request edits these files.                                                                                                                                                                                                         |
-| 5    | Consent                                     | `ui/consent.html`, `ui/consent.ts`, the rules of `ui/choose-hive.css` that only this page uses                          | Step 4, which shares `choose-hive.css`. `ui/relays.html` loads that stylesheet too, so the file itself can go only after #391.                                                                                                                           |
-| 6    | Preferences, with the rows that exist today | new `ui/preferences.html` and `ui/preferences.ts`; the sidebar of every converted page                                  | Nothing, now that step 1 is done. Each row marked "New" under "Later" is its own later change.                                                                                                                                                           |
-| 7    | Help                                        | new `ui/help.html` and `ui/help.ts`; `scripts/build-help.mjs`; the sidebar of every converted page                      | Nothing, now that step 1 is done and the build makes the help pages (#319). See "Later" for what is missing.                                                                                                                                             |
-| 8    | Clean up                                    | remove `ui/styles.css`, the old stylesheets, `ui/index.html`'s link to them, the prototypes                             | Steps 3 to 7, and #391, which converts `ui/relays.html`. The dark-scheme and light-scheme blocks in `ui/styles.css` (#316, #322) go with the file. The help pages load `styles.css` and `help.css`; give them `app.css` and `.prose` here, or in step 7. |
+| 4    | Hives                                       | `ui/choose-hive.html`, `ui/choose-hive.css`, `ui/choose-hive.ts`, `ui/hive-choice.ts`                                   | Done (#398, for #392).                                                                                                                                                                                                                                   |
+| 5    | Consent                                     | `ui/consent.html`, `ui/consent.ts`, the rules of `ui/choose-hive.css` that only this page uses                          | Nothing, now that step 4 is done. `ui/consent.html` still loads `choose-hive.css`.                                                                                                                                                                       |
+| 6    | Preferences, with the rows that exist today | new `ui/preferences.html` and `ui/preferences.ts`; the sidebar of every converted page                                  | Done (#401, for #393). Each row marked "New" under "Later" is its own later change.                                                                                                                                                                      |
+| 7    | Help                                        | new `ui/help.html` and `ui/help.ts`; `scripts/build-help.mjs`; the sidebar of every converted page                      | Done (#404, for #395). See "Later" for what is missing.                                                                                                                                                                                                  |
+| 8    | Clean up                                    | remove `ui/styles.css`, the old stylesheets, `ui/index.html`'s link to them, the prototypes                             | Step 5, the only one of steps 1 to 7 that is not done. The dark-scheme and light-scheme blocks in `ui/styles.css` (#316, #322) go with the file.   |
 | 9    | "Waiting for work" in place of "Idle"       | `crates/forager-core/src/status.rs`, `ui/simple-view-model.ts`, `ui/relay-status.ts`, and the tests that quote the word | The open pull request #388, which edits these three files.                                                                                                                                                                                               |
 | 10   | The page a new window opens on              | `src-tauri/tauri.conf.json`, `src-tauri/src/main.rs`, `src-tauri/src/tray.rs`                                           | Nothing, now that steps 1 and 2 are done.                                                                                                                                                                                                                |
 
 Notes on the steps:
 
 - **Step 1 brought the shell with its first page.** The sidebar is plain
-  HTML repeated in each page, so the layout needs no script. Only the
-  Status page has it so far. The next page that takes it adds a test to
+  HTML repeated in each page, so the layout needs no script. Status,
+  Hives, Your relays, Preferences and Help have it. The next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
-  apart from `aria-current`. Today the sidebar has two links, Status and
-  Hives (to `choose-hive.html`, still in the old look), and a Help button
-  that opens the Help window. Step 6 adds Preferences, and step 7 makes
-  Help a link to the new page. `ui/simple-view.ts` fills `.sidebar-status`
+  apart from `aria-current`. Today the sidebar has four links: Status,
+  Hives, Preferences and Help. `ui/simple-view.ts` fills `.sidebar-status`
   itself; the next page needs the same from the state a page can ask for
   (`get_state`) and be told about (the `forager://state` and
   `forager://disconnected` events), so move that part to a small shared
@@ -309,8 +309,9 @@ it exists, the page leaves the control out.
   not a page. "How Forager works" is missing: it needs
   `docs/architecture.md` as a page, and the build refuses the fenced code
   in that document today.
-- "Open in a separate window" is what `open_help` does today; the button is
-  new. "Report a problem" and the "Opened from …" line are new.
+- The Help page has those three topics. The documents are long, so the
+  topics and the "Opened from …" line stay in view while they scroll, and a
+  table is shown as one list for each row.
 
 ### Sidebar
 

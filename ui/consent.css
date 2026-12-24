@@ -1,0 +1,95 @@
+/*
+ * What the consent page needs on top of app.css: the numbered points, the box
+ * to tick and the note beside Agree. The look itself (colours, card, buttons,
+ * action bar) comes from app.css.
+ */
+
+/* .agree below has a `display`, which would win over the `hidden` attribute. */
+[hidden] {
+  display: none !important;
+}
+
+.consent-points {
+  display: grid;
+  gap: 0.75rem;
+  padding-inline-start: 1.375rem;
+  color: var(--text-secondary);
+  line-height: 1.3125rem;
+}
+
+.consent-points li::marker {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The box and its words. */
+.agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding-inline: 0.875rem;
+}
+
+/* The box is drawn here: the browser's own has a pale edge, which is hard to
+   see in the light scheme, and stays white in the dark one. */
+.agree input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0.4375rem 0 0;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background-color: var(--field);
+}
+
+.agree input:checked {
+  border-color: var(--accent-fill);
+  background-color: var(--accent-fill);
+}
+
+.agree input:checked::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.0625rem;
+  inset-inline-start: 0.3125rem;
+  inline-size: 0.375rem;
+  block-size: 0.6875rem;
+  border: solid var(--on-primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.agree input:disabled {
+  opacity: 0.55;
+}
+
+.agree label {
+  padding-block: 0.375rem;
+  line-height: 1.25rem;
+}
+
+/* A hive's name can be long and without a space. */
+.page-subtitle,
+.action-bar-note {
+  overflow-wrap: anywhere;
+}
+
+/* The note takes the room between the buttons and wraps inside it: it can
+   carry an error. */
+.action-bar-end {
+  flex: 1 1 14rem;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+}
+
+.action-bar-note {
+  min-inline-size: 0;
+  text-align: end;
+}
+
+.action-bar-note.text-danger {
+  color: var(--danger-text);
+}

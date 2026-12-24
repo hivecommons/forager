@@ -29,6 +29,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.location.href = "choose-hive.html";
   });
 
+  // An error has the colour of one; its words say what failed.
+  const fail = (text: string) => {
+    status.textContent = text;
+    status.classList.add("text-danger");
+  };
+
   let statement: ConsentStatement;
   let state: ForagerState;
   try {
@@ -37,7 +43,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       invoke<ForagerState>("get_state"),
     ]);
   } catch (err) {
-    status.textContent = `Could not load the statement: ${err}`;
+    fail(`Could not load the statement: ${err}`);
     return;
   }
 
@@ -47,6 +53,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     ),
   );
   byId("agree-label").textContent = statement.confirmation;
+  // Until now there was nothing to read and nothing to agree to.
+  byId("statement").hidden = false;
+  byId("consent-form").hidden = false;
 
   const hive = state.hive?.hive_name;
   if (!hive) {
@@ -74,9 +83,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         window.location.href = "choose-hive.html";
         return;
       }
-      status.textContent = "Forager did not record your agreement. Try again.";
+      fail("Forager did not record your agreement. Try again.");
     } catch (err) {
-      status.textContent = `Could not record your agreement: ${err}`;
+      fail(`Could not record your agreement: ${err}`);
     }
     button.disabled = !agree.checked;
   });

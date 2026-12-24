@@ -9,6 +9,7 @@ use forager_core::reason::{LoginType, Reason};
 use forager_core::service::policy::{QuotaVerdict, check_hive_version, quota_verdict};
 use forager_core::service::relay::{Poll, Relay, observe, status_reason};
 use forager_core::state::{self, Mode};
+use std::time::Duration;
 
 const RESERVE: u8 = 20;
 
@@ -830,4 +831,77 @@ Error: relay test-hive: exit status 1
         "failed starts whose cause the window does not show:\n{}",
         wrong.join("\n")
     );
+}
+
+/// A relay reports its quota only once its publisher has written the first
+/// reading, which can be a moment after the relay's first status.
+#[test]
+fn a_first_quota_reading_that_comes_late_starts_the_relay() {
+    for seconds in [2, 11] {
+        let fake = FakeHiveClient::new();
+        fake.set_late_reading(Duration::from_secs(seconds), quota(Some(80)).unwrap());
+
+        let started = start(&fake);
+        assert!(
+            started.is_ok(),
+            "the relay was stopped before its first quota reading: {:?}",
+            started.err()
+        );
+        let (relay, seen) = started.unwrap();
+        assert_eq!(seen.quota.map(|quota| quota.percent_remaining), Some(80));
+        assert_eq!(seen.mode, Mode::Idle);
+        assert_eq!(seen.reason, None);
+        assert_eq!(fake.open_waits(), 0, "the relay could take a task while Forager waited");
+        // Forager's own hold is over: the relay takes work, and is not
+        // taken for one the contributor paused.
+        assert_eq!(fake.get_relay_status().status, "working");
+        assert!(!relay.is_paused());
+    }
+}
+
+/// A late reading at the reserve holds the relay, as an early one does.
+#[test]
+fn a_first_quota_reading_that_comes_late_at_the_reserve_holds_the_relay() {
+    let fake = FakeHiveClient::new();
+    fake.set_late_reading(Duration::from_secs(2), quota(Some(0)).unwrap());
+
+    let started = start(&fake);
+    assert!(
+        started.is_ok(),
+        "the relay was stopped before its first quota reading: {:?}",
+        started.err()
+    );
+    let (relay, seen) = started.unwrap();
+    assert_eq!(seen.reason, Some(Reason::quota_reserve_reached()));
+    assert_eq!(seen.mode, Mode::Idle);
+    assert_eq!(fake.open_waits(), 0, "the relay could take a task while Forager waited");
+    assert_ne!(fake.get_relay_status().status, "stopped");
+    assert_ne!(fake.get_relay_status().status, "working");
+    assert!(!relay.is_paused());
+}
+
+/// A reading that never comes still stops the relay, after a limit.
+#[test]
+fn a_first_quota_reading_that_never_comes_stops_the_relay_after_the_limit() {
+    let fake = fake_with(status("ready", quota(None)));
+    assert_eq!(start(&fake).unwrap_err(), Reason::quota_unmeasurable());
+    assert_eq!(
+        fake.waited(),
+        Duration::from_secs(20),
+        "the relay was not given 20 s for its first quota reading"
+    );
+    assert_eq!(fake.open_waits(), 0, "the relay could take a task while Forager waited");
+    assert_eq!(fake.get_relay_status().status, "stopped");
+}
+
+/// A relay that cannot be held is stopped at once: it could take a task that
+/// nothing measures.
+#[test]
+fn a_relay_that_cannot_be_held_is_not_waited_for() {
+    let fake = FakeHiveClient::new();
+    fake.set_late_reading(Duration::from_secs(2), quota(Some(80)).unwrap());
+    fake.set_fail("relay_drain", HiveError::Other("boom".into()));
+    assert_eq!(start(&fake).unwrap_err(), Reason::quota_unmeasurable());
+    assert_eq!(fake.waited(), Duration::ZERO);
+    assert_eq!(fake.get_relay_status().status, "stopped");
 }

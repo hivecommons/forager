@@ -411,6 +411,8 @@ impl ServiceStateMachine {
         // window says how stale that is once checks fail again, not how
         // long this run has been up.
         self.state.update_check_last_ok = self.settings.update_check_last_ok;
+        // The window shows the saved reserve before a relay runs.
+        self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
         self.settings_file = Some(path);
         self
     }
@@ -441,6 +443,7 @@ impl ServiceStateMachine {
             known_bad: None,
             relay_role: None,
             relay_model: None,
+            quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
@@ -2343,6 +2346,13 @@ impl ServiceStateMachine {
     ) -> Result<()> {
         if let Some(p) = quota_reserve_percent {
             let p = p.min(100);
+            // Saved first: a reserve that cannot be saved is not applied.
+            let before = std::mem::replace(&mut self.settings.quota_reserve_percent, p);
+            if let Err(e) = self.save_settings() {
+                self.settings.quota_reserve_percent = before;
+                return Err(e);
+            }
+            self.state.quota_reserve_percent = Some(p);
             if let Some(quota) = &mut self.state.quota {
                 quota.reserve_percent = p;
             }
@@ -2358,8 +2368,6 @@ impl ServiceStateMachine {
                     quota.reserve_percent = p;
                 }
             }
-            self.settings.quota_reserve_percent = p;
-            self.save_settings()?;
         }
         // start_at_login handled in settings
         self.broadcast_state().await;

@@ -41,12 +41,14 @@ until its lease runs out, and the notice says so.
 
 ### `QUOTA_RESERVE_REACHED` — "Quota reserve reached; waiting for reset"
 
-Your AI tool's remaining quota reached the reserve you set (the share
-Forager keeps for your own use). New work is held until the quota
-resets.
+Your AI tool's remaining quota reached the reserve, the share Forager keeps
+for your own use: 20% unless you changed it. New work is held until the
+quota resets.
 
 *What to do:* nothing — work resumes after your quota resets. The window
-shows how much is left and where your reserve sits.
+shows how much is left and where your reserve sits. To lend more, choose a
+lower share under **Keep for myself** on the Choose a hive page. Even with
+0%, new work is held once nothing is left.
 
 ### `QUOTA_UNMEASURABLE` — "Cannot measure quota; not starting work"
 

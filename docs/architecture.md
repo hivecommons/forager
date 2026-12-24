@@ -343,7 +343,10 @@ supervised relay, each in a blocking task of its own; a quit stops them
 all, and a hive switch is refused while any of them is working or paused,
 or has a task in flight.
 The quota reserve stays one setting for all of them: the relays share one
-AI account, so each is held at the same threshold.
+AI account, so each is held at the same threshold. The snapshot carries the
+saved one as `quota_reserve_percent`, with or without a relay, so the window
+can show it before a start. `SetReserve` saves it before it applies it: one
+that cannot be saved changes nothing.
 
 **Agent roles.** A relay can ask its hive for an agent role (hive's
 `HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings

@@ -40,6 +40,12 @@ pub struct ForagerState {
     /// what it started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_model: Option<crate::settings::SavedModel>,
+    /// The share of the AI quota kept for the contributor, in percent, as
+    /// it is saved. Here also while no relay runs, so the window can show
+    /// it before a start; `quota` has the reserve a running relay is held
+    /// at. Missing only from a service that does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_reserve_percent: Option<u8>,
     /// Whether the last few checks for a newer release all failed, so
     /// nothing is known about newer releases.
     #[serde(default)]

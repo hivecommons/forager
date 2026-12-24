@@ -219,7 +219,17 @@ resets. The Simple View shows where you stand — `58% left · stops at your
 the two holds; and when the quota cannot be read at all, Forager refuses to
 start work rather than spend quota it cannot measure.
 
-To change the reserve, set `quota_reserve_percent` (a whole number from 0
+To change the reserve, choose a share under **Keep for myself** on the
+**Choose a hive** page, in **Before you start**. It is saved at once. With
+0%, a relay takes tasks until none of the quota is left; the quota is still
+checked, so new work then waits for the reset.
+
+A relay that is already running keeps the reserve it was started with, and
+where the two differ the larger one holds: a higher share applies to it at
+once, a lower one when it is stopped and started again.
+
+The page offers 0% to 50% in steps of ten. For another value, set
+`quota_reserve_percent` (a whole number from 0
 to 100; anything larger is held at 100) in Forager's settings file,
 `$XDG_CONFIG_HOME/forager/settings.json` — `~/.config/forager/settings.json`
 on a normal install. Under the Flatpak install the sandbox keeps its own
@@ -249,10 +259,7 @@ Forager window closes, and which writes the whole file back when settings
 change, overwriting a hand edit — so stop the background service itself
 before editing (closing the window or hiding the status icon leaves it
 running), then start Forager again; the new reserve applies the next time
-work starts. A relay that is already running keeps the reserve it was
-started with, and where the two differ the larger one holds. There is no
-settings screen yet (#181 tracks the gap); until one ships, this file is
-the way to change the reserve.
+work starts, and the page shows it.
 
 ## When Forager refuses to start work
 

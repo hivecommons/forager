@@ -17,6 +17,12 @@
   justify-self: start;
 }
 
+/* The texts of one choice, under its control. */
+.choice p {
+  grid-column: 2;
+  margin: 0;
+}
+
 .hives,
 .joined,
 .consent-points {

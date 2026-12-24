@@ -15,6 +15,8 @@ import {
   latestOnly,
   markJoined,
   openWorkText,
+  reserveOptions,
+  reserveSavedText,
   roleSavedText,
   rulesSummary,
   startBlockedReason,
@@ -23,11 +25,15 @@ import {
 import type { CheckResult, HubHive, JoinedHive, RulesCheck } from "./hive-choice.js";
 import { failureText, relayStatusLines } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
+import { relayStopped } from "./relay-status.js";
 import { invoke, listen } from "./tauri.js";
 
 interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
   setup: { consent: CheckResult };
+  // The share of the usage kept for the contributor, in percent. The service
+  // sends it whether or not a relay runs.
+  quota_reserve_percent?: number;
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -51,6 +57,8 @@ let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
 let rulesRequest = 0;
+// How many saves of the share to keep are on their way.
+let reserveSaves = 0;
 // An answer for a hub that has since been replaced by another load is dropped.
 const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
@@ -87,6 +95,44 @@ async function saveRole(): Promise<boolean> {
     byId("role-status").textContent = `Could not save the role: ${err}`;
     return false;
   }
+}
+
+// The saved share of the usage to keep. Left alone while a save is on its
+// way, and an unchanged list is not filled again, so it does not close while
+// the contributor has it open.
+function renderReserve(): void {
+  if (reserveSaves > 0) return;
+  const box = byId<HTMLSelectElement>("reserve");
+  const saved = state?.quota_reserve_percent;
+  box.disabled = saved === undefined;
+  if (saved === undefined) return;
+  const values = reserveOptions(saved).map(String);
+  if (values.join() !== Array.from(box.options, (option) => option.value).join()) {
+    box.replaceChildren(
+      ...values.map((value) =>
+        Object.assign(document.createElement("option"), { value, text: `${value}%` }),
+      ),
+    );
+  }
+  box.value = String(saved);
+}
+
+// Save the share picked. When it cannot be saved, the box goes back to the
+// saved one and the line under it says why.
+async function saveReserve(): Promise<void> {
+  const percent = Number(byId<HTMLSelectElement>("reserve").value);
+  reserveSaves++;
+  let text: string;
+  try {
+    state = await invoke<ForagerState>("update_settings", { quotaReservePercent: percent });
+    text = reserveSavedText(percent, state.relay !== null && !relayStopped(state));
+  } catch (err) {
+    text = `Could not save what to keep for yourself: ${err}`;
+  }
+  reserveSaves--;
+  byId("reserve-status").textContent = text;
+  renderReserve();
+  renderRelay();
 }
 
 function renderHives(): void {
@@ -208,6 +254,7 @@ function render(): void {
   renderHives();
   renderJoined();
   renderSetup();
+  renderReserve();
   renderRole();
 }
 
@@ -382,6 +429,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("model").addEventListener("input", edited);
   effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
+  byId("reserve").addEventListener("change", () => void saveReserve());
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();
@@ -394,6 +442,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     say(`Forager's background service is not answering: ${err}`);
   }
   renderRelay();
+  renderReserve();
   renderRole();
   // A choice saved for a hive chosen earlier is shown and checked. Without
   // one, the hive says what it accepts before a model is typed.
@@ -402,6 +451,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   void listen<ForagerState>("forager://state", (next) => {
     state = next;
     renderRelay();
+    renderReserve();
     renderRole();
     if (showSavedChoice()) void checkRules();
   });

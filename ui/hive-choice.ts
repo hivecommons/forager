@@ -43,6 +43,9 @@ export type CheckResult = "Ok" | { Missing: { fix: string } };
 
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
+// The shares of the usage, in percent, the page offers to keep.
+const RESERVE_CHOICES = [0, 10, 20, 30, 40, 50];
+
 // The name a hive is shown under: its project name when the hub gives one.
 export function hiveTitle(hive: HubHive): string {
   return hive.title?.trim() || hive.name;
@@ -184,6 +187,21 @@ export function roleSavedText(role: string | null, relayRunning: boolean): strin
       : `The relay will ask the hive for the role "${role}".`;
   return relayRunning
     ? `${saved} The relay running now keeps its role until it is stopped and started again.`
+    : saved;
+}
+
+// The shares to choose from: the usual ones, and the saved one in its place
+// when it is another, such as one written into the settings file.
+export function reserveOptions(saved: number): number[] {
+  return [...new Set([...RESERVE_CHOICES, saved])].sort((a, b) => a - b);
+}
+
+// What to say once the share is saved. Forager holds a running relay at the
+// larger of this share and the one that relay was started with.
+export function reserveSavedText(percent: number, relayRunning: boolean): string {
+  const saved = `Saved: Forager keeps ${percent}% for you.`;
+  return relayRunning
+    ? `${saved} The relay running now follows this at once, unless it was started with a higher share: then it keeps that share until it is stopped and started again.`
     : saved;
 }
 

@@ -55,12 +55,16 @@ and whether it is online.
 - **Your hives** lists the hives you have already joined, including any you
   joined with hivectl directly.
 
-After you join, the **Before you start** section asks for two choices:
+After you join, the **Before you start** section asks for these choices:
 
 - **Model**: the Claude model to lend. When the hive lists the models it
   accepts, they are offered as suggestions.
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`.
+- **Keep for myself**: the share of your usage Forager leaves for you. It
+  stops taking tasks when this much is left. It starts at 20%, is the same
+  for every hive, and is saved as soon as you change it. With 0%, Forager
+  takes tasks until none of your usage is left, then waits for it to reset.
 
 Forager checks your choice against the hive's rules as soon as you make it
 and shows what the hive accepts, such as its models and its minimum effort.

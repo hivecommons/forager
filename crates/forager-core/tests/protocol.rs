@@ -21,6 +21,7 @@ fn minimal_state() -> ForagerState {
         known_bad: None,
         relay_role: None,
         relay_model: None,
+        quota_reserve_percent: None,
         update_check_failing: false,
         update_check_last_ok: None,
         relays: Vec::new(),

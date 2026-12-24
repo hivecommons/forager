@@ -48,6 +48,14 @@
           <label for="effort">Effort</label>
           <select id="effort"></select>
 
+          <label for="reserve">Keep for myself</label>
+          <select id="reserve" aria-describedby="reserve-hint"></select>
+          <p id="reserve-hint" class="hint">
+            Forager stops taking tasks when this much of your usage is left. With 0%, it takes tasks
+            until none is left, then waits for your usage to reset.
+          </p>
+          <p id="reserve-status" class="status" aria-live="polite"></p>
+
           <label for="role">Agent role (optional)</label>
           <input
             id="role"

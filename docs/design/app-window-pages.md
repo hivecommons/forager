@@ -34,7 +34,7 @@ Check both again before you start a step.
 | Help        | `app-help.html`: opened at "Choosing a hive"        | app window, sidebar   | yes, in main         |
 | Welcome     | `app-welcome.html`: all checks passed               | first run, no sidebar | no                   |
 | Welcome     | `app-welcome-needs-sign-in.html`: one check failing | first run, no sidebar | no                   |
-| Permissions | `app-permissions.html`                              | 700 x 600, no sidebar | yes, in the document |
+| Permissions | `app-permissions.html`                              | 700 x 600, no sidebar | yes, in the body     |
 
 All prototypes are in `ui/prototype/`.
 

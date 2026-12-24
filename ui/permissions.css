@@ -23,7 +23,7 @@
   inset-block-end: 0;
 }
 
-/* The bar is 4.375rem high. A control reached with Tab stops above it. */
+/* The bar is 4.3125rem high. A control reached with Tab stops above it. */
 html {
   scroll-padding-block-end: 5rem;
 }

@@ -283,6 +283,18 @@ pub(super) async fn start_relay(
     .await
 }
 
+/// Show a relay that goes back to work after a pause, a drain or a Start: at
+/// work when it has a task. One that has none waits for the hive's next task;
+/// if it was waiting already, it still waits for the same reason. The next
+/// poll shows what the relay is really doing.
+fn back_to_work(mode: &mut Mode, reason: &mut Option<Reason>, has_task: bool) {
+    if !has_task && matches!(mode, Mode::Idle | Mode::NeedsAttention) {
+        return;
+    }
+    *mode = if has_task { Mode::Working } else { Mode::Idle };
+    *reason = None;
+}
+
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
@@ -670,8 +682,8 @@ impl ServiceStateMachine {
         }
         self.before_no_new_tasks = None;
         self.quitting = false;
-        self.state.mode = Mode::Working;
-        self.state.reason = None;
+        let has_task = self.relay.is_none() || self.state.task.is_some();
+        back_to_work(&mut self.state.mode, &mut self.state.reason, has_task);
         self.state.hold_deadline = None;
         // A resume that failed leaves the task frozen: keep the hand-back
         // timer running, so the task still goes back before the hold limit.
@@ -739,8 +751,8 @@ impl ServiceStateMachine {
             let entry = &mut self.named[position];
             entry.quitting = false;
             entry.before_no_new_tasks = None;
-            entry.view.mode = Mode::Working;
-            entry.view.reason = None;
+            let has_task = entry.view.task.is_some();
+            back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
             // A resume that failed leaves the task frozen: keep the
             // hand-back timer running, so the task still goes back before
             // the hold limit.
@@ -2017,8 +2029,8 @@ impl ServiceStateMachine {
         }
         self.resume_named(position).await;
         let entry = &mut self.named[position];
-        entry.view.mode = Mode::Working;
-        entry.view.reason = None;
+        let has_task = entry.view.task.is_some();
+        back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
         // A resume that failed leaves the task frozen: keep the hand-back
         // timer running, so the task still goes back before the hold limit.
         if !entry.relay.is_paused() {

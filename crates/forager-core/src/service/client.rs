@@ -3,7 +3,9 @@
 //! The window never runs a service of its own. It reads the token the running
 //! service wrote, connects to that service's socket and says hello.
 
-use crate::protocol::{Command, CommandExt, Event, EventExt, PROTOCOL_VERSION};
+use crate::protocol::{
+    Command, CommandExt, Event, EventExt, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION,
+};
 use crate::service::socket;
 use crate::state::ForagerState;
 use anyhow::{Context, Result, anyhow};
@@ -177,9 +179,67 @@ pub enum HelloOutcome {
 /// done, which runs hivectl.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A running service of another build of Forager.
+#[derive(Debug)]
+pub struct OtherBuild {
+    /// The protocol version it speaks.
+    protocol: u32,
+    /// The hive it runs a relay for, unless the contributor has asked it to
+    /// stop.
+    pub lending_for: Option<String>,
+}
+
+/// The service in `dir`, if it answers and is not from the build `own`. One
+/// that refuses this window's protocol version is left to [`say_hello`].
+pub async fn other_build(dir: &Path, own: Option<&str>) -> Option<OtherBuild> {
+    let own = own?;
+    let answer = timeout(HELLO_TIMEOUT, async {
+        let token = tokio::fs::read_to_string(dir.join("token")).await.ok()?;
+        let mut stream = UnixStream::connect(dir.join("socket")).await.ok()?;
+        // The oldest version, so that no service takes this for the takeover.
+        let hello = Command::Hello {
+            version: MIN_PROTOCOL_VERSION,
+            token: token.trim().to_string(),
+        };
+        stream.write_all(hello.to_line().ok()?.as_bytes()).await.ok()?;
+        BufReader::new(stream).lines().next_line().await.ok()?
+    })
+    .await
+    .ok()??;
+    // Not read as a `ForagerState`: another build's state can hold values
+    // this one does not know. A build from before `build` sends none.
+    let answer: serde_json::Value = serde_json::from_str(&answer).ok()?;
+    if answer["type"] != "Reply" || answer["build"] == own {
+        return None;
+    }
+    let runs = |relay: &serde_json::Value| !relay.is_null() && relay["status"] != "stopped";
+    let lending = answer["after_task"].is_null()
+        && (runs(&answer["relay"])
+            || answer["relays"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| runs(&row["relay"]))));
+    let hive = answer["hive"]["hive_name"].as_str().filter(|_| lending);
+    Some(OtherBuild {
+        protocol: answer["protocol"].as_u64()?.try_into().ok()?,
+        lending_for: hive.map(str::to_string),
+    })
+}
+
+/// Have the service `other` in `dir` hand its task back, stop its relays and
+/// let go of the socket. Every build since #290 does that for a window that
+/// knows the token and speaks a newer protocol than its own, so this says it
+/// does. It works across sandboxes too, where no signal reaches the service.
+pub async fn retire(dir: &Path, other: &OtherBuild) -> HelloOutcome {
+    say_hello_as(dir, other.protocol + 1, STOP_REPLY_TIMEOUT).await
+}
+
 /// Say Hello to the service whose socket and token are in `dir`, the way a
 /// window does when it starts, and report what answered.
 pub async fn say_hello(dir: &Path) -> HelloOutcome {
+    say_hello_as(dir, PROTOCOL_VERSION, HELLO_TIMEOUT).await
+}
+
+async fn say_hello_as(dir: &Path, version: u32, limit: Duration) -> HelloOutcome {
     let token = match tokio::fs::read_to_string(dir.join("token")).await {
         Ok(token) => token,
         Err(_) => return HelloOutcome::NotRunning,
@@ -191,9 +251,9 @@ pub async fn say_hello(dir: &Path) -> HelloOutcome {
     let peer = socket::peer_credentials(&stream);
     let (rd, mut wr) = stream.into_split();
 
-    let answer: Result<HelloOutcome> = timeout(HELLO_TIMEOUT, async {
+    let answer: Result<HelloOutcome> = timeout(limit, async {
         let hello = Command::Hello {
-            version: PROTOCOL_VERSION,
+            version,
             token: token.trim().to_string(),
         };
         wr.write_all(hello.to_line()?.as_bytes()).await?;
@@ -240,7 +300,7 @@ pub async fn say_hello(dir: &Path) -> HelloOutcome {
     .unwrap_or_else(|_| {
         Err(anyhow!(
             "did not answer Hello within {} seconds",
-            HELLO_TIMEOUT.as_secs()
+            limit.as_secs()
         ))
     });
 

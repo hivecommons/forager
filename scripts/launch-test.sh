@@ -28,6 +28,20 @@ pids+=($!)
 read -r -t 20 display < "$work/display" || { cat "$work/xvfb.log" >&2; echo 'Xvfb did not start.' >&2; exit 1; }
 export DISPLAY=:$display
 
+# A service that another build of Forager left running, as an update does. A
+# byte added at the end of the program makes another build that runs the same.
+other=$work/other-build
+cp "$app" "$other"
+printf '\n' >> "$other"
+"$other" --service > "$work/other.log" 2>&1 &
+other_pid=$!
+pids+=("$other_pid")
+for _ in {1..30}; do
+  [[ -S $XDG_RUNTIME_DIR/forager/socket ]] && break
+  sleep 1
+done
+[[ -S $XDG_RUNTIME_DIR/forager/socket ]] || { cat "$work/other.log" >&2; echo 'The service of another build did not start.' >&2; exit 1; }
+
 "$app" > "$work/app.log" 2>&1 &
 app_pid=$!
 pids+=("$app_pid")
@@ -48,6 +62,9 @@ done
 # Give a late failure a moment to show.
 sleep 5
 kill -0 "$app_pid" 2>/dev/null || fail 'the app exited.'
+# The window has put its own service in the place of the other build's.
+state=$(awk '{print $3}' "/proc/$other_pid/stat" 2>/dev/null || true)
+[[ -z $state || $state == Z ]] || fail 'the service of another build still runs.'
 pgrep -f -- "^$app --service" > /dev/null || fail 'the background service exited.'
 service_pid=$(pgrep -f -- "^$app --service" | head -n 1)
 

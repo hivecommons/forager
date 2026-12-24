@@ -655,6 +655,52 @@ const RELEASE_WAIT: Duration = Duration::from_secs(2);
 /// How long to wait for a service given its shutdown signal to let go.
 const STOP_WAIT: Duration = Duration::from_secs(5);
 
+/// Held while this window starts or replaces the service.
+static STARTUP: Mutex<()> = Mutex::const_new(());
+
+/// Replace a service that another build of Forager left running: after an
+/// update it would go on without the fixes and commands of this build. A
+/// window calls this once, when it starts, and never again: two windows of
+/// different builds would replace each other's service without end.
+///
+/// The service hands its task back and stops its relay first. The next one
+/// says that lending is paused, as after a restart.
+pub async fn replace_other_build() -> Result<()> {
+    let _starting = STARTUP.lock().await;
+    let own_build = crate::version::build_id();
+    replace_other_build_in(&socket::default_dir(), &settings_path(), own_build).await
+}
+
+/// [`replace_other_build`] with its folder, settings file and build given.
+pub async fn replace_other_build_in(
+    dir: &std::path::Path,
+    settings_file: &std::path::Path,
+    own_build: Option<&str>,
+) -> Result<()> {
+    let Some(other) = client::other_build(dir, own_build).await else {
+        return Ok(());
+    };
+    info!("The running service is from another build of Forager");
+    match client::retire(dir, &other).await {
+        client::HelloOutcome::Older { pid, uid } => {
+            let config = SocketConfig::in_dir(dir, AuthToken::new());
+            replace_older_service(&config, pid, uid).await?;
+        }
+        client::HelloOutcome::NotRunning => {}
+        client::HelloOutcome::Running => anyhow::bail!("it did not take the request to end"),
+        client::HelloOutcome::Unusable(reason) => anyhow::bail!(reason),
+    }
+    // A build from before `lending_for` does not save that it was lending.
+    if let Some(hive) = other.lending_for {
+        let mut settings: crate::settings::Settings =
+            serde_json::from_str(&std::fs::read_to_string(settings_file)?)?;
+        settings.lending_for = Some(hive);
+        let text = serde_json::to_string_pretty(&settings)?;
+        crate::settings::write_atomically(settings_file, &text)?;
+    }
+    Ok(())
+}
+
 /// Ensure the background service is running (window mode). The calling
 /// executable must support starting the service with `--service`.
 ///
@@ -662,7 +708,6 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 /// replaced: it hands its task back and lets go of the socket, and this
 /// window starts the current service in its place.
 pub async fn ensure_service_running() -> Result<()> {
-    static STARTUP: Mutex<()> = Mutex::const_new(());
     let _starting = STARTUP.lock().await;
     let config = SocketConfig::new(AuthToken::new())?;
     let socket_path = config.socket_path();

@@ -307,7 +307,11 @@ pub async fn handle_client(
     }
 
     let (state, mut events) = service.observe().await;
-    send(&mut wr, &Event::Reply(state)).await?;
+    // Which build answers is for `client::other_build`, and not part of the
+    // state a window shows.
+    let mut answer = serde_json::to_value(Event::Reply(state))?;
+    answer["build"] = crate::version::build_id().into();
+    wr.write_all(format!("{answer}\n").as_bytes()).await?;
 
     loop {
         tokio::select! {

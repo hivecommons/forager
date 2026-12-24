@@ -1,6 +1,27 @@
 //! Dotted version numbers, as the hivectl and hive API floors compare them.
 
 use std::cmp::Ordering;
+use std::hash::{DefaultHasher, Hasher};
+use std::sync::OnceLock;
+
+/// Names the build this process runs, so that a window can tell whether the
+/// background service is from the same one. `None` when that is not known.
+///
+/// It is a hash of the running program file, not something to raise by hand:
+/// the app's version stays the same between test builds, and a number that
+/// somebody has to raise is forgotten.
+pub fn build_id() -> Option<&'static str> {
+    static BUILD_ID: OnceLock<Option<String>> = OnceLock::new();
+    let read = || {
+        // The program this process was started from, also after an update has
+        // put another one in its place.
+        let program = std::fs::read("/proc/self/exe").ok()?;
+        let mut hasher = DefaultHasher::new();
+        hasher.write(&program);
+        Some(format!("{:016x}", hasher.finish()))
+    };
+    BUILD_ID.get_or_init(read).as_deref()
+}
 
 /// Whether dotted version `found` is at least `minimum`. A leading `v` and
 /// any pre-release or build suffix are ignored; missing parts count as 0, so

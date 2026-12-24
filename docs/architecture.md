@@ -66,7 +66,9 @@ the name) and never opens a window.
 ## Process lifecycles
 
 **Window start.** The window process builds its windows, then calls
-`ensure_service_running()` (`crates/forager-core/src/service/runtime.rs`):
+`replace_other_build()` once (`crates/forager-core/src/service/runtime.rs`;
+see "A service of another build" below) and then `ensure_service_running()`
+(same file):
 
 1. Say Hello to the service socket (`client::say_hello`) and act on the
    outcome. `Running`: a compatible service is already up and nothing is
@@ -190,10 +192,11 @@ service checks, in order:
 3. **Token** — a wrong token gets `Error` code `auth_failed` and the
    connection closes.
 
-On success the service replies with `Reply` holding the current state,
-then keeps the connection open: further commands are answered on it and
-observer events are streamed on it. A second `Hello` on an authenticated
-connection gets `unexpected_hello`.
+On success the service replies with `Reply` holding the current state, and
+beside it `build`, which names the build the service runs. It then keeps the
+connection open: further commands are answered on it and observer events are
+streamed on it. A second `Hello` on an authenticated connection gets
+`unexpected_hello`.
 
 ### Commands (window → service)
 
@@ -289,6 +292,31 @@ Adding a command or event, or a field to `ForagerState`, is a compatible
 change when both sides tolerate unknown variants (serde does); changing
 the meaning or shape of an existing message is not, and bumps
 `PROTOCOL_VERSION`.
+
+### A service of another build
+
+An update does not end a background service that runs, and the version number
+above does not show that it is old: it is raised only for breaking changes.
+So the window that starts compares builds too. `build_id()`
+(`crates/forager-core/src/version.rs`) is a hash of the running program file.
+Nobody has to raise it. When the `build` in the service's answer is missing
+or another one, `replace_other_build()` replaces the service, whichever of
+the two is newer: the window the contributor started decides, also after
+going back to an earlier release.
+
+- It says Hello with a version one above the service's. Every build since
+  #290 takes that as the takeover described under "Handshake": it gives its task back to
+  the hive, stops its relays and lets go of the socket. No signal is needed,
+  so this works between two Flatpak runs, where the process id of the service
+  is not known.
+- A service from before `lending_for` does not save that it was lending, so
+  the window saves it, from the state the service answered with. The new
+  service then shows `LENDING_PAUSED_AFTER_RESTART`.
+- Only the start of the window does this. A window that loses its service
+  later takes any service it can talk to, so two windows of different builds
+  do not replace each other's service in turn.
+- A service that does not end stays in use, as long as it speaks the window's
+  protocol version. The reason is in the log.
 
 ## Reason codes and their stability guarantee
 

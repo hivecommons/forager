@@ -57,10 +57,9 @@ keyboard-only and screen-reader checks and the permissions documented in
 Upgrade over a running service as well. With the previous version's window
 closed on a desktop without a StatusNotifierItem host, its background
 service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
-Install the new bundle over it and start Forager: if the release bumped
-`PROTOCOL_VERSION`, the new window must replace that older service — it
-hands any running task back first — and connect; if it did not, the
-compatible older service is adopted as it is. Either way the window shows the service's state rather than "Not connected".
+Install the new bundle over it and start Forager: the new window must replace
+that older service, which hands any running task back first, and connect. The
+Status page then says that lending is paused if the older service was lending.
 
 To build the same package locally on an x86_64 or ARM64 Linux host with
 Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.

@@ -1,6 +1,6 @@
 //! Tauri adapter for the background service.
 
-pub use crate::core::service::{get_service_state, send_command};
+pub use crate::core::service::{get_service_state, replace_other_build, send_command};
 
 use crate::core::{
     protocol::Event,

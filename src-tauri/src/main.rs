@@ -60,6 +60,9 @@ fn main() -> tauri::Result<()> {
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
+                if let Err(e) = service::replace_other_build().await {
+                    warn!("Cannot replace the service of another build: {}", e);
+                }
                 if let Err(e) = service::ensure_service_running().await {
                     warn!("Failed to start service: {}", e);
                 }

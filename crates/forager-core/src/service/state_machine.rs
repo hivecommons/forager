@@ -2438,9 +2438,30 @@ impl ServiceStateMachine {
     /// task may be running would carry work on without the new hive's
     /// consent. A relay start running outside the state lock also holds a
     /// join back, so the start's hive and consent are not replaced under it.
+    ///
+    /// Joining a hive named like a supervised named relay is refused as
+    /// well: hivectl resolves a relay name against the hive profiles
+    /// first, so once the join creates that profile, stopping, polling or
+    /// pausing the relay would command the new hive instead, and the
+    /// relay would run on unsupervised. It is the add-time rule against a
+    /// relay named like a joined hive's profile, in the other order.
     pub fn join_refusal(&self, hive: &str) -> Option<Event> {
         if let Some(error) = self.start_in_progress() {
             return Some(error);
+        }
+        let wanted = hive.trim();
+        if let Some(entry) = self
+            .named
+            .iter()
+            .find(|entry| entry.name.eq_ignore_ascii_case(wanted))
+        {
+            return Some(Event::Error {
+                code: "RELAY_EXISTS".to_string(),
+                text: format!(
+                    "Forager supervises a relay named {}, which hivectl would command as the hive {wanted} once joined. Remove that relay before joining {wanted}.",
+                    entry.name
+                ),
+            });
         }
 
         // A drain that "no new tasks" started from an idle service has no
@@ -5490,6 +5511,39 @@ mod tests {
             sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
             Some("test-hive")
         );
+    }
+
+    /// Joining a hive named like a supervised named relay is refused:
+    /// hivectl would command the new hive's profile instead of the relay,
+    /// so the relay would be left running unsupervised.
+    #[tokio::test]
+    async fn joining_a_hive_named_like_a_supervised_relay_is_refused() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(add_relay("beta", None)).await.unwrap();
+        named_status(&fake, "beta", "ready", false);
+        sm.handle_command(start_named("beta")).await.unwrap();
+        assert!(sm.state.relays.iter().any(|r| r.name == "beta"));
+
+        for name in ["beta", "Beta", " beta "] {
+            let events = sm.handle_command(join(name)).await.unwrap();
+            assert!(has_error(&events, "RELAY_EXISTS"), "{name}: {events:?}");
+            assert_eq!(
+                sm.state.hive.as_ref().map(|h| h.hive_name.as_str()),
+                Some("test-hive")
+            );
+        }
+        // The relay was never stopped under the colliding name.
+        assert!(sm.state.relays.iter().any(|r| r.name == "beta"));
+
+        // Once it is removed, the hive can be joined.
+        sm.handle_command(ServiceCommand::RemoveRelay {
+            name: "beta".into(),
+        })
+        .await
+        .unwrap();
+        let events = sm.handle_command(join("beta")).await.unwrap();
+        assert!(!has_error(&events, "RELAY_EXISTS"), "{events:?}");
     }
 
     /// Adding a relay needs a joined hive, a plain name, and a name that is

@@ -38,6 +38,9 @@ const PAGES: PrototypePage[] = [
   { file: "app-hives.html", sidebar: true, fitsWindow: false },
   { file: "app-preferences.html", sidebar: true, fitsWindow: false },
   { file: "app-help.html", sidebar: true, fitsWindow: false },
+  { file: "app-welcome.html", sidebar: false, fitsWindow: true, checkList: true },
+  { file: "app-welcome-needs-sign-in.html", sidebar: false, fitsWindow: true, checkList: true },
+  { file: "app-permissions.html", sidebar: false, fitsWindow: false, alsoAt: PERMISSIONS_WINDOW },
 ];
 
 const SCHEMES = ["light", "dark"] as const;

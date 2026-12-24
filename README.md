@@ -424,6 +424,11 @@ without a relay; Start on the "Choose a hive" screen begins again. Closing
 the window is not a way to stop: the background service and the relay keep
 working without it.
 
+While Forager finishes the task first, the page and the tray icon's menu say
+that it stops afterwards, and "Keep contributing" on the page takes that
+back. "No new tasks" is different: it keeps the relay, which waits until you
+turn it off again.
+
 After a quit the page says "Not contributing; the relay is stopped" and how
 to start again. Pause, "No new tasks" and "Quit Forager" are unavailable
 until a relay runs again.

@@ -2,7 +2,7 @@
 // tests. The words for each mode match forager-core's `status` module, which
 // sets the window title and the tray icon from the same state.
 
-import { relayStopped, stoppedText } from "./relay-status.ts";
+import { afterTaskText, relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
 import type { QuotaView, RelayState, RelaysState } from "./relay-status.ts";
 
@@ -181,6 +181,8 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
 /// The plain-language line under the details: why nothing is running, or
 /// what Forager needs, when that is the case.
 export function whyLine(state: SimpleState): string {
+  const after = afterTaskText(state);
+  if (after !== null) return `${after} To go on instead, choose Keep contributing.`;
   // The service gives every Draining state the NoWork reason. That is not
   // why nothing new starts, so the Draining line below is shown instead.
   const placeholder =
@@ -225,7 +227,12 @@ export function relayRunning(state: SimpleState): boolean {
   return state.relay !== null && !relayStopped(state);
 }
 
-/// Whether the Pause control resumes, and whether it can be used at all.
+/// Whether the Pause control resumes, and whether it can be used at all. The
+/// service refuses a pause while a stop waits for its task: a paused task
+/// never finishes.
 export function pauseControl(state: SimpleState): { label: "Pause" | "Resume"; disabled: boolean } {
-  return { label: state.mode === "Paused" ? "Resume" : "Pause", disabled: !relayRunning(state) };
+  return {
+    label: state.mode === "Paused" ? "Resume" : "Pause",
+    disabled: !relayRunning(state) || Boolean(state.after_task),
+  };
 }

@@ -3,7 +3,7 @@
 //! does not. Kept free of any toolkit so the mapping can be tested.
 
 use crate::reason::Reason;
-use crate::state::{ForagerState, Mode};
+use crate::state::{AfterTask, ForagerState, Mode};
 
 /// The states a contributor can tell apart on every status surface. The
 /// first four come from a service mode; [`StatusKind::Disconnected`] is
@@ -101,6 +101,12 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
     let summary = match detail {
         Some(detail) => format!("Forager: {label}: {detail}"),
         None => format!("Forager: {label}"),
+    };
+    // "No new tasks" and a stop that waits for its task look the same until
+    // here: only the second ends the relay.
+    let summary = match state.after_task {
+        Some(AfterTask::Stop) => format!("{summary} (stopping when the task is done)"),
+        None => summary,
     };
     // A relay that asked its hive for an agent role says which, so two
     // relays under one login can be told apart at a glance.

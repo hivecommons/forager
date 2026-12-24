@@ -20,6 +20,10 @@ export interface RelayState {
     status?: unknown;
     model?: { model: string; effort: string } | null;
   } | null;
+  // What Forager does by itself once the running task is done, when the
+  // contributor asked for that. Missing after "No new tasks", which keeps the
+  // relay.
+  after_task?: "Stop" | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
   // The model and effort the joined hive's relay is given the next time it
@@ -131,6 +135,16 @@ export function stoppedText(state: RelayState): string | null {
     : null;
 }
 
+/// What the window says while Forager finishes a task and then stops, or null
+/// when it does not wait for that. A reason that is about something else, such
+/// as a status that cannot be read, follows it.
+export function afterTaskText(state: RelayState): string | null {
+  if (!state.after_task) return null;
+  const other = state.reason !== null && Object.keys(state.reason)[0] !== "NoWork";
+  const text = "Forager stops contributing when the current task is done.";
+  return other && state.reason ? `${text} ${reasonText(state.reason)}` : text;
+}
+
 /// What the window says about the relay's agent role, or null when no role
 /// is set and none was asked for. A running relay keeps the role it started
 /// with, so a role chosen since then is named as the next start's.
@@ -195,7 +209,9 @@ export function relayStatusLines(state: RelayState): string[] {
     state.mode === "Draining" && (!state.reason || Object.keys(state.reason)[0] === "NoWork");
   // This line is on the Choose a hive page, where Start is.
   const stopped = stoppedText(state);
-  if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
+  const after = afterTaskText(state);
+  if (after !== null) lines.push(after);
+  else if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
   else if (stopped !== null) lines.push(`${stopped}. To contribute again, choose Start.`);
   else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working") lines.push("Working on a task.");

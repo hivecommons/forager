@@ -129,17 +129,24 @@ function render(): void {
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   // Without a running relay there is nothing to finish and nothing to quit.
-  checkbox.disabled = state.mode === "Paused" || !relayRunning(state);
+  // While a stop waits for its task the switch cannot change anything.
+  checkbox.disabled = state.mode === "Paused" || !relayRunning(state) || Boolean(state.after_task);
   checkbox.checked = state.mode === "Draining";
+
+  // The way back from a stop that waits for its task. When it goes while it
+  // has the keyboard focus, the focus moves to Pause, if that can be used.
+  const keep = byId<HTMLButtonElement>("btn-keep");
+  keep.hidden = !state.after_task;
+  if (keep.hidden && focused === keep) button.focus();
 
   const quit = byId<HTMLButtonElement>("btn-quit");
   quit.disabled = !relayRunning(state);
   const choose = byId<HTMLAnchorElement>("choose-hive-link");
   choose.textContent = relayRunning(state) ? "Choose another" : "Choose a hive";
-  // The relay stopped while one of these three controls had the keyboard
+  // The relay stopped while one of these four controls had the keyboard
   // focus. The focus goes to the "Choose a hive" link, the way to Start,
   // instead of being lost. While a relay runs the focus is never moved.
-  if (!relayRunning(state) && (focused === button || focused === checkbox || focused === quit))
+  if (!relayRunning(state) && [button, checkbox, keep, quit].some((el) => el === focused))
     choose.focus();
   renderQuit();
 
@@ -236,6 +243,7 @@ function disconnect(): void {
   checkbox.checked = false;
   checkbox.disabled = true;
   byId<HTMLButtonElement>("btn-quit").disabled = true;
+  byId("btn-keep").hidden = true;
   showDisconnected(
     "Forager lost its connection to the background service and is trying to start it again. This window updates again when the service is back.",
   );
@@ -277,6 +285,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   byId("btn-restart-service").addEventListener("click", () => {
     void restartService();
+  });
+  byId("btn-keep").addEventListener("click", () => {
+    void send("keep_contributing");
   });
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {

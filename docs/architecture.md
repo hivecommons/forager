@@ -183,6 +183,7 @@ connection gets `unexpected_hello`.
 | `Pause` / `Resume` | Pause the current task's agent / resume it. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
+| `KeepContributing` | Take back a `Quit` that waits for its task: every relay it drained takes tasks again. |
 | `JoinHive` | Join a hive on a hub. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort saved for the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
@@ -307,8 +308,10 @@ The service's authority is `ServiceStateMachine`
 single `ForagerState` snapshot and turns commands into state changes and
 events. The snapshot (`crates/forager-core/src/state.rs`) carries the
 protocol version, the mode, the joined hive, the relay and task views, one
-row per named relay, the current reason, the quota view, an available
-update, the setup checklist and the hive's capabilities. The window renders
+row per named relay, the current reason, the quota view, what Forager does
+once the running task is done (`after_task`, set while a `Quit` with
+`finish_first` waits; `Draining` alone does not tell it from "no new
+tasks"), an available update, the setup checklist and the hive's capabilities. The window renders
 only this snapshot.
 
 The **mode** is one of:

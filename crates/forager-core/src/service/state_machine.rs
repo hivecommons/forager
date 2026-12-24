@@ -522,7 +522,7 @@ impl ServiceStateMachine {
                 self.handle_quit(finish_first).await?;
             }
             ServiceCommand::KeepContributing => {
-                self.broadcast_state().await;
+                self.handle_keep_contributing().await;
             }
             ServiceCommand::UpdateSettings {
                 quota_reserve_percent,
@@ -1790,6 +1790,43 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// What Forager does once the running tasks are done, for the state: a
+    /// quit that finishes first ends every relay. A relay no quit waits for
+    /// keeps going, and then so does Forager.
+    fn after_task(&self) -> Option<AfterTask> {
+        // A poll has the hive's own relay out of the machine and leaves a
+        // copy behind.
+        let own = self.relay.is_some() || self.relay_backup.is_some();
+        let supervised = own || !self.named.is_empty();
+        let all_stop = (!own || self.quitting) && self.named.iter().all(|entry| entry.quitting);
+        (supervised && all_stop).then_some(AfterTask::Stop)
+    }
+
+    /// Take back a quit that waits for its task: every relay it drained
+    /// takes tasks again. A relay the quit already stopped stays stopped.
+    /// One that cannot take work again stays drained and keeps waiting for
+    /// its quit, and the error says so.
+    async fn handle_keep_contributing(&mut self) {
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return;
+        }
+        if self.quitting && self.release_relay().await {
+            self.quitting = false;
+            self.state.mode = Mode::Working;
+            self.state.reason = None;
+        }
+        for position in 0..self.named.len() {
+            if self.named[position].quitting && self.release_named(position).await {
+                let entry = &mut self.named[position];
+                entry.quitting = false;
+                entry.view.mode = Mode::Working;
+                entry.view.reason = None;
+            }
+        }
+        self.broadcast_state().await;
+    }
+
     /// Drain the supervised relay for a contributor's choice — "no new
     /// tasks", or a quit that finishes first — so it takes no new work
     /// while the window shows Draining. Without a relay there is nothing
@@ -3027,6 +3064,7 @@ impl ServiceStateMachine {
             rows.push(entry.view.clone());
         }
         self.state.relays = rows;
+        self.state.after_task = self.after_task();
         self.state.relay_roles = self.settings.relay_roles.clone();
     }
 }

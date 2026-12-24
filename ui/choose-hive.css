@@ -50,6 +50,11 @@
   font-size: 1.1rem;
 }
 
+/* The buttons of a hive do not touch. */
+.hives .btn {
+  margin-inline-end: 0.5rem;
+}
+
 .hint,
 .open-work {
   color: var(--muted-color, #666);

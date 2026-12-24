@@ -67,17 +67,34 @@ let joined: JoinedHive[] = [];
 let rulesRequest = 0;
 // How many saves of the share to keep are on their way.
 let reserveSaves = 0;
+// Whether a start is on its way: Start was pressed and has no answer yet.
+let starting = false;
 // An answer for a hub that has since been replaced by another load is dropped.
 const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
+// Put the status line and the relay line after `id`: the hub form at the top
+// of the page, or the Start button once it is pressed, so that what Start did
+// is said where the contributor is looking.
+function showNewsAfter(id: "hub-form" | "btn-start"): void {
+  const status = byId("status");
+  if (byId(id).nextElementSibling !== status) byId(id).after(status, byId("relay-status"));
+}
+
+// Say something in the status line. What Start did stays there until another
+// control is used: a list of hives that arrives late does not replace it.
 function say(text: string): void {
+  if (byId("btn-start").nextElementSibling === byId("status")) return;
   byId("status").textContent = text;
 }
 
 // Why no task is running, where tasks run, and whether a newer Forager is
 // out, as the service reports it.
 function renderRelay(): void {
-  byId("relay-status").textContent = state ? relayStatusLines(state).join(" ") : "";
+  // While a start is on its way, the reason the last one failed is not news.
+  const text = state && !starting ? relayStatusLines(state).join(" ") : "";
+  // The same text put in again would be read out again.
+  const line = byId("relay-status");
+  if (line.textContent !== text) line.textContent = text;
   byId("simple-view-link").hidden = !state?.relay;
   renderModelKept();
 }
@@ -292,7 +309,8 @@ function renderSetup(): void {
   const withPatterns = offer !== null && offer.models.length === 0;
   byId("rules").textContent = shown ? rulesSummary(shown, withPatterns) : "";
 
-  const why = startBlockedReason(hive, consent, rules);
+  // While a start is on its way, Start is unavailable and needs no reason.
+  const why = starting ? "" : startBlockedReason(hive, consent, rules);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   renderModelKept();
@@ -330,6 +348,8 @@ async function loadHives(): Promise<void> {
 }
 
 async function join(hub: string, address: string, hive: string): Promise<void> {
+  showNewsAfter("hub-form");
+  byId("rules").hidden = false;
   say(`Joining ${hive}…`);
   try {
     state = await invoke<ForagerState>("join_hive", { hub, address, hive });
@@ -358,6 +378,7 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
 }
 
 async function openHiveList(hub: string): Promise<void> {
+  showNewsAfter("hub-form");
   try {
     await invoke("open_hive_list", { hub });
     say("Request access on the hub's page, then come back to join once it is approved.");
@@ -431,16 +452,56 @@ async function checkRules(): Promise<void> {
   renderSetup();
 }
 
+// Make a change to the page without moving the Start button in the window:
+// the lines that change are partly above it.
+function keepStartInPlace(change: () => void): void {
+  const top = () => byId("btn-start").getBoundingClientRect().top;
+  const before = top();
+  change();
+  window.scrollBy(0, top() - before);
+}
+
+// Say beside the Start button that the relay did not start. `text` is empty
+// when the relay line says why. `focused` is whether Start had the focus when
+// it was pressed: it lost it when it was disabled.
+function startFailed(text: string, focused: boolean): void {
+  starting = false;
+  keepStartInPlace(() => {
+    // "This hive accepts this setup." would contradict a refusal below it.
+    byId("rules").hidden = true;
+    renderSetup();
+    // Without a hive there is no Start button to say it beside.
+    showNewsAfter(byId("setup").hidden ? "hub-form" : "btn-start");
+    byId("status").textContent = text;
+    renderRelay();
+  });
+  if (focused && document.activeElement === document.body)
+    byId("btn-start").focus({ preventScroll: true });
+  byId(text === "" ? "relay-status" : "status").scrollIntoView({ block: "nearest" });
+}
+
 async function start(): Promise<void> {
   const button = byId<HTMLButtonElement>("btn-start");
+  const focused = document.activeElement === button;
   button.disabled = true;
+  starting = true;
+  keepStartInPlace(() => {
+    showNewsAfter("btn-start");
+    renderRelay();
+    byId("status").textContent = "Starting…";
+  });
+  byId("status").scrollIntoView({ block: "nearest" });
   // What the hive's rules were checked for when Start was clicked, whatever
   // is typed into the boxes while the start is on its way.
   const choice = checked;
   // A role typed but not yet saved is saved first; a role that cannot be
   // saved stops the start, and the line under the box says why.
   if (!(await saveRole())) {
-    renderSetup();
+    startFailed(
+      "Could not start: the role is not saved. The line under its box says why.",
+      focused,
+    );
+    byId("role-status").scrollIntoView({ block: "nearest" });
     return;
   }
   // The checked model and effort are saved for the hive's relay, so the
@@ -451,24 +512,20 @@ async function start(): Promise<void> {
       await invoke<ForagerState>("set_relay_model", choice);
     } catch (err) {
       const text = failureText(err, state);
-      say(text === null ? "" : `Could not save the model and effort: ${text}`);
-      renderSetup();
+      startFailed(text === null ? "" : `Could not save the model and effort: ${text}`, focused);
       return;
     }
   }
   try {
     state = await invoke<ForagerState>("start_contributing");
-    say("Started.");
+    byId("status").textContent = "Started.";
     window.location.href = "simple-view.html";
-    return;
   } catch (err) {
     state = await invoke<ForagerState>("get_state").catch(() => state);
-    // A failure the relay line below already tells is not told again here.
+    // A failure the relay line already tells is not told again here.
     const text = failureText(err, state);
-    say(text === null ? "" : `Could not start: ${text}`);
+    startFailed(text === null ? "" : `Could not start: ${text}`, focused);
   }
-  renderSetup();
-  renderRelay();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -479,6 +536,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   byId("hub-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    showNewsAfter("hub-form");
     loadHives();
   });
   byId("btn-consent").addEventListener("click", () => {

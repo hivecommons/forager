@@ -867,6 +867,22 @@ pub fn adopt_running(
     }))
 }
 
+/// Stop the relays called `names`, which the contributor quit and which did
+/// not stop then. Returns the ones that still run.
+pub fn stop_left_running(hive: &dyn Hive, names: Vec<String>) -> Vec<String> {
+    let still_runs = |name: &String| {
+        if hive.relay_status(name).is_ok_and(|status| status.status == "stopped") {
+            return false;
+        }
+        let Err(e) = hive.relay_stop(name) else {
+            return false;
+        };
+        log_warning(&format!("could not stop the relay {name} that was quit: {e}"));
+        true
+    };
+    names.into_iter().filter(still_runs).collect()
+}
+
 /// Turn a relay status, judged by `verdict`, into Forager's mode, reason and
 /// views.
 pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observation {

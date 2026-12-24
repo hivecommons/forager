@@ -277,7 +277,8 @@ If a task is finished first, Forager quits when that task is done; until then
 the window says so and **Keep contributing** takes it back. If Forager says
 that it has not quit, a relay could not be stopped. **Quit anyway** then ends
 Forager and may leave that relay running and using your quota: stop it with
-`hivectl relay stop <name>` in a terminal.
+`hivectl relay stop <name>` in a terminal. When Forager starts again it stops
+that relay too, and does not go on contributing with it.
 
 If Forager starts at login, it starts again at the next login.
 

@@ -125,7 +125,8 @@ token files.
 2. A relay that cannot be stopped keeps the service, which is the only thing
    watching it. An immediate `Exit` is answered with `RELAY_STOP_FAILED`; one
    that waited moves to `NeedsAttention` and tries the stop again at every
-   poll. `Exit` with `anyway` leaves such a relay behind.
+   poll. `Exit` with `anyway` leaves such a relay behind; the next service
+   stops it.
 3. With no relay left, the service refuses every later start (`QUITTING`),
    answers the command, and sends `Exiting` to every window.
 4. When each window has it, or after 2 s, the service removes its socket and
@@ -355,14 +356,28 @@ idle state, but at startup it reads hivectl's profiles
 the hive the relay asks for work first — as the joined hive, with its
 consent and the role saved for its relay read from the persisted
 settings, so the window shows the role Start will ask the hive for. When
-consent is recorded, the service enters
+the last service ended while a relay was lending to that hive (`lending_for`
+in the settings, set by a start and cleared when the contributor stops or
+quits), the service enters
 `NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
-auto-starting work or sitting indistinguishable from a fresh install: the
-tray asks for attention and one Start resumes lending. A drain an adopted
+auto-starting work: the
+tray asks for attention and one Start resumes lending. Otherwise it is `Idle`
+without a relay, and the page says that Forager is not contributing. A logout
+or a newer window stops the relay with `StopForShutdown`, which keeps
+`lending_for`. A drain an adopted
 relay reports is kept as the contributor's "no new tasks" when the quota
 allows a task, and as Forager's own quota hold when it does not, so the
 poll releases it once the quota allows a task again rather than waiting
 for the contributor to release a choice they never made.
+
+**A relay left behind by "Quit anyway" is stopped, not adopted.** The
+contributor chose to stop, so the next service must not go on with it. An
+`Exit` with `anyway` saves the names of the relays that did not stop, named
+ones too (`left_running` in the settings), and `adopt_orphaned_relay` stops
+those before it looks for a relay to adopt. One of the hive's own that still
+does not stop is adopted, so that its quota is watched, and shown as
+`NeedsAttention` with a `RELAY_STOP_FAILED` error; a named one stays on the
+list for the next service. A start takes its relay off the list.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

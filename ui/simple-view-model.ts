@@ -195,6 +195,9 @@ export function whyLine(state: SimpleState): string {
   if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {
     case "Idle":
+      // Nothing was started since the service came up, so nothing waits.
+      if (state.hive && !state.relay && !state.relays?.length)
+        return "Not contributing. To contribute, choose Start on the Choose a hive page.";
       return "Waiting for a task from the hive.";
     case "Draining":
       return "Taking no new tasks; the current one will finish.";

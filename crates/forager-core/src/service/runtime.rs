@@ -203,7 +203,7 @@ impl Shared {
         // while it runs sees the adopted relay instead of starting beside
         // it.
         let _one_at_a_time = self.starting.lock().await;
-        let ((client, reserve), preferred) = {
+        let ((client, reserve), preferred, left) = {
             let mut sm = self.state_machine.lock().await;
             let Some(taken) = sm.begin_adopt() else {
                 return;
@@ -211,8 +211,16 @@ impl Shared {
             // The hive the window shows — the one the restore picked, or
             // one joined while hivectl was read — is the one whose relay
             // the adoption prefers over hivectl's list order.
-            (taken, sm.joined_hive_name())
+            (taken, sm.joined_hive_name(), sm.left_running())
         };
+        // A relay the contributor quit is stopped, not adopted.
+        if !left.is_empty() {
+            let (client, names) = (client.clone(), left.clone());
+            let stopping =
+                tokio::task::spawn_blocking(move || relay::stop_left_running(client.as_ref(), names));
+            let still = stopping.await.unwrap_or(left);
+            self.state_machine.lock().await.set_left_running(still);
+        }
         let found = tokio::task::spawn_blocking(move || {
             relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
         })
@@ -329,7 +337,7 @@ impl Shared {
     /// and stop the relay, as a quit the contributor chose does, so the
     /// relay does not keep running without supervision.
     pub async fn hand_back_for_takeover(self: &Arc<Self>) {
-        self.handle(ServiceCommand::Quit { finish_first: false }).await;
+        self.handle(ServiceCommand::StopForShutdown).await;
     }
 
     /// End the service because the contributor quit Forager. Every window is
@@ -606,7 +614,7 @@ impl ForagerService {
     /// stopped is reported, not fatal: the socket is still released.
     pub async fn shutdown_gracefully(&self) -> Result<()> {
         if let Err(e) = self
-            .send_command(ServiceCommand::Quit { finish_first: false })
+            .send_command(ServiceCommand::StopForShutdown)
             .await
         {
             warn!("Cannot stop the relay before shutting down: {}", e);

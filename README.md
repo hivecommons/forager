@@ -343,7 +343,9 @@ and supervises it again (it does not adopt the extra named relays below).
 The ordinary exits stop the relay first: Ctrl-C, logging out, or a newer
 Forager window taking over. Each hands the task back and stops it. Adopting
 needs hivectl's relay control verbs; with an older hivectl that lacks
-them, a relay left running is neither adopted nor stopped.
+them, a relay left running is neither adopted nor stopped. A relay that did
+not stop when you chose "Quit anyway" is not adopted either: the next start
+of Forager stops it.
 
 **The second relay, and any after it.** On the "Choose a hive" screen, under
 "Before you start", choose **Run more than one relay**. The "Your relays"

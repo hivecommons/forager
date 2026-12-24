@@ -506,6 +506,15 @@ impl ServiceStateMachine {
     pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<Vec<Event>> {
         debug!("Handling command: {:?}", cmd);
         self.outbox.clear();
+        // A service that ends while every relay waits to be stopped does not
+        // interrupt the contributor: they chose it.
+        let interrupted =
+            matches!(cmd, ServiceCommand::StopForShutdown) && !self.every_relay_quits();
+        let quit = matches!(
+            cmd,
+            ServiceCommand::Quit { .. } | ServiceCommand::Exit { .. }
+        );
+        let lent = self.supervises();
 
         match cmd {
             ServiceCommand::Hello { version, token: _ } => {
@@ -599,6 +608,11 @@ impl ServiceStateMachine {
             }
         }
         self.continue_exit();
+        // The contributor stopped the last relay, or quits after it ended by
+        // itself: a later service does not ask to resume.
+        if (lent || quit) && !interrupted && !self.supervises() {
+            self.record_lending(false);
+        }
 
         Ok(std::mem::take(&mut self.outbox))
     }
@@ -617,6 +631,57 @@ impl ServiceStateMachine {
         let hello_event = Event::State(self.state.clone());
         self.broadcast_event(&hello_event).await;
         Ok(())
+    }
+
+    /// Whether a relay is supervised: the hive's own or a named one.
+    fn supervises(&self) -> bool {
+        self.relay.is_some() || self.relay_backup.is_some() || !self.named.is_empty()
+    }
+
+    /// Let go of the relays that did not stop, because the contributor quits
+    /// anyway, and save their names, so the next service stops them instead
+    /// of going on with them.
+    fn leave_behind(&mut self) {
+        let own = self.relay.take().map(|relay| relay.profile().to_string());
+        let named = self.named.drain(..).map(|entry| entry.name);
+        let left: Vec<String> = own.into_iter().chain(named).collect();
+        if !left.is_empty() {
+            warn!("Quitting although a relay could not be stopped; it may still take work");
+            self.set_left_running(left);
+        }
+    }
+
+    /// The relays an earlier service left running when the contributor quit.
+    pub fn left_running(&self) -> Vec<String> {
+        self.settings.left_running.clone()
+    }
+
+    /// Save which relays the contributor quit are still running.
+    pub fn set_left_running(&mut self, left: Vec<String>) {
+        self.settings.left_running = left;
+        if let Err(e) = self.save_settings() {
+            warn!("Cannot save which relays are still running: {}", e);
+        }
+    }
+
+    /// Save whether Forager lends to its hive, for a service started later. A
+    /// relay it supervises is no longer one that was left running.
+    fn record_lending(&mut self, lending: bool) {
+        let hive = self.state.hive.as_ref().filter(|_| lending);
+        let lending_for = hive.map(|hive| hive.hive_name.clone());
+        let mut left = self.settings.left_running.clone();
+        left.retain(|name| {
+            self.relay.as_ref().is_none_or(|relay| relay.profile() != name)
+                && self.named.iter().all(|entry| entry.name != *name)
+        });
+        if self.settings.lending_for == lending_for && self.settings.left_running == left {
+            return;
+        }
+        self.settings.lending_for = lending_for;
+        self.settings.left_running = left;
+        if let Err(e) = self.save_settings() {
+            warn!("Cannot save whether Forager is lending: {}", e);
+        }
     }
 
     async fn handle_start(&mut self) -> Result<()> {
@@ -724,6 +789,9 @@ impl ServiceStateMachine {
         // timer running, so the task still goes back before the hold limit.
         if !self.relay.as_ref().is_some_and(Relay::is_paused) {
             self.paused_at = None;
+        }
+        if self.relay.is_some() {
+            self.record_lending(true);
         }
         self.broadcast_state().await;
         StartPlan::Done(std::mem::take(&mut self.outbox))
@@ -840,6 +908,7 @@ impl ServiceStateMachine {
                     self.record_named_start(relay, observation).await;
                     self.broadcast_state().await;
                 }
+                self.record_lending(true);
             }
             Ok(Err(reason)) => {
                 if is_own {
@@ -1019,9 +1088,25 @@ impl ServiceStateMachine {
                     if let Some(client) = self.hive_client.clone() {
                         self.finish_quit(adopted.relay, client).await;
                     }
+                    if self.leaving {
+                        self.leave_behind();
+                    }
                     self.broadcast_state().await;
                 } else {
+                    let was_quit = self
+                        .settings
+                        .left_running
+                        .iter()
+                        .any(|name| name == adopted.relay.profile());
                     self.adopt_found(adopted).await;
+                    if self.relay.is_some() {
+                        // Until the contributor starts it again, one that
+                        // was quit does not count as lending.
+                        self.record_lending(!was_quit);
+                        if was_quit {
+                            self.still_running_after_quit().await;
+                        }
+                    }
                 }
             }
             // Nothing runs that Forager could supervise: the window stays
@@ -1035,6 +1120,19 @@ impl ServiceStateMachine {
         }
         self.announce_expired_login();
         std::mem::take(&mut self.outbox)
+    }
+
+    /// The contributor quit this relay, and it did not stop then or now. It
+    /// is supervised, so that its quota is watched, but not shown as if the
+    /// contributor had started it.
+    async fn still_running_after_quit(&mut self) {
+        self.state.mode = Mode::NeedsAttention;
+        self.state.reason = None;
+        self.broadcast_state().await;
+        self.outbox.push(Event::Error {
+            code: "RELAY_STOP_FAILED".to_string(),
+            text: "The relay could not be stopped; it may still take work".to_string(),
+        });
     }
 
     /// Take a relay the startup adoption found back into supervision: the
@@ -1147,6 +1245,7 @@ impl ServiceStateMachine {
     pub async fn finish_poll(&mut self, polled: PolledRelay) -> Vec<Event> {
         let stop_client = polled.client;
         let before = self.state.clone();
+        let quitting = self.quitting || self.named.iter().any(|entry| entry.quitting);
         // The copy `begin_poll` left behind. Only a poll whose task crashed
         // still needs it; every other outcome brings the relay itself back.
         let backup = self.relay_backup.take();
@@ -1229,6 +1328,9 @@ impl ServiceStateMachine {
         self.hand_back_if_due().await;
         self.hand_back_named_if_due().await;
         self.continue_exit();
+        if quitting && !self.supervises() {
+            self.record_lending(false);
+        }
         self.sync_relay_summaries();
         if self.state != before {
             self.broadcast_state().await;
@@ -1831,10 +1933,7 @@ impl ServiceStateMachine {
         self.exiting = finish_first && !anyway;
         self.handle_quit(self.exiting).await?;
         if anyway {
-            if self.relay.take().is_some() || !self.named.is_empty() {
-                warn!("Quitting although a relay could not be stopped; it may still take work");
-            }
-            self.named.clear();
+            self.leave_behind();
             self.outbox
                 .retain(|event| !matches!(event, Event::Error { .. }));
         }
@@ -2993,6 +3092,9 @@ impl ServiceStateMachine {
             }
         }
 
+        if switching {
+            self.record_lending(false);
+        }
         // Consent is per hive and tool: joining another hive needs it again.
         self.state.setup.consent = if self.settings.has_consent(&joined.hive_name, DEFAULT_TOOL) {
             CheckResult::Ok
@@ -3067,15 +3169,17 @@ impl ServiceStateMachine {
             description: None,
             open_work_count: 0,
         });
-        let consented = consent == CheckResult::Ok;
+        let interrupted = consent == CheckResult::Ok
+            && self.settings.lending_for.as_deref() == Some(profile.name.as_str());
         self.state.setup.consent = consent;
         // The model and effort saved for this hive's relay come back with
         // the hive, as they do on a join: the window shows what Start will
         // give the relay.
         self.state.relay_model = self.settings.relay_model(&profile.name).cloned();
-        if consented {
-            // The setup was lending before the restart: say so instead of
-            // looking like a fresh install. Work is not auto-started; one
+        if interrupted {
+            // Forager was lending when the last service ended, and the
+            // contributor had not stopped it: say so instead of looking
+            // like a setup that was never started. Work is not auto-started; one
             // Start resumes it.
             self.state.mode = Mode::NeedsAttention;
             self.state.reason = Some(Reason::lending_paused_after_restart());

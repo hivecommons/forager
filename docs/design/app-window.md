@@ -20,6 +20,10 @@ to the other pages; the Welcome and Permissions pages are opened by name.
 Later issues that convert a real page should say "make page X look like
 prototype Y" and name the classes from this document.
 
+What each page shows, how today's pages become the new ones, the order of
+the conversion and what has been decided are in
+[The app window design: pages and conversion](app-window-pages.md).
+
 ## Rules every page keeps
 
 - The page loads `app.css`. A page may also load one small stylesheet of its

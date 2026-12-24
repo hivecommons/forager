@@ -161,3 +161,9 @@ entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
 it does not know ignores the list rather than guessing, so a newer schema
 would silently reach no one. Remove the entry only when no install base can
 plausibly remain on the version.
+
+Installed apps skip what they cannot read without saying so, so CI tests the
+committed file: it must be schema `1`, every entry must name a `version` and
+an `install` that are versions, no version may be listed twice, and no
+`install` may be a version the list withdraws. When a second release is
+withdrawn, also repoint any entry that sends people to it.

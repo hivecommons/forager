@@ -14,6 +14,7 @@ fn build_client() -> Result<reqwest::Client, HiveError> {
 }
 
 /// HTTP client for hub/hive API.
+#[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
     hub_url: String,
@@ -146,6 +147,34 @@ impl HttpClient {
             .map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
 
         Ok(parse_admission(&data))
+    }
+
+    /// [`HttpClient::check_model`] for every one of `models`, asked at the
+    /// same time, in the order of `models`: whether the hive accepts it, or
+    /// `None` when it gave no usable answer within `limit`. A hive that
+    /// refuses the request itself (HTTP 429, for example) is not asked again.
+    pub async fn check_models(
+        &self,
+        tool: &str,
+        models: &[String],
+        effort: &str,
+        limit: Duration,
+    ) -> Vec<Option<bool>> {
+        let mut questions = tokio::task::JoinSet::new();
+        for (index, model) in models.iter().cloned().enumerate() {
+            let (client, tool, effort) = (self.clone(), tool.to_string(), effort.to_string());
+            questions.spawn(async move {
+                let answer = tokio::time::timeout(limit, client.check_model(&tool, &model, &effort)).await;
+                (index, answer)
+            });
+        }
+        let mut accepted = vec![None; models.len()];
+        while let Some(question) = questions.join_next().await {
+            if let Ok((index, Ok(Ok(admission)))) = question {
+                accepted[index] = Some(admission.allowed);
+            }
+        }
+        accepted
     }
 
     /// The hive's own API version, from its public
@@ -837,6 +866,55 @@ mod tests {
             Err(HiveError::RedirectRefused { .. })
         ));
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn check_models_asks_together_and_leaves_out_what_is_not_answered() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        // Answers nothing until every question is in, so questions asked one
+        // after the other would all go unanswered.
+        let server = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            while asked.len() < 4 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = stream.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "client closed before sending a request");
+                    raw.extend_from_slice(&buf[..n]);
+                }
+                asked.push((String::from_utf8_lossy(&raw).into_owned(), stream));
+            }
+            let mut unanswered = Vec::new();
+            for (request, mut stream) in asked {
+                let (status, body) = match request_line(&request) {
+                    line if line.contains("model=taken&") => (200, r#"{"allowed":true}"#),
+                    line if line.contains("model=refused&") => (200, r#"{"allowed":false}"#),
+                    line if line.contains("model=limited&") => (429, "{}"),
+                    _ => {
+                        unanswered.push(stream);
+                        continue;
+                    }
+                };
+                let answer = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(answer.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+            }
+            unanswered
+        });
+
+        let models = ["silent", "refused", "taken", "limited"].map(str::to_string);
+        let accepted = local_client(&base, None)
+            .check_models("claude", &models, "max", Duration::from_secs(2))
+            .await;
+        assert_eq!(accepted, [None, Some(false), Some(true), None]);
+        // The question left open was cut off by the limit, not by the server.
+        assert_eq!(server.await.unwrap().len(), 1);
     }
 
     #[tokio::test]

@@ -5115,6 +5115,33 @@ mod tests {
         assert_eq!(sm.settings.relay_role("test-hive"), Some("scanner"));
     }
 
+    /// A running relay keeps the model and effort it was started with, so
+    /// the state carries those beside the choice saved for the next start,
+    /// and the window can tell the two apart.
+    #[tokio::test]
+    async fn the_state_has_what_the_running_relay_was_started_with() {
+        // What the window reads: the JSON of the relay's own view.
+        fn started_with(sm: &ServiceStateMachine) -> serde_json::Value {
+            serde_json::to_value(&sm.state).unwrap()["relay"]["model"].clone()
+        }
+        let high = serde_json::json!({ "model": "claude-opus-5-5", "effort": "high" });
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        save_opus_high(&mut sm).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(started_with(&sm), high, "after the start");
+
+        // Another effort is chosen and Start is pressed again. The relay is
+        // up already, so hivectl is not asked for a second start.
+        sm.handle_command(set_model("test-hive", "claude-opus-5-5", "max")).await.unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(fake.relay_start_models(), [given_opus_high()]);
+        sm.poll_relay().await;
+        assert_eq!(started_with(&sm), high, "the relay still runs with this");
+        let saved = sm.state.relay_model.as_ref().map(|saved| saved.effort.as_str());
+        assert_eq!(saved, Some("max"), "the choice for the next start");
+    }
+
     #[tokio::test]
     async fn a_reserve_raised_during_a_relay_start_applies_to_that_relay() {
         // The fake relay has 80% left against a 20% reserve.

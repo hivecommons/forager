@@ -71,6 +71,9 @@ pub struct Relay {
     profile: String,
     /// The agent role the relay asked its hive for when it started, if any.
     role: Option<String>,
+    /// The model and effort the relay was started with, if it was given any
+    /// and Forager started it itself.
+    model: Option<crate::settings::SavedModel>,
     reserve_percent: u8,
     /// Forager drained the relay itself because the quota allows no new
     /// task, and resumes it once the quota allows one again.
@@ -101,6 +104,7 @@ impl Relay {
         Relay {
             profile: profile.to_string(),
             role: role.map(str::to_string),
+            model: None,
             reserve_percent: reserve_percent.min(100),
             held_for_quota: false,
             contributor_held: false,
@@ -212,6 +216,10 @@ impl Relay {
             return Err(start_failure(&e, role));
         }
         let mut relay = Relay::new(capabilities, profile, reserve_percent, role);
+        relay.model = model.map(|given| crate::settings::SavedModel {
+            model: given.model.to_string(),
+            effort: given.effort.to_string(),
+        });
         let observation = relay.first_observation(hive, false)?;
         Ok((relay, observation))
     }
@@ -260,10 +268,12 @@ impl Relay {
         self.role.as_deref()
     }
 
-    /// What the window shows for `status`, with this relay's role on it.
+    /// What the window shows for `status`, with this relay's role, model and
+    /// effort on it.
     fn observe(&self, status: &RelayStatus, verdict: QuotaVerdict) -> Observation {
         let mut observation = observe(status, verdict, now_unix());
         observation.relay.role = self.role.clone();
+        observation.relay.model = self.model.clone();
         observation
     }
 
@@ -789,9 +799,11 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             status: relay_status,
             isolation: policy::isolation(status).unwrap_or_default(),
             version: status.version.clone().unwrap_or_default(),
-            // The status does not say which role the relay asked for; the
-            // relay that knows fills it in (`Relay::observe`).
+            // The status does not say which role the relay asked for, or the
+            // model and effort it was started with; the relay that knows
+            // fills them in (`Relay::observe`).
             role: None,
+            model: None,
         },
         task,
         quota,

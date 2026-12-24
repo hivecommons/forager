@@ -3,6 +3,7 @@
 use super::{
     ServiceCommand,
     client::{self, ServiceClient},
+    relay,
     socket::{self, ServiceSocket, SocketConfig},
     state_machine::{ServiceStateMachine, StartPlan, named_start_refusal, start_relay},
 };
@@ -185,6 +186,38 @@ impl Shared {
         self.publish(&sm, events)
     }
 
+    /// Adopt a relay hivectl already runs for one of the contributor's
+    /// profiles, so a relay that outlived a previous service instance — its
+    /// detached supervisor kept it taking tasks — is supervised again
+    /// instead of consuming quota unsupervised. Runs once, when the service
+    /// starts, and only reads hivectl: nothing is started.
+    async fn adopt_orphaned_relay(self: &Arc<Self>) {
+        // A relay start waits for the adoption, so a Start that arrives
+        // while it runs sees the adopted relay instead of starting beside
+        // it.
+        let _one_at_a_time = self.starting.lock().await;
+        let ((client, reserve), preferred) = {
+            let mut sm = self.state_machine.lock().await;
+            let Some(taken) = sm.begin_adopt() else {
+                return;
+            };
+            // The hive the window shows — the one the restore picked, or
+            // one joined while hivectl was read — is the one whose relay
+            // the adoption prefers over hivectl's list order.
+            (taken, sm.joined_hive_name())
+        };
+        let found = tokio::task::spawn_blocking(move || {
+            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
+        })
+        .await;
+        let _not_while_polling = self.polling.lock().await;
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_adopt(found).await;
+        if !events.is_empty() {
+            self.publish(&sm, events);
+        }
+    }
+
     /// Send a command's observer events and pick out its terminal reply.
     fn publish(&self, sm: &ServiceStateMachine, events: Vec<Event>) -> Event {
         let mut snapshot = None;
@@ -361,6 +394,10 @@ pub struct ForagerService {
     config: SocketConfig,
     shutdown_tx: broadcast::Sender<()>,
     listener: Mutex<Option<JoinHandle<Result<()>>>>,
+    /// The startup work — the joined-hive restore, then the relay
+    /// adoption — kept as a task so shutdown can wait it out instead of
+    /// letting it record state into a service that is already gone.
+    startup: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl ForagerService {
@@ -453,8 +490,16 @@ impl ForagerService {
         // asked to resume rather than left silently idle. Runs off the state
         // lock; windows connecting meanwhile see the initial state and then
         // the restore as an event.
+        // A relay that outlived a previous service instance keeps taking
+        // tasks with nobody supervising it; adopt it, so no relay Forager
+        // can find runs unsupervised. Adoption follows the restore: while it
+        // reads hivectl it marks a relay as starting, which would make the
+        // restore stand down and leave the joined hive forgotten.
         let restorer = shared.clone();
-        tokio::spawn(async move { restorer.restore_joined_hive().await });
+        let startup = tokio::spawn(async move {
+            restorer.restore_joined_hive().await;
+            restorer.adopt_orphaned_relay().await;
+        });
 
         info!(
             "Forager service started on {}",
@@ -466,6 +511,7 @@ impl ForagerService {
             config,
             shutdown_tx,
             listener: Mutex::new(Some(listener)),
+            startup: Mutex::new(Some(startup)),
         })
     }
 
@@ -501,6 +547,13 @@ impl ForagerService {
     /// socket for the next service.
     pub async fn shutdown(&self) -> Result<()> {
         self.shutdown_tx.send(()).ok();
+        // The startup work runs detached and listens to no shutdown signal;
+        // wait for it here, so a restore or an adoption still in flight
+        // cannot record state or publish events into a service whose socket
+        // is already gone.
+        if let Some(startup) = self.startup.lock().await.take() {
+            let _ = startup.await;
+        }
         if let Some(listener) = self.listener.lock().await.take() {
             listener.await??;
         }
@@ -657,6 +710,20 @@ mod tests {
     use tempfile::tempdir;
     use tokio::time::{Duration, timeout};
 
+    /// Wait until the startup work a starting service runs in the background
+    /// has finished: the joined-hive restore, then the relay adoption. The
+    /// adoption holds the relay start back, so a join or start sent while it
+    /// runs is answered "still starting" — which these tests, that send them
+    /// right away, must not race with. Waiting for the relay-start lock
+    /// alone no longer covers it: the adoption takes that lock only after
+    /// the restore has finished, so the lock can look free while the
+    /// adoption has yet to run.
+    async fn settle_startup_adoption(service: &ForagerService) {
+        if let Some(startup) = service.startup.lock().await.take() {
+            let _ = startup.await;
+        }
+    }
+
     #[test]
     fn command_conversion() {
         let cmd = Command::Hello {
@@ -685,14 +752,16 @@ mod tests {
     }
 
     async fn start_in(dir: &std::path::Path) -> Result<ForagerService> {
-        ForagerService::start_with(
+        let service = ForagerService::start_with(
             SocketConfig::in_dir(dir, AuthToken::new()),
             ServiceOptions {
                 hive: Some(Arc::new(crate::hive::fake::FakeHiveClient::new())),
                 ..ServiceOptions::default()
             },
         )
-        .await
+        .await?;
+        settle_startup_adoption(&service).await;
+        Ok(service)
     }
 
     fn join(hive: &str) -> Command {
@@ -792,6 +861,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
 
         let path = dir.path().to_path_buf();
         let joining =
@@ -907,6 +977,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
 
         // Joined, consenting and set up, so Start runs hivectl for a relay.
         client::send_command_in(
@@ -969,6 +1040,7 @@ mod tests {
             ForagerService::start_with(SocketConfig::in_dir(dir, AuthToken::new()), options)
                 .await
                 .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir,
             Command::UpdateSetup {
@@ -1068,6 +1140,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir.path(),
             Command::UpdateSetup {
@@ -1141,6 +1214,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_restarted_service_adopts_the_relay_that_outlived_it() {
+        let dir = tempdir().unwrap();
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let options = ServiceOptions {
+            hive: Some(fake.clone()),
+            settings_file: None,
+        };
+        let service =
+            ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+                .await
+                .unwrap();
+        settle_startup_adoption(&service).await;
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        for cmd in [
+            ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                address: None,
+                hive: "test-hive".into(),
+            },
+            ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            },
+            ServiceCommand::Start,
+        ] {
+            service.shared.handle(cmd).await;
+        }
+        assert!(service.get_state().await.relay.is_some());
+        service.shutdown().await.unwrap();
+
+        // The service is gone; the relay it started keeps running under
+        // hivectl's detached supervisor, taking tasks with nobody
+        // supervising it.
+        assert!(fake.is_relay_started());
+        assert_eq!(
+            crate::hive::Hive::relay_status(fake.as_ref(), "test-hive")
+                .unwrap()
+                .status,
+            "ready"
+        );
+
+        // A new service instance adopts it instead of showing an empty
+        // state, and starts no second relay beside it.
+        let dir = tempdir().unwrap();
+        let options = ServiceOptions {
+            hive: Some(fake.clone()),
+            settings_file: None,
+        };
+        let restarted =
+            ForagerService::start_with(SocketConfig::in_dir(dir.path(), AuthToken::new()), options)
+                .await
+                .unwrap();
+        settle_startup_adoption(&restarted).await;
+        timeout(Duration::from_secs(5), async {
+            while restarted.get_state().await.relay.is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the running relay was not adopted");
+        let state = restarted.get_state().await;
+        assert_eq!(
+            state.relay.as_ref().map(|r| r.isolation.as_str()),
+            Some("podman")
+        );
+        assert_eq!(fake.relay_start_calls(), 1, "a second relay was started");
+        restarted.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn window_setup_allows_start_to_reach_the_relay() {
         use crate::hive::fake::FakeHiveClient;
 
@@ -1155,6 +1305,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
 
         client::send_command_in(dir.path(), join("test-hive"))
             .await
@@ -1273,6 +1424,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
 
         client::send_command_in(dir.path(), join("test-hive"))
             .await
@@ -1527,6 +1679,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
         client::send_command_in(
             dir.path(),
             Command::UpdateSetup {

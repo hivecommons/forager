@@ -11,7 +11,7 @@ use crate::{
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
 use crate::service::notify::{self, LoginExpiryNotifier};
-use crate::service::relay::{self, HandBack, Observation, Poll, Relay};
+use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay};
 use crate::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
@@ -260,6 +260,13 @@ pub(super) async fn start_relay(
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
+        // A relay hivectl already runs for the profile — one that outlived
+        // the service that started it, or one started with hivectl by hand
+        // — is adopted rather than doubled, so no second relay takes tasks
+        // beside the first.
+        if let Some(adopted) = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve)? {
+            return Ok(adopted);
+        }
         let model = model.as_ref().map(|saved| crate::hive::RelayModel {
             model: &saved.model,
             effort: &saved.effort,
@@ -290,6 +297,10 @@ pub struct ServiceStateMachine {
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
     outbox: Vec<Event>,
+    /// The service's shutdown signal, subscribed at construction so the
+    /// machine can ask — without holding the state — whether the service
+    /// was asked to stop while it could not act on it.
+    shutdown_rx: tokio::sync::broadcast::Receiver<()>,
     /// The client used to join hives and start relays.
     hive_client: Option<Arc<dyn Hive>>,
     /// Forager's own settings, where consent is recorded.
@@ -336,6 +347,7 @@ impl ServiceStateMachine {
             state: Self::initial_state(),
             before_no_new_tasks: None,
             quitting: false,
+            shutdown_rx: shutdown_tx.subscribe(),
             shutdown_tx,
             outbox: Vec::new(),
             hive_client: None,
@@ -772,36 +784,28 @@ impl ServiceStateMachine {
         // `begin_start_named` recorded it.
         let is_own = self.starting.take().is_none_or(|kind| kind == StartKind::Own);
         match started {
-            Ok(Ok((mut relay, observation))) => {
-                // The reserve may have changed while the relay started.
-                relay.set_reserve_percent(self.settings.quota_reserve_percent);
+            Ok(Ok((relay, observation))) => {
                 if is_own {
-                    self.relay = Some(relay);
-                    self.before_no_new_tasks = None;
-                    self.quitting = false;
-                    self.state.mode = Mode::Working;
-                    self.apply_observation(observation);
+                    self.install_relay(relay, observation).await;
                 } else {
                     self.record_named_start(relay, observation).await;
+                    self.broadcast_state().await;
                 }
-                self.broadcast_state().await;
             }
             Ok(Err(reason)) => {
-                let error = Event::Error {
-                    code: reason.code().to_string(),
-                    text: reason.text().to_string(),
-                };
                 if is_own {
                     // The hive's own relay is the one the window's single
                     // status is about: its refusal is the window's state.
-                    self.state.mode = Mode::NeedsAttention;
-                    self.state.reason = Some(reason);
-                    self.broadcast_state().await;
+                    self.refuse_start(reason).await;
+                } else {
+                    // A named relay's refusal leaves the rest — the hive's
+                    // own relay included — as it was; the error alone says
+                    // what did not start.
+                    self.outbox.push(Event::Error {
+                        code: reason.code().to_string(),
+                        text: reason.text().to_string(),
+                    });
                 }
-                // A named relay's refusal leaves the rest — the hive's own
-                // relay included — as it was; the error alone says what did
-                // not start.
-                self.outbox.push(error);
             }
             Err(e) => self.outbox.push(Event::Error {
                 code: "RELAY_START_FAILED".to_string(),
@@ -810,6 +814,56 @@ impl ServiceStateMachine {
         }
         self.announce_expired_login();
         std::mem::take(&mut self.outbox)
+    }
+
+    /// A relay that was refused or stopped: the window needs attention and
+    /// says why.
+    async fn refuse_start(&mut self, reason: Reason) {
+        self.state.mode = Mode::NeedsAttention;
+        let error = Event::Error {
+            code: reason.code().to_string(),
+            text: reason.text().to_string(),
+        };
+        self.state.reason = Some(reason);
+        self.broadcast_state().await;
+        self.outbox.push(error);
+    }
+
+    /// Supervise `relay` from its first `observation`, whether Start
+    /// started it or adopted one that already ran. An adopted relay may
+    /// come back paused, or drained — by the contributor's choice, or by
+    /// the quota hold Forager keeps — from before the service was lost;
+    /// the holds are kept and shown.
+    async fn install_relay(&mut self, mut relay: Relay, observation: Observation) {
+        // The reserve may have changed while the relay started.
+        relay.set_reserve_percent(self.settings.quota_reserve_percent);
+        let drained = relay.contributor_held() && !relay.is_paused();
+        self.relay = Some(relay);
+        self.quitting = false;
+        self.before_no_new_tasks = None;
+        self.state.mode = Mode::Working;
+        if drained {
+            // The window shows the contributor's "no new tasks", which
+            // "No new tasks" off releases.
+            self.before_no_new_tasks = Some((Mode::Idle, None));
+            self.state.mode = Mode::Draining;
+            self.state.reason = Some(Reason::no_work());
+        }
+        let has_deadline = observation.hold_deadline.is_some();
+        self.apply_observation(observation);
+        // A relay that comes back paused was paused at an unknown time:
+        // with a hold deadline the hand-back timer follows it; without one
+        // the pause may already be near the hive's lease, so the task goes
+        // back at the next poll.
+        if self.relay.as_ref().is_some_and(Relay::is_paused) {
+            let now = (self.clock)();
+            self.paused_at = Some(if has_deadline {
+                now
+            } else {
+                now.checked_sub(relay::UNHELD_PAUSE_LIMIT).unwrap_or(now)
+            });
+        }
+        self.broadcast_state().await;
     }
 
     /// Record a named relay [`Self::begin_start_named`] started, replacing
@@ -859,6 +913,124 @@ impl ServiceStateMachine {
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
+        }
+    }
+
+    /// Take what adopting a relay hivectl already runs needs. The adoption
+    /// runs hivectl outside the state lock, the way a relay start does, and
+    /// is guarded the same way: commands that would change what the relay
+    /// does wait for it, so a quit or "no new tasks" is not overridden by
+    /// the adopted relay. A Start waits for it in the service runtime, so
+    /// it sees the adopted relay instead of starting a second one beside
+    /// it. Nothing is taken when a relay is supervised already.
+    pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8)> {
+        if self.relay.is_some() || self.starting.is_some() {
+            return None;
+        }
+        let client = self.hive_client.clone()?;
+        self.starting = Some(StartKind::Own);
+        Some((client, self.settings.quota_reserve_percent))
+    }
+
+    /// Whether the service was asked to stop while this machine could not
+    /// act on it. The quit a graceful shutdown sends before the signal is
+    /// refused by the adoption's own window, so the adoption asks this
+    /// when its hivectl read is done: a relay found after the signal is
+    /// stopped — the way that quit would have — instead of supervised by
+    /// a service that is leaving, which would run it unsupervised.
+    fn shutdown_signalled(&mut self) -> bool {
+        matches!(
+            self.shutdown_rx.try_recv(),
+            Ok(())
+                | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+        )
+    }
+
+    /// Record a relay adopted at service startup: it is supervised again,
+    /// so polls, quota checks and pause deadlines resume, and the hive its
+    /// profile belongs to is the hive the window shows, so choosing
+    /// another hive stops it like any relay. Adoption only supervises a
+    /// relay that already runs — it does not begin work, so it needs no
+    /// consent of its own. Nothing changes when no relay was running. A
+    /// relay whose adoption failed was stopped, so the window says why
+    /// nothing runs. A relay found after the service was asked to stop is
+    /// stopped too, not supervised: the quit the shutdown sent was refused
+    /// by the adoption's window, and the process it leaves behind would
+    /// run it unsupervised. Returns the events to publish.
+    pub async fn finish_adopt(
+        &mut self,
+        adopted: Result<Result<Option<AdoptedRelay>, Reason>, tokio::task::JoinError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        self.starting = None;
+        match adopted {
+            Ok(Ok(Some(adopted))) => {
+                if self.shutdown_signalled() {
+                    if let Some(client) = self.hive_client.clone() {
+                        self.finish_quit(adopted.relay, client).await;
+                    }
+                    self.broadcast_state().await;
+                } else {
+                    self.adopt_found(adopted).await;
+                }
+            }
+            // Nothing runs that Forager could supervise: the window stays
+            // as it was, and a later Start begins from a clean slate.
+            Ok(Ok(None)) => {}
+            Ok(Err(reason)) => self.refuse_start(reason).await,
+            Err(e) => self.outbox.push(Event::Error {
+                code: "RELAY_START_FAILED".to_string(),
+                text: e.to_string(),
+            }),
+        }
+        self.announce_expired_login();
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Take a relay the startup adoption found back into supervision: the
+    /// hive its profile belongs to becomes the hive the window shows, so
+    /// choosing another hive stops it like any relay — unless one is
+    /// already chosen, when a relay for any other hive is stopped instead
+    /// of working under the wrong name.
+    async fn adopt_found(&mut self, adopted: AdoptedRelay) {
+        let AdoptedRelay {
+            relay,
+            observation,
+            hive,
+        } = adopted;
+        let other_hive = self
+            .state
+            .hive
+            .as_ref()
+            .is_some_and(|current| !current.hive_name.eq_ignore_ascii_case(&hive.hive_name));
+        if other_hive {
+            // A relay for a hive other than the one the contributor chose
+            // would work under the wrong name: stop it.
+            if let Some(client) = self.hive_client.clone() {
+                self.finish_quit(relay, client).await;
+            }
+            self.broadcast_state().await;
+        } else {
+            if self.state.hive.is_none() {
+                self.state.setup.consent =
+                    if self.settings.has_consent(&hive.hive_name, DEFAULT_TOOL) {
+                        CheckResult::Ok
+                    } else {
+                        CheckResult::Missing {
+                            fix: "Review and confirm the consent statement".to_string(),
+                        }
+                    };
+                // The role, model and effort saved for this hive's relay
+                // come back with the hive, as they do on a restore: the
+                // window shows what the next Start asks for and gives.
+                // hivectl does not say which role the running relay asked
+                // for, so the relay itself carries none.
+                self.state.relay_role =
+                    self.settings.relay_role(&hive.hive_name).map(str::to_string);
+                self.state.relay_model = self.settings.relay_model(&hive.hive_name).cloned();
+                self.state.hive = Some(hive);
+            }
+            self.install_relay(relay, observation).await;
         }
     }
 
@@ -3311,6 +3483,324 @@ mod tests {
             Some("podman")
         );
         assert_eq!(sm.state.reason, Some(Reason::no_work()));
+    }
+
+    #[tokio::test]
+    async fn start_adopts_a_relay_that_already_runs_for_the_profile() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        // A relay runs for the profile already, the way one that outlived
+        // the service does: its detached supervisor kept it taking tasks.
+        fake.start_relay_externally("test-hive");
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(sm.state.relay.is_some(), "the running relay is supervised");
+        assert_eq!(
+            sm.state.relay.as_ref().map(|r| r.isolation.as_str()),
+            Some("podman")
+        );
+        // No second relay was started beside the running one.
+        assert_eq!(fake.relay_start_calls(), 0);
+
+        // The adopted relay is supervised: a poll reads its status.
+        let asked = fake.relay_status_names().len();
+        sm.poll_relay().await;
+        assert!(fake.relay_status_names().len() > asked);
+    }
+
+    #[tokio::test]
+    async fn a_start_without_relay_control_is_refused_and_adopts_nothing() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut caps = fake.capabilities().unwrap();
+        caps.hivectl_relay_control = false;
+        fake.set_capabilities(caps);
+        let mut sm = consenting_machine(fake.clone()).await;
+        fake.start_relay_externally("test-hive");
+
+        // A hivectl without the relay control verbs can neither supervise
+        // the running relay nor start one, so Start is refused — and the
+        // relay that outlived the service is left as it is, not doubled.
+        let events = sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(has_error(&events, "FEATURE_MISSING"), "{events:?}");
+        assert!(sm.state.relay.is_none());
+        assert_eq!(sm.state.mode, Mode::NeedsAttention);
+        assert_eq!(fake.relay_start_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_adopted_relay_that_is_paused_keeps_its_hand_back_timer() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let (clock, now) = manual_clock();
+        let mut sm = consenting_machine(fake.clone()).await.with_clock(clock);
+        // A paused relay with a task in flight outlived the service.
+        fake.start_relay_externally("test-hive");
+        with_task(&fake, "paused");
+        fake.relay_pause("test-hive").unwrap();
+        assert!(fake.is_relay_paused());
+
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert_eq!(sm.state.mode, Mode::Paused);
+        assert!(sm.relay.as_ref().is_some_and(Relay::is_paused));
+        assert_eq!(fake.relay_start_calls(), 0);
+
+        // The pause is still handed back before the hive's hold limit, the
+        // way it would have been had the service never been lost.
+        advance(&now, 56);
+        let events = sm.poll_relay().await;
+        assert_eq!(hand_back_notices(&events).len(), 1, "{events:?}");
+        assert_eq!(sm.state.reason, Some(Reason::handed_back()));
+        assert_eq!(fake.get_relay_status().status, "stopped");
+    }
+
+    async fn adopt_at_startup(sm: &mut ServiceStateMachine) -> Vec<Event> {
+        let (client, reserve) = sm.begin_adopt().expect("a hive client to adopt with");
+        let preferred = sm.joined_hive_name();
+        let adopted = tokio::task::spawn_blocking(move || {
+            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref())
+        })
+        .await;
+        sm.finish_adopt(adopted).await
+    }
+
+    fn orphaned_relay(fake: &FakeHiveClient) {
+        crate::hive::Hive::join(fake, "https://hub.example.com", "test-hive").unwrap();
+        fake.start_relay_externally("test-hive");
+    }
+
+    #[tokio::test]
+    async fn an_adopted_relay_records_its_hive_so_another_hive_cannot_be_joined_under_it() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        orphaned_relay(&fake);
+        // The relay outlived the service in the middle of a task: an idle
+        // relay may be stopped for another hive, a working one may not.
+        with_task(&fake, "working");
+
+        adopt_at_startup(&mut sm).await;
+        assert!(sm.relay.is_some());
+        assert_eq!(sm.state.mode, Mode::Working);
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+
+        // The window shows the hive the relay works for; choosing another
+        // while it works is refused like for any supervised relay.
+        let events = sm.handle_command(join("other-hive")).await.unwrap();
+        assert!(has_error(&events, "SWITCH_WHILE_WORKING"), "{events:?}");
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+        assert!(sm.relay.is_some());
+    }
+
+    #[tokio::test]
+    async fn an_adopted_relay_brings_back_the_role_and_model_saved_for_its_hive() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.settings.set_relay_role("test-hive", Some("reviewer".to_string()));
+        sm.settings.set_relay_model("test-hive", opus_high());
+        orphaned_relay(&fake);
+        assert!(sm.state.hive.is_none(), "no hive was restored before adoption");
+
+        adopt_at_startup(&mut sm).await;
+        assert!(sm.relay.is_some());
+        assert_eq!(sm.state.hive.as_ref().unwrap().hive_name, "test-hive");
+        // The window shows what the next Start asks for and gives, as it
+        // does after a restore or a join.
+        assert_eq!(sm.state.relay_role.as_deref(), Some("reviewer"));
+        assert_eq!(sm.state.relay_model, opus_high());
+    }
+
+    #[tokio::test]
+    async fn a_relay_found_while_the_service_shuts_down_is_stopped_not_supervised() {
+        let fake = Arc::new(FakeHiveClient::new());
+        // The shutdown signal must reach the machine, so the test keeps
+        // the channel's sender.
+        let (tx, _rx) = broadcast::channel(16);
+        let mut sm = ServiceStateMachine::new(AuthToken::new(), tx.clone())
+            .with_hive(fake.clone());
+        orphaned_relay(&fake);
+
+        // The adoption is under way when the service is asked to stop.
+        // The quit a graceful shutdown sends first is refused by the
+        // adoption's own window...
+        let (client, reserve) = sm.begin_adopt().expect("a hive client to adopt with");
+        let quit = sm
+            .handle_command(ServiceCommand::Quit { finish_first: false })
+            .await
+            .unwrap();
+        assert!(has_error(&quit, "START_IN_PROGRESS"), "{quit:?}");
+        // ...so the signal itself must stop the relay the adoption finds.
+        tx.send(()).unwrap();
+        let adopted = tokio::task::spawn_blocking(move || {
+            relay::adopt_running(client.as_ref(), reserve, None)
+        })
+        .await;
+        sm.finish_adopt(adopted).await;
+
+        assert!(
+            sm.relay.is_none(),
+            "a leaving service supervises no relay"
+        );
+        assert_eq!(
+            fake.get_relay_status().status,
+            "stopped",
+            "the found relay is stopped, not left unsupervised"
+        );
+        assert_eq!(sm.state.mode, Mode::Idle);
+    }
+
+    #[tokio::test]
+    async fn adoption_prefers_the_relay_of_the_hive_the_window_shows() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        // The restore picked beta as the hive the window shows, while a
+        // relay runs for both it and alpha, which hivectl lists first.
+        fake.add_joined_externally("alpha", "https://hub.example.com");
+        fake.add_joined_externally("beta", "https://hub.example.com");
+        let mut status = fake.get_relay_status();
+        status.hive = "alpha".to_string();
+        fake.set_named_relay_status("alpha", status.clone());
+        status.hive = "beta".to_string();
+        fake.set_named_relay_status("beta", status);
+        fake.start_relay_externally("alpha");
+        fake.start_relay_externally("beta");
+        sm.state.hive = Some(HiveRef {
+            hub_url: "https://hub.example.com".into(),
+            hive_name: "beta".into(),
+            description: None,
+            open_work_count: 0,
+        });
+
+        adopt_at_startup(&mut sm).await;
+        assert!(sm.relay.is_some());
+        assert_eq!(
+            sm.relay.as_ref().unwrap().profile(),
+            "beta",
+            "the chosen hive's relay is adopted"
+        );
+        assert_eq!(
+            fake.relay_status("alpha").unwrap().status,
+            "stopped",
+            "the further profile's relay is stopped"
+        );
+        assert_eq!(fake.relay_start_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_adopted_quota_hold_is_released_by_the_poll_not_kept_as_the_contributors() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        orphaned_relay(&fake);
+        // The relay reports draining with the quota at the reserve: the
+        // service that was lost held it because the quota allowed no new
+        // task, not because the contributor asked for "no new tasks".
+        let mut status = fake.get_relay_status();
+        status.status = "draining".to_string();
+        status.quota.as_mut().unwrap().left_percent = Some(10);
+        fake.set_relay_status(status);
+
+        adopt_at_startup(&mut sm).await;
+        assert!(sm.relay.is_some());
+        assert!(
+            sm.before_no_new_tasks.is_none(),
+            "the drain is not shown as the contributor's choice"
+        );
+
+        // The quota window resets: the poll releases the hold on its own,
+        // as it does for a relay it held itself.
+        let mut status = fake.get_relay_status();
+        status.quota.as_mut().unwrap().left_percent = Some(90);
+        fake.set_relay_status(status);
+        sm.poll_relay().await;
+        assert_eq!(fake.get_relay_status().status, "working");
+    }
+
+    #[tokio::test]
+    async fn a_quit_or_drain_during_the_adoption_window_is_refused_not_overridden() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        orphaned_relay(&fake);
+
+        let (client, reserve) = sm.begin_adopt().unwrap();
+        // Adoption is under way, outside the lock.
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_ne!(sm.state.mode, Mode::Draining);
+        assert!(sm.before_no_new_tasks.is_none());
+        // A second adoption cannot begin beside the first.
+        assert!(sm.begin_adopt().is_none());
+
+        let adopted = tokio::task::spawn_blocking(move || {
+            relay::adopt_running(client.as_ref(), reserve, None)
+        })
+        .await;
+        sm.finish_adopt(adopted).await;
+        assert!(sm.relay.is_some());
+        // The window accepts commands again once adoption is done.
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: true })
+            .await
+            .unwrap();
+        assert_eq!(sm.state.mode, Mode::Draining);
+    }
+
+    #[tokio::test]
+    async fn no_second_adoption_begins_while_a_relay_is_supervised() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(sm.relay.is_some());
+        assert!(sm.begin_adopt().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_adopted_drain_is_kept_and_can_be_released() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        orphaned_relay(&fake);
+        // The contributor chose "no new tasks" before the service was lost.
+        crate::hive::Hive::relay_drain(fake.as_ref(), "test-hive").unwrap();
+        assert_eq!(fake.get_relay_status().status, "draining");
+
+        adopt_at_startup(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Draining);
+
+        // "No new tasks" off releases the relay again.
+        sm.handle_command(ServiceCommand::SetNoNewTasks { enabled: false })
+            .await
+            .unwrap();
+        assert_ne!(fake.get_relay_status().status, "draining");
+    }
+
+    #[tokio::test]
+    async fn an_adopted_pause_without_a_hold_deadline_is_handed_back_at_once() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let (clock, _now) = manual_clock();
+        let mut sm = ready_machine().with_hive(fake.clone()).with_clock(clock);
+        orphaned_relay(&fake);
+        with_task(&fake, "paused");
+        let mut status = fake.get_relay_status();
+        status.current_task.as_mut().unwrap().hold_deadline = None;
+        fake.set_relay_status(status);
+
+        adopt_at_startup(&mut sm).await;
+        assert_eq!(sm.state.mode, Mode::Paused);
+        let events = sm.poll_relay().await;
+        assert_eq!(hand_back_notices(&events).len(), 1, "{events:?}");
+    }
+
+    #[tokio::test]
+    async fn start_still_starts_a_relay_when_the_hive_list_cannot_be_read() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        fake.set_fail(
+            "joined_hives",
+            HiveError::HivectlFailed {
+                command: "hivectl hives list -o json".into(),
+                code: 1,
+                stderr: "wedged".into(),
+            },
+        );
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+        assert!(sm.relay.is_some());
+        assert_eq!(fake.relay_start_calls(), 1);
     }
 
     #[tokio::test]

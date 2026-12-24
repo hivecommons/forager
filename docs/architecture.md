@@ -89,8 +89,23 @@ connection is lost.
 (`src-tauri/src/service/mod.rs`) builds a Tokio runtime and calls
 `ForagerService::new()`, which binds the socket (below) and starts two
 periodic jobs: a relay status poll every 15 s and an update check every
-24 h, tried again after 1 h when a check fails. If another service
-already owns the socket, the newcomer exits 0
+24 h, tried again after 1 h when a check fails. It also adopts a relay
+left running by a previous service once at startup
+(`adopt_orphaned_relay`): it asks hivectl for each joined profile's
+`relay status` and supervises the relay found running for the hive the
+window shows — the one the restore picked, else the active profile, else
+the first listed — (or stops it if it fails the first-observation checks
+or belongs to another hive); a relay running for any further profile is
+stopped, as Forager supervises one. Extra named relays (`<hive>-review`)
+are never looked for, so they are left alone. Adoption needs hivectl's
+relay control verbs; an older hivectl that lacks them leaves the relay
+alone, neither adopted nor stopped. A relay found after the service was
+asked to stop is stopped too, not supervised: the quit a graceful
+shutdown sends is refused by the adoption's window, and the process it
+leaves behind would run the relay unsupervised. Reading hivectl
+here is best effort and needs no consent of its own, since adoption only
+supervises a relay that already runs. If another service already owns the
+socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
 until it receives Ctrl-C (`tokio::signal::ctrl_c`), a shutdown
 broadcast, or `service.stopped()` (a newer window took over, see the
@@ -164,7 +179,7 @@ connection gets `unexpected_hello`.
 | Command | Meaning |
 | --- | --- |
 | `Hello` | Handshake: version and token. |
-| `Start` | Start contributing to the joined hive (starts the relay). |
+| `Start` | Start contributing to the joined hive (starts the relay, or adopts one already running for the profile). |
 | `Pause` / `Resume` | Pause the current task's agent / resume it. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
@@ -299,15 +314,23 @@ The **mode** is one of:
 | `Idle` | Idle; the reason field says why. |
 | `NeedsAttention` | Blocked on something only the contributor can fix. |
 
-**A restart restores the joined hive.** The service begins from an idle
-state, but at startup it reads hivectl's profiles (`restore_joined_hive` in
-`runtime.rs`) and restores the active profile — the hive the relay asks for
-work first — as the joined hive, with its consent and the role saved for
-its relay read from the persisted settings, so the window shows the role
-Start will ask the hive for. When consent is recorded, the service enters
+**A restart restores the joined hive.** Unless a relay outlived the service
+— then it is adopted at startup, supervision resumes directly in the mode
+the relay reports (`Working`, `Paused`, `Draining`, `Idle` or
+`NeedsAttention`), and no Start is needed — the service begins from an
+idle state, but at startup it reads hivectl's profiles
+(`restore_joined_hive` in `runtime.rs`) and restores the active profile —
+the hive the relay asks for work first — as the joined hive, with its
+consent and the role saved for its relay read from the persisted
+settings, so the window shows the role Start will ask the hive for. When
+consent is recorded, the service enters
 `NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
 auto-starting work or sitting indistinguishable from a fresh install: the
-tray asks for attention and one Start resumes lending.
+tray asks for attention and one Start resumes lending. A drain an adopted
+relay reports is kept as the contributor's "no new tasks" when the quota
+allows a task, and as Forager's own quota hold when it does not, so the
+poll releases it once the quota allows a task again rather than waiting
+for the contributor to release a choice they never made.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

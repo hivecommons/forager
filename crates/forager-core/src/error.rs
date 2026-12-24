@@ -138,18 +138,32 @@ mod tests {
         assert!(matches!(utf8, Error::Other(_)));
     }
 
-    // Error::Http is the one variant left unpinned: reqwest::Error has no
-    // public constructor and cannot be produced without a live request, so
-    // its Display prefix, source() arm and From impl stay unasserted here.
     #[tokio::test]
     async fn tokio_task_join_error_display_source_and_from() {
+        use std::error::Error as _;
         let join_err = tokio::spawn(async { panic!("task panicked") })
             .await
             .unwrap_err();
         let err: Error = join_err.into();
         assert!(matches!(err, Error::TokioTask(_)));
         assert!(err.to_string().starts_with("Task error: "));
+        assert!(err.source().is_some());
+    }
+
+    // reqwest::Error has no public constructor, but an unparseable URL makes
+    // RequestBuilder::send short-circuit with a builder-kind error before any
+    // network I/O, so a genuine reqwest::Error is obtainable offline.
+    #[tokio::test]
+    async fn http_error_display_source_and_from() {
         use std::error::Error as _;
+        let req_err = reqwest::Client::new()
+            .get("not a url")
+            .send()
+            .await
+            .unwrap_err();
+        let err: Error = req_err.into();
+        assert!(matches!(err, Error::Http(_)));
+        assert!(err.to_string().starts_with("HTTP error: "));
         assert!(err.source().is_some());
     }
 }

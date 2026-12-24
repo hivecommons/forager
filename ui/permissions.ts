@@ -132,21 +132,23 @@ function renderPermissions(): void {
   if (!container) return;
 
   container.innerHTML = PERMISSIONS.map(
-    (p) => `
-    <article class="permission-item">
-      <header class="permission-header">
-        <h2 class="permission-name">${escapeHtml(p.name)}</h2>
-        <span class="permission-type ${p.type}">${p.type}</span>
-      </header>
-      <p class="permission-reason">${escapeHtml(p.reason)}</p>
+    (p, i) => `
+    <article class="card" aria-labelledby="permission-${i + 1}">
+      <div class="card-header">
+        <h2 class="card-title permission-name" id="permission-${i + 1}">${escapeHtml(p.name)}</h2>
+        <span class="chip chip-${p.type}">${p.type}</span>
+      </div>
+      <p class="card-text card-text-large">${escapeHtml(p.reason)}</p>
       ${
         p.details && p.details.length > 0
           ? `
-        <details class="permission-details">
+        <details class="disclosure permission-details">
           <summary>Details</summary>
-          <ul>
-            ${p.details.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}
-          </ul>
+          <div class="disclosure-body">
+            <ul>
+              ${p.details.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}
+            </ul>
+          </div>
         </details>
       `
           : ""

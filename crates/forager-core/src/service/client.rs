@@ -19,8 +19,9 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 const JOIN_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Starting work runs hivectl, which launches the relay's container and
-/// waits for its first status.
-const START_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
+/// waits for its first status (110 s at most), and then waits up to 20 s
+/// for the relay's first quota reading.
+const START_REPLY_TIMEOUT: Duration = Duration::from_secs(150);
 
 /// Pausing runs hivectl, which stops the task's agent within its
 /// ten-second limit and reads the relay's status back.

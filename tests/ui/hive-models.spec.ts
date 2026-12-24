@@ -62,6 +62,8 @@ async function open(page: Page, chosen: string | null): Promise<void> {
               case "join_hive":
                 joined.push(args.hive);
                 return { ...state, hive: { hub_url: hub, hive_name: args.hive } };
+              case "offered_models":
+                throw "no answer";
               case "check_hive_rules":
                 asked.push({ hive: args.hive, model: args.model, effort: args.effort });
                 if (args.model === "") return noModel[args.hive];
@@ -80,11 +82,15 @@ async function open(page: Page, chosen: string | null): Promise<void> {
 
 const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: Asked[] }).asked);
 
-// The models the Model box offers in its drop-down list.
+// The models the Model list offers, without its first entry, "Choose a model",
+// and its last, "Another model…".
 const listedModels = (page: Page) =>
   page
-    .locator("#accepted-models option")
-    .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+    .getByLabel("Model", { exact: true })
+    .locator("option")
+    .evaluateAll((options) =>
+      options.slice(1, -1).map((option) => (option as HTMLOptionElement).value),
+    );
 
 const chooseFirst = "Choose a model and effort to check them against the hive's rules.";
 const betaAccepts =
@@ -93,7 +99,8 @@ const alphaAccepts = "This hive accepts: claude-opus-5-5, claude-sonnet-5-5.";
 
 test("a newly chosen hive shows what it accepts before a model is typed", async ({ page }) => {
   await open(page, null);
-  const model = page.getByLabel("Model");
+  const model = page.getByLabel("Model", { exact: true });
+  const modelName = page.getByLabel("Model name");
   const rules = page.locator("#rules");
   const why = page.locator("#start-why");
   const start = page.getByRole("button", { name: "Start", exact: true });
@@ -126,16 +133,17 @@ test("a newly chosen hive shows what it accepts before a model is typed", async 
   ]);
 
   // While a model is being typed, what the hive accepts stays in view.
-  await model.pressSequentially("cl");
-  await expect(model).toHaveValue("cl");
+  await model.selectOption("Another model…");
+  await modelName.pressSequentially("cl");
+  await expect(modelName).toHaveValue("cl");
   await expect(rules).toHaveText(alphaAccepts);
   expect(await listedModels(page)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
   await expect(why).toHaveText(chooseFirst);
   await expect(start).toBeDisabled();
 
   // A typed model that passes the check is what lets Start run, as before.
-  await model.fill("claude-opus-5-5");
-  await model.blur();
+  await modelName.fill("claude-opus-5-5");
+  await modelName.blur();
   await expect(start).toBeEnabled();
   await expect(why).toHaveText("");
 });
@@ -144,7 +152,7 @@ test("a hive chosen earlier shows what it accepts when the page opens", async ({
   await open(page, "Beta");
 
   await expect(page.locator("#rules")).toHaveText(betaAccepts);
-  await expect(page.getByLabel("Model")).toHaveValue("");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("");
   await expect(page.locator("#start-why")).toHaveText(chooseFirst);
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
   expect(await asked(page)).toEqual([{ hive: "Beta", model: "", effort: "high" }]);

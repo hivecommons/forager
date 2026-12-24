@@ -97,6 +97,7 @@ fn main() -> tauri::Result<()> {
             commands::open_hive_list,
             commands::joined_hives,
             commands::check_hive_rules,
+            commands::offered_models,
             commands::consent_statement,
             commands::show_settings,
             commands::close_permissions_window,

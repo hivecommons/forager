@@ -4,7 +4,8 @@ use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::HivectlClient;
 use forager_core::hive::{Admission, Hive, HiveError, HiveListing};
 use forager_core::join::{
-    self, check_hive_rules, hub_hives, join_hive, may_take_task, ModelChoice, DEFAULT_TOOL,
+    self, check_hive_rules, hub_hives, join_hive, may_take_task, offered_models, ModelChoice,
+    CLAUDE_MODELS, DEFAULT_TOOL, EFFORT_LEVELS,
 };
 use forager_core::Settings;
 use std::path::{Path, PathBuf};
@@ -106,6 +107,40 @@ fn effort_below_the_hive_minimum_cannot_start() {
     let check = check_hive_rules(&client, "test-hive", &choice("opus", "medium")).unwrap();
     assert!(!check.can_start);
     assert!(check.why.unwrap().contains("high"));
+}
+
+#[test]
+fn a_hive_is_offered_only_the_claude_models_it_accepts_whatever_the_effort() {
+    let client = FakeHiveClient::new();
+    // The hive needs effort "max" and refuses every Haiku. Any other effort
+    // is answered with a refusal, as a hive does below its minimum.
+    for model in CLAUDE_MODELS {
+        for effort in EFFORT_LEVELS {
+            let allowed = effort == "max" && !model.contains("haiku");
+            opus_only(&client, model, effort, allowed);
+        }
+    }
+
+    let offer = offered_models(&client, "test-hive").unwrap();
+    let accepted = [
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-fable-5-2",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+    ];
+    assert_eq!(offer.models, accepted);
+    assert!(offer.all_answered);
+}
+
+#[test]
+fn a_hive_that_does_not_answer_is_offered_no_model_and_says_so() {
+    let client = FakeHiveClient::new();
+    client.set_fail("check_model", HiveError::HttpFailed("HTTP 429 Too Many Requests".into()));
+
+    let offer = offered_models(&client, "test-hive").unwrap();
+    assert!(offer.models.is_empty(), "{:?}", offer.models);
+    assert!(!offer.all_answered);
 }
 
 // ── Listing and joining (fake hive) ────────────────────────────────────────

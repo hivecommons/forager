@@ -43,6 +43,11 @@ const RELAY_START_WAIT: &str = "100s";
 /// longer is a pause that did not happen: it must not be shown as one.
 const RELAY_PAUSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a hive has to answer about one of the models Forager offers.
+/// They are asked about together, so the Model list waits no longer than
+/// this for all of them.
+const MODEL_ANSWER_LIMIT: Duration = Duration::from_secs(10);
+
 /// The environment that names Forager as the client a registration is made
 /// through (hivecommons/hive#24544). hivectl reads it when `hives add`
 /// registers; without it the hive records the join as made by hivectl.
@@ -553,6 +558,27 @@ impl Hive for HivectlClient {
         let (tool, model, effort) = (tool.to_string(), model.to_string(), effort.to_string());
         http::block_on_http(&profile.hub, move |client| async move {
             client.check_model(&tool, &model, &effort).await
+        })
+    }
+
+    fn check_models(
+        &self,
+        hive: &str,
+        tool: &str,
+        models: &[&str],
+        effort: &str,
+    ) -> Result<Vec<Option<bool>>, HiveError> {
+        // As in `check_model`, but hivectl is asked for the hive's address
+        // once and the hive is asked about every model at the same time.
+        let profile = self
+            .joined_hives()?
+            .into_iter()
+            .find(|j| j.name == hive)
+            .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
+        let models: Vec<String> = models.iter().map(|m| m.to_string()).collect();
+        let (tool, effort) = (tool.to_string(), effort.to_string());
+        http::block_on_http(&profile.hub, move |client| async move {
+            Ok(client.check_models(&tool, &models, &effort, MODEL_ANSWER_LIMIT).await)
         })
     }
 

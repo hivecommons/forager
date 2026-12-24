@@ -61,7 +61,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 **Details:**
 - GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)
 - `GET https://api.github.com/repos/<owner>/<repo>`: a hive's repository description, without sign-in
-- GET /api/contribute/check — verify model and effort against hive requirements
+- GET /api/contribute/check — verify model and effort against hive requirements, and find which of the Claude models Forager offers the hive accepts
 - GET /api/contribute/status — check relay status
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
 - GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs; sent with the stored token (see "hive configuration directory"), the only GitHub API call Forager makes with a credential outside browser sign-in

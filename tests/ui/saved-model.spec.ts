@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { typeModel } from "./type-model";
 
 type Saved = { model: string; effort: string };
 
@@ -66,6 +67,8 @@ async function open(page: Page, service: Service): Promise<void> {
               case "join_hive":
                 chosen = args.hive;
                 return state();
+              case "offered_models":
+                throw "no answer";
               case "check_hive_rules":
                 asked.push(`${args.hive} [${args.model}] [${args.effort}]`);
                 if (args.model === "")
@@ -118,15 +121,14 @@ const refusedStart = "Could not start: refused by the test";
 
 test("Start saves the checked model and effort for the hive, then starts", async ({ page }) => {
   await open(page, { chosen: "Alpha", saved: {} });
-  const model = page.getByLabel("Model");
+  const model = page.getByLabel("Model", { exact: true });
   const effort = page.getByLabel("Effort");
   // With nothing saved the page opens as it did before choices were saved.
   await expect(model).toHaveValue("");
   await expect(effort).toHaveValue("high");
   await expect(startButton(page)).toBeDisabled();
 
-  await model.fill("claude-opus-5-5");
-  await model.blur();
+  await typeModel(page, "claude-opus-5-5");
   await effort.selectOption("max");
   await startButton(page).click();
 
@@ -138,9 +140,7 @@ test("a save the service refuses sends no start and says why once, without its c
   page,
 }) => {
   await open(page, { chosen: "Alpha", saved: {} });
-  const model = page.getByLabel("Model");
-  await model.fill("claude$opus");
-  await model.blur();
+  await typeModel(page, "claude$opus");
   await startButton(page).click();
 
   const why =
@@ -155,19 +155,18 @@ test("a save the service refuses sends no start and says why once, without its c
 
 test("a model changed after its check is not saved until it is checked again", async ({ page }) => {
   await open(page, { chosen: "Alpha", saved: {} });
-  const model = page.getByLabel("Model");
-  await model.fill("claude-opus-5-5");
-  await model.blur();
+  await typeModel(page, "claude-opus-5-5");
   await expect(startButton(page)).toBeEnabled();
 
   // Typing another model makes the answer stale: Start waits for a new one.
-  await model.selectText();
-  await model.pressSequentially("claude-sonnet-5-5");
-  await expect(model).toHaveValue("claude-sonnet-5-5");
+  const modelName = page.getByLabel("Model name");
+  await modelName.selectText();
+  await modelName.pressSequentially("claude-sonnet-5-5");
+  await expect(modelName).toHaveValue("claude-sonnet-5-5");
   await expect(startButton(page)).toBeDisabled();
   expect(await calls(page)).toEqual([]);
 
-  await model.blur();
+  await modelName.blur();
   await startButton(page).click();
   await expect(page.getByRole("status")).toHaveText(refusedStart);
   expect(await calls(page)).toEqual(["save Alpha [claude-sonnet-5-5] [high]", "start"]);
@@ -177,9 +176,7 @@ test("the model is saved as it was checked, without the spaces typed around it",
   page,
 }) => {
   await open(page, { chosen: "Alpha", saved: {} });
-  const model = page.getByLabel("Model");
-  await model.fill("  claude-opus-5-5 ");
-  await model.blur();
+  await typeModel(page, "  claude-opus-5-5 ");
   await startButton(page).click();
 
   await expect(page.getByRole("status")).toHaveText(refusedStart);
@@ -193,7 +190,7 @@ test("a page opened with a saved choice shows it and lets Start run", async ({ p
     saved: { Alpha: { model: "claude-sonnet-5-5", effort: "medium" } },
   });
 
-  await expect(page.getByLabel("Model")).toHaveValue("claude-sonnet-5-5");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("claude-sonnet-5-5");
   await expect(page.getByLabel("Effort")).toHaveValue("medium");
   await expect(startButton(page)).toBeEnabled();
   expect(await asked(page)).toEqual(["Alpha [claude-sonnet-5-5] [medium]"]);
@@ -206,7 +203,7 @@ test("choosing a hive that has a saved choice shows that choice", async ({ page 
   });
   await page.getByRole("button", { name: "Join Beta" }).click();
 
-  await expect(page.getByLabel("Model")).toHaveValue("claude-opus-5-5");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("claude-opus-5-5");
   await expect(page.getByLabel("Effort")).toHaveValue("xhigh");
   await expect(startButton(page)).toBeEnabled();
   expect(await asked(page)).toEqual(["Beta [claude-opus-5-5] [xhigh]"]);
@@ -218,7 +215,7 @@ test("a saved choice the service sends after the page opened is shown and checke
   await open(page, { chosen: "Alpha", saved: {} });
   await sendState(page, { model: "claude-sonnet-5-5", effort: "low" });
 
-  await expect(page.getByLabel("Model")).toHaveValue("claude-sonnet-5-5");
+  await expect(page.getByLabel("Model", { exact: true })).toHaveValue("claude-sonnet-5-5");
   await expect(page.getByLabel("Effort")).toHaveValue("low");
   await expect(startButton(page)).toBeEnabled();
   expect(await asked(page)).toEqual(["Alpha [] [high]", "Alpha [claude-sonnet-5-5] [low]"]);
@@ -229,14 +226,13 @@ test("a saved choice does not replace a model the contributor typed", async ({ p
     chosen: "Alpha",
     saved: { Alpha: { model: "claude-sonnet-5-5", effort: "medium" } },
   });
-  const model = page.getByLabel("Model");
+  const model = page.getByLabel("Model", { exact: true });
   await expect(model).toHaveValue("claude-sonnet-5-5");
 
-  await model.fill("claude-opus-5-5");
-  await model.blur();
+  await typeModel(page, "claude-opus-5-5");
   await sendState(page);
 
-  await expect(model).toHaveValue("claude-opus-5-5");
+  await expect(page.getByLabel("Model name")).toHaveValue("claude-opus-5-5");
   await startButton(page).click();
   await expect(page.getByRole("status")).toHaveText(refusedStart);
   expect(await calls(page)).toEqual(["save Alpha [claude-opus-5-5] [medium]", "start"]);

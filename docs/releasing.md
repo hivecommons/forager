@@ -90,7 +90,9 @@ people installing or updating Forager. Write it in plain words for the
 person applying the update — name the visible changes such as new features,
 fixes and behaviour differences — and leave out internal milestone terms
 (spike, gate, CI details) and commit-level detail. A sentence or two is
-enough; an entry without a description ships an empty "What's New".
+enough; an entry without a description ships an empty "What's New". Put the
+text in `<p>` (or `<ul>`/`<ol>`) elements inside `<description>`: AppStream
+does not allow bare text there.
 
 For the metainfo's screenshot link to resolve, the tagged tree must also
 contain `flatpak/screenshots/simple-view.png`: the metainfo links it from

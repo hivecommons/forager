@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/hivecommons/forager/blob/main/SECURITY.md
+    about: Please do not file vulnerabilities as public issues. Report them privately as described in SECURITY.md.
+  - name: Join our Discord
+    url: https://hivecommons.dev/discord
+    about: Ask setup, contributor and community questions in the Hive Commons Discord.
+  - name: Community meeting
+    url: https://docs.hivecommons.dev/docs/community/meetings
+    about: The Hive Commons community meets every other Thursday at 10:00 AM Eastern; everyone is welcome.

@@ -9,6 +9,16 @@ Rust (Tauri) and a TypeScript frontend.
 2. Create a branch from `main`.
 3. Make your change, keeping it focused on one topic.
 
+## Finding work and getting help
+
+For a place to start, look at the issues labelled
+[`good first issue`](https://github.com/hivecommons/forager/labels/good%20first%20issue)
+and [`help wanted`](https://github.com/hivecommons/forager/labels/help%20wanted).
+For live help, join the [Hive Commons Discord](https://hivecommons.dev/discord)
+or come to the [community
+meeting](https://docs.hivecommons.dev/docs/community/meetings), held every
+other Thursday at 10:00 AM Eastern.
+
 ## Building and testing
 
 With Podman or Docker installed, run:

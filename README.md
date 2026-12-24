@@ -496,6 +496,8 @@ for it.
   standard app sandbox, and why.
 - [Security policy](SECURITY.md): how to report vulnerabilities privately
   and what Forager treats as security-sensitive.
+- [Contributing](CONTRIBUTING.md): how to build, test and submit changes,
+  where to find starter issues, and where to ask for help.
 - [Hive change proposals](docs/hive-changes/README.md): the changes Forager
   asked of hive — every one has landed — the contracts it codes against, and
   the fallback each replaced.

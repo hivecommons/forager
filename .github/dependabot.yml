@@ -1,0 +1,26 @@
+version: 2
+updates:
+  # Cargo workspace at the repo root (crates/forager-core, src-tauri).
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
+
+  # Root package.json pins the frontend toolchain (Playwright, TypeScript).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
+
+  # Actions in CI are SHA-pinned; without this entry the pins go stale
+  # silently (hivecommons/hive#26745).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"

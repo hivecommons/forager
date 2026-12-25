@@ -160,9 +160,9 @@ function rowLists(table) {
 /**
  * The list of topics and, beside it, the document `page`, for a page with
  * "Help" as its `<h1>`: the document's headings go down one level. `file`
- * gives the file a topic is in, and `before` comes above the document.
+ * gives the file a topic is in.
  */
-function renderTopic(markdown, page, file, before = "") {
+function renderTopic(markdown, page, file) {
   const html = renderMarkdown(markdown, page)
     .html.replace(/<table>[^]*?<\/table>/g, rowLists)
     .replace(/<(\/?)h([1-5])\b/g, (_, end, level) => `<${end}h${Number(level) + 1}`)
@@ -181,8 +181,8 @@ function renderTopic(markdown, page, file, before = "") {
     '<p class="hint">These pages come with this version of Forager and work offline.</p>',
     `<p class="hint"><a href="${REPORT}">Report a problem</a></p>`,
     "</nav>",
-    `<article class="card prose" aria-labelledby="${titleId}">`,
-    `${before}${html}`,
+    `<article class="card prose" data-topic="${page}" aria-labelledby="${titleId}">`,
+    html,
     "</article>",
     "</div>",
   ].join("\n");
@@ -217,9 +217,7 @@ export function renderHelpPage(markdown, page) {
 function renderAppPage(template, markdown, page) {
   const place = "<!-- The topics and the document. -->";
   if (!template.includes(place)) throw new Error(`ui/help.html has no line ${place}`);
-  // Hidden until ui/help.ts knows which page Help was opened from.
-  const from = `<p class="hint" id="help-from" data-topic="${page}" hidden></p>\n`;
-  return template.replace(place, () => renderTopic(markdown, page, appFile, from));
+  return template.replace(place, () => renderTopic(markdown, page, appFile));
 }
 
 // Run as a script: write dist/help/<page>.html and the app window's Help page

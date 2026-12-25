@@ -8,31 +8,16 @@
   overflow-wrap: anywhere;
 }
 
-/* The documents are long: the topics, and the way back at the top of the
-   document, stay in view. */
-.help-topics,
-#help-from {
+/* The documents are long: the topics stay in view. */
+.help-topics {
   position: sticky;
   inset-block-start: 0;
-}
-
-/* Up to the edge of `.main`, over its padding, so no text shows above it. */
-#help-from {
-  inset-block-start: -1.125rem;
-  margin-block: -0.625rem 0;
-  padding-block: 0.625rem;
-  background-color: var(--surface);
 }
 
 /* A heading opened by a link has a small gap above it, less than its margin, so
    that nothing of the section before it shows. */
 .prose [id] {
   scroll-margin-block-start: 0.5rem;
-}
-
-/* It is not under the way back, when that is shown. */
-#help-from:not([hidden]) ~ [id] {
-  scroll-margin-block-start: 3rem;
 }
 
 /* It is marked for a moment, so it is clear why the document starts there. The

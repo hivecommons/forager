@@ -406,10 +406,17 @@ const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// How soon the service looks again after a check that failed.
 const UPDATE_CHECK_RETRY: Duration = Duration::from_secs(60 * 60);
 
-/// How long to wait before looking for a newer Forager release again, after
-/// a check that failed (`failed`) or one that got an answer.
-fn next_update_check(failed: bool) -> Duration {
-    if failed {
+/// How long to wait before looking for a newer Forager release and a
+/// withdrawn running one again, after the newer-release check (`newer`) and
+/// the withdrawn-release check (`withdrawn`) ran. The two use different
+/// hosts, so one can answer while the other fails; either failure alone
+/// waits an hour, so a network that is down at startup does not leave the
+/// contributor uninformed for a day.
+fn next_update_check(
+    newer: &Result<Option<String>, HiveError>,
+    withdrawn: &Result<Option<KnownBadRelease>, HiveError>,
+) -> Duration {
+    if newer.is_err() || withdrawn.is_err() {
         UPDATE_CHECK_RETRY
     } else {
         UPDATE_CHECK_INTERVAL
@@ -470,9 +477,10 @@ impl ForagerService {
                 if let Err(e) = &checked {
                     warn!("Cannot check for a newer Forager release: {}", e);
                 }
-                let wait = next_update_check(checked.is_err());
+                let known_bad = super::update_check::check_known_bad().await;
+                let wait = next_update_check(&checked, &known_bad);
                 shared.record_update_check(checked).await;
-                match super::update_check::check_known_bad().await {
+                match known_bad {
                     Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
                     Ok(None) => {}
                     Err(e) => warn!("Cannot check for withdrawn Forager releases: {}", e),
@@ -864,20 +872,40 @@ mod tests {
         assert!(matches!(svc_cmd, ServiceCommand::Hello { version: 1, .. }));
     }
 
+    /// A check whose host could not be reached.
+    fn failed_check<T>() -> Result<Option<T>, HiveError> {
+        Err(HiveError::HttpFailed("error sending request".into()))
+    }
+
     #[test]
     fn a_failed_update_check_is_tried_again_in_an_hour() {
-        // A check that got an answer is repeated daily.
+        // A round in which both checks got an answer is repeated daily.
         assert_eq!(
-            next_update_check(false),
+            next_update_check(&Ok(None), &Ok(None)),
             Duration::from_secs(24 * 60 * 60)
         );
-        // A check that failed is tried again much sooner, so a network that
-        // is down at startup does not leave the contributor uninformed for a
-        // day, and failed checks add up within one run of the service.
+        // A newer-release check that failed is tried again much sooner, so
+        // a network that is down at startup does not leave the contributor
+        // uninformed for a day, and failed checks add up within one run of
+        // the service.
         assert_eq!(
-            next_update_check(true),
+            next_update_check(&failed_check(), &Ok(None)),
             Duration::from_secs(60 * 60),
             "a failed update check must be tried again in an hour"
+        );
+    }
+
+    #[test]
+    fn a_failed_withdrawn_release_check_is_tried_again_in_an_hour() {
+        // The two checks use different hosts, so the newer-release check
+        // can answer while the withdrawn-release check fails. The known-bad
+        // list is the only channel that tells a contributor running a
+        // faulty version to roll back, so that failure alone must not put
+        // the next attempt a day away.
+        assert_eq!(
+            next_update_check(&Ok(Some("0.2.0".into())), &failed_check()),
+            Duration::from_secs(60 * 60),
+            "a failed withdrawn-release check must be tried again in an hour"
         );
     }
 

@@ -230,8 +230,5 @@ test("a hive without a relay is not contributing, and says how to start", () => 
     task: null,
     quota: null,
   };
-  assert.equal(
-    whyLine(state),
-    "Not contributing. To contribute, choose Start on the Choose a hive page.",
-  );
+  assert.equal(whyLine(state), "Not contributing. To contribute, choose Start contributing.");
 });

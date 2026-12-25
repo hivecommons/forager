@@ -11,9 +11,11 @@ use crate::{
     hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
     settings::{hivectl_path, settings_path},
-    state::{ForagerState, KnownBadRelease, StartingRelay},
+    reason::Reason,
+    state::{ForagerState, KnownBadRelease, Mode, StartingRelay},
 };
 use anyhow::Result;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,11 +33,28 @@ struct SlowStart {
     done: watch::Receiver<()>,
 }
 
+/// The mode and reason code of the joined hive's own relay, under `None`,
+/// and of each named relay, under its name.
+type Logged = BTreeMap<Option<String>, (Mode, &'static str)>;
+
+fn lending(state: &ForagerState) -> Logged {
+    let code = |reason: &Option<Reason>| reason.as_ref().map_or("none", Reason::code);
+    // The list's first row repeats the single fields when the hive's own
+    // relay runs.
+    let own_rows = usize::from(state.hive.is_some() && state.relay.is_some());
+    let named = state.relays.iter().skip(own_rows);
+    std::iter::once((None, (state.mode, code(&state.reason))))
+        .chain(named.map(|row| (Some(row.name.clone()), (row.mode, code(&row.reason)))))
+        .collect()
+}
+
 /// What the service shares with the handlers of its client connections.
 pub struct Shared {
     state_machine: Mutex<ServiceStateMachine>,
     /// Observer events, in the order the commands were handled.
     events: broadcast::Sender<Event>,
+    /// What the log last said each relay was doing, and why.
+    logged: std::sync::Mutex<Logged>,
     /// What stops the service: Ctrl-C's signal, or a newer Forager window
     /// taking the socket over.
     shutdown_tx: broadcast::Sender<()>,
@@ -351,6 +370,7 @@ impl Shared {
                     reply.get_or_insert(error);
                 }
                 Event::State(state) => {
+                    self.log_changes(&state);
                     if self.events.receiver_count() != 0 {
                         let _ = self.events.send(Event::State(state.clone()));
                     }
@@ -366,6 +386,24 @@ impl Shared {
         }
         reply
             .unwrap_or_else(|| Event::Reply(snapshot.unwrap_or_else(|| sm.current_state().clone())))
+    }
+
+    /// Log each relay whose mode or reason code is not what the log last
+    /// said, so it shows when and why lending changed.
+    fn log_changes(&self, state: &ForagerState) {
+        let now = lending(state);
+        let mut logged = self.logged.lock().unwrap_or_else(|e| e.into_inner());
+        for (relay, (mode, reason)) in &now {
+            if logged.get(relay) == Some(&(*mode, *reason)) {
+                continue;
+            }
+            let of = match relay {
+                Some(name) => format!(" of {name}"),
+                None => String::new(),
+            };
+            info!("lending{of}: mode {mode:?}, reason {reason}");
+        }
+        *logged = now;
     }
 
     /// Check on the supervised relay and publish what changed.
@@ -622,6 +660,7 @@ impl ForagerService {
         let shared = Arc::new(Shared {
             state_machine: Mutex::new(machine),
             events,
+            logged: Default::default(),
             shutdown_tx: shutdown_tx.clone(),
             stopped: Notify::new(),
             joining: Mutex::new(()),

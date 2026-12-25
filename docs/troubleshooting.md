@@ -369,6 +369,11 @@ write there, side by side. A panic in either process is logged there
 too: one `ERROR forager::panic` line with the thread, where it happened
 and the message.
 
+Each time what a relay is doing, or why it is not working, changes, the
+service writes one INFO line, such as `lending: mode Paused, reason PAUSED`
+for the joined hive's own relay or `lending of <name>: …` for a named one.
+The codes are the ones listed above.
+
 To attach diagnostics to a bug report:
 
 - the **state and reason** the app was showing (the words in the window,

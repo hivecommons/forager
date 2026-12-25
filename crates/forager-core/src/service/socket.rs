@@ -351,22 +351,52 @@ pub async fn handle_client(
     Ok(())
 }
 
+/// How long the listener waits after a failed accept before trying again,
+/// so a persistent error can neither spin the loop nor flood the log.
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
 /// Accept clients until `shutdown_rx` fires.
 pub async fn run_listener(
     socket: ServiceSocket,
     service: Arc<Shared>,
-    mut shutdown_rx: tokio::sync::broadcast::Receiver<()>,
+    shutdown_rx: tokio::sync::broadcast::Receiver<()>,
 ) -> Result<()> {
+    let config = socket.config().clone();
+    let socket = Arc::new(socket);
+    accept_clients(config, service, shutdown_rx, move || {
+        let socket = socket.clone();
+        async move { socket.accept().await }
+    })
+    .await
+}
+
+/// The listener loop behind [`run_listener`], taking one accept as a
+/// function so a test can simulate an accept error. A failed accept does
+/// not end the loop: `accept` can fail for passing reasons (`EMFILE`,
+/// `ECONNABORTED`), and a listener that returned would leave the service
+/// running and its relay supervised with nobody able to reach the socket.
+/// So the error is logged and, after a brief wait, the next client is
+/// accepted. Shutdown stays answered throughout, through the `select!`.
+pub(crate) async fn accept_clients<A, F>(
+    config: SocketConfig,
+    service: Arc<Shared>,
+    mut shutdown_rx: tokio::sync::broadcast::Receiver<()>,
+    mut accept: A,
+) -> Result<()>
+where
+    A: FnMut() -> F,
+    F: std::future::Future<Output = std::io::Result<UnixStream>>,
+{
     loop {
         tokio::select! {
             _ = shutdown_rx.recv() => {
                 info!("Socket listener shutdown requested");
                 break;
             }
-            accepted = socket.accept() => {
+            accepted = accept() => {
                 match accepted {
                     Ok(stream) => {
-                        let token = socket.config().auth_token().clone();
+                        let token = config.auth_token().clone();
                         let service = service.clone();
                         tokio::spawn(async move {
                             if let Err(e) = handle_client(stream, token, service).await {
@@ -376,13 +406,13 @@ pub async fn run_listener(
                     }
                     Err(e) => {
                         error!("Socket accept error: {}", e);
-                        return Err(e.into());
+                        tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
                     }
                 }
             }
         }
     }
-    socket.config().cleanup().await
+    config.cleanup().await
 }
 
 fn error_event(code: &str, message: &str) -> Event {

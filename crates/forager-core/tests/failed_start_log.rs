@@ -50,9 +50,11 @@ async fn a_failed_join_and_a_refused_start_each_leave_one_warning() {
     let mut sm = ServiceStateMachine::new(AuthToken::new(), shutdown);
     lines();
 
+    // The error is logged the way the window's JOIN_FAILED text shows it,
+    // `HiveError::Other`'s Display prefix and all.
     let failed = HiveError::Other("hub said no".into());
     sm.finish_join("test-hive".into(), Some(Err(failed))).await;
-    assert_eq!(lines(), ["WARN could not join the hive: hub said no"]);
+    assert_eq!(lines(), ["WARN could not join the hive: other: hub said no"]);
 
     // Built by concatenation so the source does not look like a credential.
     let token = concat!("ghp_", "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789");

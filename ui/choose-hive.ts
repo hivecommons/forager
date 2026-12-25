@@ -1,43 +1,55 @@
 // Choose-hive screen: the hub's hives, joining through hivectl, and the
 // chosen hive's rules set against the contributor's model and effort.
 //
-// The screen is split into four files: this one holds the state the service
-// reports and the wiring of the page's controls, choose-hive_hives.ts the
-// hub's list of hives and joining, choose-hive_setup.ts the chosen hive's
-// rules and the model and effort checked against them, and
-// choose-hive_start.ts the relay, the role, the share to keep and Start.
+// The screen is split into four files: this one holds what the parts of the
+// screen share — the state the service reports, in one `page` object, and
+// the helpers every part calls — and wires the page's controls;
+// choose-hive-list.ts holds the hub's list of hives and joining;
+// choose-hive-setup.ts the chosen hive's rules and the model and effort
+// checked against them; choose-hive-start.ts the relay, the role, the share
+// to keep and Start. The parts import nothing of the screen but this
+// module: what one part needs from another is routed through it.
 
 import { ANOTHER_MODEL, EFFORT_LEVELS } from "./hive-choice.js";
-import type { CheckResult } from "./hive-choice.js";
+import type { CheckResult, RulesCheck } from "./hive-choice.js";
 import type { RelayState } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
-import { loadHives, refreshJoined, renderHives, renderJoined } from "./choose-hive_hives.js";
+import { loadHives, refreshJoined, renderHives, renderJoined } from "./choose-hive-list.js";
 import {
-  accepts,
   askModelsAgain,
   checkAgain,
   checkRules,
   chosenModel,
-  dropAnswer,
   loadOffer,
-  markChoiceEdited,
   newTool,
   renderSetup,
   showSavedChoice,
-} from "./choose-hive_setup.js";
+} from "./choose-hive-setup.js";
 import {
   renderRelay,
   renderReserve,
   renderRole,
   renderTool,
-  reservePicked,
+  saveReserve,
   saveRole,
   saveTool,
   showInSidebar,
   start,
-} from "./choose-hive_start.js";
+} from "./choose-hive-start.js";
+
+// The parts of the screen reach each other's renders and checks through this
+// module, so that no part imports another part.
+export { renderChosen } from "./choose-hive-list.js";
+export {
+  checkRules,
+  loadOffer,
+  newTool,
+  renderSetup,
+  showSavedChoice,
+} from "./choose-hive-setup.js";
+export { renderModelKept, renderRelay, renderSidebar } from "./choose-hive-start.js";
 
 export interface ForagerState extends RelayState {
   hive: { hub_url: string; hive_name: string } | null;
@@ -55,13 +67,34 @@ export const byId = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-// The state the service reports. Read through the pages of this screen; put
-// here by `setState`, from whatever the service answered.
-export let state: ForagerState | null = null;
+// `again` is there when the hive could not be asked: whether it can be asked
+// again, or is being asked again.
+export type Answer = RulesCheck & { again?: "ready" | "asking" };
 
-export function setState(next: ForagerState | null): void {
-  state = next;
-}
+// What the parts of the screen share. It is one object because a module
+// cannot assign to another module's variable.
+export const page = {
+  // The state the service reports, put here from whatever it answered.
+  state: null as ForagerState | null,
+  // The hive's answer to the last check of its rules.
+  rules: null as Answer | null,
+  // The chosen hive's answer to a check with no model: what it accepts. Shown
+  // while there is no answer for a typed model.
+  accepts: null as RulesCheck | null,
+  // The hive, model and effort the answer in `rules` is for: what Start saves
+  // for the hive's relay.
+  checked: null as { hive: string; model: string; effort: string } | null,
+  // Whether a model was picked or typed or an effort picked in this visit.
+  // From then on a saved choice no longer replaces what is shown.
+  choiceEdited: false,
+  // Counts rules checks, so an answer for an earlier model or effort is
+  // dropped.
+  rulesRequest: 0,
+  // Whether a start is on its way: Start was pressed and has no answer yet.
+  starting: false,
+  // The last save of the share to keep: whether it was made.
+  reserveSaved: Promise.resolve(true),
+};
 
 // Say something in the status line. What Start did stays there until another
 // control is used: a list of hives that arrives late does not replace it.
@@ -112,22 +145,33 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("tool").addEventListener("change", () => void saveTool());
   // The last answer is not about the model being typed: Start waits for one
   // that is.
+  const dropAnswer = () => {
+    page.rulesRequest++;
+    page.rules = null;
+    renderSetup();
+  };
   byId("model").addEventListener("change", () => {
     // "Another model…" with nothing typed yet is no question for a hive that
     // has already said what it accepts.
     const typing = byId<HTMLSelectElement>("model").value === ANOTHER_MODEL;
-    if (typing && chosenModel() === "" && accepts !== null) dropAnswer();
+    if (typing && chosenModel() === "" && page.accepts !== null) dropAnswer();
     else void checkRules();
   });
   byId("model-name").addEventListener("change", checkRules);
   byId("model-name").addEventListener("input", dropAnswer);
   effort.addEventListener("change", checkRules);
-  // A model picked or typed or an effort picked is the contributor's own choice.
-  byId("model").addEventListener("change", markChoiceEdited);
-  byId("model-name").addEventListener("input", markChoiceEdited);
-  effort.addEventListener("change", markChoiceEdited);
+  // A model picked or typed or an effort picked is the contributor's own
+  // choice.
+  const edited = () => {
+    page.choiceEdited = true;
+  };
+  byId("model").addEventListener("change", edited);
+  byId("model-name").addEventListener("input", edited);
+  effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
-  byId("reserve").addEventListener("change", reservePicked);
+  byId("reserve").addEventListener("change", () => {
+    page.reserveSaved = saveReserve();
+  });
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();
@@ -135,7 +179,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   try {
-    state = await invoke<ForagerState>("get_state");
+    page.state = await invoke<ForagerState>("get_state");
   } catch (err) {
     say(`Forager's background service is not answering: ${err}`);
   }
@@ -149,17 +193,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   showSavedChoice();
   void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
-    const before = toolOf(state);
-    const wasStarting = Boolean(state?.starting);
-    state = next;
+    const before = toolOf(page.state);
+    const wasStarting = Boolean(page.state?.starting);
+    page.state = next;
     // Before the card goes, so that Start can take the focus Cancel had.
-    if (wasStarting !== Boolean(state.starting)) renderSetup();
+    if (wasStarting !== Boolean(page.state.starting)) renderSetup();
     renderRelay();
     renderReserve();
     renderRole();
     renderTool();
     // Chosen on another page or in another window.
-    if (toolOf(state) !== before) return newTool();
+    if (toolOf(page.state) !== before) return newTool();
     void loadOffer();
     if (showSavedChoice()) void checkRules();
   });

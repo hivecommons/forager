@@ -18,10 +18,18 @@ import {
 } from "./hive-choice.js";
 import type { HubHive, JoinedHive } from "./hive-choice.js";
 import { channel, invoke } from "./tauri.js";
-import { byId, render, say, setState, showNewsAfter, state } from "./choose-hive.js";
+import {
+  byId,
+  checkRules,
+  loadOffer,
+  page,
+  render,
+  renderSidebar,
+  say,
+  showNewsAfter,
+  showSavedChoice,
+} from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
-import { renderSidebar } from "./choose-hive_start.js";
-import { checkRules, loadOffer, resetRulesForHive, showSavedChoice } from "./choose-hive_setup.js";
 
 // Replaced as a whole by each list that is loaded.
 let hubHives: HubHive[] = [];
@@ -49,7 +57,7 @@ export function renderHives(): void {
 
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
-  const chosenOnes = chosenHives(hubHives, state?.hive ?? null, hub);
+  const chosenOnes = chosenHives(hubHives, page.state?.hive ?? null, hub);
   for (const [i, hive] of markJoined(hubHives, joined, hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
@@ -141,7 +149,7 @@ export function renderJoined(): void {
 export function renderChosen(name: string): void {
   const chosen = chosenHives(
     hubHives,
-    state?.hive ?? null,
+    page.state?.hive ?? null,
     byId<HTMLInputElement>("hub-url").value,
   );
   const hive = hubHives.find((_, i) => chosen[i]);
@@ -203,7 +211,7 @@ function showDescription(index: number): void {
   const line = byId("hives").children[index].querySelector<HTMLElement>(".row-desc");
   if (line) line.textContent = line.title = describeHive(hubHives[index]);
   const hub = byId<HTMLInputElement>("hub-url").value;
-  const chosen = state?.hive ?? null;
+  const chosen = page.state?.hive ?? null;
   if (!chosen || !chosenHives(hubHives, chosen, hub)[index]) return;
   // The text in the card can take more lines, or fewer: scroll by as much, so
   // that a control below it stays under the pointer.
@@ -220,9 +228,14 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
   say(`Joining ${hive}…`);
   try {
     const answer = await invoke<ForagerState>("join_hive", { hub, address, hive });
-    setState(answer);
+    page.state = answer;
     renderSidebar();
-    resetRulesForHive();
+    // What was asked of the last hive goes, and the chosen hive is asked for
+    // its offer of models.
+    page.rulesRequest++;
+    page.rules = null;
+    page.accepts = null;
+    void loadOffer();
     // A choice saved for this hive is what the rules are checked for below.
     showSavedChoice();
     // What was said about the last hive's role is not about this one's.

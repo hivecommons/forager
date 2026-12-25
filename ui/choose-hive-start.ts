@@ -15,14 +15,9 @@ import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
-import { byId, setState, showNewsAfter, state } from "./choose-hive.js";
+import { byId, newTool, page, renderSetup, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
-import { checked, newTool, renderSetup, rules } from "./choose-hive_setup.js";
 
-// Whether a start is on its way: Start was pressed and has no answer yet.
-export let starting = false;
-// The last save of the share to keep: whether it was made.
-let reserveSaved = Promise.resolve(true);
 // How many saves of the share to keep are on their way.
 let reserveSaves = 0;
 const showSlowStart = slowStartCard(() => byId("btn-start"));
@@ -36,43 +31,45 @@ export function showInSidebar(kind: StatusKind, label: string, hive: string): vo
 }
 
 export function renderSidebar(): void {
-  if (state === null) return showInSidebar("disconnected", "Not connected", "");
-  const kind = sidebarKind(state, Boolean(state.task));
-  showInSidebar(kind, sidebarLabel(state), state.hive?.hive_name ?? "");
+  if (page.state === null) return showInSidebar("disconnected", "Not connected", "");
+  const kind = sidebarKind(page.state, Boolean(page.state.task));
+  showInSidebar(kind, sidebarLabel(page.state), page.state.hive?.hive_name ?? "");
 }
 
 // Why no task is running, where tasks run, and whether a newer Forager is
 // out, as the service reports it.
 export function renderRelay(): void {
   renderSidebar();
-  showSlowStart(state);
+  showSlowStart(page.state);
   // The card says it, and more.
-  if (state?.starting && byId("status").textContent === "Starting…")
+  if (page.state?.starting && byId("status").textContent === "Starting…")
     byId("status").textContent = "";
   // While a start is on its way, the reason the last one failed is not news.
-  const text = state && !starting ? relayStatusLines(state).join(" ") : "";
+  const text = page.state && !page.starting ? relayStatusLines(page.state).join(" ") : "";
   // The same text put in again would be read out again.
   const line = byId("relay-status");
   if (line.textContent !== text) line.textContent = text;
-  byId("simple-view-link").hidden = !state?.relay;
+  byId("simple-view-link").hidden = !page.state?.relay;
   renderModelKept();
 }
 
 // Says, before Start is pressed, that a running relay does not take the model
 // and effort picked. Shown once the hive has accepted them.
 export function renderModelKept(): void {
-  const relay = state && !relayStopped(state) ? state.relay : null;
+  const relay = page.state && !relayStopped(page.state) ? page.state.relay : null;
   byId("model-status").textContent =
-    relay && checked && rules?.can_start ? modelKeptText(checked, relay.model ?? null) : "";
+    relay && page.checked && page.rules?.can_start
+      ? modelKeptText(page.checked, relay.model ?? null)
+      : "";
 }
 
 // The chosen AI tool, and what choosing it brings.
 export function renderTool(): void {
-  const lock = toolLock(state);
-  showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
+  const lock = toolLock(page.state);
+  showTool(byId<HTMLSelectElement>("tool"), page.state, lock !== null);
   const signIn =
     "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how.";
-  byId("tool-note").textContent = lock ?? (toolOf(state) === "agy" ? signIn : "");
+  byId("tool-note").textContent = lock ?? (toolOf(page.state) === "agy" ? signIn : "");
 }
 
 // Save the AI tool picked. The service answers with the consent, the model and
@@ -80,7 +77,7 @@ export function renderTool(): void {
 export async function saveTool(): Promise<void> {
   const tool = byId<HTMLSelectElement>("tool").value;
   try {
-    setState(await invoke<ForagerState>("set_tool", { tool }));
+    page.state = await invoke<ForagerState>("set_tool", { tool });
   } catch (err) {
     renderTool();
     byId("tool-note").textContent = `Could not change the AI tool: ${err}`;
@@ -94,7 +91,7 @@ export async function saveTool(): Promise<void> {
 // contributor is typing in the box.
 export function renderRole(): void {
   const box = byId<HTMLInputElement>("role");
-  if (document.activeElement !== box) box.value = state?.relay_role ?? "";
+  if (document.activeElement !== box) box.value = page.state?.relay_role ?? "";
 }
 
 // Save the role in the box, if it differs from the saved one. Says whether
@@ -102,10 +99,10 @@ export function renderRole(): void {
 // than the one shown.
 export async function saveRole(): Promise<boolean> {
   const role = cleanRole(byId<HTMLInputElement>("role").value);
-  if (role === (state?.relay_role ?? null)) return true;
+  if (role === (page.state?.relay_role ?? null)) return true;
   try {
     const answer = await invoke<ForagerState>("set_relay_role", { role });
-    setState(answer);
+    page.state = answer;
     byId("role-status").textContent = roleSavedText(role, answer.relay !== null);
     renderRelay();
     return true;
@@ -121,7 +118,7 @@ export async function saveRole(): Promise<boolean> {
 export function renderReserve(): void {
   if (reserveSaves > 0) return;
   const box = byId<HTMLSelectElement>("reserve");
-  const saved = state?.quota_reserve_percent;
+  const saved = page.state?.quota_reserve_percent;
   box.disabled = saved === undefined;
   if (saved === undefined) return;
   const values = reserveOptions(saved).map(String);
@@ -137,14 +134,14 @@ export function renderReserve(): void {
 
 // Save the share picked. When it cannot be saved, the box goes back to the
 // saved one and the line under it says why. Says whether it is saved.
-async function saveReserve(): Promise<boolean> {
+export async function saveReserve(): Promise<boolean> {
   const percent = Number(byId<HTMLSelectElement>("reserve").value);
   reserveSaves++;
   let text: string;
   let saved = true;
   try {
     const answer = await invoke<ForagerState>("update_settings", { quotaReservePercent: percent });
-    setState(answer);
+    page.state = answer;
     text = reserveSavedText(percent, answer.relay !== null && !relayStopped(answer));
   } catch (err) {
     text = `Could not save what to keep for yourself: ${err}`;
@@ -157,17 +154,11 @@ async function saveReserve(): Promise<boolean> {
   return saved;
 }
 
-// The share picked in the box is saved; a start that follows waits for the
-// save.
-export function reservePicked(): void {
-  reserveSaved = saveReserve();
-}
-
 // Wait for a save of the share to keep that Start must not overtake. Says
 // whether it was made: if not, the line under its box says why.
 async function reserveIsSaved(): Promise<boolean> {
   byId<HTMLButtonElement>("btn-start").disabled = true;
-  const saved = await reserveSaved;
+  const saved = await page.reserveSaved;
   renderSetup();
   if (!saved) byId("reserve-status").scrollIntoView({ block: "nearest" });
   return saved;
@@ -191,7 +182,7 @@ function keepStartInPlace(change: () => void): void {
 // when the relay line says why. `focused` is whether Start had the focus when
 // it was pressed: it lost it when it was disabled.
 function startFailed(text: string, focused: boolean): void {
-  starting = false;
+  page.starting = false;
   keepStartInPlace(() => {
     // "This hive accepts this setup." would contradict a refusal below it.
     byId("rules").hidden = true;
@@ -211,7 +202,7 @@ export async function start(): Promise<void> {
   const button = byId<HTMLButtonElement>("btn-start");
   const focused = document.activeElement === button;
   button.disabled = true;
-  starting = true;
+  page.starting = true;
   keepStartInPlace(() => {
     showNewsAfter("btn-start");
     renderRelay();
@@ -220,7 +211,7 @@ export async function start(): Promise<void> {
   byId("status").scrollIntoView({ block: "nearest" });
   // What the hive's rules were checked for when Start was clicked, whatever
   // is typed into the boxes while the start is on its way.
-  const choice = checked;
+  const choice = page.checked;
   // A role typed but not yet saved is saved first; a role that cannot be
   // saved stops the start, and the line under the box says why.
   if (!(await saveRole())) {
@@ -238,18 +229,18 @@ export async function start(): Promise<void> {
     try {
       await invoke<ForagerState>("set_relay_model", choice);
     } catch (err) {
-      const text = failureText(err, state);
+      const text = failureText(err, page.state);
       startFailed(text === null ? "" : `Could not save the model and effort: ${text}`, focused);
       return;
     }
   }
   try {
-    setState(await invoke<ForagerState>("start_contributing"));
+    page.state = await invoke<ForagerState>("start_contributing");
     byId("status").textContent = "Started.";
     window.location.href = "simple-view.html";
   } catch (err) {
-    const answer = await invoke<ForagerState>("get_state").catch(() => state);
-    setState(answer);
+    const answer = await invoke<ForagerState>("get_state").catch(() => page.state);
+    page.state = answer;
     // A failure the relay line already tells is not told again here.
     const text = failureText(err, answer);
     startFailed(text === null ? "" : startFailure("Could not start", text), focused);

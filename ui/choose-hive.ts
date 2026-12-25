@@ -34,7 +34,7 @@ import { modelKeptText } from "./hive-choice.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
-import { invoke, listen } from "./tauri.js";
+import { channel, invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 
 interface ForagerState extends RelayState {
@@ -71,8 +71,13 @@ let checked: { hive: string; model: string; effort: string } | null = null;
 // Whether a model was picked or typed or an effort picked in this visit. From
 // then on a saved choice no longer replaces what is shown.
 let choiceEdited = false;
+// Replaced as a whole by each list that is loaded.
 let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
+// What the box of each list says while the list has no hive in it.
+const LOADING = "Loading hives…";
+let hubNote = LOADING;
+let joinedNote = LOADING;
 // Counts rules checks, so an answer for an earlier model or effort is dropped.
 let rulesRequest = 0;
 // The last save of the share to keep: whether it was made.
@@ -333,7 +338,7 @@ function renderHives(): void {
   if (hubHives.length === 0) {
     const item = document.createElement("li");
     item.className = "row";
-    item.textContent = "No hives listed yet.";
+    item.textContent = hubNote;
     list.append(item);
   }
   focusTarget?.focus();
@@ -353,7 +358,7 @@ function renderJoined(): void {
   }
   if (joined.length === 0) {
     const item = document.createElement("li");
-    item.textContent = "None yet.";
+    item.textContent = joinedNote;
     list.append(item);
   }
 }
@@ -469,14 +474,20 @@ function render(): void {
 async function refreshJoined(): Promise<void> {
   try {
     joined = await invoke<JoinedHive[]>("joined_hives");
+    joinedNote = "None yet.";
   } catch (err) {
+    joinedNote = "Could not read your hives from hivectl.";
     say(`Could not read your hives from hivectl: ${err}`);
   }
 }
 
 async function loadHives(): Promise<void> {
   const hub = byId<HTMLInputElement>("hub-url").value;
-  say("Loading hives…");
+  say(LOADING);
+  if (hubHives.length === 0) {
+    hubNote = LOADING;
+    renderHives();
+  }
   try {
     const answer = await listHubHives(hub);
     if (answer === STALE) return;
@@ -486,7 +497,42 @@ async function loadHives(): Promise<void> {
     hubHives = [];
     say(`Could not list the hub's hives: ${err}`);
   }
+  hubNote = "No hives listed yet.";
   render();
+  void describeHives();
+}
+
+// Look up the descriptions the list came without. Each is put in its row when
+// it arrives, and dropped when another list has taken this one's place.
+async function describeHives(): Promise<void> {
+  const hives = hubHives;
+  if (hives.length === 0) return;
+  try {
+    const found = channel<{ index: number; description: string }>(({ index, description }) => {
+      if (hives !== hubHives || hives[index].description === description) return;
+      hives[index].description = description;
+      showDescription(index);
+    });
+    await invoke("describe_hives", { hives, found });
+  } catch {
+    // The rows say the project and the repository instead.
+  }
+}
+
+// Only the text changes: the row, its buttons and the focus stay.
+function showDescription(index: number): void {
+  const line = byId("hives").children[index].querySelector<HTMLElement>(".row-desc");
+  if (line) line.textContent = line.title = describeHive(hubHives[index]);
+  const hub = byId<HTMLInputElement>("hub-url").value;
+  const chosen = state?.hive ?? null;
+  if (!chosen || !chosenHives(hubHives, chosen, hub)[index]) return;
+  // The text in the card can take more lines, or fewer: scroll by as much, so
+  // that a control below it stays under the pointer.
+  const held = document.querySelector("a:hover, button:hover, input:hover, select:hover");
+  const top = () => held?.getBoundingClientRect().top ?? 0;
+  const before = top();
+  renderChosen(chosen.hive_name);
+  window.scrollBy(0, top() - before);
 }
 
 async function join(hub: string, address: string, hive: string): Promise<void> {
@@ -775,6 +821,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     showInSidebar("disconnected", "Not connected", ""),
   );
   byId<HTMLInputElement>("hub-url").value = await invoke<string>("default_hub");
-  await refreshJoined();
+  // Neither list waits for the other.
+  void refreshJoined().then(render);
   await loadHives();
 });

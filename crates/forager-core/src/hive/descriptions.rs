@@ -1,6 +1,7 @@
 //! Filling in hive descriptions: the owner's own, then the repository's
 //! from GitHub without sign-in, read once and kept on disk so loading the
-//! hive list does not exhaust GitHub's unauthenticated call limit.
+//! hive list does not exhaust GitHub's unauthenticated call limit. The hive
+//! list does not wait for them: it has the kept ones, and the others follow.
 
 use crate::hive::HiveListing;
 use crate::hive::http::{http_base, one_line};
@@ -32,7 +33,24 @@ const GITHUB_RESERVE: u64 = 10;
 /// The length of GitHub's rate-limit window, in seconds.
 const GITHUB_WINDOW: u64 = 60 * 60;
 
-/// Fill in a description for each listing that has none, in this order:
+/// Fill in the kept description of each listing that has none. Nobody is
+/// asked, so a list of hives is there at once.
+pub fn fill_descriptions<'a>(listings: impl IntoIterator<Item = &'a mut HiveListing>) {
+    fill_kept(DescriptionStore::open(cache_path()), listings);
+}
+
+/// [`fill_descriptions`] from `store`.
+fn fill_kept<'a>(store: DescriptionStore, listings: impl IntoIterator<Item = &'a mut HiveListing>) {
+    let now = unix_now();
+    for listing in listings {
+        if let (None, Some(repository)) = (&listing.description, &listing.repository) {
+            listing.description = store.cached(repository, now).flatten();
+        }
+    }
+}
+
+/// Look up a description for each listing that has none of its own, in this
+/// order:
 ///
 /// 1. the description the hive's owner set, from the hive's own
 ///    `GET /api/contribute/status`;
@@ -41,11 +59,17 @@ const GITHUB_WINDOW: u64 = 60 * 60;
 ///    read once, then kept on disk for a long time, and not asked for at
 ///    all once GitHub's unauthenticated limit is reached.
 ///
-/// A failed, refused or empty answer counts as no description, and the
-/// listing is left without one; the window then shows the project name and
-/// repository. The lookups run at the same time, each with a short timeout.
-pub fn fill_descriptions<'a>(listings: impl IntoIterator<Item = &'a mut HiveListing>) {
-    fill_from(DescriptionStore::open(cache_path()), GITHUB_API, listings);
+/// `found` gets the listing's place in `listings` and the description, each as
+/// soon as it is there, so a hive that does not answer holds up no other. A
+/// failed, refused or empty answer counts as no description, and `found` is
+/// not called; the window then shows the project name and repository. The
+/// lookups run at the same time, each with a short timeout.
+pub fn look_up_descriptions(
+    listings: &[HiveListing],
+    found: impl FnMut(usize, String) + Send + 'static,
+) {
+    let store = DescriptionStore::open(cache_path());
+    look_up_from(store, GITHUB_API, listings, found);
 }
 
 /// Where the description cache lives.
@@ -56,38 +80,39 @@ fn cache_path() -> PathBuf {
         .join("descriptions.json")
 }
 
-/// Fill in descriptions as [`fill_descriptions`] does, reading and writing
+/// Look up descriptions as [`look_up_descriptions`] does, reading and writing
 /// `store` and reading GitHub at `github_api`.
-fn fill_from<'a>(
+fn look_up_from(
     mut store: DescriptionStore,
     github_api: &str,
-    listings: impl IntoIterator<Item = &'a mut HiveListing>,
+    listings: &[HiveListing],
+    mut found: impl FnMut(usize, String) + Send + 'static,
 ) {
     let now = unix_now();
-    let mut wanted: Vec<&'a mut HiveListing> = listings
-        .into_iter()
-        .filter(|l| l.description.is_none())
-        .collect();
-    if wanted.is_empty() {
-        return;
-    }
-
     let mut lookups: Vec<Lookup> = Vec::new();
-    for (index, listing) in wanted.iter().enumerate() {
+    for (index, listing) in listings.iter().enumerate() {
         let repository = listing.repository.clone().filter(|r| is_repository_name(r));
+        let cached = repository
+            .as_deref()
+            .and_then(|repository| store.cached(repository, now));
+        // The hub gave it, unless it is the one `fill_descriptions` filled in.
+        if listing.description.is_some() && cached.as_ref() != Some(&listing.description) {
+            continue;
+        }
         lookups.push(Lookup {
             index,
             base: listing.hub_url.as_deref().and_then(|h| http_base(h).ok()),
-            cached: repository
-                .as_deref()
-                .and_then(|repository| store.cached(repository, now)),
+            cached,
             repository,
         });
+    }
+    if lookups.is_empty() {
+        return;
     }
 
     let budget = store.github_limit(now);
     let github_api = github_api.to_string();
-    let found = std::thread::spawn(move || {
+    let looked_up = std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -110,7 +135,10 @@ fn fill_from<'a>(
             }
             let mut answers = Vec::new();
             while let Some(result) = tasks.join_next().await {
-                if let Ok(answer) = result {
+                if let Ok(mut answer) = result {
+                    if let Some(description) = answer.description.take() {
+                        found(answer.index, description);
+                    }
                     answers.push(answer);
                 }
             }
@@ -123,12 +151,9 @@ fn fill_from<'a>(
     .ok()
     .flatten();
 
-    if let Some((answers, budget)) = found {
+    if let Some((answers, budget)) = looked_up {
         store.note_github(budget);
         for answer in answers {
-            if let Some(listing) = wanted.get_mut(answer.index) {
-                listing.description = answer.description;
-            }
             if let Some((repository, Answer::Served(description))) = answer.github {
                 store.remember(&repository, description, now);
             }
@@ -137,35 +162,9 @@ fn fill_from<'a>(
     store.persist();
 }
 
-/// STUB, replaced by the change: a list waits for every hive it asks.
-#[allow(dead_code)]
-fn fill_kept<'a>(store: DescriptionStore, listings: impl IntoIterator<Item = &'a mut HiveListing>) {
-    fill_from(store, GITHUB_API, listings);
-}
-
-/// STUB, replaced by the change: tells nothing before all have answered.
-#[allow(dead_code)]
-fn look_up_from(
-    store: DescriptionStore,
-    github_api: &str,
-    listings: &[HiveListing],
-    mut found: impl FnMut(usize, String) + Send + 'static,
-) {
-    let mut listings = listings.to_vec();
-    for listing in &mut listings {
-        listing.description = None;
-    }
-    fill_from(store, github_api, listings.iter_mut());
-    for (index, listing) in listings.into_iter().enumerate() {
-        if let Some(description) = listing.description {
-            found(index, description);
-        }
-    }
-}
-
 /// One listing whose description is looked up.
 struct Lookup {
-    /// The listing's place among those that want a description.
+    /// The listing's place in the list.
     index: usize,
     /// The hive's own contributor hub, to ask the owner first.
     base: Option<String>,

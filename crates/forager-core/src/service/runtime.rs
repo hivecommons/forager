@@ -1776,6 +1776,7 @@ mod tests {
                 shutdown_tx.clone(),
             )),
             events,
+            logged: Default::default(),
             shutdown_tx: shutdown_tx.clone(),
             stopped: Notify::new(),
             joining: Mutex::new(()),

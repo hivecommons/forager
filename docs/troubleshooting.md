@@ -224,6 +224,15 @@ grant the role or change a setting; the README's
 table lists each message and its fix. To work without a role, clear the
 Agent role box and Start again.
 
+### `LENDING_PAUSED_AFTER_RESTART` — "Lending is paused after a restart"
+
+Forager was lending when its background service last ended, and you had not
+stopped it: you logged out or restarted the computer, the service crashed,
+or a newer Forager window replaced it. Work does not start again by itself.
+
+*What to do:* choose **Resume lending** on the Status page. If you do not
+want to contribute now, leave it: no new task starts until you do.
+
 ### `UPDATE_AVAILABLE` — "A newer Forager version is available"
 
 A newer Forager release exists. This is a notice, not a failure.

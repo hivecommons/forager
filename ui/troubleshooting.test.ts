@@ -18,6 +18,28 @@ const SENTENCES = [
   "The relay could not be stopped; it may still take work",
 ];
 
+// The page says it lists the reason codes the app surfaces today, so a
+// code Reason::code() can return with no section of its own sends a
+// contributor to a page that does not name their problem. The codes are
+// read straight from `Reason::code()`, so a new reason fails this test
+// until the page gains its section.
+test("the troubleshooting page has a section for every reason code", () => {
+  const reason = read("crates/forager-core/src/reason.rs");
+  const code = reason.slice(
+    reason.indexOf("pub fn code(&self)"),
+    reason.indexOf("pub fn text(&self)"),
+  );
+  const codes = [...code.matchAll(/=> "([A-Z_]+)"/g)].map((match) => match[1]);
+  assert.ok(codes.length > 0, "no reason codes found in reason.rs");
+  const page = read("docs/troubleshooting.md");
+  for (const reasonCode of codes) {
+    assert.ok(
+      page.includes(`### \`${reasonCode}\``),
+      `docs/troubleshooting.md has no "### \`${reasonCode}\`" heading`,
+    );
+  }
+});
+
 test("the troubleshooting page lists each failed relay action by the words the window shows", () => {
   const service =
     read("crates/forager-core/src/reason.rs") +

@@ -152,7 +152,7 @@ const PODMAN_INFO_FAILS: &str = "Podman is installed but cannot run containers. 
 async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
     let program = auth::hivectl_program(hivectl_path);
     if command_output(program, &["version"]).await.is_none() {
-        return missing("Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.");
+        return missing("Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.");
     }
     // Start refuses a hivectl that does not list `relay.start`
     // (`Relay::start`), so the checklist says it here, before sign-in and
@@ -353,7 +353,7 @@ mod tests {
     }
 
     const INSTALL_HIVECTL: &str =
-        "Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.";
+        "Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.";
     const UPDATE_HIVECTL: &str = "This hivectl cannot start or control relays yet. Update hivectl to a release with relay control (hivecommons/hive#24535)";
 
     #[tokio::test]

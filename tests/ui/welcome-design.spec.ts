@@ -42,7 +42,7 @@ const allFailing = {
     "Podman cannot run containers for your user: it has no subordinate user and group IDs. Add them to /etc/subuid and /etc/subgid (see https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md), run podman system migrate, then recheck.",
   ),
   hivectl: missing(
-    "Install hivectl from https://github.com/hivecommons/hive/releases, then restart Forager.",
+    "Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.",
   ),
   github_signin: missing(
     "Could not verify the saved GitHub sign-in. Sign in again in your browser.",

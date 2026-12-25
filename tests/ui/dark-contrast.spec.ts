@@ -79,7 +79,11 @@ const idle = {
 
 const setupChecks = {
   container_runtime: "Ok",
-  hivectl: { Missing: { fix: "Install hivectl from GitHub releases, then restart Forager." } },
+  hivectl: {
+    Missing: {
+      fix: "Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.",
+    },
+  },
   github_signin: "Ok",
   claude_signin: "Ok",
   github_browser_signin: true,

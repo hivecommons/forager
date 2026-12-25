@@ -23,6 +23,8 @@ processes, so in particular:
 - Spawning and controlling processes on the host — `hivectl`, `gh`,
   `claude`, `podman` and `docker` — including anything reachable through
   the Flatpak portal (see [permissions](docs/permissions.md)).
+- Downloading, verifying and installing hivectl
+  (`crates/forager-core/src/hive/hivectl/download.rs`).
 - The authenticated Unix socket between the window process and the
   background service (`crates/forager-core/src/protocol.rs` and
   `crates/forager-core/src/service/socket.rs`).

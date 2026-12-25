@@ -15,6 +15,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub mod auth;
+pub mod download;
 
 /// Real hivectl implementation.
 pub struct HivectlClient {

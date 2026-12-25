@@ -18,8 +18,7 @@ const relay = {
 const open = async (
   page: Page,
   service:
-    | { relay: typeof relay | null; mode?: string; reason?: Record<string, unknown> | null }
-    | "down",
+    { relay: typeof relay | null; mode?: string; reason?: Record<string, unknown> | null } | "down",
 ) => {
   await page.addInitScript((service) => {
     const commands: string[] = [];
@@ -169,5 +168,85 @@ test("a state without a relay that arrives while the checklist is open takes the
   await pushRelay(page, null);
 
   await expect(simpleViewLink(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+});
+
+const INSTALL_HIVECTL = "Install hivectl (see the README), then restart Forager.";
+
+// The checks of a computer without hivectl. `offered` is whether hive's
+// release has one to download, and `refusal` why the install fails, if it does.
+const openWithoutHivectl = async (page: Page, offered: boolean, refusal: string | null = null) => {
+  await page.addInitScript(
+    ({ offered, refusal, fix }) => {
+      let installed = false;
+      Object.assign(window, {
+        __TAURI__: {
+          core: {
+            async invoke(command: string) {
+              switch (command) {
+                case "get_state":
+                  return { mode: "Idle", reason: null, hive: null, relay: null };
+                case "run_setup_checks_cmd":
+                  return {
+                    container_runtime: "Ok",
+                    hivectl: installed ? "Ok" : { Missing: { fix } },
+                    github_signin: "Ok",
+                    claude_signin: "Ok",
+                    github_browser_signin: true,
+                    claude_browser_signin: true,
+                    hivectl_download: offered && !installed,
+                  };
+                case "install_hivectl":
+                  if (refusal !== null) throw refusal;
+                  installed = true;
+                  return null;
+                default:
+                  throw new Error(`Unexpected Tauri command: ${command}`);
+              }
+            },
+          },
+          event: { listen: async () => () => {} },
+        },
+      });
+    },
+    { offered, refusal, fix: INSTALL_HIVECTL },
+  );
+  await page.goto(firstRunUrl);
+  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Missing");
+};
+
+const downloadButton = (page: Page) =>
+  page.getByRole("button", { name: "Download and install hivectl" });
+
+test("without a signed hivectl in hive's release only the install instruction shows", async ({
+  page,
+}) => {
+  await openWithoutHivectl(page, false);
+
+  await expect(page.locator("#check-hivectl .check-fix")).toHaveText(INSTALL_HIVECTL);
+  await expect(downloadButton(page)).toBeHidden();
+});
+
+test("hivectl can be installed from the checklist when hive's release has it", async ({ page }) => {
+  await openWithoutHivectl(page, true);
+
+  await downloadButton(page).click();
+
+  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Ready");
+  await expect(downloadButton(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+});
+
+test("a hivectl that cannot be verified leaves the check failing and says why", async ({
+  page,
+}) => {
+  const refusal = "The hivectl download does not match its checksum. Nothing was installed.";
+  await openWithoutHivectl(page, true, refusal);
+
+  await downloadButton(page).click();
+
+  await expect(page.locator("#signin-progress")).toHaveText(refusal);
+  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Missing");
+  await expect(downloadButton(page)).toBeEnabled();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 });

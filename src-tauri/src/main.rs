@@ -74,6 +74,7 @@ fn main() -> tauri::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::run_setup_checks_cmd,
+            commands::install_hivectl,
             commands::sign_in_github,
             commands::cancel_github_sign_in,
             commands::sign_in_claude_code,

@@ -32,6 +32,7 @@ const PERMISSIONS: Permission[] = [
       "Relay start, stop, pause, resume, status, drain",
       "hivectl version and capability queries",
       "Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)",
+      "When hivectl is not installed and hive's latest release has a signed one, the setup checks offer to download it. Only when you choose that, Forager verifies the file and has a shell on the host write it to ~/.local/bin/hivectl; it never replaces a hivectl that is there",
     ],
   },
   {
@@ -59,6 +60,8 @@ const PERMISSIONS: Permission[] = [
       'GET https://api.github.com/user — verify a stored GitHub sign-in still works; sent with the stored token (see "hive configuration directory")',
       "GET /api/contribute/check — verify model and effort against hive requirements, and find which of the models Forager offers the hive accepts",
       "GET /api/contribute/status — check relay status",
+      "GET https://api.github.com/repos/hivecommons/hive/releases/latest: whether hive's latest release has a signed hivectl, asked only while hivectl is not installed; no credentials sent, redirects refused",
+      "GET https://github.com/hivecommons/hive/releases/download/...: hivectl, its checksum and its signature bundle, only when you choose to download it; no credentials sent, redirects followed only to github.com and githubusercontent.com",
       "HTTPS only, no custom ports, no inbound connections",
     ],
   },

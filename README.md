@@ -61,6 +61,14 @@ walks through that screen, joining a hive and the consent statement.
   current hivectl has them; run `hivectl capabilities` to see which relay
   verbs yours reports. Where to get hivectl:
 
+  - Let Forager download it. When hivectl is missing and hive's latest
+    release has a signed `hivectl-linux-<arch>` for your computer, the
+    first-run screen shows **Download and install hivectl**. Forager checks
+    the SHA-256 checksum and the cosign bundle, which must be from hive's
+    release workflow, before it writes `~/.local/bin/hivectl`. It installs
+    nothing that fails either check. Without the button, the release has no
+    such file or GitHub did not answer: use one of the ways below.
+
   - Extract it from the hive container image. This needs no Go toolchain,
     only Podman or Docker — the same runtime Forager needs anyway:
 

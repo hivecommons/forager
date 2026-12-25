@@ -58,6 +58,11 @@ export type CheckResult = "Ok" | { Missing: { fix: string } };
 
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
+// The effort levels as a regex alternation, for the end of an agy model's
+// name. The Model list filter and the effort-in-name detection both build on
+// it, so a new level in EFFORT_LEVELS reaches every place that reads it.
+export const EFFORT_ALTERNATION = `(${EFFORT_LEVELS.join("|")})`;
+
 // The shares of the usage, in percent, the page offers to keep.
 const RESERVE_CHOICES = [0, 10, 20, 30, 40, 50];
 
@@ -158,12 +163,17 @@ export function chosenHives(
   return markJoined(unmarked, [profile], hub).map((hive) => hive.joined);
 }
 
-// The names a hive lists that `tool` takes as a model. Patterns are not names,
-// and a hive may list names to read, such as "Claude Opus 5". agy has Gemini
+// What the name of a model of `tool` looks like. Patterns are not names, and
+// a hive may list names to read, such as "Claude Opus 5". agy has Gemini
 // models, and Claude models whose names end in an effort.
+const MODEL_NAME = {
+  claude: /^claude-\S+$/,
+  agy: new RegExp(`^(gemini-\\S+|claude-\\S+-${EFFORT_ALTERNATION})$`),
+} as const;
+
+// The names a hive lists that `tool` takes as a model.
 function listedModels(checks: (RulesCheck | null)[], tool: string): string[] {
-  const takes =
-    tool === "agy" ? /^(gemini-\S+|claude-\S+-(low|medium|high|xhigh|max))$/ : /^claude-\S+$/;
+  const takes = MODEL_NAME[tool === "agy" ? "agy" : "claude"];
   return checks
     .flatMap((check) => (check && !check.accepted_models_are_patterns ? check.accepted_models : []))
     .filter((name) => takes.test(name));

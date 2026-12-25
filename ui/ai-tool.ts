@@ -1,5 +1,6 @@
 // The AI tools Forager can lend, and the one-time Google sign-in of agy. Kept
 // free of the DOM for tests.
+import { EFFORT_ALTERNATION } from "./hive-choice.ts";
 
 /// The tools by the names the service has for them, with what a contributor
 /// calls them.
@@ -29,9 +30,12 @@ export function showTool(
 
 /// The effort an agy model runs at, which is the end of its name: "high" for
 /// "gemini-helium-high". Null when the name does not say it, and for every
-/// other tool.
+/// other tool. Built on EFFORT_ALTERNATION, so it stays in step with the
+/// effort levels.
+const EFFORT_IN_NAME = new RegExp(`-${EFFORT_ALTERNATION}$`);
+
 export function effortInName(tool: string, model: string): string | null {
-  return tool === "agy" ? (/-(low|medium|high|xhigh|max)$/.exec(model)?.[1] ?? null) : null;
+  return tool === "agy" ? (EFFORT_IN_NAME.exec(model)?.[1] ?? null) : null;
 }
 
 /// The command that opens the running relay of `hive` in a terminal, where agy

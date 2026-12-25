@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOOLS, effortInName, toolOf } from "./ai-tool.ts";
-import { modelOptions, modelsNote } from "./hive-choice.ts";
+import { EFFORT_LEVELS, modelOptions, modelsNote } from "./hive-choice.ts";
 import { checksFor, failingChecks } from "./setup-checks.ts";
 
 test("Claude Code is the tool of a state that names none", () => {
@@ -20,6 +20,8 @@ test("an agy model's name says its effort", () => {
   assert.equal(effortInName("agy", "gemini-pro-orchestrator"), null);
   assert.equal(effortInName("agy", ""), null);
   assert.equal(effortInName("claude", "claude-model-high"), null);
+  // Every level EFFORT_LEVELS names is one a model's name can end in.
+  for (const level of EFFORT_LEVELS) assert.equal(effortInName("agy", `gemini-x-${level}`), level);
 });
 
 test("Claude Code's sign-in only counts when Claude Code is lent", () => {

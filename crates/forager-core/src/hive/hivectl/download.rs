@@ -504,4 +504,45 @@ mod tests {
             .count();
         assert_eq!(left, 0);
     }
+
+    /// The end-to-end check against hive's real latest release (#469): the
+    /// signed assets the offer would use, downloaded and put through the
+    /// same verification [`install`] does. It reads GitHub, so `#[ignore]`
+    /// keeps it out of the hermetic run; CI asks for it with
+    /// `FORAGER_E2E_HIVECTL` (see `scripts/build-linux.sh`). A latest
+    /// release without the assets, or a GitHub that does not answer, is a
+    /// skip and not a failure: the offer is absent then, exactly as on a
+    /// contributor's computer. Assets that are there but do not verify
+    /// fail, because that is the contract with hive's release workflow.
+    #[tokio::test]
+    #[ignore = "reads hive's live release from GitHub; CI runs it with --ignored"]
+    async fn the_latest_hive_release_verifies() {
+        let assets = match latest_assets().await {
+            Ok(assets) => assets,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let Some(assets) = assets else {
+            eprintln!("skipped: hive's latest release carries no signed hivectl.");
+            return;
+        };
+        let client = download_client().unwrap();
+        let binary = fetch(&client, &assets.binary_url, MAX_BINARY_BYTES)
+            .await
+            .unwrap();
+        let checksum = fetch(&client, &assets.checksum_url, MAX_PROOF_BYTES)
+            .await
+            .unwrap();
+        let bundle = fetch(&client, &assets.bundle_url, MAX_PROOF_BYTES)
+            .await
+            .unwrap();
+        let digest = verify(&assets.name, &binary, &checksum, &bundle).unwrap();
+        eprintln!(
+            "verified {} from hive's latest release: {} bytes, sha256 {digest}.",
+            assets.name,
+            binary.len()
+        );
+    }
 }

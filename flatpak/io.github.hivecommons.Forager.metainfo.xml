@@ -4,7 +4,7 @@
   <name>Forager</name>
   <summary>Contribute to AI-assisted development hives</summary>
   <description>
-    <p>Forager lets you contribute your AI subscription quota to shared development hives. It runs a background relay that takes tasks from a hive, executes them in containers, and opens pull requests under your GitHub identity.</p>
+    <p>Forager lets you contribute your AI subscription quota to shared development hives. It runs a background relay that takes tasks from a hive, executes them in containers, and opens pull requests under your GitHub identity — all without a terminal.</p>
     <p>Forager works alongside hive's command-line tools and respects your limits: quota reserve, pause, and safe quitting are built in.</p>
   </description>
   <launchable type="desktop-id">io.github.hivecommons.Forager.desktop</launchable>

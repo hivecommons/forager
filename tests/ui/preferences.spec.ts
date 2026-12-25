@@ -469,14 +469,6 @@ test("every page with a sidebar has the same one, with Preferences in it", async
   await expect(page.getByRole("heading", { name: "Preferences", level: 1 })).toBeVisible();
 });
 
-test("Help with this page opens the section about Preferences", async ({ page }) => {
-  await open(page, idle);
-  await page.getByRole("button", { name: "Help with this page" }).click();
-  const section = "preferences";
-  await expect(page).toHaveURL(new RegExp(`/help#${section}$`));
-  await expect(page.locator(`h3#${section}`)).toHaveText("Preferences");
-});
-
 // The boxes whose content does not fit sideways; an ellipsis is a cut on
 // purpose. `cut` names the controls past the window's edge.
 const overflow = (page: Page) =>

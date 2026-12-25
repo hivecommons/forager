@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { PAGES } from "../scripts/build-help.mjs";
 
-// "Help with this page" opens a help page, and a section of it, on the Help page
-// or in the Help window. The help pages are built from docs/, so a heading
+// "Help with this page" opens a help page, and a section of it, in the Help
+// window. The help pages are built from docs/, so a heading
 // renamed there changes the id a page asks for. Runs after `npm run build`.
 const ui = new URL("./", import.meta.url);
 const dist = new URL("../dist/", import.meta.url);

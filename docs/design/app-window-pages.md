@@ -94,10 +94,9 @@ Four titled row lists:
 The documentation that comes with the app, read inside it. The list of
 topics on the left (Getting started, Choosing a hive, Troubleshooting,
 Permissions, How Forager works), a note that the pages work offline, and
-"Report a problem". On the right the chosen topic. When Help was opened
-with "Help with this page", the document starts with a line that says from
-where and offers the way back. The header's button is "Open in a separate
-window".
+"Report a problem". On the right the chosen topic. The header's button is
+"Open in a separate window". "Help with this page" on the other pages opens
+that window at once, so that it can be read beside the page.
 
 ### Welcome
 
@@ -308,8 +307,8 @@ it exists, the page leaves the control out.
   `docs/architecture.md` as a page, and the build refuses the fenced code
   in that document today.
 - The Help page has those three topics. The documents are long, so the
-  topics and the "Opened from …" line stay in view while they scroll, and a
-  table is shown as one list for each row.
+  topics stay in view while they scroll, and a table is shown as one list for
+  each row.
 
 ### Sidebar
 

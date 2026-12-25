@@ -73,47 +73,6 @@ const helpAsked = (page: Page) =>
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
 const sections = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const topics = (page: Page) => page.getByRole("navigation", { name: "Help topics" });
-const wayBack = (page: Page) => page.getByText(/^Opened from /);
-const helpWithThisPage = (page: Page) =>
-  page.getByRole("button", { name: "Help with this page", exact: true });
-
-// Every page with the sidebar: the name in "Back to …", its own heading, and
-// the section of the Help page about it.
-const FROM = [
-  { url: "/simple-view", name: "Status", h1: "Status", section: "After you start" },
-  { url: "/choose-hive", name: "Hives", h1: "Choose a hive", section: "2. Choosing a hive" },
-  { url: "/preferences", name: "Preferences", h1: "Preferences", section: "Preferences" },
-  {
-    url: "/relays",
-    name: "Your relays",
-    h1: "Your relays",
-    section: "Running more than one relay",
-  },
-];
-
-for (const { url, name, h1, section } of FROM) {
-  test(`Help with this page on ${name} opens its section, with the way back`, async ({ page }) => {
-    await open(page, url);
-    await helpWithThisPage(page).click();
-    await expect(title(page)).toHaveText("Help");
-
-    // The section is in view, and the keyboard goes on from it.
-    const heading = page.getByRole("heading", { name: section, exact: true });
-    await expect(heading).toBeInViewport({ ratio: 1 });
-    await expect(heading).toBeFocused();
-    expect(await helpAsked(page)).toEqual([]);
-
-    // So is the way back, above the section and not over it.
-    await expect(wayBack(page)).toHaveText(`Opened from ${name} · Back to ${name}`);
-    await expect(wayBack(page)).toBeInViewport({ ratio: 1 });
-    const line = await wayBack(page).boundingBox();
-    const box = await heading.boundingBox();
-    expect(line!.y + line!.height).toBeLessThanOrEqual(box!.y);
-
-    await wayBack(page).getByRole("link").click();
-    await expect(title(page)).toHaveText(h1);
-  });
-}
 
 test("Help in the sidebar leads to the Help page, the same on every page", async ({ page }) => {
   // The markup of each file, but for the marked section and the line breaks.
@@ -136,8 +95,7 @@ test("Help in the sidebar leads to the Help page, the same on every page", async
 });
 
 test("the topics and the links between documents stay in the page", async ({ page }) => {
-  await open(page, "/choose-hive");
-  await helpWithThisPage(page).click();
+  await open(page, "/help");
 
   const names = ["Getting started", "Troubleshooting", "Permissions"];
   await expect(topics(page).getByRole("listitem")).toHaveText(names);
@@ -149,10 +107,8 @@ test("the topics and the links between documents stay in the page", async ({ pag
   await expect(topics(page).locator("[aria-current]")).toHaveText("Permissions");
   await expect(title(page)).toHaveText("Help");
 
-  // The way back is still there after another topic.
   await topics(page).getByRole("link", { name: "Troubleshooting" }).click();
   await expect(document.getByRole("heading", { level: 2 })).toHaveText("Troubleshooting");
-  await expect(wayBack(page)).toHaveText("Opened from Hives · Back to Hives");
 
   // A link to a section moves the page and the keyboard there.
   const diagnostics = page.getByRole("heading", { name: "Diagnostics", exact: true });
@@ -173,20 +129,6 @@ test("a table's rows are lists that fit the smallest window", async ({ page }) =
   // The code is on one line.
   expect((await row.locator("dd").nth(2).boundingBox())!.height).toBeLessThan(30);
   await expect(document.locator("table")).toHaveCount(0);
-});
-
-test("Help opened from the sidebar offers no way back", async ({ page }) => {
-  await open(page, "/choose-hive");
-  await helpWithThisPage(page).click();
-  await expect(wayBack(page)).toBeVisible();
-
-  // Also after an earlier "Help with this page".
-  await sections(page).getByRole("link", { name: "Status", exact: true }).click();
-  await expect(title(page)).toHaveText("Status");
-  await sections(page).getByRole("link", { name: "Help", exact: true }).click();
-  await expect(title(page)).toHaveText("Help");
-  await expect(page.locator("#sidebar-state")).toHaveText("Idle");
-  await expect(wayBack(page)).toHaveCount(0);
 });
 
 test("Open in a separate window opens the same topic and section", async ({ page }) => {
@@ -258,16 +200,11 @@ for (const colorScheme of SCHEMES) {
 
     for (const { url, sidebar } of DOCUMENTS) {
       test(`${url} has the design, fits the window and is accessible`, async ({ page }) => {
-        // From a page with the button, so that the way back is on it too.
-        await open(page, "/relays");
-        await helpWithThisPage(page).click();
-        await expect(title(page)).toHaveText("Help");
-        await page.goto(url);
+        await open(page, url);
 
         const pageBackground = page.locator(sidebar ? "body" : ".window");
         await expect(pageBackground).toHaveCSS("background-color", PAGE_COLOUR[colorScheme]);
         await expect(page.locator(".sidebar")).toHaveCount(sidebar ? 1 : 0);
-        await expect(wayBack(page)).toHaveCount(sidebar ? 1 : 0);
         await expect(topics(page).locator("[aria-current]")).toHaveCount(1);
 
         for (const size of [WINDOW, SMALLEST]) {

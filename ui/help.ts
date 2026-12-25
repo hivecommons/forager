@@ -1,7 +1,6 @@
 // The Help page of the app window. scripts/build-help.mjs builds the topics and
-// the document into it, so they are there without this script. It adds the way
-// back to the page Help was opened from, "Open in a separate window", and the
-// foot of the sidebar.
+// the document into it, so they are there without this script. It adds "Open in a
+// separate window" and the foot of the sidebar.
 
 import type { SlowStart } from "./relay-status.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
@@ -15,14 +14,6 @@ interface HelpState {
   task?: object | null;
   starting?: SlowStart | null;
 }
-
-// The pages with the sidebar: file name, then the name in "Back to …".
-const PAGES: Record<string, string> = {
-  "simple-view": "Status",
-  "choose-hive": "Hives",
-  preferences: "Preferences",
-  relays: "Your relays",
-};
 
 const byId = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -43,18 +34,6 @@ function focusSection(): void {
   heading.focus({ preventScroll: true });
 }
 
-function showWayBack(): void {
-  const from = sessionStorage.getItem("help-from") ?? "";
-  const name = PAGES[from];
-  if (name === undefined) return;
-  const back = Object.assign(document.createElement("a"), {
-    href: `${from}.html`,
-    textContent: `Back to ${name}`,
-  });
-  byId("help-from").replaceChildren(`Opened from ${name} · `, back);
-  byId("help-from").hidden = false;
-}
-
 // What Forager is doing, at the foot of the sidebar, in the words and the shape
 // the Status page has for it.
 function renderSidebar(state: HelpState | null): void {
@@ -66,14 +45,13 @@ function renderSidebar(state: HelpState | null): void {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  showWayBack();
   focusSection();
   window.addEventListener("hashchange", focusSection);
 
   byId("btn-open-window").addEventListener("click", async () => {
     try {
       await invoke("open_help", {
-        page: byId("help-from").dataset.topic,
+        page: document.querySelector("article")?.dataset.topic,
         section: section()?.id ?? null,
       });
     } catch (err) {

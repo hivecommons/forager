@@ -1394,10 +1394,6 @@ summary:focus-visible {
   font-size: 0.8125rem;
 }
 
-.prose .hint {
-  margin-block: 0 0.5rem;
-}
-
 @media (max-width: 719px) {
   .help {
     grid-template-columns: 9rem minmax(0, 1fr);

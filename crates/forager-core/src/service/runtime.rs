@@ -5,7 +5,10 @@ use super::{
     client::{self, ServiceClient},
     relay,
     socket::{self, ServiceSocket, SocketConfig},
-    state_machine::{ServiceStateMachine, StartPlan, named_start_refusal, start_relay_watched, unix_now},
+    state_machine::{
+        ServiceStateMachine, StartPlan, log_start_refused, log_stop_asked, named_start_refusal, of_relay,
+        start_relay_watched, unix_now,
+    },
 };
 use crate::{
     hive::{HiveError, hivectl::HivectlClient},
@@ -22,12 +25,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 /// A relay start that takes longer than usual.
 #[derive(Clone)]
 struct SlowStart {
     relay: String,
+    /// Whether it is a named relay, not the joined hive's own.
+    named: bool,
     watch: relay::StartWatch,
     /// Closed once the outcome of the start is recorded.
     done: watch::Receiver<()>,
@@ -139,6 +144,14 @@ impl Shared {
         if !stops_it {
             return None;
         }
+        if !slow.watch.cancelled() {
+            let ending = matches!(cmd, ServiceCommand::StopForShutdown);
+            log_stop_asked(
+                slow.named.then_some(slow.relay.as_str()),
+                ending.then_some("its service is ending"),
+                "its start is cancelled",
+            );
+        }
         slow.watch.cancel();
         while slow.done.changed().await.is_ok() {}
         if slow.watch.stop_failed() && !must_end {
@@ -163,6 +176,7 @@ impl Shared {
     async fn start(self: &Arc<Self>, named: Option<String>) -> Event {
         // Another start would wait for a download that can take hours.
         if let Some(slow) = self.slow_start() {
+            log_start_refused(named.as_deref(), "START_IN_PROGRESS");
             return Event::Error {
                 code: "START_IN_PROGRESS".into(),
                 text: format!("Forager is still starting the relay {}.", slow.relay),
@@ -239,6 +253,7 @@ impl Shared {
                         Some(downloading) = slow.recv() => {
                             *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(SlowStart {
                                 relay: relay.clone(),
+                                named: named.is_some(),
                                 watch: watch.clone(),
                                 done: done.clone(),
                             });
@@ -260,7 +275,12 @@ impl Shared {
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let failed = matches!(started, Ok(Err(_)));
+        let of = of_relay(named.as_ref().map(|_| relay.as_str()));
+        if started.is_err() {
+            info!("relay start{of}: failed, RELAY_START_FAILED");
+        }
         let events = if failed && watch.cancelled() && !watch.stop_failed() {
+            info!("relay stop{of}: done");
             sm.finish_cancelled_start().await
         } else {
             sm.finish_start(started).await
@@ -338,10 +358,15 @@ impl Shared {
         };
         // A relay the contributor quit is stopped, not adopted.
         if !left.is_empty() {
+            let own = preferred.clone();
             let (client, names) = (client.clone(), left.clone());
             let stopping =
                 tokio::task::spawn_blocking(move || relay::stop_left_running(client.as_ref(), names));
-            let still = stopping.await.unwrap_or(left);
+            let still = stopping.await.unwrap_or_else(|_| left.clone());
+            for name in left.iter().filter(|name| !still.contains(name)) {
+                let of = of_relay((own.as_ref() != Some(name)).then_some(name));
+                info!("relay stop{of}: done by Forager, it was left running when Forager was quit");
+            }
             self.state_machine.lock().await.set_left_running(still);
         }
         let found = tokio::task::spawn_blocking(move || {
@@ -868,7 +893,8 @@ pub async fn ensure_service_running() -> Result<()> {
     // tell a usable service from one that has to be replaced.
     match client::say_hello(&socket::default_dir()).await {
         client::HelloOutcome::Running => {
-            info!("Service already running");
+            // Every check of the setup comes through here.
+            debug!("Service already running");
             return Ok(());
         }
         client::HelloOutcome::NotRunning => {}

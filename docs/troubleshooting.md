@@ -374,6 +374,14 @@ service writes one INFO line, such as `lending: mode Paused, reason PAUSED`
 for the joined hive's own relay or `lending of <name>: …` for a named one.
 The codes are the ones listed above.
 
+Starting and stopping a relay leaves INFO lines too, `relay start: …` and
+`relay stop: …` for the joined hive's own relay or `relay start of <name>: …`
+and `relay stop of <name>: …` for a named one: one when it is asked for, one
+when it is done. The first line of a start gives the model and effort saved for
+the relay, and a start Forager refuses at once has one line with the code. The
+first line of a stop says whether the task is finished first or handed back. A
+stop Forager makes by itself says `by Forager`.
+
 To attach diagnostics to a bug report:
 
 - the **state and reason** the app was showing (the words in the window,

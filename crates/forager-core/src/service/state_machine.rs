@@ -19,7 +19,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// The clock the hold timer reads; tests swap in one they move by hand.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
@@ -316,6 +316,66 @@ fn back_to_work(mode: &mut Mode, reason: &mut Option<Reason>, has_task: bool) {
     *reason = None;
 }
 
+/// The relay a log line is about, as the `lending` lines name it: nothing for
+/// the joined hive's own relay, ` of <name>` for a named one.
+pub(super) fn of_relay(name: Option<&str>) -> String {
+    name.map_or_else(String::new, |name| format!(" of {name}"))
+}
+
+/// What becomes of the relay's task, for [`log_stop_asked`].
+const FINISHES_FIRST: &str = "its task is finished first";
+const HANDS_BACK: &str = "a task it holds is handed back";
+
+/// Log that a relay is about to be stopped, and `how`. `forager` says why
+/// Forager stops it by itself; without it the contributor asked.
+pub(super) fn log_stop_asked(name: Option<&str>, forager: Option<&str>, how: &str) {
+    let of = of_relay(name);
+    let by = forager.map_or_else(String::new, |why| format!(" by Forager because {why}"));
+    info!("relay stop{of}: asked for{by}, {how}");
+}
+
+/// Log that Forager's own check on a relay stopped it. Why it asked for the
+/// stop is in the warning [`Relay`] writes at that moment.
+fn log_stopped_by_check(name: Option<&str>, reason: &Reason) {
+    let of = of_relay(name);
+    if *reason == Reason::relay_stopped() {
+        info!("relay stop{of}: done, it was no longer running");
+    } else {
+        info!("relay stop{of}: done by Forager, {}", reason.code());
+    }
+}
+
+/// Log a start that was refused before any relay was asked for. `name` comes
+/// from the window: one that is no relay name is left out.
+pub(super) fn log_start_refused(name: Option<&str>, code: &str) {
+    let name = name.and_then(|name| crate::settings::normalize_role(name).ok().flatten());
+    info!("relay start{}: refused, {code}", of_relay(name.as_deref()));
+}
+
+/// Log what became of a contributor's Start: a relay is asked for, or the
+/// Start is refused. A relay that goes back to work is not started, and a
+/// resume that fails has its own warning.
+fn log_start_plan(name: Option<&str>, plan: &StartPlan) {
+    match plan {
+        StartPlan::Relay { profile, model, .. } => {
+            let of = of_relay(name.map(|_| profile.as_str()));
+            let with = model.as_ref().map_or_else(String::new, |saved| {
+                format!(", model {}, effort {}", saved.model, saved.effort)
+            });
+            info!("relay start{of}: asked for{with}");
+        }
+        StartPlan::Done(events) => {
+            for event in events {
+                if let Event::Error { code, .. } = event {
+                    if code != "RELAY_RESUME_FAILED" {
+                        log_start_refused(name, code);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
@@ -560,10 +620,10 @@ impl ServiceStateMachine {
                 self.handle_set_no_new_tasks(enabled).await?;
             }
             ServiceCommand::Quit { finish_first } => {
-                self.handle_quit(finish_first).await?;
+                self.handle_quit(finish_first, None).await?;
             }
             ServiceCommand::StopForShutdown => {
-                self.handle_quit(false).await?;
+                self.handle_quit(false, Some("its service is ending")).await?;
             }
             ServiceCommand::KeepContributing => {
                 self.handle_keep_contributing().await;
@@ -759,6 +819,12 @@ impl ServiceStateMachine {
     /// Run Start's checks and say what is left to do. Refusals (no setup, no
     /// hive, no consent) are answered here; starting the relay is not.
     pub async fn begin_start(&mut self) -> StartPlan {
+        let plan = self.plan_start().await;
+        log_start_plan(None, &plan);
+        plan
+    }
+
+    async fn plan_start(&mut self) -> StartPlan {
         self.outbox.clear();
         if let Some((code, text)) = self.start_gates() {
             self.outbox.push(Event::Error {
@@ -833,6 +899,12 @@ impl ServiceStateMachine {
     /// Forager does not know is started the way hivectl would, so a name
     /// that was never added says so when hivectl refuses it.
     pub async fn begin_start_named(&mut self, name: &str) -> StartPlan {
+        let plan = self.plan_start_named(name).await;
+        log_start_plan(Some(name), &plan);
+        plan
+    }
+
+    async fn plan_start_named(&mut self, name: &str) -> StartPlan {
         self.outbox.clear();
         if let Some(error) = self.named_relays_refusal() {
             self.outbox.push(error);
@@ -978,6 +1050,8 @@ impl ServiceStateMachine {
         let was_slow = self.state.starting.take().is_some();
         match started {
             Ok(Ok((relay, observation))) => {
+                let of = of_relay((!is_own).then_some(relay.profile()));
+                info!("relay start{of}: done");
                 if is_own {
                     self.install_relay(relay, observation).await;
                 } else {
@@ -1175,6 +1249,7 @@ impl ServiceStateMachine {
             Ok(Ok(Some(adopted))) => {
                 if self.leaving || self.shutdown_signalled() {
                     if let Some(client) = self.hive_client.clone() {
+                        log_stop_asked(None, Some("its service is ending"), HANDS_BACK);
                         self.finish_quit(adopted.relay, client).await;
                     }
                     if self.leaving {
@@ -1244,6 +1319,8 @@ impl ServiceStateMachine {
             // A relay for a hive other than the one the contributor chose
             // would work under the wrong name: stop it.
             if let Some(client) = self.hive_client.clone() {
+                let why = "it works for a hive that is not the chosen one";
+                log_stop_asked(None, Some(why), HANDS_BACK);
                 self.finish_quit(relay, client).await;
             }
             self.broadcast_state().await;
@@ -1362,6 +1439,9 @@ impl ServiceStateMachine {
                     relay_stopped,
                 }),
             ))) => {
+                if relay_stopped {
+                    log_stopped_by_check(None, &reason);
+                }
                 self.quitting = false;
                 self.poll_failures = 0;
                 self.state.mode = Mode::NeedsAttention;
@@ -1475,6 +1555,7 @@ impl ServiceStateMachine {
                 self.named[position].quitting = false;
                 self.named[position].poll_failures = 0;
                 if relay_stopped {
+                    log_stopped_by_check(Some(name), &reason);
                     // The relay stopped: it is no longer supervised, and its
                     // row goes with it. Restarting it is a Start naming it.
                     self.named.remove(position);
@@ -1534,7 +1615,8 @@ impl ServiceStateMachine {
             .ok()
             .unwrap_or(false);
         if stopped {
-            self.named.remove(position);
+            let entry = self.named.remove(position);
+            info!("relay stop of {}: done", entry.name);
             return;
         }
         let entry = &mut self.named[position];
@@ -1616,6 +1698,7 @@ impl ServiceStateMachine {
             return;
         }
         if stopped {
+            log_stopped_by_check(None, &Reason::handed_back());
             if let Some(view) = &mut self.state.relay {
                 view.status = RelayStatus::Stopped;
             }
@@ -1693,7 +1776,8 @@ impl ServiceStateMachine {
                 .map(|t| format!("{} {}", t.repository, t.issue_or_pr));
             self.named[position].relay = relay;
             if stopped {
-                self.named.remove(position);
+                let entry = self.named.remove(position);
+                log_stopped_by_check(Some(&entry.name), &Reason::handed_back());
             } else {
                 // A relay whose stop failed may still run: it stays
                 // supervised.
@@ -1936,7 +2020,9 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    async fn handle_quit(&mut self, finish_first: bool) -> Result<()> {
+    /// Stop every relay. `forager` says why when Forager stops them by
+    /// itself; without it the contributor asked.
+    async fn handle_quit(&mut self, finish_first: bool, forager: Option<&str>) -> Result<()> {
         if let Some(error) = self.start_in_progress() {
             self.outbox.push(error);
             return Ok(());
@@ -1957,6 +2043,9 @@ impl ServiceStateMachine {
                 // starts, and the poll stops the relay once it is done. A
                 // paused task is continued first — a frozen task never
                 // finishes, so the quit would never complete.
+                if !self.quitting {
+                    log_stop_asked(None, forager, FINISHES_FIRST);
+                }
                 self.quitting = true;
                 self.state.mode = Mode::Draining;
                 self.state.reason = Some(Reason::no_work());
@@ -1971,6 +2060,7 @@ impl ServiceStateMachine {
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
                 if let (Some(client), Some(relay)) = (self.hive_client.clone(), self.relay.take()) {
+                    log_stop_asked(None, forager, HANDS_BACK);
                     self.finish_quit(relay, client).await;
                 }
             }
@@ -1987,6 +2077,9 @@ impl ServiceStateMachine {
                 );
                 if finish_first && busy {
                     let entry = &mut self.named[position];
+                    if !entry.quitting {
+                        log_stop_asked(Some(&entry.name), forager, FINISHES_FIRST);
+                    }
                     entry.quitting = true;
                     entry.before_no_new_tasks = None;
                     entry.view.mode = Mode::Draining;
@@ -1994,6 +2087,7 @@ impl ServiceStateMachine {
                     self.resume_named(position).await;
                     self.hold_named(position).await;
                 } else {
+                    log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
                     self.finish_named_quit(position, &client).await;
                 }
             }
@@ -2013,7 +2107,7 @@ impl ServiceStateMachine {
             return Ok(());
         }
         self.exiting = finish_first && !anyway;
-        self.handle_quit(self.exiting).await?;
+        self.handle_quit(self.exiting, None).await?;
         if anyway {
             self.leave_behind();
             self.outbox
@@ -2233,6 +2327,7 @@ impl ServiceStateMachine {
         match stopped {
             // The relay stopped: it is no longer supervised.
             Ok((_, true)) => {
+                info!("relay stop: done");
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
                 self.state.task = None;
@@ -2457,6 +2552,9 @@ impl ServiceStateMachine {
             // and the poll stops the relay once it is done. A paused task is
             // continued first — a frozen task never finishes.
             let entry = &mut self.named[position];
+            if !entry.quitting {
+                log_stop_asked(Some(name), None, FINISHES_FIRST);
+            }
             entry.quitting = true;
             entry.before_no_new_tasks = None;
             entry.view.mode = Mode::Draining;
@@ -2467,6 +2565,7 @@ impl ServiceStateMachine {
             // Stop at once. A quit that finishes first without a task that
             // could finish is done at once too: there is nothing to wait
             // for and nothing to drain.
+            log_stop_asked(Some(name), None, HANDS_BACK);
             self.finish_named_quit(position, &client).await;
         }
         self.broadcast_state().await;
@@ -2828,6 +2927,7 @@ impl ServiceStateMachine {
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
             // Stop it first, as a quit does; a stop that fails refuses the
             // removal, since the relay may still take work.
+            log_stop_asked(Some(&name), None, HANDS_BACK);
             self.finish_named_quit(position, &client).await;
             if self.named.iter().any(|entry| entry.name == name) {
                 self.broadcast_state().await;
@@ -3220,8 +3320,10 @@ impl ServiceStateMachine {
             // The named relays run for the old hive too: stop them, so none
             // takes work for it under the new hive's consent. A stop that
             // fails keeps the old hive, as it does for the hive's own relay.
+            let why = Some("another hive was joined");
             if let Some(client) = self.hive_client.clone() {
                 for position in (0..self.named.len()).rev() {
+                    log_stop_asked(Some(&self.named[position].name), why, HANDS_BACK);
                     self.finish_named_quit(position, &client).await;
                 }
                 let stop_failed = self.outbox.iter().any(|event| {
@@ -3233,6 +3335,7 @@ impl ServiceStateMachine {
                 }
             }
             if let (Some(client), Some(relay)) = (self.hive_client.clone(), self.relay.take()) {
+                log_stop_asked(None, why, HANDS_BACK);
                 self.finish_quit(relay, client).await;
                 let stop_failed = self
                     .outbox

@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::fs;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::service::Shared;
 use std::sync::Arc;
@@ -400,7 +400,11 @@ where
                         let service = service.clone();
                         tokio::spawn(async move {
                             if let Err(e) = handle_client(stream, token, service).await {
-                                warn!("Client handler error: {}", e);
+                                if client_went_away(&e) {
+                                    debug!("Client went away: {}", e);
+                                } else {
+                                    warn!("Client handler error: {}", e);
+                                }
                             }
                         });
                     }
@@ -413,6 +417,15 @@ where
         }
     }
     config.cleanup().await
+}
+
+/// Whether a connection ended because the client closed its side. A window
+/// opens one for each command and closes it once it has the reply, often
+/// before it has taken the state change that follows.
+fn client_went_away(error: &anyhow::Error) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionReset, UnexpectedEof};
+    let kind = error.downcast_ref::<std::io::Error>().map(|e| e.kind());
+    matches!(kind, Some(BrokenPipe | ConnectionReset | UnexpectedEof))
 }
 
 fn error_event(code: &str, message: &str) -> Event {

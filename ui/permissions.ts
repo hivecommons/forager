@@ -57,9 +57,10 @@ const PERMISSIONS: Permission[] = [
     details: [
       "GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)",
       "GET https://api.github.com/repos/<owner>/<repo>: a hive's repository description, without sign-in",
-      'GET https://api.github.com/user — verify a stored GitHub sign-in still works; sent with the stored token (see "hive configuration directory")',
+      'GET https://api.github.com/user — verify a stored GitHub sign-in still works, and learn the username to ask the hive about; sent with the stored token (see "hive configuration directory")',
       "GET /api/contribute/check — verify model and effort against hive requirements, and find which of the models Forager offers the hive accepts",
       "GET /api/contribute/status — check relay status",
+      "GET /api/contribute/runs: the tasks you finished on the chosen hive; sent with your GitHub username, without a credential, redirects refused",
       "GET https://api.github.com/repos/hivecommons/hive/releases/latest: whether hive's latest release has a signed hivectl, asked only while hivectl is not installed; no credentials sent, redirects refused",
       "GET https://github.com/hivecommons/hive/releases/download/...: hivectl, its checksum and its signature bundle, only when you choose to download it; no credentials sent, redirects followed only to github.com and githubusercontent.com",
       "HTTPS only, no custom ports, no inbound connections",

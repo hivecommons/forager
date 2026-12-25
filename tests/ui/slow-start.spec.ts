@@ -189,6 +189,44 @@ test("a cancelled start is no failure", async ({ page }) => {
   await expect(start).toBeEnabled();
 });
 
+// Lending a restart paused: the Status page offers "Resume lending", which
+// sends Start.
+const pausedAfterRestart = {
+  ...idle,
+  mode: "NeedsAttention",
+  reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+};
+
+test("a cancelled start is no failure on the Status page", async ({ page }) => {
+  await open(page, "/simple-view", pausedAfterRestart);
+  await page.getByRole("link", { name: "Resume lending" }).click();
+
+  await page.evaluate(() =>
+    (window as unknown as { answerStart(e: string): void }).answerStart(
+      "The start was cancelled. (START_CANCELLED)",
+    ),
+  );
+  // The line that announces a change says it; the red alert stays empty.
+  await expect(page.locator("#announce")).toHaveText("The start was cancelled.");
+  await expect(page.locator("#error")).toHaveText("");
+});
+
+test("a cancelled start of a named relay is no failure on Your relays", async ({ page }) => {
+  await open(page, "/relays", idle);
+  const row = page.locator('#relays li[data-relay="docs"]');
+  await row.getByRole("button", { name: "Start: docs" }).click();
+  await expect(page.locator("#status")).toHaveText("Starting docs…");
+
+  await page.evaluate(() =>
+    (window as unknown as { answerStart(e: string): void }).answerStart(
+      "The start was cancelled. (START_CANCELLED)",
+    ),
+  );
+  // The news line says it; the red alert stays empty.
+  await expect(page.locator("#status")).toHaveText("The start was cancelled.");
+  await expect(page.locator("#error")).toHaveText("");
+});
+
 test("the ring stands still when the desktop asks for less motion", async ({ page }) => {
   await open(page, "/simple-view", downloading);
   await expect(card(page)).toBeVisible();

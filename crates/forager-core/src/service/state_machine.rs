@@ -5751,6 +5751,14 @@ mod tests {
         fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
             self.inner.relay_stop(name)
         }
+        fn hive_add_relay(
+            &self,
+            hive: &str,
+            name: &str,
+            model: crate::hive::RelayModel<'_>,
+        ) -> Result<(), HiveError> {
+            self.inner.hive_add_relay(hive, name, model)
+        }
         fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
             self.inner.github_sign_in(token)
         }
@@ -6300,6 +6308,129 @@ mod tests {
         assert_eq!(rows[0].mode, Mode::Working);
         assert_eq!(rows[1].mode, Mode::Working);
         assert!(rows[1].task.is_some(), "the named relay's task is shown");
+    }
+
+    /// A machine supervising only a named relay, which is working on a task.
+    async fn working_named_machine(fake: Arc<FakeHiveClient>) -> ServiceStateMachine {
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&fake, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.poll_relay().await;
+        assert_eq!(sm.named[0].view.mode, Mode::Working);
+        sm
+    }
+
+    /// A named relay counts its own unreadable polls, as the hive's own
+    /// relay does, and its row recovers on the first good read.
+    #[tokio::test]
+    async fn a_named_relay_asks_for_attention_after_persistent_read_failures() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_named_machine(fake.clone()).await;
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+
+        for _ in 0..(POLL_FAILURES_BEFORE_ATTENTION - 1) {
+            sm.poll_relay().await;
+            assert_eq!(sm.named[0].view.mode, Mode::Working);
+        }
+        sm.poll_relay().await;
+        assert_eq!(sm.named[0].view.mode, Mode::NeedsAttention);
+        assert_eq!(
+            sm.named[0].view.reason,
+            Some(Reason::relay_status_unreadable())
+        );
+
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(sm.named[0].view.mode, Mode::Working);
+        assert_ne!(
+            sm.named[0].view.reason,
+            Some(Reason::relay_status_unreadable())
+        );
+
+        // The count restarted: one failed read is not enough to ask again.
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        sm.poll_relay().await;
+        assert_eq!(sm.named[0].view.mode, Mode::Working);
+    }
+
+    /// A pause the contributor chose stays on the named relay's row while
+    /// its status cannot be read, so Resume is still offered for it.
+    #[tokio::test]
+    async fn a_paused_named_relay_stays_paused_while_its_status_cannot_be_read() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = working_named_machine(fake.clone()).await;
+        sm.handle_command(ServiceCommand::PauseNamed {
+            name: "test-hive-review".into(),
+        })
+        .await
+        .unwrap();
+        assert_eq!(sm.named[0].view.mode, Mode::Paused);
+
+        fake.set_fail(
+            "relay_status",
+            HiveError::Other("status unavailable".into()),
+        );
+        for _ in 0..POLL_FAILURES_BEFORE_ATTENTION {
+            sm.poll_relay().await;
+        }
+        assert_eq!(sm.named[0].view.mode, Mode::Paused);
+        assert_eq!(
+            sm.named[0].view.reason,
+            Some(Reason::relay_status_unreadable())
+        );
+
+        fake.clear_fail("relay_status");
+        sm.poll_relay().await;
+        assert_eq!(sm.named[0].view.mode, Mode::Paused);
+        assert_eq!(sm.named[0].view.reason, Some(Reason::paused()));
+    }
+
+    /// A crash while polling a named relay keeps it supervised and asks for
+    /// attention at once; the next good check recovers the row.
+    #[tokio::test]
+    async fn a_crashed_poll_re_adopts_a_named_relay() {
+        let hive = Arc::new(PanickingPoll {
+            inner: FakeHiveClient::new(),
+            crash: std::sync::atomic::AtomicBool::new(false),
+        });
+        let mut sm = ready_machine().with_hive(hive.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(add_relay("test-hive-review", None))
+            .await
+            .unwrap();
+        named_status(&hive.inner, "test-hive-review", "working", true);
+        sm.handle_command(start_named("test-hive-review")).await.unwrap();
+        sm.poll_relay().await;
+        assert_eq!(sm.named[0].view.mode, Mode::Working);
+
+        hive.crash.store(true, std::sync::atomic::Ordering::Relaxed);
+        sm.poll_relay().await;
+        assert_eq!(sm.named.len(), 1, "the named relay was orphaned");
+        assert_eq!(sm.named[0].view.mode, Mode::NeedsAttention);
+        assert_eq!(
+            sm.named[0].view.reason,
+            Some(Reason::relay_supervision_crashed())
+        );
+
+        hive.crash.store(false, std::sync::atomic::Ordering::Relaxed);
+        let asked = hive.inner.relay_status_names().len();
+        sm.poll_relay().await;
+        assert!(hive.inner.relay_status_names().len() > asked);
+        assert_eq!(sm.named[0].view.mode, Mode::Working);
+        assert_ne!(
+            sm.named[0].view.reason,
+            Some(Reason::relay_supervision_crashed())
+        );
     }
 
     /// Pause and Resume name the relay they act on: the named relay is

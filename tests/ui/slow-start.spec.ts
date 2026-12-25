@@ -1,0 +1,220 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+// What the pages show while a relay start takes long, because the relay's
+// container image is downloaded first.
+
+const NOW = 1_800_000_000;
+
+const idle = {
+  mode: "Idle",
+  reason: null,
+  relay: null,
+  task: null,
+  quota: null,
+  quota_reserve_percent: 20,
+  relay_model: { model: "claude-opus-5-5", effort: "high" },
+  setup: { consent: "Ok" },
+  hive: { hub_url: "https://hub.example", hive_name: "bees" },
+  relays: [],
+};
+const downloading = {
+  ...idle,
+  starting: { relay: "bees", downloading: true, since: NOW - 185 },
+};
+const slow = { ...idle, starting: { ...downloading.starting, downloading: false } };
+const named = { ...idle, starting: { ...downloading.starting, relay: "docs" } };
+
+const TITLE = "Downloading what the relay needs";
+const DETAIL =
+  "Each task runs in a container, and its files are being downloaded. The first time that is about 2 GB, which can take many minutes. Later starts only download what changed.";
+
+// The page with a scripted service in `state`. A start has no answer until
+// `answerStart` refuses it. Calls are kept in `window.calls`.
+const open = async (page: Page, url: string, state: object) => {
+  await page.clock.install({ time: NOW * 1000 });
+  await page.addInitScript((state) => {
+    let current: unknown = state;
+    const calls: [string, unknown][] = [];
+    const handlers: ((event: { payload: unknown }) => void)[] = [];
+    Object.assign(window, {
+      calls,
+      sendState(next: unknown) {
+        current = next;
+        for (const handler of handlers) handler({ payload: next });
+      },
+      answerStart: () => {},
+      __TAURI__: {
+        core: {
+          async invoke(command: string, args?: unknown) {
+            calls.push([command, args]);
+            switch (command) {
+              case "get_state":
+              case "quit":
+              case "set_relay_model":
+              case "set_role":
+                return current;
+              case "start_contributing":
+                return new Promise((_, refuse) => Object.assign(window, { answerStart: refuse }));
+              case "default_hub":
+                return "https://hub.example";
+              case "list_hub_hives":
+                return [];
+              case "joined_hives":
+                return [{ name: "bees", hub: "", active: true, disabled: false, relays: ["docs"] }];
+              case "offered_models":
+                return { models: ["claude-opus-5-5"], all_answered: true };
+              case "check_hive_rules":
+                return {
+                  can_start: true,
+                  accepted_models: [],
+                  accepted_backends: ["claude"],
+                  min_effort: null,
+                  why: null,
+                };
+              default:
+                throw new Error(`The test has no answer for ${command}`);
+            }
+          },
+        },
+        event: {
+          async listen(event: string, handler: (event: { payload: unknown }) => void) {
+            if (event === "forager://state") handlers.push(handler);
+            return () => {};
+          },
+        },
+      },
+    });
+  }, state);
+  await page.goto(url);
+  await expect(page.locator("#sidebar-state")).not.toHaveText("Connecting…");
+};
+
+const sendState = (page: Page, state: object) =>
+  page.evaluate((s) => (window as unknown as { sendState(s: unknown): void }).sendState(s), state);
+
+const card = (page: Page, title = TITLE) => page.getByRole("region", { name: title });
+const cancel = (page: Page) => page.getByRole("button", { name: "Cancel", exact: true });
+
+for (const [name, url] of [
+  ["Status", "/simple-view"],
+  ["Choose a hive", "/choose-hive"],
+  ["Your relays", "/relays"],
+] as const) {
+  test(`${name} says that the relay is being downloaded, and Cancel stops it`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await open(page, url, idle);
+    await expect(page.getByRole("heading", { name: /^Downloading/ })).toHaveCount(0);
+
+    await sendState(page, downloading);
+    await expect(card(page)).toContainText(DETAIL);
+    await expect(card(page)).toContainText("Time so far: 3 min. How much is left is not known.");
+    // No invented progress.
+    await expect(card(page)).not.toContainText("%");
+    await expect(page.locator("#sidebar-state")).toHaveText("Downloading…");
+    await expect(page.locator("#sidebar-status")).toHaveAttribute("data-kind", "working");
+
+    await cancel(page).click();
+    const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
+    expect(calls).toContainEqual(["quit", { finishFirst: false, relay: "bees" }]);
+
+    await cancel(page).focus();
+    await sendState(page, idle);
+    await expect(card(page)).toHaveCount(0);
+    await expect(page.locator("#sidebar-state")).toHaveText("Idle");
+    await expect(page.locator("body")).not.toBeFocused();
+  });
+}
+
+test("a download is announced once, not each time the clock moves", async ({ page }) => {
+  await open(page, "/simple-view", idle);
+  await sendState(page, downloading);
+  const said = page.locator('[aria-live="polite"]').filter({ hasText: TITLE });
+  await expect(said).toHaveText(`${TITLE}. ${DETAIL}`);
+  await said.evaluate((el) => {
+    const changes = new MutationObserver(() => el.setAttribute("data-said-again", ""));
+    changes.observe(el, { childList: true, characterData: true, subtree: true });
+  });
+
+  await page.clock.runFor(60_000);
+  await sendState(page, downloading);
+  await expect(card(page)).toContainText("Time so far: 4 min.");
+  await expect(said).not.toHaveAttribute("data-said-again");
+
+  await sendState(page, slow);
+  await expect(card(page, "Starting the relay")).toContainText(
+    "The relay is taking longer than usual to start.",
+  );
+  await expect(card(page, "Starting the relay")).not.toContainText("How much is left");
+});
+
+test("the Status page shows the download in place of the idle banner", async ({ page }) => {
+  await open(page, "/simple-view", downloading);
+  await expect(card(page)).toBeVisible();
+  await expect(page.locator("#state")).toBeHidden();
+
+  // Another relay's download says nothing about the hive's own.
+  await sendState(page, named);
+  await expect(card(page, "Downloading what the relay docs needs")).toBeVisible();
+  await expect(page.locator("#state")).toBeVisible();
+  await expect(page.locator("#sidebar-state")).toHaveText("Idle");
+});
+
+test("a relay that is being downloaded cannot be started or removed", async ({ page }) => {
+  await open(page, "/relays", named);
+  const row = page.locator('#relays li[data-relay="docs"]');
+  await expect(row).toContainText("Starting");
+  await expect(row.getByRole("button")).toHaveCount(0);
+});
+
+test("a cancelled start is no failure", async ({ page }) => {
+  await open(page, "/choose-hive", idle);
+  const start = page.getByRole("button", { name: "Start", exact: true });
+  await start.click();
+  await expect(page.locator("#status")).toHaveText("Starting…");
+  await sendState(page, downloading);
+  await expect(card(page)).toBeVisible();
+  // The card says it already.
+  await expect(page.locator("#status")).toHaveText("");
+  await expect(start).toBeDisabled();
+
+  await sendState(page, idle);
+  await page.evaluate(() =>
+    (window as unknown as { answerStart(e: string): void }).answerStart(
+      "The start was cancelled. (START_CANCELLED)",
+    ),
+  );
+  await expect(page.locator("#status")).toHaveText("The start was cancelled.");
+  await expect(start).toBeEnabled();
+});
+
+test("the ring stands still when the desktop asks for less motion", async ({ page }) => {
+  await open(page, "/simple-view", downloading);
+  await expect(card(page)).toBeVisible();
+  const animation = () =>
+    card(page)
+      .locator(".status-banner-icon > *")
+      .evaluate((el) => getComputedStyle(el).animationName);
+  expect(await animation()).not.toBe("none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await animation()).toBe("none");
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  for (const url of ["/simple-view", "/choose-hive", "/relays"]) {
+    test(`the download fits ${url} and is accessible, ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 600, height: 500 });
+      await open(page, url, downloading);
+      await expect(card(page)).toBeVisible();
+      const wide = await page.evaluate(() => {
+        const main = document.querySelector("main") as HTMLElement;
+        return main.scrollWidth > main.clientWidth;
+      });
+      expect(wide).toBe(false);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map((v) => v.id)).toEqual([]);
+    });
+  }
+}

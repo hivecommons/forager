@@ -13,9 +13,9 @@ pub struct AuthToken(pub String);
 
 impl AuthToken {
     pub fn new() -> Self {
-        use rand::RngCore;
+        use rand::Rng;
         let mut bytes = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         Self(hex::encode(bytes))
     }
 

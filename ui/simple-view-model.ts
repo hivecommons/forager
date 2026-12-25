@@ -117,8 +117,8 @@ export function sidebarKind(
   return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
 }
 
-export function windowTitle(mode: Mode): string {
-  return `Forager — ${modeLabel(mode)}`;
+export function windowTitle(mode: Mode, label = modeLabel(mode)): string {
+  return `Forager — ${label}`;
 }
 
 /// How long a task has run, in words: "less than a minute", "18 min",
@@ -220,16 +220,20 @@ export function whyLine(state: SimpleState): string {
   const placeholder =
     state.mode === "Draining" && state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
   // The service keeps the NoWork reason after a quit. A stopped relay is not
-  // waiting for work, and Start is on the Choose a hive page.
+  // waiting for work.
   const stopped = stoppedText(state);
-  if (stopped !== null)
-    return `${stopped}. To contribute again, choose Start on the Choose a hive page.`;
+  if (stopped !== null) {
+    const next = state.hive ? "choose Start contributing" : "choose a hive";
+    return `${stopped}. To contribute again, ${next}.`;
+  }
   if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {
     case "Idle":
       // Nothing was started since the service came up, so nothing waits.
-      if (state.hive && !state.relay && !state.relays?.length)
-        return "Not contributing. To contribute, choose Start on the Choose a hive page.";
+      if (!state.hive) return "Not contributing. To contribute, choose a hive.";
+      if (!state.relay && state.relays?.length)
+        return "The hive's own relay is not running. To start it, choose Start contributing.";
+      if (!state.relay) return "Not contributing. To contribute, choose Start contributing.";
       return "Waiting for a task from the hive.";
     case "Draining":
       return "Taking no new tasks; the current one will finish.";
@@ -279,6 +283,25 @@ export function quitProblem(problem: string, state: SimpleState | null): string 
 /// stopped, Pause, "No new tasks" and Stop contributing can do nothing.
 export function relayRunning(state: SimpleState): boolean {
   return state.relay !== null && !relayStopped(state);
+}
+
+/// The reasons for which the banner has an action of its own, which comes
+/// before a start.
+const HAS_ACTION = [
+  "ConsentNeeded",
+  "SetupIncomplete",
+  "LoginExpired",
+  "LendingPausedAfterRestart",
+];
+
+/// What the banner offers in Pause's place while the hive's own relay does not
+/// run: to start it, or to choose a hive first. Null while the relay runs, and
+/// when another action comes first. A start needs no saved model: without one
+/// the service gives the relay none.
+export function startOffer(state: SimpleState): "start" | "choose" | null {
+  const reason = state.mode === "NeedsAttention" ? Object.keys(state.reason ?? {})[0] : undefined;
+  if (relayRunning(state) || state.after_task || HAS_ACTION.includes(reason ?? "")) return null;
+  return state.hive ? "start" : "choose";
 }
 
 /// Whether the Pause control resumes, and whether it can be used at all. The

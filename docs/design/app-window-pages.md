@@ -139,6 +139,8 @@ Things on today's pages that the mock-up does not draw, and where they go:
   connected" use the banner (kinds `attention` and `disconnected`), with
   the link that fixes the problem ("Review consent", "Open setup
   checklist", "Resume lending") or "Restart service" as its action button.
+  While the hive's own relay does not run, "Start contributing" stands in
+  Pause's place, or "Choose a hive" when none is chosen.
   The two error lines are under the banner as `role="alert"` text in
   `.text-danger`.
 - "Keep for myself" is on "Choose a hive" today. The design has it in

@@ -33,6 +33,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - When agy is the AI tool, Forager adds `AGENT_BACKEND=agy` and `HIVE_AGY_PERSIST_AUTH=1` to the environment of the `hivectl relay start` call, also without a model. The second has hivectl keep the Google sign-in you make inside the relay's container in its own folder on this computer, and give it to the next one. Forager never reads it
 - Before each `hivectl relay start`, Forager runs `docker info` on the host, and `podman info` when Docker's daemon does not answer. When Docker's daemon does not answer and Podman can run containers, it adds `HIVE_CONTAINER_RUNTIME=podman` to the environment of that one call, so hivectl does not start the relay under a Docker that cannot run it; when Docker answers it adds nothing, and when `HIVE_CONTAINER_RUNTIME` is already set in Forager's own environment it runs neither and adds nothing
 - hivectl version and capability queries
+- When hivectl is not installed and hive's latest release has a signed one, the setup checks offer to download it. Only when you choose that, Forager verifies the file and has a shell on the host write it to ~/.local/bin/hivectl; it never replaces a hivectl that is there
 - Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)
 
 ---
@@ -70,6 +71,8 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
 - POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in
 - https://github.com/login/device — the verification page Forager opens in your browser, where you enter the sign-in code; your browser visits it, not Forager
+- GET https://api.github.com/repos/hivecommons/hive/releases/latest: whether hive's latest release has a signed hivectl, asked only while hivectl is not installed; no credentials sent, redirects refused
+- GET https://github.com/hivecommons/hive/releases/download/...: hivectl, its checksum and its signature bundle, only when you choose to download it; no credentials sent, redirects followed only to github.com and githubusercontent.com
 - HTTPS only, no custom ports, no inbound connections
 
 ---

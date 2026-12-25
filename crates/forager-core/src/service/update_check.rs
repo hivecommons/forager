@@ -94,7 +94,7 @@ pub async fn known_bad_at(url: &str, current: &str) -> Result<Option<KnownBadRel
 /// GET `url` and read it as JSON, or `None` when there is nothing there.
 /// Sends no credentials, cookies or identifying data beyond the product
 /// name GitHub requires as a user agent, and follows no redirects.
-async fn get_json(url: &str) -> Result<Option<serde_json::Value>, HiveError> {
+pub(crate) async fn get_json(url: &str) -> Result<Option<serde_json::Value>, HiveError> {
     let client = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(20))

@@ -2,7 +2,7 @@
 
 use crate::core::state::{CheckResult, SetupPrerequisites};
 use forager_core::hive::hivectl::auth::{self, AuthCapabilities, ClaudeState, GitHubStatus};
-use forager_core::hive::hivectl::parse_capabilities;
+use forager_core::hive::hivectl::{download, parse_capabilities};
 use forager_core::host::podman_maps_subordinate_ids;
 use forager_core::Reason;
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,8 @@ pub const GITHUB_FALLBACK: &str =
     "Sign in with the GitHub CLI: gh auth login --web --scopes repo,read:org,workflow";
 pub const CLAUDE_FALLBACK: &str =
     "Install Claude Code if needed, then run claude auth login and recheck.";
+const INSTALL_HIVECTL: &str = "Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.";
+const DOWNLOAD_HIVECTL: &str = "Forager can download hivectl from hive's latest release, verify its signature and install it to ~/.local/bin. Or install it yourself (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.";
 
 #[derive(Serialize)]
 pub struct SetupView {
@@ -21,6 +23,8 @@ pub struct SetupView {
     pub checks: SetupPrerequisites,
     github_browser_signin: bool,
     claude_browser_signin: bool,
+    /// hivectl is not installed and hive's latest release has a signed one.
+    hivectl_download: bool,
 }
 
 /// The public client ID of hive's own GitHub login (`DefaultOAuthClientID` in
@@ -54,6 +58,10 @@ pub async fn run_setup_checks_with(hivectl_path: Option<&str>) -> SetupView {
     );
     let github_browser_signin = caps.supports("github.sign_in_stdin");
     let claude_browser_signin = caps.supports("ai_login.claude");
+    // A hivectl that is only too old is the contributor's to update.
+    let hivectl_download =
+        hivectl == missing(INSTALL_HIVECTL) && download::is_offered().await;
+    let hivectl = if hivectl_download { missing(DOWNLOAD_HIVECTL) } else { hivectl };
 
     SetupView {
         checks: SetupPrerequisites {
@@ -82,6 +90,7 @@ pub async fn run_setup_checks_with(hivectl_path: Option<&str>) -> SetupView {
         },
         github_browser_signin,
         claude_browser_signin,
+        hivectl_download,
     }
 }
 
@@ -152,7 +161,7 @@ const PODMAN_INFO_FAILS: &str = "Podman is installed but cannot run containers. 
 async fn check_hivectl(hivectl_path: Option<&str>) -> CheckResult {
     let program = auth::hivectl_program(hivectl_path);
     if command_output(program, &["version"]).await.is_none() {
-        return missing("Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.");
+        return missing(INSTALL_HIVECTL);
     }
     // Start refuses a hivectl that does not list `relay.start`
     // (`Relay::start`), so the checklist says it here, before sign-in and

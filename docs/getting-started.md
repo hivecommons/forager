@@ -31,7 +31,9 @@ is ready and, when it is not, what to do about it.
 - **hivectl.** The hive command-line tool that Forager uses to join hives
   and run work. If it is missing or too old, install it (see
   [What Forager needs on the host](../README.md#what-forager-needs-on-the-host))
-  and restart Forager.
+  and restart Forager. If it is missing and hive's latest release has a
+  signed one for your computer, you can choose **Download and install
+  hivectl** instead: Forager verifies the file before it installs it.
 - **GitHub Sign-In.** Needed to open pull requests and write comments for
   you. If you are already signed in with the GitHub CLI (`gh`), this is
   ready. Otherwise choose **Sign in to GitHub**: Forager shows a short code

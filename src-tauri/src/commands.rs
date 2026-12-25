@@ -12,7 +12,7 @@ use crate::setup::{self, SetupView};
 use forager_core::{
     hive::{
         descriptions,
-        hivectl::{auth, HivectlClient},
+        hivectl::{auth, download, HivectlClient},
         http, Hive,
     },
     signin::github,
@@ -276,6 +276,13 @@ pub async fn run_setup_checks_cmd(signin: State<'_, SignInState>) -> Result<Setu
     })
     .await?;
     Ok(view)
+}
+
+/// Download, verify and install hivectl, as the checks offered to.
+#[tauri::command]
+pub async fn install_hivectl(signin: State<'_, SignInState>) -> Result<(), String> {
+    let _checking = signin.checking.lock().await;
+    download::install().await
 }
 
 #[tauri::command]

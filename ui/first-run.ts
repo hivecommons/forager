@@ -9,6 +9,7 @@ import { channel, invoke, listen } from "./tauri.js";
 interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;
   claude_browser_signin: boolean;
+  hivectl_download: boolean;
 }
 
 type SignInEvent =
@@ -29,7 +30,7 @@ function getCheckElement(name: CheckName): HTMLElement {
   return el;
 }
 
-function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boolean): void {
+function updateCheckDisplay(name: CheckName, result: CheckResult, canAct: boolean): void {
   const el = getCheckElement(name);
   const fix = el.querySelector(".check-fix") as HTMLElement;
   const action = el.querySelector(".check-action") as HTMLButtonElement | null;
@@ -42,7 +43,7 @@ function updateCheckDisplay(name: CheckName, result: CheckResult, canSignIn: boo
   status.textContent = "";
 
   if (action) {
-    action.hidden = !canSignIn || (name !== "github_signin" && hint === undefined);
+    action.hidden = !canAct || (name !== "github_signin" && hint === undefined);
     if (name === "github_signin") {
       action.textContent = hint === undefined ? "Renew GitHub sign-in" : "Sign in to GitHub";
     }
@@ -120,10 +121,11 @@ async function runChecks(): Promise<void> {
   try {
     const checks = await invoke<SetupView>("run_setup_checks_cmd");
     for (const name of CHECK_ORDER) {
-      const canSignIn =
+      const canAct =
+        (name === "hivectl" && checks.hivectl_download) ||
         (name === "github_signin" && checks.github_browser_signin) ||
         (name === "claude_signin" && checks.claude_browser_signin);
-      updateCheckDisplay(name, checks[name], canSignIn);
+      updateCheckDisplay(name, checks[name], canAct);
     }
     lastChecks = checks;
     updateContinueButton(checks);
@@ -237,6 +239,28 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   }
 }
 
+async function handleInstallHivectl(): Promise<void> {
+  if (signingIn) return;
+  // Nothing else on the page starts while the download runs, as in a sign-in.
+  signingIn = true;
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".check-action, #btn-recheck");
+  for (const button of buttons) button.disabled = true;
+  renderTool();
+  signInStatus.textContent = "Downloading and verifying hivectl…";
+  try {
+    await invoke("install_hivectl");
+    signInStatus.textContent = "";
+    await runChecks();
+  } catch (error) {
+    signInStatus.textContent =
+      typeof error === "string" ? error : "Could not install hivectl. Try again.";
+  } finally {
+    for (const button of buttons) button.disabled = false;
+    signingIn = false;
+    renderTool();
+  }
+}
+
 async function handlePermissions(): Promise<void> {
   try {
     await invoke("open_permissions");
@@ -300,6 +324,7 @@ async function showSimpleViewLink(): Promise<void> {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("btn-install-hivectl")?.addEventListener("click", handleInstallHivectl);
   document
     .getElementById("btn-github-signin")
     ?.addEventListener("click", () => handleSignIn("github"));

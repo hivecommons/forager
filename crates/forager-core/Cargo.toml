@@ -21,6 +21,10 @@ dirs = "7"
 toml = "1.2"
 anyhow = "1"
 tracing = "0.1"
+# Checks the cosign bundle beside hive's hivectl download in this process: the
+# Flatpak carries no cosign and the host need not have one. Without the `tuf`
+# feature it opens no connection and trusts the Sigstore root it ships with.
+sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

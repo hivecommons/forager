@@ -17,6 +17,8 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 const CLAUDE_SCHEMA: &str = "hive.ai_login/v1";
+/// Where GitHub says whose token it is sent.
+const GITHUB_USER: &str = "https://api.github.com/user";
 const CLAUDE_ERROR: &str = "Claude Code sign-in failed. Try signing in again.";
 
 #[derive(Default, Deserialize)]
@@ -106,6 +108,16 @@ pub enum GitHubStatus {
     StoredSignInUnverified,
 }
 
+/// Whose GitHub sign-in the contributor's relays use. It has no `Debug`, so
+/// that the login is not logged by accident.
+#[derive(PartialEq, Eq)]
+pub enum GitHubLogin {
+    SignedIn(String),
+    SignedOut,
+    /// There is a stored sign-in that GitHub did not confirm.
+    Unverified,
+}
+
 /// `gh api user` with the token variables dropped. `env -u` does it on the
 /// host too.
 fn gh_user_command() -> std::process::Command {
@@ -118,6 +130,19 @@ fn gh_user_command() -> std::process::Command {
 /// Mirror hivectl's contributor login until it exposes a read-only status
 /// command. A stored credential takes precedence even when it is unusable.
 pub async fn github_status() -> GitHubStatus {
+    let (config_dir, gh) = sign_in_sources();
+    github_status_with(config_dir.as_deref(), gh, GITHUB_USER).await
+}
+
+/// The login of the sign-in that [`github_status`] checks.
+pub async fn github_login() -> GitHubLogin {
+    let (config_dir, gh) = sign_in_sources();
+    github_login_with(config_dir.as_deref(), gh, GITHUB_USER).await
+}
+
+/// Where a sign-in can be: hivectl's configuration directory, and what `gh`
+/// answers.
+fn sign_in_sources() -> (Option<PathBuf>, Command) {
     let config_dir = contributor_config_dir(
         std::env::var_os("HIVE_CONTRIBUTOR_CONFIG_DIR"),
         std::env::var_os("HOME")
@@ -126,8 +151,7 @@ pub async fn github_status() -> GitHubStatus {
     );
     // `env -u` drops the tokens on the host too: inside Flatpak the host
     // command gets the session's environment, not Forager's.
-    let gh = Command::from(gh_user_command());
-    github_status_with(config_dir.as_deref(), gh, "https://api.github.com/user").await
+    (config_dir, Command::from(gh_user_command()))
 }
 
 fn contributor_config_dir(
@@ -175,40 +199,44 @@ async fn read_hosts_file(
 
 async fn github_status_with(
     config_dir: Option<&Path>,
-    mut gh: Command,
+    gh: Command,
     user_url: &str,
 ) -> GitHubStatus {
+    match github_login_with(config_dir, gh, user_url).await {
+        GitHubLogin::SignedIn(_) => GitHubStatus::SignedIn,
+        GitHubLogin::SignedOut => GitHubStatus::SignedOut,
+        GitHubLogin::Unverified => GitHubStatus::StoredSignInUnverified,
+    }
+}
+
+pub(in crate::hive) async fn github_login_with(
+    config_dir: Option<&Path>,
+    mut gh: Command,
+    user_url: &str,
+) -> GitHubLogin {
     if let Some(dir) = config_dir {
         let hosts = dir.join("gh").join("hosts.yml");
         let host_cat = hosts_file_command(&hosts, crate::host::in_flatpak());
         match read_hosts_file(&hosts, host_cat).await {
             Ok(data) => {
-                return if verify_stored_github_sign_in(&data, user_url)
-                    .await
-                    .is_some()
-                {
-                    GitHubStatus::SignedIn
-                } else {
-                    GitHubStatus::StoredSignInUnverified
+                return match verify_stored_github_sign_in(&data, user_url).await {
+                    Some(login) => GitHubLogin::SignedIn(login),
+                    None => GitHubLogin::Unverified,
                 };
             }
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return GitHubStatus::StoredSignInUnverified,
+            Err(_) => return GitHubLogin::Unverified,
         }
     }
 
-    if timeout(Duration::from_secs(10), gh.kill_on_drop(true).output())
-        .await
-        .is_ok_and(|result| {
-            result.is_ok_and(|output| {
-                output.status.success()
-                    && !String::from_utf8_lossy(&output.stdout).trim().is_empty()
-            })
-        })
-    {
-        GitHubStatus::SignedIn
-    } else {
-        GitHubStatus::SignedOut
+    match timeout(Duration::from_secs(10), gh.kill_on_drop(true).output()).await {
+        Ok(Ok(output)) if output.status.success() => {
+            match String::from_utf8_lossy(&output.stdout).trim() {
+                "" => GitHubLogin::SignedOut,
+                login => GitHubLogin::SignedIn(login.to_string()),
+            }
+        }
+        _ => GitHubLogin::SignedOut,
     }
 }
 
@@ -224,7 +252,9 @@ struct GitHubHostUser {
     oauth_token: Option<String>,
 }
 
-async fn verify_stored_github_sign_in(data: &[u8], user_url: &str) -> Option<()> {
+/// The login of the stored sign-in `data`, once GitHub confirms it and the
+/// scopes hive work needs.
+async fn verify_stored_github_sign_in(data: &[u8], user_url: &str) -> Option<String> {
     let hosts: HashMap<String, GitHubHost> = serde_yaml_ng::from_slice(data).ok()?;
     let host = hosts.get("github.com")?;
     let token = host
@@ -277,7 +307,7 @@ async fn verify_stored_github_sign_in(data: &[u8], user_url: &str) -> Option<()>
     }
 
     let user: GitHubUser = response.json().await.ok()?;
-    (!user.login.trim().is_empty()).then_some(())
+    Some(user.login.trim().to_string()).filter(|login| !login.is_empty())
 }
 
 #[derive(Deserialize)]

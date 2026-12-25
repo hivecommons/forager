@@ -58,6 +58,14 @@ Forager", in the window and the tray menu, sends an `Exit`, which ends both
 processes (see "Service exit" and "How Forager quits" below). The service
 also ends when it is signalled (Ctrl-C) or a newer window takes over.
 
+A session window shows what the AI of one relay shows. The window process
+reads that itself, with one `docker exec` or `podman exec` that takes a
+snapshot of the tmux session each time it is asked, and never attaches to it:
+the relay counts every attached terminal as a person who is there. The text
+is untrusted, so these windows have no Tauri permission and may call only the
+commands `src-tauri/src/session.rs` names for them. A new command for another
+window needs nothing there.
+
 Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
 `--service` before building the Tauri app: the service mode skips the
 single-instance plugin (the window process that spawned it already holds
@@ -560,10 +568,12 @@ back); everything else the window shows comes from the state snapshot.
 | `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
 | `crates/forager-core/src/service/notify.rs` | Login-expiry and hand-back notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
+| `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |
 | `src-tauri/src/main.rs` | Entry point; `--service` mode split. |
 | `src-tauri/src/service/mod.rs` | Window side: `watch_state`, `run_service`. |
 | `src-tauri/src/tray.rs` | Tray as a state surface. |
+| `src-tauri/src/session.rs` | The windows that show a session, and the only command they may call. |
 | `ui/` | Frontend; listens for `forager://state`. |
 
 ## Design history

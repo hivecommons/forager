@@ -6,6 +6,7 @@ mod service;
 mod autostart;
 mod commands;
 mod logging;
+mod session;
 mod tray;
 
 use tauri::{Manager, RunEvent, webview::PageLoadEvent};
@@ -40,6 +41,7 @@ fn main() -> tauri::Result<()> {
         .plugin(tauri_plugin_notification::init())
         .manage(commands::SignInState::default())
         .manage(tray::StatusSurfaces::default())
+        .manage(session::Sessions::default())
         .on_page_load(|webview, page| {
             if webview.label() == "main" && page.event() == PageLoadEvent::Started {
                 // A reload or navigation abandons the previous page's device flow.
@@ -72,7 +74,7 @@ fn main() -> tauri::Result<()> {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(session::kept_apart(tauri::generate_handler![
             commands::run_setup_checks_cmd,
             commands::install_hivectl,
             commands::sign_in_github,
@@ -110,7 +112,9 @@ fn main() -> tauri::Result<()> {
             commands::consent_statement,
             commands::show_settings,
             commands::close_permissions_window,
-        ])
+            session::open_session,
+            session::session_view,
+        ]))
         .build(tauri::generate_context!())?;
 
     app.run(|app, event| {

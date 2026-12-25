@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "session",
+  "description": "The windows that show a relay's session. They show text an AI wrote, so they get nothing of Tauri's own commands or its plugins; src/session.rs names the one app command they may call",
+  "windows": ["session-*"],
+  "permissions": []
+}

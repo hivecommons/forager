@@ -3,8 +3,7 @@ import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 // "Help with this page": every page has a button for the help page and the
-// section that describe that page. A page with the sidebar goes there itself;
-// the others ask the app for the Help window.
+// section that describe that page, and asks the app for the Help window there.
 
 // A scripted app. A command answers with the value given for it in `answers`
 // and fails otherwise. Every call is kept in `window.calls` with its arguments.
@@ -140,10 +139,6 @@ for (const { name, url, answers, ready, opens, before = 0 } of PAGES) {
     await page.keyboard.press("Tab");
     await expect(help).toBeFocused();
     await page.keyboard.press("Enter");
-    if (before > 0) {
-      await expect(page).toHaveURL(new RegExp(`/help#${opens.section}$`));
-      return;
-    }
     await expect.poll(() => helpAsked(page)).toEqual([opens]);
   });
 }

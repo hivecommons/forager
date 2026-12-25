@@ -135,7 +135,10 @@ before publishing.
 
 If a published version is faulty, mark it as a pre-release with a warning
 and direct users to the previous good release. Keep the previous bundles and
-checksums available for downgrade. Fix forward with a new patch version.
+checksums available for downgrade, and link the warning to
+[the downgrade steps](troubleshooting.md#forager--has-a-known-problem): the
+help inside an already installed version may not carry them. Fix forward with
+a new patch version.
 
 Marking the release a pre-release is not enough on its own: the app's daily
 update check only ever advertises strictly newer versions, so contributors

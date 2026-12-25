@@ -297,6 +297,51 @@ that relay too, and does not go on contributing with it.
 
 If Forager starts at login, it starts again at the next login.
 
+## "Forager … has a known problem"
+
+The maintainers withdrew the version you are running. The window says
+"Forager X has a known problem; install Y from your package source instead."
+
+*What to do:* choose **Quit Forager** and wait until it has quit, so that
+nothing of the faulty version keeps running. Then run
+`flatpak info io.github.hivecommons.Forager`. It shows the version you have,
+and whether the installation is `user` or `system`.
+
+For a bundle from the releases page
+(`github.com/hivecommons/forager/releases`), whether Y is older or newer than
+your version, download the two files of release `vY` for the architecture
+`uname -m` reports. In the folder that holds them, check the bundle, remove
+the app, then install the bundle (x86_64 shown). Stop if the check fails. For
+a `system` installation, use `--system` in place of `--user`.
+
+`sha256sum --check Forager-x86_64.flatpak.sha256`
+
+`flatpak uninstall --user io.github.hivecommons.Forager`
+
+`flatpak install --user ./Forager-x86_64.flatpak`
+
+Uninstalling this way keeps your settings and logs. Do not add
+`--delete-data`, which removes them.
+
+For an install from Flathub, if Y is newer than your version, update as
+usual. If Y is older, an ordinary update will not take you there. List the
+earlier builds, and find the commit of the one you want by its date and
+subject:
+
+`flatpak remote-info --log flathub io.github.hivecommons.Forager`
+
+Then go to that build, putting its commit in place of `COMMIT`, and stop
+updates from bringing the faulty version back:
+
+`sudo flatpak update --commit=COMMIT io.github.hivecommons.Forager`
+
+`sudo flatpak mask io.github.hivecommons.Forager`
+
+Once a fixed release is out, allow updates again with
+`sudo flatpak mask --remove io.github.hivecommons.Forager`, then update. For
+a `user` installation, run these commands without `sudo`, and add `--user`
+to each.
+
 ## Diagnostics
 
 Forager writes a daily-rotated log under your XDG state dir:

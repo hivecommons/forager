@@ -18,7 +18,7 @@ tokio = { version = "1", features = ["rt", "macros", "fs", "process", "io-util",
 rand = "0.8"
 hex = "0.4"
 dirs = "7"
-toml = "0.8"
+toml = "1.2"
 anyhow = "1"
 tracing = "0.1"
 

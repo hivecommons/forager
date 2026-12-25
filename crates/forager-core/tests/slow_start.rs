@@ -1,6 +1,8 @@
 //! A relay start that takes long: hivectl answers that the relay is still
 //! being started, because its container image is downloaded first.
 
+mod captured_log;
+
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{
     Admission, Hive, HiveError, HiveListing, JoinedHive, RelayModel, RelayStatus,
@@ -300,4 +302,51 @@ async fn a_start_that_hangs_without_a_download_still_fails() {
     let reason = state["reason"].to_string();
     assert!(reason.contains("did not start within 100 seconds"), "{reason}");
     assert_eq!(*hive.stopped.lock().unwrap(), ["bees"]);
+}
+
+#[tokio::test]
+async fn a_cancelled_start_is_logged_as_a_stop_that_is_done() {
+    captured_log::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _hive, answers) = ready_service(dir.path(), false).await;
+    let start = downloading_start(&service, &answers).await;
+
+    send(&service, ServiceCommand::Start).await;
+    let quit = ServiceCommand::Quit { finish_first: false };
+    assert_eq!(send_during_the_download(&service, &answers, quit).await, "");
+    start.await.unwrap();
+    assert_eq!(
+        captured_log::take(&["relay start", "relay stop"]),
+        [
+            "INFO relay start: asked for",
+            "INFO relay start: refused, START_IN_PROGRESS",
+            "INFO relay stop: asked for, its start is cancelled",
+            "INFO relay stop: done",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_relay_left_running_by_a_quit_is_logged_when_the_next_service_stops_it() {
+    captured_log::start();
+    let dir = tempfile::tempdir().unwrap();
+    let settings = dir.path().join("settings.json");
+    let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,"left_running":["bees","scout"]}"#;
+    std::fs::write(&settings, saved).unwrap();
+    let hive = FakeHiveClient::new();
+    hive.add_joined_externally("bees", "https://hub.example.com");
+    hive.set_active_profile("bees");
+    hive.start_relay_externally("bees");
+    hive.start_relay_externally("scout");
+    let options = ServiceOptions { hive: Some(Arc::new(hive)), settings_file: Some(settings) };
+    let config = SocketConfig::in_dir(dir.path(), AuthToken::new());
+    let service = ForagerService::start_with(config, options).await.unwrap();
+    service.shutdown().await.unwrap();
+    assert_eq!(
+        captured_log::take(&["relay start", "relay stop"]),
+        [
+            "INFO relay stop: done by Forager, it was left running when Forager was quit",
+            "INFO relay stop of scout: done by Forager, it was left running when Forager was quit",
+        ]
+    );
 }

@@ -1,0 +1,303 @@
+//! A relay start that takes long: hivectl answers that the relay is still
+//! being started, because its container image is downloaded first.
+
+use forager_core::hive::fake::FakeHiveClient;
+use forager_core::hive::{
+    Admission, Hive, HiveError, HiveListing, JoinedHive, RelayModel, RelayStatus,
+};
+use forager_core::protocol::AuthToken;
+use forager_core::service::socket::SocketConfig;
+use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
+use forager_core::state::{Capabilities, CheckResult, HiveRef, SetupPrerequisites};
+use serde_json::{Value, json};
+use std::future::{Future, ready};
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use tokio::time::{Duration, timeout};
+
+/// What hivectl prints when its `--wait` runs out, with the end of the
+/// relay's launch log below it.
+const DOWNLOADING: &str = "Error: start relay bees: the relay wrote no status within 10s; \
+    its supervisor is still starting it; see /home/me/.config/hive/instances/bees/relay-launch.log\n\
+    Relay launcher: hivectl\n\
+    Pulling ghcr.io/hivecommons/hive-contributor:candidate (podman)...\n";
+const STARTING: &str = "Error: start relay bees: the relay wrote no status within 10s; \
+    its supervisor is still starting it; see /home/me/.config/hive/instances/bees/relay-launch.log\n\
+    Pulling ghcr.io/hivecommons/hive-contributor:candidate (podman)...\n\
+    Waiting for the relay's first status...\n";
+
+/// A hive whose `hivectl relay start` gives the answers the test sends it:
+/// what it prints when it fails, or `None` once the relay runs.
+struct SlowHive {
+    inner: FakeHiveClient,
+    answers: Mutex<Receiver<Option<&'static str>>>,
+    /// The relays that were stopped.
+    stopped: Mutex<Vec<String>>,
+    /// Whether hivectl cannot stop a relay.
+    stop_fails: bool,
+}
+
+impl Hive for SlowHive {
+    fn relay_start(
+        &self,
+        profile: &str,
+        reserve: u8,
+        role: Option<&str>,
+        model: Option<RelayModel<'_>>,
+    ) -> Result<(), HiveError> {
+        let answer = self.answers.lock().unwrap().recv();
+        match answer.expect("hivectl relay start was asked more often than expected") {
+            None => self.inner.relay_start(profile, reserve, role, model),
+            Some(printed) => Err(HiveError::HivectlFailed {
+                command: "hivectl relay start bees".into(),
+                code: 1,
+                stderr: printed.into(),
+            }),
+        }
+    }
+    fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
+        self.stopped.lock().unwrap().push(name.to_string());
+        if self.stop_fails {
+            return Err(HiveError::Other("the relay does not stop".into()));
+        }
+        self.inner.relay_stop(name)
+    }
+    fn capabilities(&self) -> Result<Capabilities, HiveError> {
+        self.inner.capabilities()
+    }
+    fn hubs_hives(&self, hub: &str) -> Result<Vec<HiveListing>, HiveError> {
+        self.inner.hubs_hives(hub)
+    }
+    fn check_model(&self, h: &str, t: &str, m: &str, e: &str) -> Result<Admission, HiveError> {
+        self.inner.check_model(h, t, m, e)
+    }
+    fn join(&self, hub: &str, hive: &str) -> Result<HiveRef, HiveError> {
+        self.inner.join(hub, hive)
+    }
+    fn joined_hives(&self) -> Result<Vec<JoinedHive>, HiveError> {
+        self.inner.joined_hives()
+    }
+    fn hive_version(&self, hive: &str) -> Result<Option<String>, HiveError> {
+        self.inner.hive_version(hive)
+    }
+    fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError> {
+        self.inner.relay_status(name)
+    }
+    fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
+        self.inner.relay_pause(name)
+    }
+    fn relay_resume(&self, name: &str) -> Result<(), HiveError> {
+        self.inner.relay_resume(name)
+    }
+    fn relay_drain(&self, name: &str) -> Result<(), HiveError> {
+        self.inner.relay_drain(name)
+    }
+    fn relay_hand_back(&self, name: &str) -> Result<(), HiveError> {
+        self.inner.relay_hand_back(name)
+    }
+    fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
+        self.inner.github_sign_in(token)
+    }
+}
+
+/// A service in `dir` that is ready to start the relay of the hive `bees`.
+async fn ready_service(
+    dir: &Path,
+    stop_fails: bool,
+) -> (Arc<ForagerService>, Arc<SlowHive>, Sender<Option<&'static str>>) {
+    let settings = dir.join("settings.json");
+    let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
+        "consent_records":{"bees/claude":true}}"#;
+    std::fs::write(&settings, saved).unwrap();
+    let inner = FakeHiveClient::new();
+    inner.add_joined_externally("bees", "https://hub.example.com");
+    inner.set_active_profile("bees");
+    let (send, answers) = channel();
+    let hive = Arc::new(SlowHive {
+        inner,
+        answers: Mutex::new(answers),
+        stopped: Mutex::default(),
+        stop_fails,
+    });
+    let options = ServiceOptions {
+        hive: Some(hive.clone()),
+        settings_file: Some(settings),
+    };
+    let service = ForagerService::start_with(SocketConfig::in_dir(dir, AuthToken::new()), options)
+        .await
+        .unwrap();
+    let checks = SetupPrerequisites {
+        container_runtime: CheckResult::Ok,
+        hivectl: CheckResult::Ok,
+        github_signin: CheckResult::Ok,
+        claude_signin: CheckResult::Ok,
+    };
+    service.send_command(ServiceCommand::UpdateSetup { checks }).await.unwrap();
+    let service = Arc::new(service);
+    wait_until(&service, |state| state["hive"] != Value::Null).await;
+    (service, hive, send)
+}
+
+/// Wait until the state the windows get is one that `reached` accepts.
+async fn wait_until(service: &ForagerService, reached: impl Fn(&Value) -> bool) -> Value {
+    let mut events = service.subscribe();
+    timeout(Duration::from_secs(20), async {
+        loop {
+            let state = serde_json::to_value(service.get_state().await).unwrap();
+            if reached(&state) {
+                return state;
+            }
+            let _ = events.recv().await;
+        }
+    })
+    .await
+    .expect("the state never came")
+}
+
+/// The answer to `cmd`: `""`, or the error.
+fn send(
+    service: &Arc<ForagerService>,
+    cmd: ServiceCommand,
+) -> Pin<Box<dyn Future<Output = String> + Send>> {
+    let service = service.clone();
+    Box::pin(async move {
+        let answer = service.send_command(cmd).await;
+        answer.map_or_else(|e| e.to_string(), |()| String::new())
+    })
+}
+
+/// Start the relay and have hivectl answer once that its image downloads.
+async fn downloading_start(
+    service: &Arc<ForagerService>,
+    answers: &Sender<Option<&'static str>>,
+) -> tokio::task::JoinHandle<String> {
+    let mut start = tokio::spawn(send(service, ServiceCommand::Start));
+    answers.send(Some(DOWNLOADING)).unwrap();
+    tokio::select! {
+        ended = &mut start => panic!("the start ended during the download: {}", ended.unwrap()),
+        state = wait_until(service, |state| state["starting"] != Value::Null) => {
+            assert_eq!(state["starting"]["relay"], "bees");
+            assert_eq!(state["starting"]["downloading"], true);
+        }
+    }
+    start
+}
+
+/// Send `cmd` while hivectl waits for the relay, and only then let hivectl
+/// answer.
+async fn send_during_the_download(
+    service: &Arc<ForagerService>,
+    answers: &Sender<Option<&'static str>>,
+    cmd: ServiceCommand,
+) -> String {
+    let mut answer = send(service, cmd);
+    tokio::select! {
+        biased;
+        early = &mut answer => panic!("answered before the relay was stopped: {early:?}"),
+        () = ready(()) => {}
+    }
+    answers.send(Some(DOWNLOADING)).unwrap();
+    timeout(Duration::from_secs(20), answer).await.expect("no answer")
+}
+
+#[tokio::test]
+async fn a_start_waits_for_a_long_download_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, hive, answers) = ready_service(dir.path(), false).await;
+    let start = downloading_start(&service, &answers).await;
+
+    let second = send(&service, ServiceCommand::Start).await;
+    assert!(second.contains("(START_IN_PROGRESS)"), "{second}");
+
+    // Half an hour of it, and then the relay's own start.
+    for _ in 0..180 {
+        answers.send(Some(DOWNLOADING)).unwrap();
+    }
+    answers.send(Some(STARTING)).unwrap();
+    wait_until(&service, |state| state["starting"]["downloading"] == json!(false)).await;
+    answers.send(None).unwrap();
+
+    assert_eq!(start.await.unwrap(), "");
+    let state = serde_json::to_value(service.get_state().await).unwrap();
+    assert_ne!(state["relay"], Value::Null);
+    assert_eq!(state["starting"], Value::Null);
+    assert!(hive.stopped.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn stop_contributing_cancels_a_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, hive, answers) = ready_service(dir.path(), false).await;
+    let start = downloading_start(&service, &answers).await;
+
+    let quit = ServiceCommand::Quit { finish_first: false };
+    assert_eq!(send_during_the_download(&service, &answers, quit).await, "");
+    assert_eq!(start.await.unwrap(), "The start was cancelled. (START_CANCELLED)");
+    assert_eq!(*hive.stopped.lock().unwrap(), ["bees"]);
+    let state = serde_json::to_value(service.get_state().await).unwrap();
+    assert_eq!(state["mode"], "Idle");
+    assert_eq!(state["starting"], Value::Null);
+}
+
+#[tokio::test]
+async fn cancelling_one_relays_download_keeps_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, hive, answers) = ready_service(dir.path(), false).await;
+    let start = downloading_start(&service, &answers).await;
+
+    let cancel = ServiceCommand::QuitNamed { name: "bees".into(), finish_first: false };
+    assert_eq!(send_during_the_download(&service, &answers, cancel).await, "");
+    assert_eq!(start.await.unwrap(), "The start was cancelled. (START_CANCELLED)");
+    assert_eq!(*hive.stopped.lock().unwrap(), ["bees"]);
+
+    // The relay can be started again.
+    answers.send(None).unwrap();
+    assert_eq!(send(&service, ServiceCommand::Start).await, "");
+    assert!(service.get_state().await.relay.is_some());
+}
+
+#[tokio::test]
+async fn quitting_forager_during_a_download_stops_the_relay_and_ends_the_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, hive, answers) = ready_service(dir.path(), false).await;
+    let _start = downloading_start(&service, &answers).await;
+
+    let exit = ServiceCommand::Exit { finish_first: false, anyway: false };
+    assert_eq!(send_during_the_download(&service, &answers, exit).await, "");
+    assert_eq!(*hive.stopped.lock().unwrap(), ["bees"]);
+    timeout(Duration::from_secs(20), service.stopped())
+        .await
+        .expect("the service went on after Forager was quit");
+}
+
+#[tokio::test]
+async fn a_cancelled_start_whose_relay_does_not_stop_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, _hive, answers) = ready_service(dir.path(), true).await;
+    let start = downloading_start(&service, &answers).await;
+
+    let quit = ServiceCommand::Quit { finish_first: false };
+    let answer = send_during_the_download(&service, &answers, quit).await;
+    assert!(answer.contains("(RELAY_STOP_FAILED)"), "{answer}");
+    assert_ne!(start.await.unwrap(), "");
+    let settings = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(settings["left_running"], json!(["bees"]));
+}
+
+#[tokio::test]
+async fn a_start_that_hangs_without_a_download_still_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, hive, answers) = ready_service(dir.path(), false).await;
+    for _ in 0..10 {
+        answers.send(Some(STARTING)).unwrap();
+    }
+    let answer = send(&service, ServiceCommand::Start).await;
+    assert!(answer.contains("(RELAY_START_FAILED)"), "{answer}");
+    let state = serde_json::to_value(service.get_state().await).unwrap();
+    let reason = state["reason"].to_string();
+    assert!(reason.contains("did not start within 100 seconds"), "{reason}");
+    assert_eq!(*hive.stopped.lock().unwrap(), ["bees"]);
+}

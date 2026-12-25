@@ -1,5 +1,6 @@
-// The choose-hive screen's lists, the hub's hives and the joined ones, and the
-// head of the chosen hive's card.
+// The choose-hive screen's hub form: the list of the hub's hives, the
+// descriptions that arrive after it, joining a hive through hivectl, and the
+// hives already joined.
 
 import {
   accessNote,
@@ -9,16 +10,36 @@ import {
   hiveTitle,
   hubOrigin,
   joinAddress,
+  joinFailureText,
+  latestOnly,
   markJoined,
   openWorkText,
+  STALE,
 } from "./hive-choice.js";
 import type { HubHive, JoinedHive } from "./hive-choice.js";
 import { channel, invoke } from "./tauri.js";
-import { LOADING, byId, page, say, showNewsAfter } from "./choose-hive-page.js";
+import {
+  byId,
+  checkRules,
+  loadOffer,
+  page,
+  render,
+  renderSidebar,
+  say,
+  showNewsAfter,
+  showSavedChoice,
+} from "./choose-hive.js";
+import type { ForagerState } from "./choose-hive.js";
 
+// Replaced as a whole by each list that is loaded.
+let hubHives: HubHive[] = [];
 let joined: JoinedHive[] = [];
-// What the box of the list says while the list has no hive in it.
+// What the box of each list says while the list has no hive in it.
+const LOADING = "Loading hives…";
+let hubNote = LOADING;
 let joinedNote = LOADING;
+// An answer for a hub that has since been replaced by another load is dropped.
+const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
 // A hive's open work, and first of all that it is offline.
 function workText(hive: HubHive): string {
@@ -26,8 +47,7 @@ function workText(hive: HubHive): string {
   return canJoin(hive) ? work : `Offline. ${work}`;
 }
 
-// `join` is what a row's button does.
-export function renderHives(join: (hub: string, address: string, hive: string) => void): void {
+export function renderHives(): void {
   const list = byId<HTMLUListElement>("hives");
   const active = document.activeElement;
   const focusedRow = list.contains(active) ? active?.closest<HTMLElement>("li") : null;
@@ -37,8 +57,8 @@ export function renderHives(join: (hub: string, address: string, hive: string) =
 
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
-  const chosenOnes = chosenHives(page.hubHives, page.state?.hive ?? null, hub);
-  for (const [i, hive] of markJoined(page.hubHives, joined, hub).entries()) {
+  const chosenOnes = chosenHives(hubHives, page.state?.hive ?? null, hub);
+  for (const [i, hive] of markJoined(hubHives, joined, hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
     item.className = "row hive-row";
@@ -96,10 +116,10 @@ export function renderHives(join: (hub: string, address: string, hive: string) =
     item.append(text, work, actions);
     list.append(item);
   }
-  if (page.hubHives.length === 0) {
+  if (hubHives.length === 0) {
     const item = document.createElement("li");
     item.className = "row";
-    item.textContent = page.hubNote;
+    item.textContent = hubNote;
     list.append(item);
   }
   focusTarget?.focus();
@@ -128,11 +148,11 @@ export function renderJoined(): void {
 // its description; when it is not in the list, the card has its name only.
 export function renderChosen(name: string): void {
   const chosen = chosenHives(
-    page.hubHives,
+    hubHives,
     page.state?.hive ?? null,
     byId<HTMLInputElement>("hub-url").value,
   );
-  const hive = page.hubHives.find((_, i) => chosen[i]);
+  const hive = hubHives.find((_, i) => chosen[i]);
   byId("chosen-name").textContent = hive ? hiveTitle(hive) : name;
   byId("chosen-work").textContent = hive ? workText(hive) : "";
   byId("chosen-description").textContent = hive ? describeHive(hive) : "";
@@ -148,14 +168,35 @@ export async function refreshJoined(): Promise<void> {
   }
 }
 
+export async function loadHives(): Promise<void> {
+  const hub = byId<HTMLInputElement>("hub-url").value;
+  say(LOADING);
+  if (hubHives.length === 0) {
+    hubNote = LOADING;
+    renderHives();
+  }
+  try {
+    const answer = await listHubHives(hub);
+    if (answer === STALE) return;
+    hubHives = answer;
+    say(`${hubHives.length} hives on this hub.`);
+  } catch (err) {
+    hubHives = [];
+    say(`Could not list the hub's hives: ${err}`);
+  }
+  hubNote = "No hives listed yet.";
+  render();
+  void describeHives();
+}
+
 // Look up the descriptions the list came without. Each is put in its row when
 // it arrives, and dropped when another list has taken this one's place.
-export async function describeHives(): Promise<void> {
-  const hives = page.hubHives;
+async function describeHives(): Promise<void> {
+  const hives = hubHives;
   if (hives.length === 0) return;
   try {
     const found = channel<{ index: number; description: string }>(({ index, description }) => {
-      if (hives !== page.hubHives || hives[index].description === description) return;
+      if (hives !== hubHives || hives[index].description === description) return;
       hives[index].description = description;
       showDescription(index);
     });
@@ -168,10 +209,10 @@ export async function describeHives(): Promise<void> {
 // Only the text changes: the row, its buttons and the focus stay.
 function showDescription(index: number): void {
   const line = byId("hives").children[index].querySelector<HTMLElement>(".row-desc");
-  if (line) line.textContent = line.title = describeHive(page.hubHives[index]);
+  if (line) line.textContent = line.title = describeHive(hubHives[index]);
   const hub = byId<HTMLInputElement>("hub-url").value;
   const chosen = page.state?.hive ?? null;
-  if (!chosen || !chosenHives(page.hubHives, chosen, hub)[index]) return;
+  if (!chosen || !chosenHives(hubHives, chosen, hub)[index]) return;
   // The text in the card can take more lines, or fewer: scroll by as much, so
   // that a control below it stays under the pointer.
   const held = document.querySelector("a:hover, button:hover, input:hover, select:hover");
@@ -179,6 +220,40 @@ function showDescription(index: number): void {
   const before = top();
   renderChosen(chosen.hive_name);
   window.scrollBy(0, top() - before);
+}
+
+async function join(hub: string, address: string, hive: string): Promise<void> {
+  showNewsAfter("hub-form");
+  byId("rules").hidden = false;
+  say(`Joining ${hive}…`);
+  try {
+    const answer = await invoke<ForagerState>("join_hive", { hub, address, hive });
+    page.state = answer;
+    renderSidebar();
+    // What was asked of the last hive goes, and the chosen hive is asked for
+    // its offer of models.
+    page.rulesRequest++;
+    page.rules = null;
+    page.accepts = null;
+    void loadOffer();
+    // A choice saved for this hive is what the rules are checked for below.
+    showSavedChoice();
+    // What was said about the last hive's role is not about this one's.
+    byId("role-status").textContent = "";
+    await refreshJoined();
+    say(`Joined ${answer.hive?.hive_name ?? hive}.`);
+    render();
+    if (answer.setup.consent !== "Ok") {
+      window.location.href = "consent.html";
+    } else {
+      // The model and effort already chosen are checked against the new hive.
+      void checkRules();
+      // The next step is above the list of hives: bring it onto the screen.
+      byId("setup").scrollIntoView();
+    }
+  } catch (err) {
+    say(joinFailureText(hive, err));
+  }
 }
 
 async function openHiveList(hub: string): Promise<void> {

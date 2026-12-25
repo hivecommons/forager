@@ -1,5 +1,6 @@
-// The choose-hive screen's card for the chosen hive: the AI tool, model and
-// effort, and the hive's rules set against them.
+// The choose-hive screen's setup card: the models the chosen hive accepts
+// for the AI tool, the rules the model and effort are checked against, and
+// what Start saves for the hive's relay.
 
 import {
   ANOTHER_MODEL,
@@ -8,12 +9,11 @@ import {
   rulesSummary,
   startBlockedReason,
 } from "./hive-choice.js";
-import type { ModelOffer, RulesCheck } from "./hive-choice.js";
-import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
+import type { ModelOffer } from "./hive-choice.js";
+import { effortInName, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
-import { byId, page, renderModelKept, renderRelay } from "./choose-hive-page.js";
-import type { Answer, ForagerState } from "./choose-hive-page.js";
-import { renderChosen } from "./choose-hive-list.js";
+import { byId, page, renderChosen, renderModelKept, renderRelay } from "./choose-hive.js";
+import type { Answer } from "./choose-hive.js";
 
 // Which of the models Forager offers for the chosen AI tool the hive accepts;
 // null while it is being asked. `offerFor` is that hive and tool.
@@ -23,45 +23,6 @@ let offerFor: string | null = null;
 let offerAgain = false;
 // Counts those questions, so the answer to an earlier one is dropped.
 let offerRequest = 0;
-
-// The chosen AI tool, and what choosing it brings.
-export function renderTool(): void {
-  const lock = toolLock(page.state);
-  showTool(byId<HTMLSelectElement>("tool"), page.state, lock !== null);
-  const signIn =
-    "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how.";
-  byId("tool-note").textContent = lock ?? (toolOf(page.state) === "agy" ? signIn : "");
-}
-
-// Save the AI tool picked. The service answers with the consent, the model and
-// the effort it has for that tool, and the hive is asked again.
-export async function saveTool(): Promise<void> {
-  const tool = byId<HTMLSelectElement>("tool").value;
-  try {
-    page.state = await invoke<ForagerState>("set_tool", { tool });
-  } catch (err) {
-    renderTool();
-    byId("tool-note").textContent = `Could not change the AI tool: ${err}`;
-    return;
-  }
-  renderTool();
-  newTool();
-}
-
-// What was picked and answered for the other tool goes.
-export function newTool(): void {
-  page.rulesRequest++;
-  page.rules = null;
-  page.accepts = null;
-  page.checked = null;
-  page.choiceEdited = false;
-  byId<HTMLSelectElement>("model").value = "";
-  byId<HTMLInputElement>("model-name").value = "";
-  void loadOffer();
-  showSavedChoice();
-  renderRelay();
-  void checkRules();
-}
 
 // The model picked in the Model list, or the one typed in the Model name box
 // when the list is on "Another model…". "" when there is none yet.
@@ -158,6 +119,21 @@ export function renderSetup(): void {
   renderTryAgain();
 }
 
+// Put the model and effort saved for the chosen hive's relay in the Model and
+// Effort lists, unless the contributor has typed or picked one in this
+// visit. Says whether a list changed, so the caller checks the rules again.
+export function showSavedChoice(): boolean {
+  const saved = page.state?.relay_model;
+  if (!saved || page.choiceEdited) return false;
+  const effort = byId<HTMLSelectElement>("effort");
+  if (chosenModel() === saved.model && effort.value === saved.effort) return false;
+  // Puts the saved model in the list, whether or not the hive accepts it.
+  renderModels();
+  byId<HTMLSelectElement>("model").value = saved.model;
+  effort.value = saved.effort;
+  return true;
+}
+
 // Ask the chosen hive which of the models Forager offers for the chosen AI tool
 // it accepts, once for each hive and tool. An answer for a hive or tool that is
 // no longer the chosen one is dropped.
@@ -185,21 +161,6 @@ export async function loadOffer(again = false): Promise<void> {
   renderSetup();
 }
 
-// Put the model and effort saved for the chosen hive's relay in the Model and
-// Effort lists, unless the contributor has typed or picked one in this
-// visit. Says whether a list changed, so the caller checks the rules again.
-export function showSavedChoice(): boolean {
-  const saved = page.state?.relay_model;
-  if (!saved || page.choiceEdited) return false;
-  const effort = byId<HTMLSelectElement>("effort");
-  if (chosenModel() === saved.model && effort.value === saved.effort) return false;
-  // Puts the saved model in the list, whether or not the hive accepts it.
-  renderModels();
-  byId<HTMLSelectElement>("model").value = saved.model;
-  effort.value = saved.effort;
-  return true;
-}
-
 export async function checkRules(): Promise<void> {
   const hive = page.state?.hive?.hive_name;
   const model = chosenModel();
@@ -214,7 +175,7 @@ export async function checkRules(): Promise<void> {
   if (!hive) return;
   let answer: Answer;
   try {
-    answer = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
+    answer = await invoke<Answer>("check_hive_rules", { hive, model, effort });
   } catch (err) {
     answer = {
       can_start: false,
@@ -243,5 +204,20 @@ export function checkAgain(): void {
   if (page.rules?.again !== "ready") return;
   askModelsAgain();
   page.rules = { ...page.rules, why: "Asking the hive again…", again: "asking" };
+  void checkRules();
+}
+
+// What was picked and answered for the other tool goes.
+export function newTool(): void {
+  page.rulesRequest++;
+  page.rules = null;
+  page.accepts = null;
+  page.checked = null;
+  page.choiceEdited = false;
+  byId<HTMLSelectElement>("model").value = "";
+  byId<HTMLInputElement>("model-name").value = "";
+  void loadOffer();
+  showSavedChoice();
+  renderRelay();
   void checkRules();
 }

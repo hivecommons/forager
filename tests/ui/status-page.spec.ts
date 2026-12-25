@@ -291,7 +291,7 @@ const STATES: Shown[] = [
     label: "Needs attention",
     actions: ["Open setup checklist", "Pause"],
   },
-  { name: "stopped", state: stopped, label: "Idle", actions: ["Pause"] },
+  { name: "stopped", state: stopped, label: "Idle", actions: ["Start contributing"] },
   {
     name: "not connected",
     state: null,

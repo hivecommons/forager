@@ -65,8 +65,9 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - `GET https://api.github.com/repos/<owner>/<repo>`: a hive's repository description, without sign-in
 - GET /api/contribute/check — verify model and effort against hive requirements, and find which of the models Forager offers the hive accepts
 - GET /api/contribute/status — check relay status
+- GET /api/contribute/runs: the tasks you finished on the chosen hive; sent with your GitHub username, without a credential, redirects refused
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
-- GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs; sent with the stored token (see "hive configuration directory"), the only GitHub API call Forager makes with a credential outside browser sign-in
+- GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs, and learn the username to ask the hive about; sent with the stored token (see "hive configuration directory"), the only GitHub API call Forager makes with a credential outside browser sign-in
 - GET https://raw.githubusercontent.com/hivecommons/forager/main/known-bad-releases.json — withdrawn-release list, to warn when the running version was pulled back; no credentials sent, redirects refused
 - POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
 - POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in

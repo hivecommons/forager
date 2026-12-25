@@ -5,7 +5,7 @@ use std::time::Duration;
 
 /// The transport every [`HttpClient`] uses: a 30 second timeout, and
 /// redirects are never followed, so [`HttpClient::check_redirect`] sees them.
-fn build_client() -> Result<reqwest::Client, HiveError> {
+pub(super) fn build_client() -> Result<reqwest::Client, HiveError> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none()) // Never follow redirects

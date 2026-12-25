@@ -11,6 +11,7 @@ use crate::service::{ensure_service_running, get_service_state, leave, send_comm
 use crate::setup::{self, SetupView};
 use forager_core::{
     hive::{
+        activity::{self, Activity},
         descriptions,
         hivectl::{auth, download, HivectlClient},
         http, Hive,
@@ -869,6 +870,14 @@ pub async fn open_hive_list(app: AppHandle, hub: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn joined_hives() -> Result<Vec<JoinedHive>, String> {
     with_hivectl(|client| crate::core::hive::Hive::joined_hives(client)).await
+}
+
+/// The contributor's tasks that ended on the chosen hive in the last `days`
+/// days, or why they cannot be shown.
+#[tauri::command]
+pub async fn finished_tasks(days: u16) -> Result<Activity, String> {
+    let state = get_service_state().await?;
+    Ok(activity::activity(state.hive.as_ref(), days).await)
 }
 
 /// The hive's accepted models and minimum effort, set against the

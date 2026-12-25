@@ -3,7 +3,9 @@
 //! was done while the window was closed and by relays Forager does not run.
 
 use crate::hive::HiveError;
+use crate::hive::descriptions::is_repository_name;
 use crate::hive::hivectl::auth::{self, GitHubLogin};
+use crate::hive::http::{build_client, http_base, one_line};
 use crate::state::HiveRef;
 use serde::Serialize;
 use serde_json::Value;
@@ -91,28 +93,217 @@ pub struct PullRequest {
 }
 
 /// The contributor's tasks that ended on `hive` in the last `days` days.
-pub async fn activity(_hive: Option<&HiveRef>, _days: u16) -> Activity {
-    Activity::NoHive
+pub async fn activity(hive: Option<&HiveRef>, days: u16) -> Activity {
+    match hive {
+        None => Activity::NoHive,
+        Some(hive) => {
+            let base = http_base(&hive.hub_url);
+            read(&hive.hive_name, base, auth::github_login(), days).await
+        }
+    }
 }
 
 /// [`activity`] for the hive `name` at `base`, with the login from `login`.
 async fn read(
-    _name: &str,
-    _base: Result<String, HiveError>,
-    _login: impl Future<Output = GitHubLogin>,
-    _days: u16,
+    name: &str,
+    base: Result<String, HiveError>,
+    login: impl Future<Output = GitHubLogin>,
+    days: u16,
 ) -> Activity {
-    Activity::NoHive
+    let hive = name.to_string();
+    let login = match login.await {
+        GitHubLogin::SignedIn(login) => login,
+        GitHubLogin::SignedOut => return Activity::SignedOut { hive },
+        GitHubLogin::Unverified => return Activity::SignInUnverified { hive },
+    };
+    let answer = match base {
+        Ok(base) => ask(&base, &login, days).await,
+        Err(e) => Err(e),
+    };
+    match answer {
+        Ok((tasks, more)) => Activity::Tasks { hive, tasks, more },
+        Err(e) => {
+            tracing::warn!("{name} did not list the finished tasks: {e}");
+            Activity::NoAnswer { hive }
+        }
+    }
+}
+
+/// Whether `login` can be a GitHub login. The hive answers a request without
+/// one with everybody's tasks, so nothing is asked unless this holds.
+fn is_login(login: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    !login.is_empty() && login.len() <= 100 && login.chars().all(allowed)
 }
 
 /// Ask the hive at `base` for the tasks of `login`: the tasks, newest first,
 /// and whether there may be more. No error names the login.
-async fn ask(
-    _base: &str,
-    _login: &str,
-    _days: u16,
-) -> Result<(Vec<FinishedTask>, bool), HiveError> {
-    Ok((Vec::new(), false))
+async fn ask(base: &str, login: &str, days: u16) -> Result<(Vec<FinishedTask>, bool), HiveError> {
+    if !is_login(login) {
+        return Err(HiveError::Other("there is no usable GitHub login".into()));
+    }
+    // The address has the login in it.
+    let failed = |e: reqwest::Error| HiveError::HttpFailed(e.without_url().to_string());
+    let mut response = build_client()?
+        .get(format!("{base}/api/contribute/runs"))
+        .query(&[
+            ("username", login),
+            ("days", &days.clamp(1, MOST_DAYS).to_string()),
+            ("limit", &MOST_TASKS.to_string()),
+        ])
+        .timeout(ANSWER_LIMIT)
+        .send()
+        .await
+        .map_err(failed)?;
+    // A redirect ends here too: it is not followed.
+    if !response.status().is_success() {
+        return Err(HiveError::HttpFailed(format!("HTTP {}", response.status())));
+    }
+    let mut body = Vec::new();
+    while let Some(part) = response.chunk().await.map_err(failed)? {
+        if body.len() + part.len() > MOST_BYTES {
+            return Err(HiveError::HttpFailed("the answer is too large".into()));
+        }
+        body.extend_from_slice(&part);
+    }
+    let answer: Value =
+        serde_json::from_slice(&body).map_err(|e| HiveError::JsonParseFailed(e.to_string()))?;
+    let runs = answer
+        .get("runs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| HiveError::JsonParseFailed("the answer has no runs".into()))?;
+    let tasks = runs.iter().filter_map(|run| finished_task(run, login));
+    Ok((tasks.collect(), runs.len() >= MOST_TASKS))
+}
+
+/// One record of the hive (`TaskRunRecord` in hive's
+/// `src/pkg/dashboard/task_run_log.go`) as a task, or `None` when it is not
+/// the work of `login`. Anything missing or unknown is left out.
+fn finished_task(run: &Value, login: &str) -> Option<FinishedTask> {
+    let text = |key: &str| run.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    let is = |key: &str| run.get(key).and_then(Value::as_bool) == Some(true);
+    if !text("username").eq_ignore_ascii_case(login) {
+        return None;
+    }
+
+    let rework = text("kind") == "fix-pr";
+    let pushed = match text("fix_push") {
+        _ if !rework => (text("completion_signal") == "head_pushed").then_some(true),
+        "pushed" => Some(true),
+        "not_pushed" | "refused" => Some(false),
+        _ => None,
+    };
+    let result = match text("outcome") {
+        "completed" if is("no_result") || (rework && pushed == Some(false)) => TaskResult::NoResult,
+        "completed" => TaskResult::Finished,
+        "abandoned" => TaskResult::HandedBack,
+        "failed" | "blocked" => TaskResult::Failed,
+        _ => TaskResult::Unknown,
+    };
+    let opened = result == TaskResult::Finished && !rework && is("pr_verified");
+    let pull_requests = if rework {
+        let named = run.get("fix_prs").and_then(Value::as_array);
+        let names = named.into_iter().flatten().filter_map(Value::as_str);
+        names.filter_map(pull_request_named).collect()
+    } else if opened {
+        pull_request_at(text("pr_url")).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    let why = match result {
+        TaskResult::Finished if !rework && !opened => no_pull_request(run),
+        TaskResult::HandedBack => match text("abandon_cause") {
+            "handback" => Some("the relay asked for other work".into()),
+            "disconnect" => Some("the relay lost its connection".into()),
+            _ => None,
+        },
+        TaskResult::Failed => failure(run),
+        _ => None,
+    };
+    let seconds = run.get("duration_s").and_then(Value::as_f64);
+
+    Some(FinishedTask {
+        ended_at: Some(text("ts"))
+            .filter(|ts| ts.len() <= 40)
+            .unwrap_or("")
+            .into(),
+        repository: repository(text("repo")),
+        number: run.get("number").and_then(Value::as_u64).filter(|n| *n > 0),
+        result,
+        rework,
+        pushed,
+        opened_pull_request: opened,
+        pull_requests,
+        why,
+        seconds: seconds.filter(|s| *s > 0.0).map(|s| s as u64),
+        model: one_line(text("model")),
+        effort: one_line(text("effort")),
+    })
+}
+
+/// Why a finished task has no pull request, when the hive says.
+fn no_pull_request(run: &Value) -> Option<String> {
+    let text = |key: &str| run.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    match text("verdict") {
+        "no_work_needed" if text("verdict_reason_kind") == "already_done" => {
+            Some("already fixed".into())
+        }
+        "no_work_needed" => {
+            one_line(text("verdict_reason")).or_else(|| Some("no change was needed".into()))
+        }
+        "blocked" => Some("it waits for something outside the repository".into()),
+        "needs_decision" => Some("a maintainer has to decide first".into()),
+        "wrong_base" => Some("the change belongs on another branch".into()),
+        _ => None,
+    }
+}
+
+/// Why a task failed: the hive's own code for it in words, or else what the
+/// relay wrote.
+fn failure(run: &Value) -> Option<String> {
+    let text = |key: &str| run.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    if text("outcome") == "blocked" {
+        return Some("GitHub refused the push".into());
+    }
+    let known = match text("failure_reason") {
+        "cli_exit_before_first_turn" => "the AI tool ended before it started to work",
+        "auth_required" | "missing_credentials" => "the AI tool was not signed in",
+        "quota_or_rate_limit" => "the AI account had no usage left",
+        "provider_5xx" => "the AI provider had a problem",
+        "idle_timeout" => "the AI tool did nothing for too long",
+        "container_or_toolchain" => "the container could not run the work",
+        "memory_limit" => "the container ran out of memory",
+        _ => return one_line(text("reason")),
+    };
+    Some(known.into())
+}
+
+/// `name` when it is a GitHub `owner/name`.
+fn repository(name: &str) -> Option<String> {
+    (name.len() <= 140 && is_repository_name(name)).then(|| name.to_string())
+}
+
+/// The pull request `name` (`owner/name`) has as `number`.
+fn pull_request(name: &str, number: &str) -> Option<PullRequest> {
+    let digits = number.chars().all(|c| c.is_ascii_digit());
+    Some(PullRequest {
+        repository: repository(name)?,
+        number: number.parse().ok().filter(|n| digits && *n > 0)?,
+    })
+}
+
+/// The pull request written `owner/name#number`.
+fn pull_request_named(text: &str) -> Option<PullRequest> {
+    let (name, number) = text.trim().rsplit_once('#')?;
+    pull_request(name, number)
+}
+
+/// The pull request at `address`, when that is exactly the address of one on
+/// `https://github.com`.
+fn pull_request_at(address: &str) -> Option<PullRequest> {
+    let path = address.strip_prefix("https://github.com/")?;
+    let (name, number) = path.trim_end_matches('/').split_once("/pull/")?;
+    pull_request(name, number)
 }
 
 #[cfg(test)]

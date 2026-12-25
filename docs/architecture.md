@@ -116,7 +116,18 @@ alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
 shutdown sends is refused by the adoption's window, and the process it
 leaves behind would run the relay unsupervised. The same holds for one
-found after an `Exit`. Reading hivectl
+found after an `Exit`.
+
+A command whose effect depends on that relay (joining a hive, a pause, "no
+new tasks", a stop, changing the AI tool, adding or removing a relay, an
+`Exit` that finishes the task first) waits for this startup work, for 3 s at
+most, and then acts on the relay that was found. The commands that wait, and
+a `Start`, run in the order they came. If the work takes longer, the command
+is refused with `START_IN_PROGRESS` and "Forager is still starting up. Try
+again in a moment." If its window goes away meanwhile, the command is
+dropped. Any other `Exit` and the end of the service do not wait.
+
+Reading hivectl
 here is best effort and needs no consent of its own, since adoption only
 supervises a relay that already runs. If another service already owns the
 socket, the newcomer exits 0

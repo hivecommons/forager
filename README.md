@@ -450,7 +450,7 @@ isolation and the quota in words are under "Details".
 task running you choose between finishing that task and handing it back to
 the hive now; either way Forager then stops the relay and takes no more
 tasks. The window stays open and the background service keeps running
-without a relay; Start on the "Choose a hive" screen begins again.
+without a relay. "Start contributing", in the place of Pause, begins again.
 
 "Quit Forager", in the sidebar and in the tray icon's menu, ends Forager
 completely. It offers the same choice for a running task, stops every
@@ -466,7 +466,10 @@ finishes. "No new tasks" is different: it keeps the relay, which waits until
 you turn it off again.
 
 After "Stop contributing" the page says "Not contributing; the relay is
-stopped" and how to start again. Pause, "No new tasks" and "Stop
+stopped", and "Start contributing" takes the place of Pause. It starts the
+relay again with the saved hive, AI tool, model, effort, role and share to
+keep, after the same setup checks as Start on the "Choose a hive" screen.
+Without a hive it is a link, "Choose a hive". "No new tasks" and "Stop
 contributing" are unavailable until a relay runs again.
 
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME

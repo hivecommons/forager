@@ -285,11 +285,11 @@ test("after a quit the page says the relay is stopped and offers nothing that ca
 
   // Soft checks, so one run shows every one that fails.
   const stopped =
-    "Not contributing; the relay is stopped. To contribute again, choose Start on the Choose a hive page.";
+    "Not contributing; the relay is stopped. To contribute again, choose Start contributing.";
   await expect.soft(page.locator("#why")).toHaveText(stopped);
   await expect.soft(page.getByRole("status")).toHaveText(`Forager: Idle. ${stopped}`);
   // Nothing runs, so there is nothing to pause, to finish or to quit.
-  await expect.soft(page.getByRole("button", { name: "Pause" })).toBeDisabled();
+  await expect.soft(page.getByRole("button", { name: "Pause" })).toBeHidden();
   await expect.soft(page.getByRole("switch", { name: "No new tasks" })).toBeDisabled();
   await expect.soft(stopButton(page)).toBeDisabled();
   // The way back to Start stays.
@@ -298,7 +298,7 @@ test("after a quit the page says the relay is stopped and offers nothing that ca
   await expect.soft(page).toHaveTitle("Forager — Idle");
 });
 
-test("a quit moves the keyboard focus to the Choose a hive link, an ordinary update does not", async ({
+test("a quit moves the keyboard focus to Start contributing, an ordinary update does not", async ({
   page,
 }) => {
   await expect(stopButton(page)).toBeEnabled();
@@ -323,5 +323,5 @@ test("a quit moves the keyboard focus to the Choose a hive link, an ordinary upd
 
   // Closing the dialog returned the focus to "Stop contributing", which the quit
   // made unavailable. The focus is on the one thing left to do.
-  await expect(page.getByRole("link", { name: "Choose a hive" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Start contributing" })).toBeFocused();
 });

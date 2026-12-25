@@ -7,7 +7,6 @@ import {
   KIND_ICON,
   announcement,
   fields,
-  modeLabel,
   modelText,
   ownRelayStarts,
   pauseControl,
@@ -15,7 +14,7 @@ import {
   relayRunning,
   sidebarKind,
   sidebarLabel,
-  statusKind,
+  startOffer,
   taskRunning,
   whyLine,
   windowTitle,
@@ -38,12 +37,23 @@ const byId = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-const showSlowStart = slowStartCard(() => byId("choose-hive-link"));
+// Where the keyboard focus goes when the control that had it goes: to what
+// can be done next.
+const nextControl = (): HTMLElement =>
+  ["attention-action", "btn-start", "start-choose", "btn-pause"]
+    .map((id) => byId<HTMLButtonElement>(id))
+    .find((control) => !control.hidden && !control.disabled) ?? byId("choose-hive-link");
+
+const showSlowStart = slowStartCard(nextControl);
 
 let state: SimpleState | null = null;
 let shown: SimpleState | null = null;
 // When the state arrived, so the running time counts on between snapshots.
 let receivedAt = Date.now();
+// Whether a start pressed on this page has no answer yet.
+let starting = false;
+
+const STARTING = "Starting the relay. This can take a minute.";
 
 // The rows shown in the Details card. Every other row of `fields` has its own
 // place on the page, an element with the row's key in `data-field`.
@@ -72,10 +82,13 @@ function renderDetails(): void {
   }
 }
 
-// The state in words, colour and shape: in the banner.
-function showInBanner(kind: StatusKind, label: string): void {
+// The state in words, colour and shape: in the banner. `busy` puts the turning
+// ring in the place of the kind's drawing.
+function showInBanner(kind: StatusKind, label: string, busy = false): void {
   byId("state").dataset.kind = kind;
   byId("state-icon").setAttribute("d", KIND_ICON[kind].banner);
+  byId("state-icon").parentElement?.toggleAttribute("hidden", busy);
+  byId("state-busy").hidden = !busy;
   byId("state-label").textContent = label;
 }
 
@@ -215,12 +228,13 @@ async function quitForager(finishFirst: boolean, anyway: boolean): Promise<void>
 function render(): void {
   if (!state) return;
   const running = state.task !== null;
-  showInBanner(statusKind(state.mode, running), modeLabel(state.mode));
-  showInSidebar(sidebarKind(state, running), sidebarLabel(state), state.hive?.hive_name ?? "");
-  document.title = windowTitle(state.mode);
-  // The card stands in for the banner when the start is the hive's own relay's.
-  showSlowStart(state);
-  byId("state").hidden = ownRelayStarts(state);
+  // A start pressed here is on its way before the service's state says so.
+  const begins = starting && !relayRunning(state);
+  const kind = begins ? "working" : sidebarKind(state, running);
+  const label = begins && !ownRelayStarts(state) ? "Starting…" : sidebarLabel(state);
+  showInBanner(kind, label, begins);
+  showInSidebar(kind, label, state.hive?.hive_name ?? "");
+  document.title = windowTitle(state.mode, label);
 
   renderDetails();
   byId("details-card").hidden = false;
@@ -229,7 +243,8 @@ function render(): void {
   renderTool();
   renderAgySignIn();
   renderRelays();
-  byId("why").textContent = whyLine(state);
+  // While a start is on its way, why nothing ran before it is not news.
+  byId("why").textContent = begins ? STARTING : whyLine(state);
 
   const pause = pauseControl(state);
   const button = byId<HTMLButtonElement>("btn-pause");
@@ -240,6 +255,16 @@ function render(): void {
   button.disabled = pause.disabled;
   // Resume is the one thing to do while paused.
   button.classList.toggle("btn-primary", pause.label === "Resume");
+  const offer = startOffer(state);
+  button.hidden = offer !== null;
+  const start = byId<HTMLButtonElement>("btn-start");
+  start.hidden = offer !== "start";
+  // Not `disabled`, which would lose the keyboard focus. The service starts
+  // one relay at a time.
+  const mustWait = String(starting || Boolean(state.starting));
+  start.setAttribute("aria-disabled", mustWait);
+  const chooseFirst = byId<HTMLAnchorElement>("start-choose");
+  chooseFirst.hidden = offer !== "choose";
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   // Without a running relay there is nothing to finish and nothing to stop.
@@ -247,28 +272,22 @@ function render(): void {
   checkbox.disabled = state.mode === "Paused" || !relayRunning(state) || Boolean(state.after_task);
   checkbox.checked = state.mode === "Draining";
 
-  // The way back from a stop that waits for its task. When it goes while it
-  // has the keyboard focus, the focus moves to Pause, if that can be used.
+  // The way back from a stop that waits for its task.
   const keep = byId<HTMLButtonElement>("btn-keep");
   keep.hidden = !state.after_task;
-  if (keep.hidden && focused === keep) button.focus();
 
   const stop = byId<HTMLButtonElement>("btn-stop");
   // A quit that waits stops the relay too, and stopping it now would quit.
   stop.disabled = !relayRunning(state) || state.after_task === "Quit";
   const choose = byId<HTMLAnchorElement>("choose-hive-link");
   choose.textContent = relayRunning(state) ? "Choose another" : "Choose a hive";
-  // The relay stopped while one of these four controls had the keyboard
-  // focus. The focus goes to the "Choose a hive" link, the way to Start,
-  // instead of being lost. While a relay runs the focus is never moved.
-  if (!relayRunning(state) && [button, checkbox, keep, stop].some((el) => el === focused))
-    choose.focus();
   renderStop();
   renderQuit();
 
   const action = byId<HTMLAnchorElement>("attention-action");
   const reason = state.mode === "NeedsAttention" ? state.reason : null;
   action.hidden = true;
+  action.removeAttribute("aria-disabled");
   // The other attention reasons navigate; the resume action runs a command,
   // so any handler a previous state left must not stay.
   action.onclick = null;
@@ -285,13 +304,36 @@ function render(): void {
     // Start the choose-hive screen offers, with the setup checks it runs.
     action.href = "#";
     action.textContent = "Resume lending";
+    action.setAttribute("aria-disabled", mustWait);
     action.onclick = (event) => {
       event.preventDefault();
-      void send("start_contributing");
+      void startContributing();
     };
     action.hidden = false;
   }
 
+  // The card stands in for the banner when the start is the hive's own relay's.
+  // It takes the keyboard focus with it, on its title: Enter pressed once more
+  // must not cancel the start.
+  const banner = byId("state");
+  banner.hidden = ownRelayStarts(state);
+  showSlowStart(state);
+  if (banner.hidden && banner.contains(focused)) {
+    const title = byId("slow-start-title");
+    title.tabIndex = -1;
+    title.focus();
+  }
+  // One of these controls had the keyboard focus and is gone, or cannot be
+  // used because the relay stopped. The focus moves on instead of being lost.
+  // While a relay runs, a control that is still there keeps it.
+  const had = [action, button, start, chooseFirst, checkbox, keep, stop].find(
+    (el) => el === focused,
+  );
+  const lost = had?.hidden || (had?.matches(":disabled") && !relayRunning(state));
+  if (lost && !banner.hidden) nextControl().focus();
+
+  // The outcome of a start is said once it is known.
+  if (starting) return;
   const said = announcement(shown, state);
   if (said !== null) byId("announce").textContent = said;
   shown = state;
@@ -336,6 +378,7 @@ function showDisconnected(message: string): void {
 // is cleared, the controls are disabled and the running time stops counting.
 // The next state from the service brings the page back.
 function disconnect(): void {
+  const focused = document.activeElement;
   if (state === null && byId("state").dataset.kind === "disconnected") {
     // Still disconnected, signalled again every second. A restart ask that
     // resolved without the service coming back (it died again before
@@ -351,8 +394,12 @@ function disconnect(): void {
   for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in", "relays-section"])
     byId(id).hidden = true;
   byId("choose-hive-link").textContent = "Choose a hive";
-  showSlowStart(null);
+  const start = byId("btn-start");
+  start.hidden = true;
+  byId("start-choose").hidden = true;
+  byId("btn-pause").hidden = false;
   byId("state").hidden = false;
+  showSlowStart(null);
   byId("why").textContent = "";
   byId("attention-action").hidden = true;
   const button = byId<HTMLButtonElement>("btn-pause");
@@ -367,6 +414,7 @@ function disconnect(): void {
   showDisconnected(
     "Forager lost its connection to the background service and is trying to start it again. This window updates again when the service is back.",
   );
+  if (focused === start) byId("btn-restart-service").focus();
 }
 
 // The disconnected state's recovery action: ask the window process to
@@ -384,30 +432,50 @@ async function restartService(): Promise<void> {
   }
 }
 
-async function send(command: string, args?: Record<string, unknown>): Promise<void> {
+async function send(
+  command: string,
+  args?: Record<string, unknown>,
+  failed = "Forager could not do that",
+): Promise<void> {
   byId("error").textContent = "";
   try {
-    receive(await invoke<SimpleState>(command, args));
+    const next = await invoke<SimpleState>(command, args);
+    if (command === "start_contributing") starting = false;
+    receive(next);
   } catch (err) {
     // A command that failed may have changed the state too: a failed start
     // leaves its reason there. Show that state first, so a failure the
     // reason line already tells is not told again below.
     const now = await invoke<SimpleState>("get_state").catch(() => null);
+    if (command === "start_contributing") starting = false;
     if (now) receive(now);
+    else render();
     const text = failureText(err, state);
     // A cancelled start is no failure: the line that announces a change says
     // it, not the alert.
     const cancelled = text !== null && startCancelled(text);
     if (cancelled) byId("announce").textContent = text;
-    byId("error").textContent =
-      text === null || cancelled ? "" : startFailure("Forager could not do that", text);
+    byId("error").textContent = text === null || cancelled ? "" : startFailure(failed, text);
   }
+}
+
+// Start the hive's own relay with what is saved for it, as Start on the Choose
+// a hive page does. One press gives one start.
+async function startContributing(): Promise<void> {
+  if (byId("btn-start").getAttribute("aria-disabled") === "true") return;
+  starting = true;
+  // So that the outcome is said also when it is the same as before.
+  shown = null;
+  render();
+  byId("announce").textContent = STARTING;
+  await send("start_contributing", undefined, "Could not start");
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-pause").addEventListener("click", () => {
     void send(state?.mode === "Paused" ? "resume" : "pause");
   });
+  byId("btn-start").addEventListener("click", () => void startContributing());
   byId("btn-copy").addEventListener("click", () => void copyCommand());
   byId("btn-restart-service").addEventListener("click", () => {
     void restartService();

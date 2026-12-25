@@ -101,6 +101,10 @@ which shows what it is working on (see
 [Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
 
+After **Stop contributing**, choose **Start contributing** on the Status page
+to go on with the same choices. To change them first, use **Start** on this
+screen.
+
 ## 3. Consent: what Forager will do
 
 The first time you join a hive, Forager opens **What Forager will do** before

@@ -24,6 +24,15 @@
   flex-direction: column;
 }
 
+/* An action that starts the relay stays focusable while it cannot be used, so
+   that the keyboard focus is not lost. It looks as a disabled button does. */
+.status-banner-actions .btn[aria-disabled="true"] {
+  border-color: transparent;
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
 /* The two error lines under the banner take no room while they are empty. */
 .page-alert:not(:empty) {
   margin-block-start: 0.5625rem;

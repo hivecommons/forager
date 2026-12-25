@@ -36,8 +36,8 @@ is running. Normally the hive holds nothing for you; if the hand-back call
 itself failed and only the stop went through, the hive keeps the task held
 until its lease runs out, and the notice says so.
 
-*What to do:* click **Start** to take a new task. The old task is not lost
-— the hive re-offers it to someone.
+*What to do:* click **Start contributing** on the Status page to take a new
+task. The old task is not lost — the hive re-offers it to someone.
 
 ### `QUOTA_RESERVE_REACHED` — "Quota reserve reached; waiting for reset"
 
@@ -190,8 +190,9 @@ Forager polled the relay and found it had ended by itself: its container
 exited, was killed, or was stopped from a terminal. Forager did not stop
 it, so no work is running.
 
-*What to do:* click **Start** to run it again. If it stops again right
-away, capture the log (see [diagnostics](#diagnostics)) and file a bug.
+*What to do:* click **Start contributing** on the Status page to run it
+again. If it stops again right away, capture the log (see
+[diagnostics](#diagnostics)) and file a bug.
 
 ### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
 
@@ -207,13 +208,14 @@ capture the log (see [diagnostics](#diagnostics)) and file a bug.
 `hivectl relay start` failed for a reason that is not a role refusal. The
 action shows what hivectl said (withheld if its output carried a token).
 
-*What to do:* retry **Start**; if it keeps failing, check the setup
-checklist and the log (see [diagnostics](#diagnostics)).
+*What to do:* choose **Start contributing** on the Status page to try again;
+if it keeps failing, check the setup checklist and the log (see
+[diagnostics](#diagnostics)).
 
 The first start downloads about 2 GB, and Forager waits up to two hours for
 that. If the action says that the download did not finish, check the
-network connection and choose **Start** again. A download that was stopped
-may begin again from the start.
+network connection and choose **Start contributing** again. A download that
+was stopped may begin again from the start.
 
 ### `ROLE_REFUSED` — "The hive refused this relay's agent role"
 

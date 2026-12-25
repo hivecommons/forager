@@ -214,8 +214,8 @@ if it keeps failing, check the setup checklist and the log (see
 
 The first start downloads about 2 GB, and Forager waits up to two hours for
 that. If the action says that the download did not finish, check the
-network connection and choose **Start** again. A download that was stopped
-may begin again from the start.
+network connection and choose **Start contributing** again. A download that
+was stopped may begin again from the start.
 
 ### `ROLE_REFUSED` — "The hive refused this relay's agent role"
 

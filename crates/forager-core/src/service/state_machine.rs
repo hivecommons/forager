@@ -987,6 +987,7 @@ impl ServiceStateMachine {
                 self.record_lending(true);
             }
             Ok(Err(reason)) => {
+                warn!("relay start refused: {}", reason.code());
                 if is_own {
                     // The hive's own relay is the one the window's single
                     // status is about: its refusal is the window's state.
@@ -3131,6 +3132,7 @@ impl ServiceStateMachine {
     pub fn abort_start(&mut self, code: &str, text: String) -> Vec<Event> {
         self.outbox.clear();
         self.starting = None;
+        warn!("relay start refused: {code}");
         self.outbox.push(Event::Error {
             code: code.to_string(),
             text,
@@ -3192,6 +3194,11 @@ impl ServiceStateMachine {
         }) {
             Ok(joined) => joined,
             Err(e) => {
+                if crate::hive::hivectl::contains_token(&e.to_string()) {
+                    warn!("could not join the hive: the error carries a token and is withheld");
+                } else {
+                    warn!("could not join the hive: {e}");
+                }
                 self.outbox.push(Event::Error {
                     code: "JOIN_FAILED".to_string(),
                     text: e.to_string(),

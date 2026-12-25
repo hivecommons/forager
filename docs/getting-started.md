@@ -129,7 +129,7 @@ screen.
 ## Signing in to agy
 
 agy runs inside the relay's container, and you sign in to Google there, once.
-Forager cannot do it for you yet. It needs hivectl 6.401.1 or newer.
+Forager cannot do it for you yet.
 
 1. Choose **Start**. After a moment the **Status** page says "Waiting for agy
    to be signed in" and shows a command. It takes no task while it waits.

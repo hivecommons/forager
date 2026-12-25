@@ -78,8 +78,11 @@ come yet: hivectl does not say which. The relay takes no task meanwhile.
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already
 shows its prompt, wait about five minutes. If the reason stays after that,
-check that `hivectl version` says 6.401.1 or newer: an older relay does not
-report a reading that comes while it is held.
+the relay's container image may be older than hive 6.401.1: such a relay does
+not report a reading that comes while it is held. Your hivectl's version does
+not matter for this. hivectl gets the newest image at each start, so stop
+contributing and start again while you are online. If you set
+`HIVE_SKIP_PULL` or `HIVE_CONTRIBUTOR_IMAGE` yourself, unset it first.
 
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 

@@ -106,6 +106,16 @@ pub enum GitHubStatus {
     StoredSignInUnverified,
 }
 
+/// Whose GitHub sign-in the contributor's relays use. It has no `Debug`, so
+/// that the login is not logged by accident.
+#[derive(PartialEq, Eq)]
+pub enum GitHubLogin {
+    SignedIn(String),
+    SignedOut,
+    /// There is a stored sign-in that GitHub did not confirm.
+    Unverified,
+}
+
 /// `gh api user` with the token variables dropped. `env -u` does it on the
 /// host too.
 fn gh_user_command() -> std::process::Command {
@@ -210,6 +220,14 @@ async fn github_status_with(
     } else {
         GitHubStatus::SignedOut
     }
+}
+
+pub(in crate::hive) async fn github_login_with(
+    _config_dir: Option<&Path>,
+    _gh: Command,
+    _user_url: &str,
+) -> GitHubLogin {
+    GitHubLogin::Unverified
 }
 
 #[derive(Deserialize)]

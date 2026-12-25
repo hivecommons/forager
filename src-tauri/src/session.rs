@@ -1,17 +1,208 @@
-//! Nothing here works yet.
+//! The windows that show a relay's live session, one for each relay.
+//!
+//! What a session shows is written by an AI at work on other people's
+//! repositories, so these windows are kept apart: they may call the commands in
+//! [`OWN_COMMANDS`] and no other, they have no permission for Tauri's own
+//! commands or its plugins (`capabilities/session.json`), and which relay a
+//! window shows is decided here, by its label, never by the page. Nothing of a
+//! session is logged or saved.
 
-use crate::core::state::{ForagerState, RelayView};
+use crate::core::{
+    join::validate_hive_name,
+    session::{PATIENCE, Session, Snapshot, Watch},
+    state::{ForagerState, RelayStatus, RelayView},
+};
+use crate::service::get_service_state;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tauri::ipc::Invoke;
+use tauri::{
+    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+};
 
-fn may_call(_label: &str, _command: &str) -> bool {
-    false
+/// The start of the label of every session window.
+const LABEL: &str = "session-";
+
+/// The commands a session window may call. No other window may call them.
+const OWN_COMMANDS: [&str; 1] = ["session_view"];
+
+/// Whether the window `label` may call the app's command `command`.
+fn may_call(label: &str, command: &str) -> bool {
+    label.starts_with(LABEL) == OWN_COMMANDS.contains(&command)
 }
 
-fn label(_relay: &str) -> String {
-    String::new()
+/// The app's commands `handler`, with those of session windows kept apart.
+pub fn kept_apart(
+    handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if may_call(invoke.message.webview_ref().label(), invoke.message.command()) {
+            return handler(invoke);
+        }
+        invoke.resolver.reject("This window may not do that.");
+        true
+    }
 }
 
-fn running<'a>(_state: &'a ForagerState, _name: &str) -> Option<&'a RelayView> {
-    None
+/// The label of the window for `relay`. hivectl's names are the same in
+/// capitals and small letters; a label cannot have the "." of a name, and a
+/// name cannot have a ":".
+fn label(relay: &str) -> String {
+    format!("{LABEL}{}", relay.to_ascii_lowercase().replace('.', ":"))
+}
+
+/// The open session windows, by label.
+#[derive(Default)]
+pub struct Sessions(Mutex<HashMap<String, Arc<Watched>>>);
+
+/// The relay a window shows, and the command that reads its session while it
+/// can be read. One snapshot at a time.
+struct Watched {
+    relay: String,
+    watch: tokio::sync::Mutex<Option<Watch>>,
+}
+
+/// The relay `name` in the service's state, when it runs: the hive's own or
+/// one beside it.
+fn running<'a>(state: &'a ForagerState, name: &str) -> Option<&'a RelayView> {
+    let own = state
+        .hive
+        .as_ref()
+        .is_some_and(|hive| hive.hive_name.eq_ignore_ascii_case(name));
+    let relay = if own {
+        state.relay.as_ref()
+    } else {
+        state
+            .relays
+            .iter()
+            .find(|row| row.name.eq_ignore_ascii_case(name))
+            .and_then(|row| row.relay.as_ref())
+    };
+    relay.filter(|relay| relay.status != RelayStatus::Stopped)
+}
+
+/// What a session window shows.
+#[derive(serde::Serialize)]
+pub struct SessionView {
+    relay: String,
+    /// The container runtime, while the relay runs.
+    isolation: Option<String>,
+    state: Seen,
+    snapshot: Option<Snapshot>,
+}
+
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Seen {
+    /// `snapshot` is the session now.
+    Live,
+    /// The relay does not run.
+    Stopped,
+    /// The relay runs where Forager cannot look: in a krun microVM.
+    Closed,
+    /// The session gave no answer this time.
+    NoAnswer,
+}
+
+/// Open the window with the session of `relay`, or of the hive's own relay, or
+/// bring it to the front when it is open.
+#[tauri::command]
+pub async fn open_session(
+    app: AppHandle,
+    sessions: State<'_, Sessions>,
+    relay: Option<String>,
+) -> Result<(), String> {
+    let state = get_service_state().await?;
+    let relay = relay
+        .or_else(|| state.hive.as_ref().map(|hive| hive.hive_name.clone()))
+        .ok_or("No hive is chosen.")?;
+    validate_hive_name(&relay).map_err(|e| e.to_string())?;
+    let label = label(&relay);
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        return window
+            .set_focus()
+            .map_err(|e| format!("Failed to focus the session window: {e}"));
+    }
+    if running(&state, &relay).is_none() {
+        return Err(format!("{relay} is not running."));
+    }
+
+    let watched = Watched {
+        relay: relay.clone(),
+        watch: Default::default(),
+    };
+    sessions
+        .0
+        .lock()
+        .unwrap()
+        .insert(label.clone(), Arc::new(watched));
+    let window =
+        WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("session.html".into()))
+            .title(format!("Forager: Session of {relay}"))
+            .inner_size(1200.0, 720.0)
+            .min_inner_size(600.0, 400.0)
+            .resizable(true)
+            // The window shows its own page and nothing else.
+            .on_navigation(|url| url.scheme() == "tauri" && url.path() == "/session.html")
+            .build();
+    let window = window.map_err(|e| {
+        sessions.0.lock().unwrap().remove(&label);
+        format!("Failed to open the session window: {e}")
+    })?;
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            // Ends the command that reads the session.
+            app.state::<Sessions>().0.lock().unwrap().remove(&label);
+        }
+    });
+    Ok(())
+}
+
+/// What the session of the calling window's relay shows now.
+#[tauri::command]
+pub async fn session_view(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+) -> Result<SessionView, String> {
+    let watched = sessions.0.lock().unwrap().get(window.label()).cloned();
+    let watched = watched.ok_or("This window has no session.")?;
+    let mut watch = watched.watch.lock().await;
+    let state = get_service_state().await?;
+    let relay = running(&state, &watched.relay);
+    let isolation = relay.map(|relay| relay.isolation.clone());
+    let session = isolation
+        .as_deref()
+        .map(|isolation| Session::of(&watched.relay, isolation));
+    let (seen, snapshot) = match session {
+        None => (Seen::Stopped, None),
+        Some(None) => (Seen::Closed, None),
+        Some(Some(session)) => {
+            if watch.is_none() {
+                *watch = Watch::start(session.watch_command()).ok();
+            }
+            let snapshot = match watch.as_mut() {
+                Some(watch) => watch.snapshot(PATIENCE).await,
+                None => None,
+            };
+            let seen = if snapshot.is_some() {
+                Seen::Live
+            } else {
+                Seen::NoAnswer
+            };
+            (seen, snapshot)
+        }
+    };
+    if snapshot.is_none() {
+        *watch = None;
+    }
+    Ok(SessionView {
+        relay: watched.relay.clone(),
+        isolation,
+        state: seen,
+        snapshot,
+    })
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 // The AI tools Forager can lend, and the one-time Google sign-in of agy. Kept
 // free of the DOM for tests.
 import { EFFORT_ALTERNATION } from "./hive-choice.ts";
+import { controlCommand } from "./session-command.ts";
 
 /// The tools by the names the service has for them, with what a contributor
 /// calls them.
@@ -62,6 +63,5 @@ export function effortInName(tool: string, model: string): string | null {
 /// The command that opens the running relay of `hive` in a terminal, where agy
 /// asks for the Google sign-in. `isolation` is the runtime the relay reports.
 export function signInCommand(hive: string, isolation: string): string {
-  const runtime = isolation === "docker" ? "docker" : "podman";
-  return `${runtime} exec -it hive-contributor-${hive.toLowerCase()} tmux attach -t contributor`;
+  return controlCommand(hive, isolation);
 }

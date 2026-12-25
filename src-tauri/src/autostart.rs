@@ -124,10 +124,10 @@ async fn set_autostart_portal(enabled: bool) -> Result<()> {
     // the request call returns.
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
-        .interface(REQUEST_INTERFACE)?
-        .member("Response")?
-        .path(expected.as_str())?
-        .build();
+        .interface(REQUEST_INTERFACE)
+        .member("Response")
+        .path(expected.as_str())
+        .build()?;
     let mut answers = zbus::MessageStream::for_match_rule(rule, &connection, None).await?;
 
     let reply = connection

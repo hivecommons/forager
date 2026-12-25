@@ -5,13 +5,14 @@ use crate::{
     reason::{LoginType, Reason},
     state::{
         AfterTask, Capabilities, CheckResult, ForagerState, HiveRef, KnownBadRelease, Mode,
-        QuotaView, RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites, TaskView,
+        QuotaView, RelayStatus, RelaySummary, RelayView, SetupChecks, SetupPrerequisites,
+        StartingRelay, TaskView,
     },
 };
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL, TOOLS};
 use crate::service::notify::{self, LoginExpiryNotifier};
-use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay};
+use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay, StartWatch};
 use crate::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
@@ -31,7 +32,7 @@ pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// Seconds since the Unix epoch now, for the update check's last-answer
 /// time. A clock before the epoch reads as zero: nothing claims a check
 /// got an answer before it ran.
-fn unix_now() -> u64 {
+pub(super) fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .map(|since| since.as_secs())
@@ -252,14 +253,28 @@ pub enum StartPlan {
     },
 }
 
-/// Run the blocking relay launch for a start plan.
-pub(super) async fn start_relay(
+/// [`start_relay_watched`] for a start that runs under the state lock, where
+/// nobody can see or cancel it.
+async fn start_relay(
     client: Arc<dyn Hive>,
     profile: String,
     reserve: u8,
     role: Option<String>,
     tool: String,
     model: Option<crate::settings::SavedModel>,
+) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
+    start_relay_watched(client, profile, reserve, role, tool, model, None).await
+}
+
+/// Run the blocking relay launch for a start plan.
+pub(super) async fn start_relay_watched(
+    client: Arc<dyn Hive>,
+    profile: String,
+    reserve: u8,
+    role: Option<String>,
+    tool: String,
+    model: Option<crate::settings::SavedModel>,
+    watch: Option<StartWatch>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
         let capabilities = client.capabilities().map_err(|e| e.to_reason())?;
@@ -275,7 +290,7 @@ pub(super) async fn start_relay(
             model: &saved.model,
             effort: &saved.effort,
         });
-        Relay::start_with_tool(
+        Relay::start_watched(
             client.as_ref(),
             &capabilities,
             &profile,
@@ -283,6 +298,7 @@ pub(super) async fn start_relay(
             role.as_deref(),
             &tool,
             model,
+            watch.as_ref(),
         )
     })
     .await
@@ -489,6 +505,7 @@ impl ServiceStateMachine {
             relays: Vec::new(),
             relay_roles: Default::default(),
             after_task: None,
+            starting: None,
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
@@ -918,6 +935,35 @@ impl ServiceStateMachine {
         })
     }
 
+    /// Show that the relay start under way takes longer than usual. Returns
+    /// the events to publish.
+    pub(super) async fn show_slow_start(&mut self, starting: StartingRelay) -> Vec<Event> {
+        self.outbox.clear();
+        if self.starting.is_some() && self.state.starting.as_ref() != Some(&starting) {
+            self.state.starting = Some(starting);
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Record a start the contributor cancelled and whose relay is stopped:
+    /// nothing runs, and nothing is wrong. Returns the events to publish.
+    pub(super) async fn finish_cancelled_start(&mut self) -> Vec<Event> {
+        self.outbox.clear();
+        self.state.starting = None;
+        if self.starting.take() == Some(StartKind::Own) {
+            self.state.mode = Mode::Idle;
+            // The reason a stopped relay has; without one there is none.
+            self.state.reason = self.state.relay.is_some().then(Reason::no_work);
+        }
+        self.broadcast_state().await;
+        self.outbox.push(Event::Error {
+            code: "START_CANCELLED".to_string(),
+            text: "The start was cancelled.".to_string(),
+        });
+        std::mem::take(&mut self.outbox)
+    }
+
     /// Record the outcome of the relay start [`Self::begin_start`] asked
     /// for. A refusal (hive too old, no container, unreadable quota) leaves
     /// no relay running and says why. Returns the events to publish.
@@ -929,6 +975,7 @@ impl ServiceStateMachine {
         // Which relay the start was for, as `begin_start` or
         // `begin_start_named` recorded it.
         let is_own = self.starting.take().is_none_or(|kind| kind == StartKind::Own);
+        let was_slow = self.state.starting.take().is_some();
         match started {
             Ok(Ok((relay, observation))) => {
                 if is_own {
@@ -952,12 +999,20 @@ impl ServiceStateMachine {
                         code: reason.code().to_string(),
                         text: reason.text().to_string(),
                     });
+                    if was_slow {
+                        self.broadcast_state().await;
+                    }
                 }
             }
-            Err(e) => self.outbox.push(Event::Error {
-                code: "RELAY_START_FAILED".to_string(),
-                text: e.to_string(),
-            }),
+            Err(e) => {
+                self.outbox.push(Event::Error {
+                    code: "RELAY_START_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                if was_slow {
+                    self.broadcast_state().await;
+                }
+            }
         }
         self.announce_expired_login();
         std::mem::take(&mut self.outbox)

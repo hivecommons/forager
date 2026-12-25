@@ -259,7 +259,8 @@ The window waits 5 s for an ordinary reply, but longer for commands that
 run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
 (container launch, first status read, and up to 20 s for the relay's first
 quota reading — 20 one-second looks, each a hivectl call, with a pause
-asked for and given back at every sixth look), 180 s for `Quit` and `Exit`
+asked for and given back at every sixth look; plus two hours for the
+download of the relay's container image, see [below](#a-relay-start-that-takes-long)), 180 s for `Quit` and `Exit`
 (hivectl's own 60 s limit for each relay stopped), 30 s for `Pause` (stopping the
 task's agent within its ten-second limit), and 120 s for `AddRelay` and
 `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
@@ -267,6 +268,25 @@ first when removing). `JoinHive` and `Start` run off the service's state
 lock (below), so other windows keep getting answers meanwhile. `AddRelay`
 and `RemoveRelay` do not: they run under it, so polls and other windows'
 commands wait until hivectl answers.
+
+### A relay start that takes long
+
+The first start on a computer downloads the relay's container image, about
+2 GB, before the relay can write a status. So `Start` asks
+`hivectl relay start` with `--wait 10s`, and asks again while hivectl
+answers that "its supervisor is still starting it": hivectl then waits for
+the same relay (`wait_for_start` in `service/relay.rs`). After each such
+answer the snapshot's `starting` says which relay it is, whether its image
+is being downloaded (the last line of hivectl's launch log is
+`Pulling <image>`) and since when. There is no percentage, because hivectl
+does not report how much is done.
+
+- A start fails after 100 s in all that are not spent downloading, and a
+  download after two hours. The relay is then stopped.
+- A `Quit`, for that relay or for all, and an `Exit` cancel the start: they
+  are answered once its relay is stopped, and the `Start` is answered with
+  `START_CANCELLED`. Other commands that need the relay are refused with
+  `START_IN_PROGRESS`, as in any start.
 
 ## Protocol versioning and compatibility
 
@@ -364,7 +384,7 @@ protocol version, the mode, the joined hive, the relay and task views, one
 row per named relay, the current reason, the quota view, what Forager does
 once the running task is done (`after_task`, set while a `Quit` with
 `finish_first` waits; `Draining` alone does not tell it from "no new
-tasks"), an available update, the setup checklist and the hive's capabilities. The window renders
+tasks"), a relay start that takes long (`starting`), an available update, the setup checklist and the hive's capabilities. The window renders
 only this snapshot.
 
 The **mode** is one of:

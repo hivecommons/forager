@@ -5,7 +5,10 @@ use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{self, Capabilities, HiveRef, Mode, QuotaView, RelayView, TaskView};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::mpsc::UnboundedSender;
 
 /// What the window shows for one relay status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,6 +242,32 @@ impl Relay {
         tool: &str,
         model: Option<crate::hive::RelayModel<'_>>,
     ) -> Result<(Relay, Observation), Reason> {
+        Self::start_watched(
+            hive,
+            capabilities,
+            profile,
+            reserve_percent,
+            role,
+            tool,
+            model,
+            None,
+        )
+    }
+
+    /// [`Relay::start_with_tool`] with `watch`, which hears that the start
+    /// takes long and can cancel it. Without it the start gets no time for a
+    /// long download: nobody could see it or stop it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_watched(
+        hive: &dyn Hive,
+        capabilities: &Capabilities,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<crate::hive::RelayModel<'_>>,
+        watch: Option<&StartWatch>,
+    ) -> Result<(Relay, Observation), Reason> {
         if !capabilities.hivectl_relay_control {
             return Err(Reason::feature_missing("relay_control"));
         }
@@ -246,8 +275,13 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
-        if let Err(e) = hive.relay_start_with_tool(profile, reserve_percent, role, tool, model)
-        {
+        let started = match watch {
+            Some(watch) => wait_for_start(hive, profile, watch, || {
+                hive.relay_start_step(profile, reserve_percent, role, tool, model)
+            }),
+            None => hive.relay_start_with_tool(profile, reserve_percent, role, tool, model),
+        };
+        if let Err(e) = started {
             // hivectl starts the relay under a detached supervisor, which
             // keeps bringing it up after hivectl stopped waiting or was
             // killed. Stop it, so no relay runs that Forager does not
@@ -256,6 +290,9 @@ impl Relay {
                 log_warning(&format!(
                     "could not stop the relay after a failed start: {stop}"
                 ));
+                if let Some(watch) = watch {
+                    watch.stop_failed.store(true, Ordering::Relaxed);
+                }
             }
             return Err(start_failure(&e, role));
         }
@@ -265,6 +302,13 @@ impl Relay {
             effort: given.effort.to_string(),
         });
         let observation = relay.first_observation(hive, false)?;
+        if let Some(watch) = watch.filter(|watch| watch.cancelled()) {
+            // Cancelled while the relay came up.
+            if !relay.stop(hive) {
+                watch.stop_failed.store(true, Ordering::Relaxed);
+            }
+            return Err(start_failure(&HiveError::Other("cancelled".into()), role));
+        }
         Ok((relay, observation))
     }
 
@@ -744,6 +788,108 @@ impl Relay {
             Poll::Stopped { reason, .. } => reason,
             Poll::Running(_) => unreachable!("stop_for always stops the relay"),
         }
+    }
+}
+
+/// How long one [`Hive::relay_start_step`] waits for the relay, in seconds,
+/// before it answers that the relay is still being started.
+const START_STEP_SECONDS: u32 = 10;
+
+/// How long a relay may take to start, in seconds, besides the download of
+/// its container image.
+const START_LIMIT_SECONDS: u32 = 100;
+
+/// How long that download may take: 2 GB in this time is about 2.4 Mbit/s.
+/// The contributor can cancel it, so this only ends one that hangs.
+pub(super) const DOWNLOAD_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// What the service and a relay start that takes long tell each other.
+#[derive(Debug, Clone)]
+pub struct StartWatch {
+    /// The contributor cancelled the start.
+    cancelled: Arc<AtomicBool>,
+    /// The relay of a start that failed or was cancelled could not be
+    /// stopped.
+    stop_failed: Arc<AtomicBool>,
+    /// Told, each time hivectl answers that the relay is still being started,
+    /// whether its container image is being downloaded.
+    progress: UnboundedSender<bool>,
+}
+
+impl StartWatch {
+    pub fn new(progress: UnboundedSender<bool>) -> Self {
+        StartWatch {
+            cancelled: Arc::default(),
+            stop_failed: Arc::default(),
+            progress,
+        }
+    }
+
+    /// Give the start up: its relay is stopped as soon as hivectl answers.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    pub fn stop_failed(&self) -> bool {
+        self.stop_failed.load(Ordering::Relaxed)
+    }
+}
+
+/// Start a relay with `ask`, and ask again while hivectl answers that it is
+/// still being started: hivectl then waits for the same relay. The download
+/// of its container image has its own, long limit.
+fn wait_for_start(
+    hive: &dyn Hive,
+    profile: &str,
+    watch: &StartWatch,
+    ask: impl Fn() -> Result<(), HiveError>,
+) -> Result<(), HiveError> {
+    let (mut downloading, mut otherwise) = (0, 0);
+    loop {
+        let answer = ask();
+        if answer.is_ok() && downloading + otherwise > 0 {
+            // The download is over; the relay's first quota reading is next.
+            let _ = watch.progress.send(false);
+            // Asked again in the moment between the relay's start and its
+            // first status, hivectl does not wait for that status.
+            for _ in 0..20 {
+                match hive.relay_status(profile) {
+                    Ok(status) if status.status == "error" => hive.wait(Duration::from_millis(500)),
+                    _ => break,
+                }
+            }
+        }
+        let Err(HiveError::HivectlFailed { command, code, stderr }) = &answer else {
+            return answer;
+        };
+        let Some(download) = crate::hive::hivectl::still_starting(stderr) else {
+            return answer;
+        };
+        if watch.cancelled() {
+            return answer;
+        }
+        *(if download { &mut downloading } else { &mut otherwise }) += START_STEP_SECONDS;
+        let failed = |why: String| {
+            // What hivectl said first, that the relay is still being started,
+            // ends here; the end of the launch log below it stays.
+            let log = stderr.split_once('\n').map_or("", |(_, log)| log);
+            Err(HiveError::HivectlFailed {
+                command: command.clone(),
+                code: *code,
+                stderr: format!("Error: {why}\n{log}"),
+            })
+        };
+        if u64::from(downloading) >= DOWNLOAD_LIMIT.as_secs() {
+            return failed("the download of the relay's container image did not finish in 2 hours".into());
+        }
+        if otherwise >= START_LIMIT_SECONDS {
+            return failed(format!("the relay did not start within {START_LIMIT_SECONDS} seconds"));
+        }
+        let _ = watch.progress.send(download);
     }
 }
 

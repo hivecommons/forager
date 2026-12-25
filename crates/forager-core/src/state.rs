@@ -75,6 +75,9 @@ pub struct ForagerState {
     /// "no new tasks" also finishes a task, and keeps the relay afterwards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_task: Option<AfterTask>,
+    /// The relay start that is under way, once it takes longer than usual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starting: Option<StartingRelay>,
     /// The agent role saved for each relay, by relay name: what a relay
     /// asks its hive for the next time it starts. Unlike `relays`, it also
     /// covers named relays that are not running. A relay without a role has
@@ -97,6 +100,18 @@ fn default_tool() -> String {
 
 // Manual Eq implementation skipping hold_deadline (Instant doesn't implement Eq)
 impl Eq for ForagerState {}
+
+/// A relay start that takes longer than usual. A `Quit` or an `Exit` cancels
+/// it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StartingRelay {
+    /// The relay's name; the hive's name for the hive's own relay.
+    pub relay: String,
+    /// Whether the relay's container image is being downloaded.
+    pub downloading: bool,
+    /// When the start began, in seconds since the Unix epoch.
+    pub since: u64,
+}
 
 /// What Forager does once the task it finishes is done.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

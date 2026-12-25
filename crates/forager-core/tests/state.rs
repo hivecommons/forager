@@ -260,6 +260,7 @@ fn forager_state_serialization() {
         update_check_last_ok: None,
         relays: Vec::new(),
         after_task: None,
+        starting: None,
         relay_roles: Default::default(),
         hold_deadline: None,
         setup: SetupChecks {

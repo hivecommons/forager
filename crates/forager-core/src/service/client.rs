@@ -28,8 +28,10 @@ const JOIN_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 /// beside it. Those hivectl calls take time on a slow machine too, or a
 /// specific refusal turns into this generic timeout: 110 + 8 + 20 s, three
 /// pauses at their ten-second limit, and thirty more calls at 4 s apiece
-/// come to 288 s, which 300 covers.
-const START_REPLY_TIMEOUT: Duration = Duration::from_secs(300);
+/// come to 288 s, which 300 covers. The download of the relay's container
+/// image comes on top; the contributor can cancel it.
+const START_REPLY_TIMEOUT: Duration =
+    Duration::from_secs(300 + super::relay::DOWNLOAD_LIMIT.as_secs());
 
 /// Pausing runs hivectl, which stops the task's agent within its
 /// ten-second limit and reads the relay's status back.

@@ -250,6 +250,21 @@ pub trait Hive: Send + Sync {
         })
     }
 
+    /// [`Hive::relay_start_with_tool`] for a start somebody can watch and
+    /// cancel: it answers after a short wait, with an error that says the
+    /// relay is still being started. Asked again, it goes on waiting for that
+    /// relay.
+    fn relay_start_step(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+    ) -> Result<(), HiveError> {
+        self.relay_start_with_tool(profile, reserve_percent, role, tool, model)
+    }
+
     /// Get the status of the relay saved as `name` (the profile it runs
     /// for, or a named relay).
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;

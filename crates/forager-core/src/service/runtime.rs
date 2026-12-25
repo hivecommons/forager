@@ -5,22 +5,31 @@ use super::{
     client::{self, ServiceClient},
     relay,
     socket::{self, ServiceSocket, SocketConfig},
-    state_machine::{ServiceStateMachine, StartPlan, named_start_refusal, start_relay},
+    state_machine::{ServiceStateMachine, StartPlan, named_start_refusal, start_relay_watched, unix_now},
 };
 use crate::{
     hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
     settings::{hivectl_path, settings_path},
-    state::{ForagerState, KnownBadRelease},
+    state::{ForagerState, KnownBadRelease, StartingRelay},
 };
 use anyhow::Result;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::sync::{Mutex, Notify, broadcast};
+use tokio::sync::{Mutex, Notify, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
+
+/// A relay start that takes longer than usual.
+#[derive(Clone)]
+struct SlowStart {
+    relay: String,
+    watch: relay::StartWatch,
+    /// Closed once the outcome of the start is recorded.
+    done: watch::Receiver<()>,
+}
 
 /// What the service shares with the handlers of its client connections.
 pub struct Shared {
@@ -39,6 +48,8 @@ pub struct Shared {
     /// Held while hivectl starts a relay, so starts run one at a time
     /// without holding the state lock.
     starting: Mutex<()>,
+    /// The start that holds `starting`, once it takes longer than usual.
+    slow_start: std::sync::Mutex<Option<SlowStart>>,
     /// Held while a relay poll has the relay out of the state machine, so
     /// every command (a join's recording step included) waits for it, and
     /// windows that only connect do not.
@@ -65,6 +76,9 @@ impl Shared {
             ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
             other => other,
         };
+        if let Some(refusal) = self.cancel_slow_start(&cmd).await {
+            return refusal;
+        }
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let events = match sm.handle_command(cmd).await {
@@ -84,12 +98,57 @@ impl Shared {
         reply
     }
 
+    /// The start that takes longer than usual, if there is one.
+    fn slow_start(&self) -> Option<SlowStart> {
+        let slow = self.slow_start.lock();
+        slow.unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Before a command that stops the relay a slow start is for: cancel that
+    /// start, and wait until its relay is stopped and the outcome recorded, so
+    /// the command finds nothing left to stop. A relay that could not be
+    /// stopped is the answer to the command, unless the service has to end.
+    async fn cancel_slow_start(&self, cmd: &ServiceCommand) -> Option<Event> {
+        let mut slow = self.slow_start()?;
+        let (stops_it, must_end) = match cmd {
+            ServiceCommand::Quit { .. } => (true, false),
+            ServiceCommand::Exit { anyway, .. } => (true, *anyway),
+            ServiceCommand::StopForShutdown => (true, true),
+            ServiceCommand::QuitNamed { name, .. } => (*name == slow.relay, false),
+            _ => (false, false),
+        };
+        if !stops_it {
+            return None;
+        }
+        slow.watch.cancel();
+        while slow.done.changed().await.is_ok() {}
+        if slow.watch.stop_failed() && !must_end {
+            return Some(Event::Error {
+                code: "RELAY_STOP_FAILED".into(),
+                text: format!("The relay {} could not be stopped.", slow.relay),
+            });
+        }
+        // The start was all there was to stop. The hive's own relay is named
+        // here too: `Quit` without a name would stop the other relays as well.
+        if matches!(cmd, ServiceCommand::QuitNamed { .. }) {
+            return Some(Event::Reply(self.current_state().await));
+        }
+        None
+    }
+
     /// Start work. Starting a relay runs hivectl — two capabilities reads, a
     /// container launch, the relay's first status — which outlasts the 5 s a
     /// window waits for an ordinary reply, so it runs without the state
     /// lock, the way joins do: other windows keep their answers, and the
     /// outcome is recorded when hivectl is done.
     async fn start(self: &Arc<Self>, named: Option<String>) -> Event {
+        // Another start would wait for a download that can take hours.
+        if let Some(slow) = self.slow_start() {
+            return Event::Error {
+                code: "START_IN_PROGRESS".into(),
+                text: format!("Forager is still starting the relay {}.", slow.relay),
+            };
+        }
         // A window may disappear while hivectl is running. The service must
         // still record the launch and clear the starting marker even if the caller
         // drops its request future.
@@ -105,6 +164,8 @@ impl Shared {
 
     async fn start_and_publish(&self, named: Option<String>) -> Event {
         let _one_at_a_time = self.starting.lock().await;
+        // Closes when this start has ended, whichever way.
+        let (_ended, done) = watch::channel(());
         let (plan, hive) = {
             let _not_while_polling = self.polling.lock().await;
             let mut sm = self.state_machine.lock().await;
@@ -146,12 +207,54 @@ impl Shared {
                     let events = sm.abort_start("NOT_A_RELAY", text);
                     return self.publish(&sm, events);
                 }
-                start_relay(client, profile, reserve, role, tool, model).await
+                let (progress, mut slow) = mpsc::unbounded_channel();
+                let watch = relay::StartWatch::new(progress);
+                let relay = profile.clone();
+                let since = unix_now();
+                let start =
+                    start_relay_watched(client, profile, reserve, role, tool, model, Some(watch.clone()));
+                tokio::pin!(start);
+                let started = loop {
+                    tokio::select! {
+                        started = &mut start => break started,
+                        Some(downloading) = slow.recv() => {
+                            *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(SlowStart {
+                                relay: relay.clone(),
+                                watch: watch.clone(),
+                                done: done.clone(),
+                            });
+                            let mut sm = self.state_machine.lock().await;
+                            let relay = relay.clone();
+                            let events = sm
+                                .show_slow_start(StartingRelay { relay, downloading, since })
+                                .await;
+                            if !events.is_empty() {
+                                self.publish(&sm, events);
+                            }
+                        }
+                    }
+                };
+                (started, watch, relay)
             }
         };
+        let (started, watch, relay) = started;
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
-        let events = sm.finish_start(started).await;
+        let failed = matches!(started, Ok(Err(_)));
+        let events = if failed && watch.cancelled() && !watch.stop_failed() {
+            sm.finish_cancelled_start().await
+        } else {
+            sm.finish_start(started).await
+        };
+        if watch.stop_failed() {
+            // The next service stops it.
+            let mut left = sm.left_running();
+            if !left.contains(&relay) {
+                left.push(relay);
+                sm.set_left_running(left);
+            }
+        }
+        *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.publish(&sm, events)
     }
 
@@ -523,6 +626,7 @@ impl ForagerService {
             stopped: Notify::new(),
             joining: Mutex::new(()),
             starting: Mutex::new(()),
+            slow_start: std::sync::Mutex::new(None),
             polling: Mutex::new(()),
             leaving: AtomicBool::new(false),
         });
@@ -805,8 +909,9 @@ async fn replace_older_service(
 }
 
 /// How long a service ended by a signal may take: it stops its relays first,
-/// for which hivectl gets up to 60 s.
-const SIGNAL_WAIT: Duration = Duration::from_secs(65);
+/// for which hivectl gets up to 60 s, after ending a relay start that is
+/// under way, which takes up to 20 s.
+const SIGNAL_WAIT: Duration = Duration::from_secs(85);
 
 /// Wait until the service that answered an `Exit` has let go of its socket.
 /// False when it still holds it after `STOP_WAIT`.

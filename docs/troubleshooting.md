@@ -210,6 +210,11 @@ action shows what hivectl said (withheld if its output carried a token).
 *What to do:* retry **Start**; if it keeps failing, check the setup
 checklist and the log (see [diagnostics](#diagnostics)).
 
+The first start downloads about 2 GB, and Forager waits up to two hours for
+that. If the action says that the download did not finish, check the
+network connection and choose **Start** again. A download that was stopped
+may begin again from the start.
+
 ### `ROLE_REFUSED` — "The hive refused this relay's agent role"
 
 You set an agent role for the relay and the hive refused it, so the relay

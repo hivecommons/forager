@@ -27,15 +27,18 @@ pub struct HivectlClient {
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long `hivectl relay start` may take. hivectl waits up to
-/// `RELAY_START_WAIT` for the relay's first status (on a first run that
-/// covers pulling the contributor image); the call gets a little longer, so
-/// hivectl reports its own outcome before it is killed. Both stay far under
-/// the 300 s a window waits for Start (`START_REPLY_TIMEOUT` in
-/// service/client.rs).
+/// `RELAY_START_WAIT` for the relay's first status; the call gets a little
+/// longer, so hivectl reports its own outcome before it is killed.
 const RELAY_START_TIMEOUT: Duration = Duration::from_secs(110);
 
 /// The `--wait` Forager passes to `hivectl relay start`.
 const RELAY_START_WAIT: &str = "100s";
+
+/// The same two for [`Hive::relay_start_step`], which is asked again until
+/// the relay has started. The wait is `START_STEP_SECONDS` in
+/// service/relay.rs.
+const RELAY_START_STEP_TIMEOUT: Duration = Duration::from_secs(20);
+const RELAY_START_STEP_WAIT: &str = "10s";
 
 /// How long `hivectl relay pause` may take. The contract targets the
 /// agent's activity stopped within ten seconds
@@ -456,6 +459,24 @@ impl HivectlClient {
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
     ) -> Result<(), HiveError> {
+        let limits = (RELAY_START_TIMEOUT, RELAY_START_WAIT);
+        self.relay_start_within(limits, profile, reserve_percent, role, tool, model, runtime_chosen, run)
+    }
+
+    /// [`Self::relay_start_on_host`] with the time the call may take, and the
+    /// `--wait` it passes.
+    #[allow(clippy::too_many_arguments)]
+    fn relay_start_within(
+        &self,
+        (limit, wait): (Duration, &str),
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+        runtime_chosen: bool,
+        run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
+    ) -> Result<(), HiveError> {
         // docs/hive-changes/hivectl-relay-control.md: the relay holds new
         // work itself once quota left falls to the reserve. Until hivectl
         // prints its `hive.result/v1` object, exit code 0 is success and the
@@ -491,7 +512,7 @@ impl HivectlClient {
             env.push((CONTAINER_RUNTIME_ENV, "podman"));
         }
         self.run_checked_with_env(
-            RELAY_START_TIMEOUT,
+            limit,
             &[
                 "relay",
                 "start",
@@ -499,7 +520,7 @@ impl HivectlClient {
                 "--quota-reserve",
                 &reserve_percent.to_string(),
                 "--wait",
-                RELAY_START_WAIT,
+                wait,
                 "-o",
                 "json",
             ],
@@ -709,16 +730,33 @@ impl Hive for HivectlClient {
         tool: &str,
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
-        // An empty value is no choice: hivectl reads it as not set.
-        let runtime = std::env::var_os(CONTAINER_RUNTIME_ENV);
-        let runtime_chosen = runtime.is_some_and(|runtime| !runtime.is_empty());
         self.relay_start_on_host(
             profile,
             reserve_percent,
             role,
             tool,
             model,
-            runtime_chosen,
+            runtime_chosen(),
+            host_output,
+        )
+    }
+
+    fn relay_start_step(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+    ) -> Result<(), HiveError> {
+        self.relay_start_within(
+            (RELAY_START_STEP_TIMEOUT, RELAY_START_STEP_WAIT),
+            profile,
+            reserve_percent,
+            role,
+            tool,
+            model,
+            runtime_chosen(),
             host_output,
         )
     }
@@ -941,6 +979,25 @@ fn isolation_text(value: &Value) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Whether the contributor chose the container runtime. An empty value is no
+/// choice: hivectl reads it as not set.
+fn runtime_chosen() -> bool {
+    std::env::var_os(CONTAINER_RUNTIME_ENV).is_some_and(|runtime| !runtime.is_empty())
+}
+
+/// Whether `hivectl relay start` failed only because its `--wait` ran out:
+/// the relay is still being started, and another `relay start` goes on
+/// waiting for it (hive's `waitRelayStarted`). `Some(true)` when what holds it
+/// up is the download of its container image: hive's launcher prints `Pulling
+/// <image>` before it, and its next line only afterwards.
+pub fn still_starting(stderr: &str) -> Option<bool> {
+    if !stderr.contains("its supervisor is still starting it") {
+        return None;
+    }
+    let last = stderr.lines().rev().map(str::trim).find(|line| !line.is_empty());
+    Some(last.is_some_and(|line| line.starts_with("Pulling ")))
 }
 
 /// Whether hivectl's error says it has no hive profiles yet.
@@ -1478,6 +1535,23 @@ mod tests {
                     "relay start bees --quota-reserve 20 --wait 100s -o json"
                 );
             }
+            other => panic!("expected hivectl's arguments back, got {other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_step_of_a_relay_start_waits_ten_seconds() {
+        let path = fake_hivectl(
+            "step-args",
+            r#"[ "$1 $2" = "relay start" ] && { echo "$*" >&2; exit 1; }
+            echo '{"schema":"hive.result/v1"}'"#,
+        );
+        match client_for(path).relay_start_step("bees", 20, None, "claude", None) {
+            Err(HiveError::HivectlFailed { stderr, .. }) => assert_eq!(
+                stderr.trim(),
+                "relay start bees --quota-reserve 20 --wait 10s -o json"
+            ),
             other => panic!("expected hivectl's arguments back, got {other:?}"),
         }
     }

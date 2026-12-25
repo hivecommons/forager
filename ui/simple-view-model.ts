@@ -4,7 +4,7 @@
 
 import { afterTaskText, relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
-import type { QuotaView, RelayState, RelaysState } from "./relay-status.ts";
+import type { QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
 
@@ -88,6 +88,33 @@ export function statusKind(mode: Mode, taskRunning: boolean): StatusKind {
 
 export function modeLabel(mode: Mode): string {
   return MODE_LABEL[mode];
+}
+
+/// The part of a state that tells whether the hive's own relay is still being
+/// started, after longer than usual.
+interface MaybeStarting {
+  hive?: { hive_name: string } | null;
+  starting?: SlowStart | null;
+}
+
+export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
+  return Boolean(starting) && starting?.relay === hive?.hive_name;
+}
+
+/// The words at the foot of the sidebar: the mode's, or that the hive's own
+/// relay is still being started.
+export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
+  if (!ownRelayStarts(state)) return modeLabel(state.mode);
+  return state.starting?.downloading ? "Downloading…" : "Starting…";
+}
+
+/// The kind those words go with. The mode is Idle during a start, and the
+/// sign for Idle would say that nothing happens.
+export function sidebarKind(
+  state: MaybeStarting & { mode: Mode },
+  taskRunning: boolean,
+): StatusKind {
+  return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
 }
 
 export function windowTitle(mode: Mode): string {

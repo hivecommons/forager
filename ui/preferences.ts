@@ -19,7 +19,7 @@ import { relayStopped } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
-import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -81,10 +81,10 @@ function fill(select: HTMLSelectElement, values: string[], text: (value: string)
 // the Status page has for it.
 function renderSidebar(): void {
   const now = connected ? state : null;
-  const kind = now ? statusKind(now.mode, Boolean(now.task)) : "disconnected";
+  const kind = now ? sidebarKind(now, Boolean(now.task)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
-  byId("sidebar-state").textContent = now ? modeLabel(now.mode) : "Not connected";
+  byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
   byId("sidebar-hive").textContent = now?.hive?.hive_name ?? "";
 }
 

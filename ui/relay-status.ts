@@ -7,6 +7,15 @@ export type Reason = Record<
   { action: string; which?: "github" | "claude"; what?: string; role?: string }
 >;
 
+/// A relay start that takes longer than usual, as the service sends it.
+export interface SlowStart {
+  relay: string;
+  // Whether the relay's container image is being downloaded.
+  downloading: boolean;
+  // When the start began, as seconds since the Unix epoch.
+  since: number;
+}
+
 export interface RelayState {
   mode: "Working" | "Paused" | "Draining" | "Idle" | "NeedsAttention";
   reason: Reason | null;
@@ -24,6 +33,8 @@ export interface RelayState {
   // contributor asked for that. Missing after "No new tasks", which keeps the
   // relay.
   after_task?: "Stop" | "Quit" | null;
+  // The relay start under way, once it takes longer than usual.
+  starting?: SlowStart | null;
   // The role the relay asks for the next time it starts, if one is set.
   relay_role?: string | null;
   // The AI tool Forager lends. A state without it is Claude Code's.
@@ -117,6 +128,13 @@ export function failureText(error: unknown, state: RelayState | null): string | 
   const text = String(error);
   if (state?.reason && reasonText(state.reason).startsWith(`${text}.`)) return null;
   return text;
+}
+
+/// What a page says when a start failed: `failed` and the error, or only that
+/// the contributor cancelled it, in the service's words.
+export function startFailure(failed: string, error: unknown): string {
+  const text = String(error);
+  return text === "The start was cancelled." ? text : `${failed}: ${text}`;
 }
 
 /// Whether the relay in `state` has stopped: after a quit, after another

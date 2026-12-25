@@ -3,7 +3,8 @@
 // back to the page Help was opened from, "Open in a separate window", and the
 // foot of the sidebar.
 
-import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import type { SlowStart } from "./relay-status.js";
+import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { Mode } from "./simple-view-model.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -12,6 +13,7 @@ interface HelpState {
   hive: { hive_name: string } | null;
   // The running task, if there is one. This page only asks whether there is.
   task?: object | null;
+  starting?: SlowStart | null;
 }
 
 // The pages with the sidebar: file name, then the name in "Back to …".
@@ -56,10 +58,10 @@ function showWayBack(): void {
 // What Forager is doing, at the foot of the sidebar, in the words and the shape
 // the Status page has for it.
 function renderSidebar(state: HelpState | null): void {
-  const kind = state ? statusKind(state.mode, Boolean(state.task)) : "disconnected";
+  const kind = state ? sidebarKind(state, Boolean(state.task)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
-  byId("sidebar-state").textContent = state ? modeLabel(state.mode) : "Not connected";
+  byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
   byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
 }
 

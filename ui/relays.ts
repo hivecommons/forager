@@ -12,7 +12,9 @@ import {
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
-import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { startFailure } from "./relay-status.js";
+import { slowStartCard } from "./slow-start.js";
 import { toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -21,6 +23,8 @@ const byId = <T extends HTMLElement>(id: string): T => {
   if (!el) throw new Error(`Missing element: ${id}`);
   return el as T;
 };
+
+const showSlowStart = slowStartCard(() => byId("list-heading"));
 
 let state: RelaysPageState | null = null;
 // Whether the background service answers: then `state` is what it is doing.
@@ -66,10 +70,10 @@ function mustWait(): boolean {
 function renderSidebar(): void {
   const now = connected ? state : null;
   const hive = now?.hive?.hive_name ?? "";
-  const kind = now ? statusKind(now.mode, hasTask(now, hive)) : "disconnected";
+  const kind = now ? sidebarKind(now, hasTask(now, hive)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
-  byId("sidebar-state").textContent = now ? modeLabel(now.mode) : "Not connected";
+  byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
   byId("sidebar-hive").textContent = hive;
 }
 
@@ -146,6 +150,9 @@ function render(): void {
   byId("tool-note").hidden = !agy;
   byId("add-section").hidden = hive === null || agy;
   renderSidebar();
+  showSlowStart(state);
+  // The card says that a relay starts; "Starting docs…" would say it again.
+  if (state?.starting && byId("status").textContent?.startsWith("Starting ")) say("");
   renderList();
   if (hive !== null && !agy && hive !== rulesFor) void showRules(hive);
 }
@@ -250,7 +257,7 @@ async function run(
   try {
     state = await request();
   } catch (err) {
-    problem = `${failed}: ${err}`;
+    problem = startFailure(failed, err);
     // A request that failed may have changed the state too.
     state = await invoke<RelaysPageState>("get_state").catch(() => state);
   }

@@ -26,11 +26,12 @@ import {
   STALE,
 } from "./hive-choice.js";
 import type { CheckResult, HubHive, JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
-import { failureText, relayStatusLines } from "./relay-status.js";
+import { failureText, relayStatusLines, startFailure } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { relayStopped } from "./relay-status.js";
+import { slowStartCard } from "./slow-start.js";
 import { modelKeptText } from "./hive-choice.js";
-import { KIND_ICON, modeLabel, statusKind } from "./simple-view-model.js";
+import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
@@ -77,6 +78,7 @@ let reserveSaved = Promise.resolve(true);
 let reserveSaves = 0;
 // Whether a start is on its way: Start was pressed and has no answer yet.
 let starting = false;
+const showSlowStart = slowStartCard(() => byId("btn-start"));
 // An answer for a hub that has since been replaced by another load is dropped.
 const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
@@ -107,14 +109,18 @@ function showInSidebar(kind: StatusKind, label: string, hive: string): void {
 
 function renderSidebar(): void {
   if (state === null) return showInSidebar("disconnected", "Not connected", "");
-  const kind = statusKind(state.mode, Boolean(state.task));
-  showInSidebar(kind, modeLabel(state.mode), state.hive?.hive_name ?? "");
+  const kind = sidebarKind(state, Boolean(state.task));
+  showInSidebar(kind, sidebarLabel(state), state.hive?.hive_name ?? "");
 }
 
 // Why no task is running, where tasks run, and whether a newer Forager is
 // out, as the service reports it.
 function renderRelay(): void {
   renderSidebar();
+  showSlowStart(state);
+  // The card says it, and more.
+  if (state?.starting && byId("status").textContent === "Starting…")
+    byId("status").textContent = "";
   // While a start is on its way, the reason the last one failed is not news.
   const text = state && !starting ? relayStatusLines(state).join(" ") : "";
   // The same text put in again would be read out again.
@@ -427,7 +433,8 @@ function renderSetup(): void {
   byId("rules").textContent = shown ? rulesSummary(shown, withPatterns) : "";
 
   // While a start is on its way, Start is unavailable and needs no reason.
-  const why = starting ? "" : startBlockedReason(hive, consent, rules);
+  const busy = starting || Boolean(state?.starting);
+  const why = busy ? "" : startBlockedReason(hive, consent, rules);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   renderModelKept();
@@ -651,7 +658,7 @@ async function start(): Promise<void> {
     state = await invoke<ForagerState>("get_state").catch(() => state);
     // A failure the relay line already tells is not told again here.
     const text = failureText(err, state);
-    startFailed(text === null ? "" : `Could not start: ${text}`, focused);
+    startFailed(text === null ? "" : startFailure("Could not start", text), focused);
   }
 }
 
@@ -724,7 +731,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   void checkRules();
   void listen<ForagerState>("forager://state", (next) => {
     const before = toolOf(state);
+    const wasStarting = Boolean(state?.starting);
     state = next;
+    // Before the card goes, so that Start can take the focus Cancel had.
+    if (wasStarting !== Boolean(state.starting)) renderSetup();
     renderRelay();
     renderReserve();
     renderRole();

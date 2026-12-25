@@ -95,6 +95,12 @@ which shows what it is working on (see
 [Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
 
+The first start on a computer downloads about 2 GB, which can take many
+minutes. Forager says so while it lasts, and for how long it has been
+downloading. You can use the rest of the window or close it meanwhile.
+**Cancel** stops the download, and so does **Quit Forager**; the next start
+may have to begin it again. Later starts only download what changed.
+
 ## 3. Consent: what Forager will do
 
 The first time you join a hive, Forager opens **What Forager will do** before

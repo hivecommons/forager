@@ -52,8 +52,10 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
   const supervised = state.relays ?? [];
 
   const ownRow = supervised.find((row) => row.name === hive);
-  const ownText =
-    state.relay === null || relayStopped(state)
+  const starts = (name: string): boolean => sameName(state.starting?.relay ?? "", name);
+  const ownText = starts(hive)
+    ? "Starting"
+    : state.relay === null || relayStopped(state)
       ? (stoppedText(state) ?? ["Not running.", roleLine(state)].filter(Boolean).join(" "))
       : ownRow
         ? relayLine(ownRow)
@@ -74,6 +76,10 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
   const saved = joined.find((profile) => sameName(profile.name, hive))?.relays ?? [];
   for (const name of saved) {
     if (named.some((row) => sameName(row.name, name))) continue;
+    if (starts(name)) {
+      rows.push({ name, own: false, text: "Starting", actions: [] });
+      continue;
+    }
     const role = state.relay_roles?.[name.toLowerCase()];
     // One started with hivectl in a terminal may be running: the page only
     // knows that Forager does not run it.

@@ -9,9 +9,12 @@ import {
   fields,
   modeLabel,
   modelText,
+  ownRelayStarts,
   pauseControl,
   quitProblem,
   relayRunning,
+  sidebarKind,
+  sidebarLabel,
   statusKind,
   taskRunning,
   whyLine,
@@ -19,7 +22,8 @@ import {
   withToolName,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
-import { failureText, quitBlocked, relayRows } from "./relay-status.ts";
+import { failureText, quitBlocked, relayRows, startFailure } from "./relay-status.ts";
+import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -27,6 +31,8 @@ const byId = <T extends HTMLElement>(id: string): T => {
   if (!el) throw new Error(`Missing element: ${id}`);
   return el as T;
 };
+
+const showSlowStart = slowStartCard(() => byId("choose-hive-link"));
 
 let state: SimpleState | null = null;
 let shown: SimpleState | null = null;
@@ -60,12 +66,15 @@ function renderDetails(): void {
   }
 }
 
-// The state in words, colour and shape: in the banner and at the foot of the
-// sidebar.
-function showKind(kind: StatusKind, label: string, hive: string): void {
+// The state in words, colour and shape: in the banner.
+function showInBanner(kind: StatusKind, label: string): void {
   byId("state").dataset.kind = kind;
   byId("state-icon").setAttribute("d", KIND_ICON[kind].banner);
   byId("state-label").textContent = label;
+}
+
+// The same at the foot of the sidebar.
+function showInSidebar(kind: StatusKind, label: string, hive: string): void {
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = label;
@@ -199,9 +208,13 @@ async function quitForager(finishFirst: boolean, anyway: boolean): Promise<void>
 
 function render(): void {
   if (!state) return;
-  const kind = statusKind(state.mode, state.task !== null);
-  showKind(kind, modeLabel(state.mode), state.hive?.hive_name ?? "");
+  const running = state.task !== null;
+  showInBanner(statusKind(state.mode, running), modeLabel(state.mode));
+  showInSidebar(sidebarKind(state, running), sidebarLabel(state), state.hive?.hive_name ?? "");
   document.title = windowTitle(state.mode);
+  // The card stands in for the banner when the start is the hive's own relay's.
+  showSlowStart(state);
+  byId("state").hidden = ownRelayStarts(state);
 
   renderDetails();
   byId("details-card").hidden = false;
@@ -305,7 +318,8 @@ function receive(next: SimpleState): void {
 }
 
 function showDisconnected(message: string): void {
-  showKind("disconnected", "Not connected", "");
+  showInBanner("disconnected", "Not connected");
+  showInSidebar("disconnected", "Not connected", "");
   document.title = "Forager — Not connected";
   byId("connection-error").textContent = message;
   byId<HTMLButtonElement>("btn-restart-service").hidden = false;
@@ -331,6 +345,8 @@ function disconnect(): void {
   for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in", "relays-section"])
     byId(id).hidden = true;
   byId("choose-hive-link").textContent = "Choose a hive";
+  showSlowStart(null);
+  byId("state").hidden = false;
   byId("why").textContent = "";
   byId("attention-action").hidden = true;
   const button = byId<HTMLButtonElement>("btn-pause");
@@ -373,7 +389,8 @@ async function send(command: string, args?: Record<string, unknown>): Promise<vo
     const now = await invoke<SimpleState>("get_state").catch(() => null);
     if (now) receive(now);
     const text = failureText(err, state);
-    byId("error").textContent = text === null ? "" : `Forager could not do that: ${text}`;
+    byId("error").textContent =
+      text === null ? "" : startFailure("Forager could not do that", text);
   }
 }
 

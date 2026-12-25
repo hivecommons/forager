@@ -476,6 +476,13 @@ state on the right. `data-kind` picks the icon's colours:
 | `attention`    | not drawn yet | `--danger` on `--danger-surface`       | Needs attention   | the fix          |
 | `disconnected` | not drawn yet | `--text-muted` on `--disabled-surface` | Not connected     | Restart service  |
 
+While a relay start takes long, a `working` banner with a turning ring
+(`.busy-ring`) in place of the play triangle stands on the Status, Choose a
+hive and Your relays pages (`ui/slow-start.ts`): "Downloading what the relay
+needs" or "Starting the relay", what is downloaded, the time so far, and
+Cancel. The title names a relay that is not the hive's own. How much is done is not known, so there is no bar and no
+percentage. The ring does not turn when the desktop asks for reduced motion.
+
 The last two have no prototype page. `attention` has its colours in
 `app.css`. `disconnected` has no rule of its own: it shows the colours
 every banner icon starts with, which are the ones in the table.

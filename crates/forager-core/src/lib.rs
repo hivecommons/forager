@@ -11,6 +11,7 @@ pub mod host;
 pub mod signin;
 pub mod join;
 pub mod service;
+pub mod session;
 pub mod version;
 
 pub use error::{Error, Result};

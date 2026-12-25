@@ -6,6 +6,7 @@ mod service;
 mod autostart;
 mod commands;
 mod logging;
+mod session;
 mod tray;
 
 use tauri::{Manager, RunEvent, webview::PageLoadEvent};

@@ -137,6 +137,32 @@ fn fill_from<'a>(
     store.persist();
 }
 
+/// STUB, replaced by the change: a list waits for every hive it asks.
+#[allow(dead_code)]
+fn fill_kept<'a>(store: DescriptionStore, listings: impl IntoIterator<Item = &'a mut HiveListing>) {
+    fill_from(store, GITHUB_API, listings);
+}
+
+/// STUB, replaced by the change: tells nothing before all have answered.
+#[allow(dead_code)]
+fn look_up_from(
+    store: DescriptionStore,
+    github_api: &str,
+    listings: &[HiveListing],
+    mut found: impl FnMut(usize, String) + Send + 'static,
+) {
+    let mut listings = listings.to_vec();
+    for listing in &mut listings {
+        listing.description = None;
+    }
+    fill_from(store, github_api, listings.iter_mut());
+    for (index, listing) in listings.into_iter().enumerate() {
+        if let Some(description) = listing.description {
+            found(index, description);
+        }
+    }
+}
+
 /// One listing whose description is looked up.
 struct Lookup {
     /// The listing's place among those that want a description.
@@ -510,6 +536,23 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// One load of the hive list, waiting for every description.
+    fn fill_from<'a>(
+        store: DescriptionStore,
+        github_api: &str,
+        listings: impl IntoIterator<Item = &'a mut HiveListing>,
+    ) {
+        let mut listings: Vec<&mut HiveListing> = listings.into_iter().collect();
+        let asked: Vec<HiveListing> = listings.iter().map(|l| (**l).clone()).collect();
+        let (tell, told) = std::sync::mpsc::channel();
+        look_up_from(store, github_api, &asked, move |index, description| {
+            let _ = tell.send((index, description));
+        });
+        for (index, description) in told {
+            listings[index].description = Some(description);
+        }
+    }
+
     /// A listing with no description, joined under `name`, working on
     /// `repository`.
     fn hive(name: &str, repository: &str) -> HiveListing {
@@ -867,5 +910,83 @@ mod tests {
         }];
         fill_descriptions(listings.iter_mut());
         assert_eq!(listings[0].description.as_deref(), Some("Bees"));
+    }
+
+    /// A hive at a local address that takes connections and never answers,
+    /// and that address.
+    fn silent_hive() -> (TcpListener, HiveListing) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut listing = hive("silent", "hivecommons/silent");
+        listing.hub_url = Some(format!(
+            "wss://{}/contribute",
+            listener.local_addr().unwrap()
+        ));
+        (listener, listing)
+    }
+
+    #[test]
+    fn a_list_has_the_kept_descriptions_without_asking_a_hive() {
+        let (listener, silent) = silent_hive();
+        let cache = tempfile::tempdir().unwrap();
+        let mut store = DescriptionStore::open(cache.path().join("descriptions.json"));
+        store.remember("hivecommons/silent", Some("Kept".into()), unix_now());
+
+        let mut listings = vec![silent, hive("new", "not a repository")];
+        fill_kept(store, listings.iter_mut());
+
+        assert_eq!(listings[0].description.as_deref(), Some("Kept"));
+        assert_eq!(listings[1].description, None);
+        listener.set_nonblocking(true).unwrap();
+        assert!(
+            listener.accept().is_err(),
+            "the list waited for a hive that does not answer"
+        );
+    }
+
+    #[test]
+    fn a_hive_that_does_not_answer_holds_up_no_other_description() {
+        let (github, _) = counting_github("Looked up", &[]);
+        let (listener, mut silent) = silent_hive();
+        let cache = tempfile::tempdir().unwrap();
+        let mut store = DescriptionStore::open(cache.path().join("descriptions.json"));
+        store.remember("hivecommons/silent", Some("Kept".into()), unix_now());
+        // As the list shows it: the hive is still asked for its owner's own.
+        silent.description = Some("Kept".into());
+
+        // Holds the hive's connection until Forager gives up on it. Says
+        // whether something was asked on it.
+        let address = listener.local_addr().unwrap();
+        let given_up = Arc::new(AtomicUsize::new(0));
+        let gone = given_up.clone();
+        let silence = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut asked = false;
+            while matches!(stream.read(&mut [0u8; 4096]), Ok(n) if n > 0) {
+                asked = true;
+            }
+            gone.store(1, Ordering::SeqCst);
+            asked
+        });
+
+        let (tell, told) = std::sync::mpsc::channel();
+        look_up_from(
+            store,
+            &github,
+            &[silent, hive("bees", "hivecommons/bees")],
+            move |index, description| {
+                let _ = tell.send((index, description, given_up.load(Ordering::SeqCst)));
+            },
+        );
+        // Ends the wait for a hive that was not asked.
+        drop(TcpStream::connect(address));
+        assert!(silence.join().unwrap(), "the hive was not asked");
+        stop_counting(&github);
+
+        let bees = told.iter().find(|(index, ..)| *index == 1).unwrap();
+        assert_eq!(bees.1, "Looked up");
+        assert_eq!(
+            bees.2, 0,
+            "the description waited until the silent hive was given up on"
+        );
     }
 }

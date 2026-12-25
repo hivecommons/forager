@@ -115,6 +115,8 @@
             <svg class="icon" width="20" height="20" viewBox="0 0 20 20">
               <path id="state-icon" d="M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM10 6v4l2.5 2" />
             </svg>
+            <!-- In the icon's place while a start pressed here has no answer. -->
+            <span class="busy-ring" id="state-busy" hidden></span>
           </span>
           <div class="status-banner-text">
             <h2 class="status-banner-title" id="state-label">
@@ -149,6 +151,13 @@
             <button class="btn btn-medium btn-primary" id="btn-keep" type="button" hidden>
               Keep contributing
             </button>
+            <!-- One of these two stands in Pause's place while no relay of the hive's own runs. -->
+            <button class="btn btn-medium btn-primary" id="btn-start" type="button" hidden>
+              Start contributing
+            </button>
+            <a class="btn btn-medium btn-primary" id="start-choose" href="choose-hive.html" hidden>
+              Choose a hive
+            </a>
             <button class="btn btn-medium" id="btn-pause" type="button" disabled>Pause</button>
           </div>
         </section>
@@ -269,7 +278,7 @@
           <p id="stop-what">
             Forager stops the relay and takes no more tasks from the hive. This window stays open,
             and Forager's background service keeps running without a relay. To contribute again,
-            choose Start on the Choose a hive page.
+            choose Start contributing on this page.
           </p>
           <p id="stop-task-note" hidden>
             A task is running. Choose whether Forager finishes it first or hands it back to the hive

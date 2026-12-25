@@ -22,7 +22,13 @@ import {
   withToolName,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
-import { failureText, quitBlocked, relayRows, startFailure } from "./relay-status.ts";
+import {
+  failureText,
+  quitBlocked,
+  relayRows,
+  startCancelled,
+  startFailure,
+} from "./relay-status.ts";
 import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
 
@@ -389,8 +395,12 @@ async function send(command: string, args?: Record<string, unknown>): Promise<vo
     const now = await invoke<SimpleState>("get_state").catch(() => null);
     if (now) receive(now);
     const text = failureText(err, state);
+    // A cancelled start is no failure: the line that announces a change says
+    // it, not the alert.
+    const cancelled = text !== null && startCancelled(text);
+    if (cancelled) byId("announce").textContent = text;
     byId("error").textContent =
-      text === null ? "" : startFailure("Forager could not do that", text);
+      text === null || cancelled ? "" : startFailure("Forager could not do that", text);
   }
 }
 

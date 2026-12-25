@@ -13,7 +13,7 @@ import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
-import { startFailure } from "./relay-status.js";
+import { startCancelled, startFailure } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
 import { toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
@@ -264,8 +264,10 @@ async function run(
   await refreshJoined();
   busy = null;
   render();
-  say(problem === null ? done : "");
-  if (problem !== null) fail(problem);
+  // A cancelled start is no failure: the news line says it, not the alert.
+  const cancelled = problem !== null && startCancelled(problem);
+  say(problem === null ? done : cancelled ? problem : "");
+  if (problem !== null && !cancelled) fail(problem);
   // What a press was told meanwhile is no longer true.
   else if (byId("error").textContent === waitText(now)) fail("");
   return problem === null;

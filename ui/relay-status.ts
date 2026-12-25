@@ -130,11 +130,17 @@ export function failureText(error: unknown, state: RelayState | null): string | 
   return text;
 }
 
+/// Whether `text` says only that the contributor cancelled the start: that is
+/// news, not a failure.
+export function startCancelled(text: string): boolean {
+  return text === "The start was cancelled.";
+}
+
 /// What a page says when a start failed: `failed` and the error, or only that
 /// the contributor cancelled it, in the service's words.
 export function startFailure(failed: string, error: unknown): string {
   const text = String(error);
-  return text === "The start was cancelled." ? text : `${failed}: ${text}`;
+  return startCancelled(text) ? text : `${failed}: ${text}`;
 }
 
 /// Whether the relay in `state` has stopped: after a quit, after another

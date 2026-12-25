@@ -317,7 +317,8 @@ mod tests {
     use super::*;
     use crate::protocol::AuthToken;
     use crate::service::{
-        ForagerService, ServiceOptions, socket::SocketConfig, state_machine::ServiceStateMachine,
+        ForagerService, ServiceOptions, runtime::tests::settle_startup_adoption,
+        socket::SocketConfig, state_machine::ServiceStateMachine,
     };
     use tokio::time::{Duration, timeout};
 
@@ -333,6 +334,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
         let mut watcher = ServiceClient::connect(dir.path()).await.unwrap();
         let starter = ServiceClient::connect(dir.path()).await.unwrap();
         let joiner = ServiceClient::connect(dir.path()).await.unwrap();

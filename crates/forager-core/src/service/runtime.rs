@@ -1012,7 +1012,7 @@ pub async fn end_service() -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::state::{CheckResult, SetupPrerequisites};
     use tempfile::tempdir;
@@ -1026,9 +1026,11 @@ mod tests {
     /// alone no longer covers it: the adoption takes that lock only after
     /// the restore has finished, so the lock can look free while the
     /// adoption has yet to run.
-    async fn settle_startup_adoption(service: &ForagerService) {
+    pub(in crate::service) async fn settle_startup_adoption(service: &ForagerService) {
         if let Some(startup) = service.startup.lock().await.take() {
-            let _ = startup.await;
+            let _ = timeout(Duration::from_secs(30), startup)
+                .await
+                .expect("the service's startup work did not finish");
         }
     }
 
@@ -1712,6 +1714,7 @@ mod tests {
         )
         .await
         .unwrap();
+        settle_startup_adoption(&service).await;
         for command in [
             join("test-hive"),
             Command::UpdateSetup {

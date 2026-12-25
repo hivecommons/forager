@@ -83,7 +83,9 @@ and shows what the hive accepts, such as its models and its minimum effort.
 If the hive does not accept your choice, the screen says why, and **Start**
 stays unavailable until you pick a model and effort it accepts.
 If the hive could not be asked, for example because it has a problem right
-now, the screen says so and **Try again** asks it once more.
+now, **Try again** beside that message checks the rules again and refreshes
+the **Model** list if it is incomplete. If only the list is incomplete,
+**Try again** beside the **Model** note refreshes the list.
 
 **Start** saves that model and effort for the hive. The next time this
 screen opens for that hive they are filled in again, and you can change them

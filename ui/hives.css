@@ -108,7 +108,8 @@ h3:focus-visible {
   margin-block-start: 0;
 }
 
-/* Why Start is unavailable, and the button to ask the hive again. */
+/* Why Start is unavailable or the Model list incomplete, and the button to ask
+   the hive again. */
 .why-line {
   display: flex;
   flex-wrap: wrap;

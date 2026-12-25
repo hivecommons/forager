@@ -65,6 +65,10 @@ let accepts: RulesCheck | null = null;
 // null while it is being asked. `offerFor` is that hive and tool.
 let offer: ModelOffer | null = null;
 let offerFor: string | null = null;
+// Whether the hive is being asked again, because `offer` is not complete.
+let offerAgain = false;
+// Counts those questions, so the answer to an earlier one is dropped.
+let offerRequest = 0;
 // The hive, model and effort the answer in `rules` is for: what Start saves
 // for the hive's relay.
 let checked: { hive: string; model: string; effort: string } | null = null;
@@ -413,13 +417,19 @@ function renderChosen(name: string): void {
 
 // "Try again" stands beside the reason that the hive could not be asked, and
 // keeps the focus while the hive is asked again. When it goes, the focus goes
-// to what is next.
+// to what is next. Without such a reason it stands beside the note that the
+// Model list is not complete.
 function renderTryAgain(): void {
-  const button = byId("btn-check-again");
-  const focused = document.activeElement === button;
-  button.hidden = !rules?.again || byId("start-why").textContent !== rules.why;
-  button.setAttribute("aria-disabled", String(rules?.again === "asking"));
-  if (!focused || !button.hidden) return;
+  const check = byId("btn-check-again");
+  const models = byId("btn-models-again");
+  const focused = [check, models].includes(document.activeElement as HTMLElement);
+  check.hidden = !rules?.again || byId("start-why").textContent !== rules.why;
+  check.setAttribute("aria-disabled", String(rules?.again === "asking"));
+  // A question asked with the other button does not bring this one.
+  const unasked = offerAgain && models.hidden;
+  models.hidden = !check.hidden || !offer || offer.all_answered || unasked;
+  models.setAttribute("aria-disabled", String(offerAgain));
+  if (!focused || !check.hidden || !models.hidden) return;
   const start = byId<HTMLButtonElement>("btn-start");
   (start.disabled ? byId("model") : start).focus();
 }
@@ -442,7 +452,11 @@ function renderSetup(): void {
   byId("btn-consent").classList.toggle("btn-primary", consent !== "Ok");
 
   renderModels();
-  byId("model-note").textContent = modelsNote(offer, [accepts, rules], toolOf(state));
+  byId("model-note").textContent = modelsNote(
+    offerAgain ? null : offer,
+    [accepts, rules],
+    toolOf(state),
+  );
   const shown = rules ?? accepts;
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
@@ -533,13 +547,16 @@ async function openHiveList(hub: string): Promise<void> {
 // Ask the chosen hive which of the models Forager offers for the chosen AI tool
 // it accepts, once for each hive and tool. An answer for a hive or tool that is
 // no longer the chosen one is dropped.
-async function loadOffer(): Promise<void> {
+async function loadOffer(again = false): Promise<void> {
   const hive = state?.hive?.hive_name ?? null;
   const asked = hive === null ? null : `${hive}/${toolOf(state)}`;
-  if (asked === offerFor) return;
+  if (asked === offerFor && !again) return;
+  offerAgain = asked === offerFor;
   offerFor = asked;
-  offer = null;
+  if (!offerAgain) offer = null;
+  const request = ++offerRequest;
   if (hive === null) return;
+  if (offerAgain) renderSetup();
   let answer: ModelOffer;
   try {
     answer = await invoke<ModelOffer>("offered_models", { hive });
@@ -547,8 +564,10 @@ async function loadOffer(): Promise<void> {
     // The note under the boxes says that a model can still be typed.
     answer = { models: [], all_answered: false };
   }
-  if (asked !== offerFor) return;
-  offer = answer;
+  if (request !== offerRequest) return;
+  offerAgain = false;
+  // A model the hive accepted stays in the list when the hive fails now.
+  if (answer.all_answered || answer.models.length >= (offer?.models.length ?? 0)) offer = answer;
   renderSetup();
 }
 
@@ -598,10 +617,17 @@ async function checkRules(): Promise<void> {
   renderSetup();
 }
 
+// Ask the hive again about the models it did not answer for, if there are any.
+// A press while it is being asked does nothing.
+function askModelsAgain(): void {
+  if (offer && !offer.all_answered && !offerAgain) void loadOffer(true);
+}
+
 // Ask the hive again what it could not be asked. A press while it is being
 // asked does nothing.
 function checkAgain(): void {
   if (rules?.again !== "ready") return;
+  askModelsAgain();
   rules = { ...rules, why: "Asking the hive again…", again: "asking" };
   void checkRules();
 }
@@ -707,6 +733,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   byId("btn-start").addEventListener("click", start);
   byId("btn-check-again").addEventListener("click", checkAgain);
+  byId("btn-models-again").addEventListener("click", askModelsAgain);
   byId("tool").addEventListener("change", () => void saveTool());
   // The last answer is not about the model being typed: Start waits for one
   // that is.

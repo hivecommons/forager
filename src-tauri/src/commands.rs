@@ -810,8 +810,8 @@ pub async fn default_hub() -> Result<String, String> {
 }
 
 /// The hub's hives with description and open work, each marked joined when
-/// hivectl already has it. A hive the hub gives no description for gets its
-/// owner's, or else its repository's, when either can be read.
+/// hivectl already has it. A hive the hub gives no description for has the one
+/// kept from an earlier `describe_hives`, if any.
 #[tauri::command]
 pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
     with_hivectl(move |client| {
@@ -820,6 +820,31 @@ pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
         Ok(hives)
     })
     .await
+}
+
+/// A description `describe_hives` found, for the hive at `index` of its list.
+#[derive(Clone, serde::Serialize)]
+pub struct FoundDescription {
+    index: usize,
+    description: String,
+}
+
+/// Look up the descriptions the hub did not give for `hives`, a list from
+/// `list_hub_hives`: the owner's, or else the repository's, when either can
+/// be read. Each is sent to `found` as soon as it is there.
+#[tauri::command]
+pub async fn describe_hives(
+    hives: Vec<HubHive>,
+    found: Channel<FoundDescription>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let listings: Vec<_> = hives.into_iter().map(|hive| hive.listing).collect();
+        descriptions::look_up_descriptions(&listings, move |index, description| {
+            let _ = found.send(FoundDescription { index, description });
+        });
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Open the hub's hive list in the browser, where a contributor asks a

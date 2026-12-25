@@ -1725,6 +1725,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_accept_error_leaves_the_listener_serving() {
+        let dir = tempdir().unwrap();
+        let config = SocketConfig::in_dir(dir.path(), AuthToken::new());
+        let socket = ServiceSocket::new(config.clone()).await.unwrap();
+        let (shutdown_tx, _) = broadcast::channel::<()>(16);
+        let (events, _) = broadcast::channel(256);
+        let shared = Arc::new(Shared {
+            state_machine: Mutex::new(ServiceStateMachine::new(
+                config.auth_token().clone(),
+                shutdown_tx.clone(),
+            )),
+            events,
+            shutdown_tx: shutdown_tx.clone(),
+            stopped: Notify::new(),
+            joining: Mutex::new(()),
+            starting: Mutex::new(()),
+            slow_start: std::sync::Mutex::new(None),
+            polling: Mutex::new(()),
+            leaving: AtomicBool::new(false),
+        });
+
+        // The first accept fails the way a passing EMFILE or
+        // ECONNABORTED does; every later one goes to the real socket. A
+        // listener that returned on that first error left the service
+        // running but unreachable, so the client below met nobody.
+        let accepting = Arc::new(socket);
+        let mut failing = true;
+        let listener = tokio::spawn(socket::accept_clients(
+            config.clone(),
+            shared,
+            shutdown_tx.subscribe(),
+            move || {
+                let fail = failing;
+                failing = false;
+                let socket = accepting.clone();
+                async move {
+                    if fail {
+                        Err(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionAborted,
+                            "simulated aborted connection",
+                        ))
+                    } else {
+                        socket.accept().await
+                    }
+                }
+            },
+        ));
+
+        // The client after the error is still served: Hello is answered.
+        ServiceClient::connect(dir.path()).await.unwrap();
+
+        shutdown_tx.send(()).unwrap();
+        timeout(Duration::from_secs(2), listener)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(!dir.path().join("socket").exists());
+    }
+
+    #[tokio::test]
     async fn window_command_changes_the_running_service() {
         let dir = tempdir().unwrap();
         let service = start_in(dir.path()).await.unwrap();

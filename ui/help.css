@@ -24,9 +24,42 @@
   background-color: var(--surface);
 }
 
-/* A heading opened by a link is not under the way back. */
+/* A heading opened by a link has a small gap above it, less than its margin, so
+   that nothing of the section before it shows. */
 .prose [id] {
+  scroll-margin-block-start: 0.5rem;
+}
+
+/* It is not under the way back, when that is shown. */
+#help-from:not([hidden]) ~ [id] {
   scroll-margin-block-start: 3rem;
+}
+
+/* It is marked for a moment, so it is clear why the document starts there. The
+   outline widens the mark without moving anything, and stays in forced colours. */
+.prose :target {
+  border-radius: 1px;
+  animation: help-target 3s ease-in;
+}
+
+@keyframes help-target {
+  0%,
+  60% {
+    outline: 0.25rem solid var(--info-surface);
+    background-color: var(--info-surface);
+  }
+
+  100% {
+    outline: 0.25rem solid transparent;
+    background-color: transparent;
+  }
+}
+
+/* The mark goes away at once instead of fading. */
+@media (prefers-reduced-motion: reduce) {
+  .prose :target {
+    animation-timing-function: step-end;
+  }
 }
 
 /* A heading in focus was opened by a link: nothing to press. */

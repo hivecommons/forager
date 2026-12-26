@@ -75,7 +75,8 @@ scrolls itself:
   1. The name (`.sidebar-brand`): a small hexagon (`.sidebar-brand-mark`)
      and "Forager".
   2. The sections, a `<nav aria-label="Sections">` holding a list of
-     `.nav-item` links in this order: Status, Hives, Preferences, Help.
+     `.nav-item` links in this order: Status, Activity, Hives,
+     Preferences, Help.
      The link of the page being shown has `aria-current="page"`.
   3. "Quit Forager", a `.nav-item` link too, but outside the `<nav>`: it is
      not a section. It leads to the Status page, which asks before it quits

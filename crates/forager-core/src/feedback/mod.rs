@@ -1,7 +1,9 @@
 //! Reports a contributor sends from the Feedback page to Forager's public
 //! issue list. What is private is taken out here ([`remove`]), before the page
-//! or GitHub has the text; [`github`] sends the report.
+//! or GitHub has the text; [`collect`] gets the diagnostics and [`github`]
+//! sends the report.
 
+pub mod collect;
 pub mod facts;
 pub mod github;
 pub mod remove;

@@ -2,7 +2,8 @@
 //! and the `--service` background process are the same executable with the
 //! same environment, so both resolve the same directory under the XDG state
 //! dir and their events land side by side: a tray failure in one next to a
-//! lost service connection in the other. Nothing leaves the machine. When
+//! lost service connection in the other. Nothing leaves the machine but the
+//! lines a contributor sends with a report from the Feedback page. When
 //! the directory cannot be written — a read-only home, say — logs fall
 //! back to stderr, which is where they went before this module existed.
 //! A panic is logged too: the hook [`init`](init) chains writes one ERROR
@@ -103,7 +104,7 @@ fn appender_in(dir: &Path) -> Option<RollingFileAppender> {
 /// dir. On Linux this is `$XDG_STATE_HOME/forager`, `~/.local/state/forager`
 /// by default; a Flatpak runs both processes in the sandbox, where the
 /// state dir is the app's own.
-fn log_dir() -> Option<PathBuf> {
+pub fn log_dir() -> Option<PathBuf> {
     dirs::state_dir().map(|dir| dir.join("forager"))
 }
 

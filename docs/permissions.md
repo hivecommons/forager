@@ -48,7 +48,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 **Details:**
 - The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access, no writes
 - Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works; inside the Flatpak, a ~/.config/hive created after Forager started is not visible in the sandbox, so the file is read by cat on the host through the Flatpak portal instead
-- The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted; verifying a stored sign-in sends it to https://api.github.com/user over HTTPS (see "Host network access"), and Forager never writes it anywhere
+- The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted; verifying a stored sign-in and sending a report from the Feedback page send it to https://api.github.com over HTTPS (see "Host network access"), and Forager never writes it anywhere
 - Profiles and relay state are read by spawning hivectl on the host (hives list, relay status), never by reading this directory
 - New profiles, created when you join a hive, are written by hivectl on the host through the Flatpak portal, not through this grant
 - Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json — inside the Flatpak, ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here
@@ -68,7 +68,9 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - GET /api/contribute/status — check relay status
 - GET /api/contribute/runs: the tasks you finished on the chosen hive; sent with your GitHub username, without a credential, redirects refused
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
-- GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs, and learn the username to ask the hive about; sent with the stored token (see "hive configuration directory"), the only GitHub API call Forager makes with a credential outside browser sign-in
+- GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs, and learn the username to ask the hive about; sent with the stored token (see "hive configuration directory")
+- GET https://api.github.com/repos/hivecommons/forager/issues — the open issues, read when you open the Feedback page and compared with your title on this computer; no credentials sent, redirects refused
+- POST https://api.github.com/repos/hivecommons/forager/issues — your report, only when you press Send on the Feedback page; sent with the stored token, or by the GitHub CLI when Forager uses its sign-in. If no answer comes, the newest issues of your account there are read the same way, to look for the report
 - GET https://raw.githubusercontent.com/hivecommons/forager/main/known-bad-releases.json — withdrawn-release list, to warn when the running version was pulled back; no credentials sent, redirects refused
 - POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
 - POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in

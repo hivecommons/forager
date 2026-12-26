@@ -21,36 +21,41 @@ Choose the **AI tool** you want to lend at the top of the screen: Claude Code
 or agy. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
-The **Welcome to Forager** screen checks four things, or three when you lend
-agy. Each shows whether it
-is ready and, when it is not, what to do about it.
+The **Welcome to Forager** screen shows what your computer needs as numbered
+steps: four of them, or three when you lend agy. Only the first step that
+fails is open and says what to do; the steps after it say what they wait for,
+and a step that passed stays passed, also below one that fails. The line
+beside **Continue** names the step to do, such as "Step 1 of 4: install a
+container runtime."
 
-- **Container Runtime.** Forager runs every task inside a container, so it
-  needs Podman (recommended) or Docker. If neither is installed, install one
-  and restart Forager.
-- **hivectl.** The hive command-line tool that Forager uses to join hives
-  and run work. If it is missing or too old, install it (see
-  [What Forager needs on the host](../README.md#what-forager-needs-on-the-host))
-  and restart Forager. If it is missing and hive's latest release has a
-  signed one for your computer, you can choose **Download and install
-  hivectl** instead: Forager verifies the file before it installs it.
-- **GitHub Sign-In.** Needed to open pull requests and write comments for
-  you. If you are already signed in with the GitHub CLI (`gh`), this is
+- **1. Container runtime.** Forager runs every task inside a container, so
+  it needs Podman (recommended) or Docker.
+- **2. hivectl.** The hive command-line tool that Forager uses to join hives
+  and run work. If it is missing or too old, install it yourself (see
+  [What Forager needs on the host](../README.md#what-forager-needs-on-the-host)),
+  or choose **Download and install hivectl** when the step offers it: hive's
+  latest release then has a signed one for your computer, and Forager
+  verifies the file before it installs it.
+- **3. GitHub sign-in.** Needed to open pull requests and write comments for
+  you. If you are already signed in with the GitHub CLI (`gh`), this step is
   ready. Otherwise choose **Sign in to GitHub**: Forager shows a short code
-  to enter at `github.com/login/device` in your browser. You can cancel the
-  sign-in while it waits.
-- **Claude Code Sign-In.** Needed to run the AI tasks. Choose **Sign in to
-  Claude Code**, sign in in your browser, then paste the code Claude shows
-  you back into Forager. Claude Code must be installed on your computer.
-  This check is not there when you lend agy, which you
+  to type at `github.com/login/device` in your browser. You can copy the
+  code, open the page again from the step, and cancel the sign-in while it
+  waits.
+- **4. Claude Code sign-in.** Needed to run the AI tasks. Choose **Sign in
+  to Claude Code**, sign in in your browser, then paste the code Claude
+  shows you back into Forager. Claude Code must be installed on your
+  computer. This step is not there when you lend agy, which you
   [sign in to after the first Start](#signing-in-to-agy).
 
-When a sign-in cannot be done in the app, the screen shows the command-line
-steps instead. **Recheck setup** runs the checks again after you fix
-something, and **View Permissions** lists what Forager can access and why
-(also in [Permissions](permissions.md)).
+After you do what the open step asks, choose **Recheck setup**: the checks
+run again and the next step opens. When a sign-in cannot be done in the app,
+the step shows the command-line steps instead. **View Permissions** lists
+what Forager can access and why (also in
+[Permissions](permissions.md)).
 
-**Continue** becomes available once all the checks pass.
+**Continue** becomes available once every step has passed. The agy sign-in
+never holds it back.
 
 ## 2. Choosing a hive
 

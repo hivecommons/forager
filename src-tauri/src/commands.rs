@@ -136,13 +136,31 @@ mod tests {
     }
 
     #[test]
+    fn welcome_leads_to_the_statement_until_it_is_agreed_to() {
+        use forager_core::service::state_machine::ServiceStateMachine;
+
+        let mut state = ServiceStateMachine::initial_state();
+        assert_eq!(
+            after_welcome(&Ok(state.clone())),
+            "consent.html?from=welcome"
+        );
+        state.setup.consent = forager_core::state::CheckResult::Ok;
+        assert_eq!(after_welcome(&Ok(state)), "choose-hive.html");
+        // The Hives page says that the service does not answer.
+        assert_eq!(
+            after_welcome(&Err("no answer".to_string())),
+            "choose-hive.html"
+        );
+    }
+
+    #[test]
     fn help_window_opens_the_built_help_pages() {
         for page in ["getting-started", "troubleshooting", "permissions"] {
             assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
         }
         assert_eq!(
-            help_path("getting-started", Some("2-choosing-a-hive")),
-            Ok("help/getting-started.html#2-choosing-a-hive".to_string())
+            help_path("getting-started", Some("3-choosing-a-hive")),
+            Ok("help/getting-started.html#3-choosing-a-hive".to_string())
         );
         assert_eq!(
             help_path("troubleshooting", Some("relay_stopped--the-relay-stopped")),
@@ -617,13 +635,24 @@ pub async fn open_help(
     Ok(())
 }
 
-/// Leave the first-run screen for choosing a hive and giving consent.
+/// The page after Welcome: the consent statement, until it is agreed to.
+fn after_welcome(state: &Result<ForagerState, String>) -> &'static str {
+    match state {
+        Ok(state) if state.setup.consent != forager_core::state::CheckResult::Ok => {
+            "consent.html?from=welcome"
+        }
+        _ => "choose-hive.html",
+    }
+}
+
+/// Leave the first-run screen for giving consent, once, and choosing a hive.
 #[tauri::command]
 pub async fn proceed_to_consent(app: AppHandle) -> Result<(), String> {
+    let next = after_welcome(&get_service_state().await);
     if let Some(window) = app.get_webview_window("main") {
         let url = window
             .url()
-            .and_then(|url| url.join("choose-hive.html").map_err(tauri::Error::InvalidUrl))
+            .and_then(|url| url.join(next).map_err(tauri::Error::InvalidUrl))
             .map_err(|e| format!("Navigation failed: {}", e))?;
         window
             .navigate(url)

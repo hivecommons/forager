@@ -357,6 +357,22 @@ role="list">` of `<li class="row">`; there the label is a heading with
 `.row-label-strong`, the description may have `.truncate` to stay on one
 line, and a `.row-meta` note ("62 open tasks") sits before the button.
 
+### Finished tasks: `.work`
+
+A `<ul class="row-list work" role="list">` that `ui/activity-list.ts` builds,
+for the Activity page and "Recent work" on Status. Each `<li class="row">`
+has a `data-kind` and starts with an 18px mark (`.icon`, with `role="img"`
+and the kind as its name): a tick in `--success` for `done`, an arrow back in
+`--warning` for `back`, a cross in `--danger` for `failed`, a dash in
+`--text-muted` for `other`. Then the task (`.row-label`), how it ended and its
+time and model (two `.row-desc`), and when it ended (`<time class="row-meta">`).
+A pull request is a link with its number in the text.
+
+When there is no list, a `.card.work-none` stands in its place with one
+sentence, a `.hint` where that helps, and what to do about it in
+`.work-actions`: "Try again", or a link. `.work-head` is a section title with
+a link beside it, and `.work-summary` the line under it.
+
 ### Buttons: `.btn`
 
 ```html

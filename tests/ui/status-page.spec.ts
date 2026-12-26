@@ -278,14 +278,15 @@ test("the look works under the app's content security policy", async ({ page }) 
   expect(refused).toEqual([]);
 });
 
-// Each state's name on the page and the buttons in its banner. The page fits
-// the 800 x 600 window; only a list of named relays may make it scroll.
+// Each state's name on the page and the buttons in its banner. Everything down
+// to "Stop contributing" fits the 800 x 600 window, with "Recent work" below
+// it; only a list of named relays may push that button down.
 interface Shown {
   name: string;
   state: object | null;
   label: string;
   actions: string[];
-  mayScroll?: boolean;
+  pushedDown?: boolean;
 }
 const STATES: Shown[] = [
   { name: "waiting", state: waiting, label: "Idle", actions: ["Pause"] },
@@ -309,7 +310,7 @@ const STATES: Shown[] = [
     state: namedRelays,
     label: "Working",
     actions: ["Pause"],
-    mayScroll: true,
+    pushedDown: true,
   },
 ];
 
@@ -317,7 +318,7 @@ for (const colorScheme of SCHEMES) {
   test.describe(`${colorScheme} scheme`, () => {
     test.use({ colorScheme });
 
-    for (const { name, state, label, actions, mayScroll } of STATES) {
+    for (const { name, state, label, actions, pushedDown } of STATES) {
       test(`${name}: the page has the design, fits the window and is accessible`, async ({
         page,
       }) => {
@@ -327,11 +328,11 @@ for (const colorScheme of SCHEMES) {
         await expect(page.locator("body")).toHaveCSS("background-color", PAGE_COLOUR[colorScheme]);
         await expect(banner(page).locator(".btn:visible")).toHaveText(actions);
 
-        // Everything is on screen in the window as it opens, with nothing to
-        // scroll, and nothing is cut off sideways in the smallest window.
+        // Every control for the relay is on screen in the window as it opens,
+        // and nothing is cut off sideways in the smallest window.
         const found = await overflow(page);
         expect(found).toMatchObject({ wide: [], cut: [] });
-        if (!mayScroll) expect(found.tall).toEqual([]);
+        if (!pushedDown) await expect(page.locator("#btn-stop")).toBeInViewport({ ratio: 1 });
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
         await page.setViewportSize(SMALLEST);

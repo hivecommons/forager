@@ -41,6 +41,8 @@ const open = async (page: Page, state: object) => {
         __TAURI__: {
           core: {
             async invoke(command: string) {
+              // "Recent work" reads by itself, which is no answer to a press.
+              if (command === "finished_tasks") throw new Error("Not running");
               calls.push(command);
               if (command === "get_state") return state;
               if (command === "keep_contributing") return working;
@@ -73,9 +75,9 @@ test("while a stop waits for its task, the page says so and offers only what wor
   await expect(pause(page)).toBeDisabled();
   await expect(noNew(page)).toBeChecked();
   await expect(noNew(page)).toBeDisabled();
-  // The page still fits the window, and is accessible.
-  const main = page.locator(".main");
-  expect(await main.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  // The controls for the relay still fit the window, with "Recent work" below
+  // them, and the page is accessible.
+  await expect(page.locator("#btn-stop")).toBeInViewport({ ratio: 1 });
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 

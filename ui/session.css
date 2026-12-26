@@ -1,0 +1,134 @@
+/* The session window: only what ui/app.css, the look of every page, has no rule
+   for. Loaded after app.css. */
+
+[hidden] {
+  display: none !important;
+}
+
+/* The heading, the screen in all the room there is, and the commands. */
+.session {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  block-size: 100vh;
+  padding: 1rem;
+}
+
+.session .page-title,
+.session .page-subtitle {
+  overflow-wrap: anywhere;
+}
+
+/* A terminal is dark in both colour schemes: the AI picks its colours for that. */
+.screen {
+  --screen: #16181d;
+  --screen-text: #e6e8ec;
+
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--screen);
+  color: var(--screen-text);
+  /* 200 columns fit a wide window. In a narrower one the text stays readable and
+     the screen scrolls sideways. */
+  font-family: ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: clamp(0.6875rem, 0.8vw, 0.875rem);
+  line-height: 1.25;
+}
+
+.screen-lines {
+  position: relative;
+  inline-size: max-content;
+  min-inline-size: 100%;
+  padding: 0.5rem;
+}
+
+/* A line stays one line, in the order of its characters, whatever is in it. */
+.screen-line {
+  block-size: 1.25em;
+  overflow: hidden;
+  white-space: pre;
+  unicode-bidi: isolate-override;
+}
+
+.screen-line .cell {
+  display: inline-block;
+  block-size: 1.25em;
+  vertical-align: top;
+}
+
+.screen-line .bold {
+  font-weight: 700;
+}
+
+.screen-line .faint {
+  opacity: 0.7;
+}
+
+.screen-line .italic {
+  font-style: italic;
+}
+
+.screen-line .underline {
+  text-decoration-line: underline;
+}
+
+.screen-line .strike {
+  text-decoration-line: line-through;
+}
+
+.screen-line .underline.strike {
+  text-decoration-line: underline line-through;
+}
+
+.screen-cursor {
+  position: absolute;
+  inline-size: 1ch;
+  block-size: 1.25em;
+  outline: 1px solid var(--screen-text);
+  outline-offset: -1px;
+}
+
+.screen-empty {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+#terminal[open] {
+  max-block-size: 60vh;
+  overflow-y: auto;
+}
+
+.terminal-help {
+  display: grid;
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.terminal-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.command {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-block: 0.375rem;
+}
+
+.command code {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--page);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.command .btn {
+  flex: none;
+}

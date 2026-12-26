@@ -50,6 +50,8 @@ test.beforeEach(async ({ page }) => {
       __TAURI__: {
         core: {
           async invoke(command: string, args?: { enabled?: boolean }) {
+            // "Recent work" reads by itself, which is no answer to a press.
+            if (command === "finished_tasks") throw new Error("Not running");
             commands.push(args?.enabled === undefined ? command : `${command}:${args.enabled}`);
             switch (command) {
               case "get_state":

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Session</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./session.css" />
+  </head>
+  <body>
+    <main class="session">
+      <header>
+        <h1 class="page-title" id="relay">Session</h1>
+        <!-- Says each change once. The session itself is not announced: it changes all the time. -->
+        <p class="page-subtitle" id="seen" role="status">Connecting to the session…</p>
+      </header>
+
+      <section class="screen" id="screen" aria-label="Session" tabindex="0" hidden>
+        <div class="screen-lines" id="lines" dir="ltr" translate="no"></div>
+      </section>
+      <div class="screen-empty" id="empty"></div>
+
+      <details class="disclosure card" id="terminal" hidden>
+        <summary>Use your own terminal</summary>
+        <div class="disclosure-body terminal-help">
+          <div id="watch-part">
+            <h2 class="terminal-title" id="watch-title">To watch</h2>
+            <div class="command">
+              <code id="watch-command"></code>
+              <button class="btn" id="copy-watch" type="button" aria-describedby="watch-title">
+                Copy
+              </button>
+            </div>
+            <p class="hint">Keys you press do nothing.</p>
+          </div>
+          <div>
+            <h2 class="terminal-title" id="control-title">To take control</h2>
+            <div class="command">
+              <code id="control-command"></code>
+              <button class="btn" id="copy-control" type="button" aria-describedby="control-title">
+                Copy
+              </button>
+            </div>
+            <p class="hint">
+              What you type goes to the AI. Do not press <kbd>Ctrl</kbd>+<kbd>C</kbd> or type
+              <kbd>exit</kbd>: that can interrupt the AI or end it.
+            </p>
+          </div>
+          <p id="copied" class="hint" role="status"></p>
+          <p id="leave-tmux">
+            To leave, press <kbd>Ctrl</kbd>+<kbd>B</kbd>, then <kbd>D</kbd>. Do not just close the
+            terminal: with Docker it then stays connected until the relay stops.
+          </p>
+          <p id="leave-console" hidden>
+            To leave, press <kbd>Ctrl</kbd>+<kbd>P</kbd>, then <kbd>Ctrl</kbd>+<kbd>Q</kbd>.
+          </p>
+          <p id="holds">
+            While a terminal is connected, also one that only watches, the relay does not answer the
+            AI's questions for you, and it does not hand back a task that waits for a sign-in. So
+            leave when you are done. This window is not a connected terminal and changes nothing.
+          </p>
+        </div>
+      </details>
+    </main>
+    <script type="module" src="./session.js"></script>
+  </body>
+</html>

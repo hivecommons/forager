@@ -53,7 +53,9 @@ const open = async (page: Page, state: object | null, url = "/simple-view") => {
       __TAURI__: {
         core: {
           invoke(command: string, args?: unknown) {
-            if (command !== "get_state") calls.push(`${command}:${JSON.stringify(args)}`);
+            // "Recent work" reads by itself, which is no answer to a press.
+            if (command !== "get_state" && command !== "finished_tasks")
+              calls.push(`${command}:${JSON.stringify(args)}`);
             if (command === "get_state" && state !== null) return Promise.resolve(state);
             if (command !== "quit_forager") return Promise.reject("not running");
             return new Promise((resolve, reject) => {

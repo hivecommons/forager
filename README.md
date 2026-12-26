@@ -152,6 +152,7 @@ report on x86_64 and uploads it to Codecov.
 Besides the suites above, Linux CI runs a Playwright suite against the
 built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
 port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
+`activity.spec.ts`,
 `app-prototype.spec.ts`,
 `choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
 `help-page.spec.ts`,
@@ -443,8 +444,12 @@ Once you start, the window shows the Status page: the hive, repository,
 issue or pull request, how long the task has run, its progress, and Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
-The sidebar leads to the hives, the preferences and the help; the role, the
-isolation and the quota in words are under "Details".
+The sidebar leads to your finished work, the hives, the preferences and the
+help; the role, the isolation and the quota in words are under "Details".
+
+"Recent work", below, has your last three finished tasks. "See all" opens the
+Activity page with the last 24 hours, 7 days or 30 days, from the list the
+hive keeps.
 
 "Stop contributing", on the same page, stops the relay. It asks first: with a
 task running you choose between finishing that task and handing it back to

@@ -255,6 +255,42 @@ mod tests {
             assert_eq!(link(address), HelpLink::Refuse, "{address}");
         }
     }
+
+    #[test]
+    fn only_an_issue_of_a_github_repository_has_an_address_to_open() {
+        for (repository, number, address) in [
+            ("owner/repo", "7", "https://github.com/owner/repo/issues/7"),
+            (
+                "My-Org_1/.github",
+                "27042",
+                "https://github.com/My-Org_1/.github/issues/27042",
+            ),
+        ] {
+            assert_eq!(issue_address(repository, number).as_deref(), Ok(address));
+        }
+        for repository in [
+            "",
+            "owner",
+            "owner/",
+            "/repo",
+            "owner/repo/extra",
+            "owner/..",
+            "../repo",
+            "gitlab.com/repo",
+            "https://gitlab.com/owner/repo",
+            "owner@example.com/repo",
+            "owner/repo?x",
+            "owner/repo#x",
+            "owner/repo\\x",
+            "owner/repo\n",
+            "owner/r\u{e9}po",
+        ] {
+            assert!(issue_address(repository, "7").is_err(), "{repository:?}");
+        }
+        for number in ["", "#7", "-7", "7a", " 7", "7/../8", "7?x", "\u{0667}"] {
+            assert!(issue_address("owner/repo", number).is_err(), "{number:?}");
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -399,6 +435,12 @@ fn open_browser(app: &AppHandle, url: &str) -> Result<(), &'static str> {
         tracing::warn!("Could not open the browser for sign-in: {e}");
         "Could not open the browser for sign-in."
     })
+}
+
+/// The address on GitHub of the issue or pull request `number` of `repository`.
+#[allow(dead_code)]
+fn issue_address(_repository: &str, _number: &str) -> Result<String, String> {
+    Err("Not written yet.".to_string())
 }
 
 /// Open the permissions screen in a new window.

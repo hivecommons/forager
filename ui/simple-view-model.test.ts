@@ -30,13 +30,12 @@ const working = (): SimpleState =>
 const value = (state: SimpleState, key: string, since = 0) =>
   fields(state, since).find((f) => f.key === key)?.value;
 
-test("a running task shows its hive, repository, task, running time and progress", () => {
+test("a running task shows its hive, repository, task and running time", () => {
   const state = working();
   assert.equal(value(state, "hive"), "example-hive");
   assert.equal(value(state, "repository"), "example-org/example-repo");
   assert.equal(value(state, "task"), "#123");
   assert.equal(value(state, "elapsed"), "18 min");
-  assert.equal(value(state, "progress"), "Running the tests");
   assert.equal(value(state, "tool"), "Claude Code");
   assert.equal(value(state, "isolation"), "Container (podman)");
   assert.equal(value(state, "quota"), "62% left · stops at your 20% reserve");
@@ -49,11 +48,11 @@ test("the running time counts on between snapshots, but not while paused", () =>
   assert.equal(value(state, "elapsed", 120), "18 min");
 });
 
-test("a bare issue number reads as #number, and missing progress is said", () => {
+test("a bare issue number reads as #number, and no row is about progress", () => {
   const state = working();
   state.task = { ...state.task!, issue_or_pr: "45", progress: null };
   assert.equal(value(state, "task"), "#45");
-  assert.equal(value(state, "progress"), "No progress reported yet");
+  assert.equal(value(state, "progress"), undefined);
 });
 
 test("with no task the rows say so", () => {
@@ -191,7 +190,7 @@ test("with No new tasks on, the why line says so instead of telling the user to 
 
 test("a relay without a role has no role row", () => {
   assert.equal(value(working(), "role"), undefined);
-  assert.equal(fields(working()).length, 8);
+  assert.equal(fields(working()).length, 7);
 });
 
 test("a relay that asked for a role shows it on its row", () => {

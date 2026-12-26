@@ -169,3 +169,16 @@ committed file: it must be schema `1`, every entry must name a `version` and
 an `install` that are versions, no version may be listed twice, and no
 `install` may be a version the list withdraws. When a second release is
 withdrawn, also repoint any entry that sends people to it.
+
+None of the steps above changes what Flathub serves: once Forager is
+published there, a withdrawn build keeps reaching new installs and
+`flatpak update` until a newer build is published on
+`flathub/io.github.hivecommons.Forager`. Withdraw it there in the same
+change: render the previous good tag with
+`scripts/update-flathub-manifest.sh` and open a pull request with the
+rendered files on the Flathub repository, as described under
+[Updating an existing app](flathub.md#updating-an-existing-app-per-release).
+Once that pull request is merged and built, an ordinary `flatpak update`
+moves Flathub installs off the faulty version, which is why
+[the downgrade steps](troubleshooting.md#forager--has-a-known-problem) tell
+Flathub users to try an ordinary update before pinning an old commit.

@@ -340,9 +340,12 @@ Uninstalling this way keeps your settings and logs. Do not add
 `--delete-data`, which removes them.
 
 For an install from Flathub, if Y is newer than your version, update as
-usual. If Y is older, an ordinary update will not take you there. List the
-earlier builds, and find the commit of the one you want by its date and
-subject:
+usual. If Y is older, try an ordinary update before pinning an old commit:
+a withdrawn release is pulled back on Flathub too, by republishing the
+previous good version as a newer build, so a plain update usually arrives
+at Y. If it does not — the republished build is not out yet — go back by
+hand. List the earlier builds, and find the commit of the one you want by
+its date and subject:
 
 `flatpak remote-info --log flathub io.github.hivecommons.Forager`
 

@@ -397,11 +397,10 @@ impl Removal {
         let path = whole.as_str().trim_end_matches('.');
         let rest = Text(whole.as_str()[path.len()..].to_string());
         let (first, name) = path.split_once('/')?;
-        // "GNU/Linux" is Debian's name for the system, not a repository.
-        if ["crates", "src-tauri", "src", "gnu"]
-            .iter()
-            .any(|own| first.eq_ignore_ascii_case(own))
-        {
+        // Debian's names for its system and its testing releases, not
+        // repositories.
+        let debian = ["GNU/Linux", "bookworm/sid", "trixie/sid", "forky/sid"];
+        if debian.contains(&path) || ["crates", "src-tauri", "src"].contains(&first) {
             return None;
         }
         if first.contains('.') || name.contains('/') {

@@ -20,12 +20,15 @@ const claude = {
   quota_reserve_percent: 20,
   tool: "claude",
   relay_model: opus,
+  hive_model: opus,
+  default_model: { model: "", effort: "" },
   relay_role: null,
   setup: { consent: "Ok" },
 };
 const relay = { hive_name: "bees", status: "draining", isolation: "podman", version: "6.0.0" };
-const agy = { ...claude, tool: "agy", relay_model: helium };
-const codex = { ...claude, tool: "codex", relay_model: { model: "gpt-6.2-sol", effort: "high" } };
+const agy = { ...claude, tool: "agy", relay_model: helium, hive_model: helium };
+const sol = { model: "gpt-6.2-sol", effort: "high" };
+const codex = { ...claude, tool: "codex", relay_model: sol, hive_model: sol };
 
 // A page with a scripted service that has `state`. Claude Code is not signed
 // in. Choosing a tool answers with the model saved for it. Every call is kept
@@ -50,7 +53,8 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
             now = tools[args.tool];
             return now;
           case "set_relay_model":
-            now = { ...now, relay_model: { model: args.model, effort: args.effort } };
+            now = { ...now, hive_model: { model: args.model, effort: args.effort } };
+            now.relay_model = now.hive_model;
             return now;
           case "run_setup_checks_cmd":
             return {
@@ -110,7 +114,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
 };
 
 const tool = (page: Page) => page.getByLabel("AI tool", { exact: true });
-const model = (page: Page) => page.getByLabel("Model", { exact: true });
+const model = (page: Page) => page.locator("#model");
 const effort = (page: Page) => page.getByLabel("Effort");
 const asked = (page: Page, command: string) =>
   page.evaluate(

@@ -82,7 +82,7 @@ async function open(page: Page, path: string, service: Service): Promise<void> {
 const memory = (page: Page) => page.locator("#memory-limit");
 const cpus = (page: Page) => page.locator("#cpu-limit");
 const own = (page: Page) => page.getByText("· own");
-const reset = (page: Page) => page.getByRole("button", { name: "Use the default limits" });
+const reset = (page: Page) => page.getByRole("button", { name: "Use the defaults" });
 const status = (page: Page) => page.locator("#limits-status");
 const shown = (page: Page) =>
   Promise.all([memory(page), cpus(page)].map((list) => list.locator("option:checked").innerText()));

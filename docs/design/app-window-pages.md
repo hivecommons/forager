@@ -7,12 +7,13 @@ page shows and which prototype file shows it, how today's pages become the
 new ones, in what order, what has been decided, and what the design shows
 that the app cannot do yet.
 
-All eight pages of the running app use the design: Welcome
+All nine pages of the running app use the design: Welcome
 (`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359),
 Permissions (`ui/permissions.html`, #394), Hives (`ui/choose-hive.html`,
 #398), Your relays (`ui/relays.html`, #399), Preferences
-(`ui/preferences.html`, #401), Help (`ui/help.html`, #404) and Consent
-(`ui/consent.html`, #405). The prototypes are static pages in
+(`ui/preferences.html`, #401), Help (`ui/help.html`, #404), Consent
+(`ui/consent.html`, #405) and Activity (`ui/activity.html`, #509). The
+prototypes are static pages in
 `ui/prototype/`, with no script and no data; every value on them is a
 sample.
 
@@ -31,6 +32,7 @@ Check both again before you start a step.
 | Status      | `app-status.html`: waiting for work                 | app window, sidebar   | no                   |
 | Status      | `app-status-working.html`: working on a task        | app window, sidebar   | no                   |
 | Status      | `app-status-paused.html`: paused, Details open      | app window, sidebar   | no                   |
+| Activity    | no prototype: the fifth section of the mock-up      | app window, sidebar   | yes, in main         |
 | Hives       | `app-hives.html`                                    | app window, sidebar   | yes, in main         |
 | Preferences | `app-preferences.html`                              | app window, sidebar   | yes, in main         |
 | Help        | `app-help.html`: opened at "Choosing a hive"        | app window, sidebar   | yes, in main         |
@@ -130,6 +132,7 @@ building them from that file.
 | `permissions.html` | Permissions                       | Done (#394). The same cards from `permissions.ts`, with the card, chip and disclosure classes. Close moves into the action bar, which is sticky while the document scrolls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | none               | Preferences                       | New page. It takes the place of `settings.html`, which the `show_settings` command opens in a 600 x 500 window of its own but which was never written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `relays.html`      | Your relays, with the sidebar     | Done (#399, for #391). No prototype: the page came after the mock-up (#363). It belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| none               | Activity, with the sidebar        | Done (#509, for #487). No prototype: the mock-up's fifth sidebar section, which the prototypes left out because the service kept no history of tasks. The hive keeps the history and the page asks for it (the `finished_tasks` command): the finished tasks of the last 24 hours, 7 days or 30 days, by day, with how each ended and a link to its pull request. It sits under Status in the sidebar. |                                                                                                                                                                                                                                                   
 | the Help window    | Help                              | New page. The help pages are built into the app and open in a window of their own (`open_help`); the new page shows them inside the app window.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Things on today's pages that the mock-up does not draw, and where they go:
@@ -186,10 +189,10 @@ Notes on the steps:
 
 - **Step 1 brought the shell with its first page.** The sidebar is plain
   HTML repeated in each page, so the layout needs no script. Status,
-  Hives, Your relays, Preferences and Help have it. The next page that takes it adds a test to
+  Activity, Hives, Your relays, Preferences and Help have it. The next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
-  apart from `aria-current`. Today the sidebar has four links: Status,
-  Hives, Preferences and Help. `ui/simple-view.ts` fills `.sidebar-status`
+  apart from `aria-current`. Today the sidebar has five links: Status,
+  Activity, Hives, Preferences and Help. `ui/simple-view.ts` fills `.sidebar-status`
   itself; the next page needs the same from the state a page can ask for
   (`get_state`) and be told about (the `forager://state` and
   `forager://disconnected` events), so move that part to a small shared
@@ -248,12 +251,6 @@ These were open questions while the prototype was made. They are decided.
 Things the mock-up shows that the app has no data, setting or command for
 today. Each is a change of its own and none blocks the steps above: until
 it exists, the page leaves the control out.
-
-### Left out of the prototypes
-
-- **Activity** (a fifth section in the mock-up's sidebar, a list of past
-  tasks). The service keeps no history of tasks: the state it sends has the
-  current task only. The sidebar has four sections until it does.
 
 ### Preferences, control by control
 

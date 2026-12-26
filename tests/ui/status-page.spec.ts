@@ -138,7 +138,13 @@ test("the sidebar leads to Status, Hives and Help", async ({ page }) => {
   const hives = nav.getByRole("link", { name: "Hives", exact: true });
   await expect(hives).toHaveAttribute("href", "choose-hive.html");
   // Only what works today: no link to a page that does not exist yet.
-  await expect(nav.locator(".nav-item")).toHaveText(["Status", "Hives", "Preferences", "Help"]);
+  await expect(nav.locator(".nav-item")).toHaveText([
+    "Status",
+    "Activity",
+    "Hives",
+    "Preferences",
+    "Help",
+  ]);
 
   const help = nav.getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("href", "help.html");

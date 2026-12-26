@@ -221,7 +221,14 @@ test("every page with the sidebar ends it with Quit Forager, which leads to the 
   page,
 }) => {
   await open(page, working);
-  for (const url of ["/simple-view", "/choose-hive", "/relays", "/preferences", "/help"]) {
+  for (const url of [
+    "/simple-view",
+    "/activity",
+    "/choose-hive",
+    "/relays",
+    "/preferences",
+    "/help",
+  ]) {
     await page.goto(url);
     await expect(page.locator(".sidebar .nav-item").last(), url).toHaveText("Quit Forager");
     await quitLink(page).click();

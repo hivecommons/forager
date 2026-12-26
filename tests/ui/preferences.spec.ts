@@ -453,12 +453,12 @@ test("every page with a sidebar has the same one, with Preferences in it", async
   };
   const own = await sidebar("/preferences.html");
   expect(own).toContain('href="preferences.html"');
-  for (const file of ["/simple-view.html", "/choose-hive.html", "/relays.html"])
+  for (const file of ["/simple-view.html", "/activity.html", "/choose-hive.html", "/relays.html"])
     expect(await sidebar(file), file).toBe(own);
 
   await open(page, idle);
   const nav = page.getByRole("navigation", { name: "Sections" });
-  await expect(nav.locator(".nav-item").nth(2)).toHaveText("Preferences");
+  await expect(nav.locator(".nav-item").nth(3)).toHaveText("Preferences");
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
   await expect(nav.getByRole("link", { name: "Preferences" })).toHaveAttribute(
     "aria-current",

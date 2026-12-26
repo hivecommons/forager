@@ -648,6 +648,51 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
+/* A row list of finished tasks: a mark, how the task ended, and when. */
+.work .row {
+  align-items: flex-start;
+  padding-block: 0.5625rem;
+}
+
+.work .row-text {
+  overflow-wrap: anywhere;
+}
+
+.work .row-meta {
+  line-height: 1.1875rem;
+}
+
+.work .icon {
+  flex: none;
+  margin-block-start: 0.0625rem;
+  color: var(--text-muted);
+}
+
+.work [data-kind="done"] .icon {
+  color: var(--success);
+}
+
+.work [data-kind="back"] .icon {
+  color: var(--warning);
+}
+
+.work [data-kind="failed"] .icon {
+  color: var(--danger);
+}
+
+/* The card in place of the list, when there is none. */
+.work-none {
+  padding: 1.25rem 0.875rem;
+}
+
+.work-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block-start: 0.5rem;
+}
+
 /* ---------- Buttons ---------- */
 
 .btn {

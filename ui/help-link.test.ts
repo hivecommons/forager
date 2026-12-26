@@ -13,6 +13,7 @@ const built = PAGES.map(({ name }) => name);
 // The pages of the app that have the control.
 const WITH_HELP = [
   "simple-view.html",
+  "activity.html",
   "first-run.html",
   "choose-hive.html",
   "consent.html",

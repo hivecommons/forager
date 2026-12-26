@@ -177,8 +177,8 @@ by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
 The relays beside the hive's own run Claude Code, so choose Claude Code as the
-AI tool to use them. All your relays use the same Claude Code account, and each stops taking
-tasks at the same quota reserve.
+AI tool to use them. Relays with the same AI tool share one account, and each
+stops taking tasks at your quota reserve.
 
 ## Watching the AI at work
 

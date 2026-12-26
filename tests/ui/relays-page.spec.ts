@@ -349,3 +349,14 @@ for (const colorScheme of SCHEMES) {
     });
   });
 }
+
+test("the page and Help name no AI tool when they say who shares an account", async ({ page }) => {
+  const shared = "Relays with the same AI tool share one account";
+  await open(page, working, saved);
+  await expect(page.getByRole("main")).toContainText(shared);
+  await expect(page.getByRole("main")).not.toContainText("Claude Code account");
+
+  await page.goto("/help/getting-started");
+  await expect(page.locator("body")).toContainText(shared);
+  await expect(page.locator("body")).not.toContainText("Claude Code account");
+});

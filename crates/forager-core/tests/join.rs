@@ -46,9 +46,9 @@ fn no_task_is_taken_before_consent() {
     let mut settings = Settings::new();
 
     let err = may_take_task(&settings, &client, "test-hive", &choice("opus", "high")).unwrap_err();
-    assert!(matches!(err, HiveError::ConsentRequired { .. }), "got {err:?}");
+    assert!(matches!(err, HiveError::ConsentRequired), "got {err:?}");
 
-    settings.set_consent("test-hive", DEFAULT_TOOL, true);
+    settings.give_consent(1_798_000_000);
     may_take_task(&settings, &client, "test-hive", &choice("opus", "high")).unwrap();
 }
 
@@ -58,25 +58,15 @@ fn consent_is_checked_before_the_hive_is_asked() {
     client.set_fail("check_model", HiveError::HttpFailed("hive unreachable".into()));
 
     let err = may_take_task(&Settings::new(), &client, "test-hive", &choice("opus", "high")).unwrap_err();
-    assert!(matches!(err, HiveError::ConsentRequired { .. }), "got {err:?}");
-}
-
-#[test]
-fn consent_for_one_hive_does_not_cover_another() {
-    let client = FakeHiveClient::new();
-    let mut settings = Settings::new();
-    settings.set_consent("other-hive", DEFAULT_TOOL, true);
-
-    let err = may_take_task(&settings, &client, "test-hive", &choice("opus", "high")).unwrap_err();
-    assert!(matches!(err, HiveError::ConsentRequired { .. }));
+    assert!(matches!(err, HiveError::ConsentRequired), "got {err:?}");
 }
 
 #[test]
 fn consent_survives_saving_and_loading_settings() {
     let mut settings = Settings::new();
-    settings.set_consent("test-hive", DEFAULT_TOOL, true);
+    settings.give_consent(1_798_000_000);
     let reloaded: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-    assert!(join::require_consent(&reloaded, "test-hive", DEFAULT_TOOL).is_ok());
+    assert!(join::require_consent(&reloaded).is_ok());
 }
 
 // ── The hive's rules ───────────────────────────────────────────────────────
@@ -93,7 +83,7 @@ fn refused_model_shows_why_and_cannot_start() {
     assert_eq!(check.min_effort.as_deref(), Some("high"));
 
     let mut settings = Settings::new();
-    settings.set_consent("test-hive", DEFAULT_TOOL, true);
+    settings.give_consent(1_798_000_000);
     let err = may_take_task(&settings, &client, "test-hive", &choice("haiku", "high")).unwrap_err();
     assert!(matches!(err, HiveError::ModelNotAccepted { .. }), "got {err:?}");
 }

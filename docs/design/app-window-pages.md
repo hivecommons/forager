@@ -154,7 +154,7 @@ Things on today's pages that the mock-up does not draw, and where they go:
   checklist", "Resume lending") or "Restart service" as its action button.
   While the hive's own relay does not run, "Start contributing" stands in
   Pause's place, "Choose a hive" when none is chosen, or "Review consent"
-  when the hive and AI tool have no consent yet.
+  when the contributor has not agreed to the statement yet.
   The two error lines are under the banner as `role="alert"` text in
   `.text-danger`.
 - "Keep for myself" is on "Choose a hive" today. The design has it in
@@ -233,8 +233,8 @@ Notes on the steps:
 These were open questions while the prototype was made. They are decided.
 
 1. **Consent on the Hives page.** Nothing may start before the contributor
-   agrees to the statement for that hive. While consent is missing, the
-   "Your hive" card shows the sentence "Before any task for this hive runs,
+   agrees to the statement, once for every hive and AI tool. While consent is
+   missing, the "Your hive" card shows the sentence "Before any task runs,
    read and agree to what Forager will do." and its primary button is "Read
    what Forager will do" in place of Start. No prototype page shows this
    state.

@@ -124,7 +124,7 @@ async fn new_service(left: Left) -> StartingService {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
     let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
-        "consent_records":{"bees/claude":true}}"#;
+        "consent":{"statement":1,"given_at":1798000000}}"#;
     std::fs::write(&settings, saved).unwrap();
     let inner = FakeHiveClient::new();
     inner.add_joined_externally("bees", "https://hub.example.com");

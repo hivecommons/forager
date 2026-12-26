@@ -86,10 +86,7 @@ fn hive_error_converts_to_appropriate_reasons() {
     assert_eq!(reason.code(), "HIVE_TOO_OLD");
 
     // ConsentRequired -> ConsentNeeded reason
-    let error = HiveError::ConsentRequired {
-        hive: "test-hive".to_string(),
-        tool: "claude".to_string(),
-    };
+    let error = HiveError::ConsentRequired;
     let reason = error.to_reason();
     assert_eq!(reason.code(), "CONSENT_NEEDED");
 

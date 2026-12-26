@@ -126,6 +126,9 @@ pub struct StartingRelay {
     pub downloading: bool,
     /// When the start began, in seconds since the Unix epoch.
     pub since: u64,
+    /// How much of that image is downloaded, when hivectl says so.
+    #[serde(default)]
+    pub pull: Option<ImagePull>,
 }
 
 /// How much of a container image is downloaded, in bytes. What the computer

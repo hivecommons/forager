@@ -350,7 +350,7 @@ impl Shared {
                 let started = loop {
                     tokio::select! {
                         started = &mut start => break started,
-                        Some(downloading) = slow.recv() => {
+                        Some((downloading, pull)) = slow.recv() => {
                             *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(SlowStart {
                                 relay: relay.clone(),
                                 named: named.is_some(),
@@ -360,7 +360,7 @@ impl Shared {
                             let mut sm = self.state_machine.lock().await;
                             let relay = relay.clone();
                             let events = sm
-                                .show_slow_start(StartingRelay { relay, downloading, since })
+                                .show_slow_start(StartingRelay { relay, downloading, since, pull })
                                 .await;
                             if !events.is_empty() {
                                 self.publish(&sm, events);

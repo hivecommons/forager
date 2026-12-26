@@ -115,6 +115,11 @@ which shows what it is working on (see
 [Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
 
+The first start on this computer downloads the relay's container image, about
+2 GB. A bar shows how much of it is there. With an older hivectl there is no
+bar, only how long it has taken. You can close the window meanwhile, or choose
+**Cancel** to stop the start.
+
 After **Stop contributing**, choose **Start contributing** on the Status page
 to go on with the same choices. To change them first, use **Start** on this
 screen.

@@ -5,6 +5,8 @@
 pub mod facts;
 pub mod remove;
 #[cfg(test)]
+mod fix_tests;
+#[cfg(test)]
 mod tests;
 
 use facts::Facts;

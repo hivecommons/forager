@@ -53,6 +53,10 @@ let timer: number | undefined;
 // The runtime the relay last ran in, so the commands stay when it stops.
 let isolation: string | null = null;
 let control = false;
+// Keys not sent yet. They go one call at a time, so they stay in order. They are
+// dropped when control ends.
+let waiting = "";
+let sending = false;
 
 function piece({ text, columns, ...look }: Piece): Node {
   const names = (["bold", "faint", "italic", "underline", "strike"] as const).filter(
@@ -238,10 +242,6 @@ async function changeControl(command: "take_control" | "let_go", problem: string
   }
   lookNow();
 }
-
-// Keys not sent yet. They go one call at a time, so they stay in order.
-let waiting = "";
-let sending = false;
 
 async function send(text: string): Promise<void> {
   if (!control || text === "") return;

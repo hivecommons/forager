@@ -1,0 +1,47 @@
+name: Mutation testing (advisory)
+
+on:
+  pull_request:
+    paths: ["crates/forager-core/**", "Cargo.lock"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mutants:
+    name: Mutants in the changed Rust code (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run cargo-mutants on the diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p target
+          git diff --merge-base "$BASE" HEAD > target/pr.diff
+          image=$(docker build --quiet --file ci/Containerfile ci)
+          status=0
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --env HOME=/tmp --env CARGO_HOME=/tmp/cargo \
+            --volume "$PWD:/workspace" --workdir /workspace "$image" \
+            bash -euo pipefail -c '
+              cargo install --locked --version 27.1.0 cargo-mutants
+              cargo mutants --in-diff target/pr.diff -p forager-core --output target
+            ' || status=$?
+          {
+            echo '### Mutants no test caught'
+            echo '```'
+            cat target/mutants.out/missed.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # 2: missed mutants, 3: timeouts. Both are advice, not a failure.
+          case $status in 0|2|3) ;; *) exit "$status" ;; esac

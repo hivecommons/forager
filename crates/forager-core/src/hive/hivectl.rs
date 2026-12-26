@@ -6,6 +6,7 @@ use crate::hive::{
 };
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
+use crate::settings::RelayLimits;
 use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -20,6 +21,8 @@ pub mod download;
 /// Real hivectl implementation.
 pub struct HivectlClient {
     hivectl_path: String,
+    /// The limits of the relays it starts.
+    limits: RelayLimits,
 }
 
 /// How long one hivectl call may run before it is killed. Calls run on a
@@ -71,6 +74,11 @@ const AGENT_ROLE_ENV: &str = "HIVE_AGENT_ROLE";
 /// under Docker whenever a `docker` program is installed, and does not ask
 /// whether Docker's daemon answers.
 const CONTAINER_RUNTIME_ENV: &str = "HIVE_CONTAINER_RUNTIME";
+
+/// The environment variables hivectl reads the limits of a relay's container
+/// from: the memory with its unit, and the number of CPUs.
+const CONTAINER_MEMORY_ENV: &str = "HIVE_CONTAINER_MEMORY";
+const CONTAINER_CPUS_ENV: &str = "HIVE_CONTAINER_CPUS";
 
 /// The environment variables hivectl reads a relay's AI tool, model and
 /// reasoning effort from, for each of the three that the profile it starts
@@ -314,6 +322,7 @@ impl HivectlClient {
     pub fn lazy(hivectl_path: Option<String>) -> Self {
         Self {
             hivectl_path: auth::hivectl_program(hivectl_path.as_deref()).to_owned(),
+            limits: RelayLimits::default(),
         }
     }
 
@@ -503,6 +512,11 @@ impl HivectlClient {
             env.push((AGENT_MODEL_ENV, model));
             env.push((AGENT_EFFORT_ENV, effort));
         }
+        // Without a chosen limit none is added, so hivectl's own applies.
+        let memory = self.limits.memory_gb.map(|gb| format!("{gb}g"));
+        let cpus = self.limits.cpus.map(|cpus| cpus.to_string());
+        env.extend(memory.as_deref().map(|memory| (CONTAINER_MEMORY_ENV, memory)));
+        env.extend(cpus.as_deref().map(|cpus| (CONTAINER_CPUS_ENV, cpus)));
         self.refuse_another_saved_tool(profile, tool)?;
         // hivectl picks Docker whenever a `docker` program is installed.
         // Where Docker's daemon does not answer and Podman can run
@@ -711,6 +725,11 @@ impl Hive for HivectlClient {
         http::block_on_http(&profile.hub, |client| async move {
             client.hive_api_version().await
         })
+    }
+
+    fn with_limits(&self, limits: RelayLimits) -> Option<Arc<dyn Hive>> {
+        let hivectl_path = self.hivectl_path.clone();
+        Some(Arc::new(Self { hivectl_path, limits }))
     }
 
     fn relay_start(
@@ -1283,6 +1302,7 @@ mod tests {
     fn client_for(path: String) -> HivectlClient {
         HivectlClient {
             hivectl_path: path,
+            limits: RelayLimits::default(),
         }
     }
 
@@ -1616,6 +1636,27 @@ mod tests {
         client.relay_start("bees-review", 20, Some("reviewer"), None).unwrap();
         assert_eq!(recorded_role(&path, "bees"), "scanner");
         assert_eq!(recorded_role(&path, "bees-review"), "reviewer");
+    }
+
+    /// The limits reach hivectl in its environment, each only when it is
+    /// chosen, so that hivectl's own limit applies otherwise.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_sets_only_the_chosen_limits() {
+        if [CONTAINER_MEMORY_ENV, CONTAINER_CPUS_ENV].iter().any(|n| std::env::var_os(n).is_some()) {
+            return;
+        }
+        let path = fake_hivectl(
+            "start-limits",
+            r#"[ "$1 $2" = "relay start" ] || exit 1
+            echo "${HIVE_CONTAINER_MEMORY-not set} ${HIVE_CONTAINER_CPUS-not set}" >> "$0.limits""#,
+        );
+        for (memory_gb, cpus) in [(None, None), (Some(6), None), (Some(16), Some(3))] {
+            let client = client_for(path.clone()).with_limits(RelayLimits { memory_gb, cpus }).unwrap();
+            client.relay_start("bees", 20, None, None).unwrap();
+        }
+        let given = std::fs::read_to_string(format!("{path}.limits")).unwrap();
+        assert_eq!(given, "not set not set\n6g not set\n16g 3\n");
     }
 
     /// hivectl refuses a named relay without a backend and a model, so the

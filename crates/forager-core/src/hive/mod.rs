@@ -10,6 +10,7 @@ pub mod http;
 use crate::state::{Capabilities, HiveRef};
 use crate::reason::Reason;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Hive listing from hub API.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -231,6 +232,12 @@ pub trait Hive: Send + Sync {
         role: Option<&str>,
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError>;
+
+    /// This client, starting relays with `limits`. `None` from a client that
+    /// has no use for them.
+    fn with_limits(&self, _limits: crate::settings::RelayLimits) -> Option<Arc<dyn Hive>> {
+        None
+    }
 
     /// [`Hive::relay_start`] for the AI tool `tool`, one of
     /// [`crate::join::TOOLS`]. The default can start only Claude Code.

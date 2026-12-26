@@ -23,6 +23,8 @@ On a push to `main`, a scheduled run or a manual run, the Flatpak packaging
 check keeps the x86_64 bundle it built, installed and launched as a workflow
 artifact named `flatpak-x86_64`, so the current `main` can be installed for
 testing without cutting a release. Pull request runs keep nothing.
+[Testing Forager](testing.md) is the guide for testers, with a script that
+does the steps below.
 Downloading an artifact needs a GitHub sign-in, and artifacts expire (after
 90 days by default). With the GitHub CLI:
 

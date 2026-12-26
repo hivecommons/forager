@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# forager-test: install and run the newest test build of Forager.
+#
+#   forager-test update     install the newest bundle built from main (if newer), then start it
+#   forager-test status     what is installed, what the newest build is, and what it adds
+#   forager-test run        start Forager
+#   forager-test stop       stop Forager's window and background service
+#   forager-test info       version block to paste into a bug report
+#   forager-test logs       show today's Forager log
+#
+# Bundles are the `flatpak-<arch>` artifacts of hivecommons/forager workflow runs.
+# Needs flatpak and the GitHub CLI (gh), signed in with 'gh auth login'.
+set -euo pipefail
+
+REPO=hivecommons/forager
+APP=io.github.hivecommons.Forager
+ARCH=$(uname -m)
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/forager-test
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/forager-test
+# Flatpak sets XDG_STATE_HOME to ~/.var/app/<id>/.local/state (the README names another folder).
+LOGS=$HOME/.var/app/$APP/.local/state/forager
+mkdir -p "$STATE" "$CACHE"
+
+die() { echo "forager-test: $*" >&2; exit 1; }
+
+# What this script needs, with what to do about it.
+needs() {
+  [ "$ARCH" = x86_64 ] || die "there are test builds for x86_64 computers only; this one is $ARCH."
+  command -v flatpak >/dev/null || die "Flatpak is not installed. Install it with your distribution's package manager."
+  command -v gh >/dev/null || die "the GitHub CLI (gh) is not installed. See https://cli.github.com"
+  gh auth status --hostname github.com >/dev/null 2>&1 || die "gh is not signed in. Run: gh auth login"
+}
+
+# Newest unexpired bundle built from main: "<run id> <commit> <created>".
+newest_bundle() {
+  gh api "repos/$REPO/actions/artifacts?name=flatpak-$ARCH&per_page=30" --jq \
+    '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main"
+                            and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+     | first | select(. != null) | "\(.workflow_run.id) \(.workflow_run.head_sha) \(.created_at)"'
+}
+
+installed_commit() { [ -f "$STATE/commit" ] && cat "$STATE/commit" || true; }
+is_installed() { flatpak info --user "$APP" >/dev/null 2>&1; }
+is_running() { flatpak ps --columns=application 2>/dev/null | grep -qx "$APP"; }
+
+# What the JSON on standard input has as text for "$1", one a line.
+values() { grep -o "\"$1\": *\"[^\"]*\"" | cut -d'"' -f4 || true; }
+
+# The relays saved here that run, one "name state" a line.
+running_relays() {
+  command -v hivectl >/dev/null || return 0
+  local name state
+  while read -r name; do
+    state=$(hivectl relay status "$name" -o json 2>/dev/null </dev/null | values state | head -1) || true
+    case "$state" in '' | stopped | unknown) ;; *) echo "$name $state" ;; esac
+  done < <(hivectl hives list -o json 2>/dev/null | values name | sort -u)
+}
+
+# Subjects of the commits between two commits, oldest first.
+changes() {
+  gh api "repos/$REPO/compare/$1...$2" --jq '.commits[] | "  " + (.commit.message | split("\n")[0])'
+}
+
+cmd_stop() {
+  is_running || { echo "Forager is not running."; return; }
+  local relays; relays=$(running_relays)
+  if [ -n "$relays" ] && [ "${1:-}" != --force ]; then
+    die "a relay is still running, and it keeps running after Forager stops:
+$relays
+Choose Quit Forager in its window first, then run this again. If you started the relay in a terminal yourself, add --force: Forager stops, and the relay keeps running."
+  fi
+  flatpak kill "$APP"
+  echo "Stopped Forager (window and background service)."
+}
+
+cmd_update() {
+  needs
+  local run commit created
+  read -r run commit created < <(newest_bundle) || true
+  [ -n "${run:-}" ] || die "no test build is available right now. Try again later."
+  if is_installed && [ "$(installed_commit)" = "$commit" ]; then
+    echo "Already on the newest bundle: ${commit:0:8} (built $created)."
+  else
+    local dir=$CACHE/$run
+    rm -rf "$dir"; mkdir -p "$dir"
+    echo "Downloading the bundle for ${commit:0:8} (run $run) ..."
+    gh run download "$run" -R "$REPO" -n "flatpak-$ARCH" -D "$dir"
+    (cd "$dir" && sha256sum --check "Forager-$ARCH.flatpak.sha256")
+    # An older background service would otherwise keep running the old build.
+    if is_running; then cmd_stop "${1:-}"; fi
+    local old; old=$(installed_commit)
+    if is_installed; then
+      flatpak install --user --noninteractive --reinstall "$dir/Forager-$ARCH.flatpak"
+    else
+      flatpak install --user --noninteractive "$dir/Forager-$ARCH.flatpak"
+    fi
+    echo "$commit" > "$STATE/commit"; echo "$run" > "$STATE/run"; date -u +%FT%TZ > "$STATE/installed-at"
+    echo "Installed Forager ${commit:0:8}."
+    if [ -n "$old" ] && [ "$old" != "$commit" ]; then echo "New since ${old:0:8}:"; changes "$old" "$commit" || true; fi
+    find "$CACHE" -mindepth 1 -maxdepth 1 -type d ! -name "$run" -exec rm -rf {} +
+  fi
+  local head; head=$(gh api "repos/$REPO/commits/main" --jq .sha)
+  [ "$head" = "$commit" ] || echo "Note: there is newer code (${head:0:8}). Its build is made by itself, usually within a quarter of an hour; run this again then."
+  cmd_run
+}
+
+# The latest build of main: running, or how it ended.
+latest_build() {
+  gh run list -R "$REPO" --workflow flatpak-check.yml --branch main --limit 5 \
+    --json status,conclusion,headSha,createdAt,url,event --jq \
+    '[.[] | select(.event != "pull_request")] | first | select(. != null)
+     | "\(.headSha[0:8])  "
+       + (if .status != "completed"
+          then "RUNNING, \(((now - (.createdAt | fromdateiso8601)) / 60) | floor) min so far"
+          else "finished: \(.conclusion)" end)
+       + "  \(.url)"'
+}
+
+cmd_status() {
+  needs
+  local have head run commit created
+  have=$(installed_commit); head=$(gh api "repos/$REPO/commits/main" --jq .sha)
+  read -r run commit created < <(newest_bundle) || true
+  if is_installed && [ -n "$have" ]; then echo "Installed:      ${have:0:8} (on $(cat "$STATE/installed-at"))"; else echo "Installed:      nothing"; fi
+  if [ -n "${commit:-}" ]; then echo "Newest bundle:  ${commit:0:8} (built $created, run $run)"; else echo "Newest bundle:  none"; fi
+  echo "main is at:     ${head:0:8}"
+  echo "Running:        $(is_running && echo yes || echo no)"
+  echo "Latest build:   $(latest_build || true)"
+  if [ -n "$have" ] && [ -n "${commit:-}" ] && [ "$have" != "$commit" ]; then echo "The newest bundle adds:"; changes "$have" "$commit" || true; fi
+  if [ -n "${commit:-}" ] && [ "$head" != "$commit" ]; then echo "Not in any bundle yet:"; changes "$commit" "$head" || true; fi
+}
+
+cmd_run() {
+  is_installed || die "Forager is not installed. Run: forager-test update"
+  echo "Starting Forager ..."
+  setsid -f flatpak run "$APP" >/dev/null 2>&1
+}
+
+cmd_info() {
+  local have; have=$(installed_commit)
+  echo "Forager: commit ${have:-unknown} (Flatpak bundle from https://github.com/$REPO/actions/runs/$(cat "$STATE/run" 2>/dev/null || echo unknown))"
+  # shellcheck disable=SC1091,SC2153 # The file is on the tester's computer.
+  echo "OS: $(. /etc/os-release && echo "$NAME $VERSION"), ${XDG_CURRENT_DESKTOP:-unknown desktop}, ${XDG_SESSION_TYPE:-unknown session}, $ARCH"
+  echo "hivectl: $(hivectl version 2>/dev/null | head -1 || echo not found)"
+  echo "Runtimes: $(podman --version 2>/dev/null || echo 'no podman'); $(docker --version 2>/dev/null || echo 'no docker')"
+  echo "Flatpak: $(flatpak --version)"
+  echo "Logs: $LOGS"
+}
+
+cmd_logs() {
+  local f; f=$(/bin/ls -t "$LOGS"/forager.log.* 2>/dev/null | head -1) || true
+  [ -n "$f" ] || die "no log files in $LOGS yet"
+  echo "== $f"; tail -n "${1:-80}" "$f"
+}
+
+case "${1:-}" in
+  update) shift; cmd_update "$@" ;;
+  status) cmd_status ;;
+  run)    cmd_run ;;
+  stop)   shift; cmd_stop "$@" ;;
+  info)   cmd_info ;;
+  logs)   shift; cmd_logs "$@" ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

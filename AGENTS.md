@@ -29,5 +29,9 @@ service state machine before changing anything that crosses that boundary.
   `crates/forager-core/src/hive/`. Use `hivectl` for local Hive operations and
   public HTTP endpoints for remote operations. Preserve capability checks and
   fallbacks for older Hive installations.
+- "Help with this page" opens the section of `docs/` that the button names in
+  `data-help-page` and `data-help-section`. A change to what a page shows or
+  does also changes that section, in the same pull request, so that the help
+  describes the page as it is.
 - Sign off commits and use a descriptive subject with a prefix such as
   `docs:`, `feat:`, or `build:`, following the repository's recent history.

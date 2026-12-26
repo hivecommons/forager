@@ -22,10 +22,10 @@ const idle = {
   task: null,
   hive: { hub_url: "https://alpha.example", hive_name: "alpha" },
   quota_reserve_percent: 30,
-  relay_model: opus,
+  default_model: opus,
   relay_role: "reviewer",
 };
-const noHive = { ...idle, hive: null, relay_model: null, relay_role: null };
+const noHive = { ...idle, hive: null, relay_role: null };
 const working = {
   ...idle,
   mode: "Working",
@@ -36,7 +36,7 @@ const working = {
 const long = {
   ...idle,
   hive: { hub_url: "https://alpha.example", hive_name: "a-long-hive-name-".repeat(6) },
-  relay_model: { model: "claude-model-".repeat(10), effort: "high" },
+  default_model: { model: "claude-model-".repeat(10), effort: "high" },
   relay_role: "r".repeat(64),
 };
 
@@ -53,8 +53,7 @@ const twoMissing = {
 };
 
 // The page with a scripted service that has `state` (without one it does not
-// answer) and keeps what it is given. The hive refuses the effort "low" and
-// the model "claude-haiku-5-5". A command in `fails` fails with the text given.
+// answer) and keeps what it is given. A command in `fails` fails with the text given.
 // Every call is kept in `window.calls` with its arguments.
 const open = async (
   page: Page,
@@ -82,21 +81,12 @@ const open = async (
             return "1.2.3";
           case "build_commit":
             return service.build;
-          case "offered_models":
-            return { models: ["claude-opus-5-5", "claude-sonnet-5-5"], all_answered: true };
-          case "check_hive_rules": {
-            const refused = args.model === "claude-haiku-5-5" || args.effort === "low";
-            return {
-              can_start: args.model !== "" && !refused,
-              why: `The hive refuses ${args.model} with effort ${args.effort}.`,
-              accepted_models: ["claude-opus-5-5", "claude-sonnet-5-5"],
-              min_effort: "medium",
-            };
-          }
+          case "tool_models":
+            return ["claude-opus-5-5", "claude-sonnet-5-5"];
           case "update_settings":
             return change({ quota_reserve_percent: args.quotaReservePercent });
-          case "set_relay_model":
-            return change({ relay_model: { model: args.model, effort: args.effort } });
+          case "set_default_model":
+            return change({ default_model: { model: args.model, effort: args.effort } });
           case "set_relay_role":
             return change({ relay_role: args.role });
           case "open_permissions":
@@ -185,8 +175,6 @@ test("each row shows the saved value", async ({ page }) => {
   await expect(modelName(page)).toBeHidden();
   await expect(effort(page)).toHaveValue("high");
   await expect(role(page)).toHaveValue("reviewer");
-  await expect(row(page, "Model")).toContainText("Saved for alpha and used from the next start.");
-  await expect(row(page, "Model")).toContainText("Minimum effort: medium.");
   await expect(row(page, "Setup checks")).toContainText("All four are ready.");
   await expect(row(page, "Forager")).toContainText("Version 1.2.3");
   // The sections in their order; a section with no row is not there.
@@ -198,7 +186,7 @@ test("each row shows the saved value", async ({ page }) => {
   ]);
   expect(refused).toEqual([]);
   // Opening the page saves nothing.
-  for (const command of ["update_settings", "set_relay_model", "set_relay_role"])
+  for (const command of ["update_settings", "set_default_model", "set_relay_role"])
     expect(await asked(page, command)).toEqual([]);
 });
 
@@ -218,25 +206,7 @@ test("the share to keep is saved, and comes back when it cannot be", async ({ pa
   await expect(reserve(page)).toHaveValue("50");
 });
 
-test("a model and an effort are saved together once the hive accepts them", async ({ page }) => {
-  await open(page, idle);
-  await model(page).selectOption("claude-sonnet-5-5");
-  await expect(row(page, "Model")).toContainText(
-    "Saved: the next start uses claude-sonnet-5-5 with effort high.",
-  );
-  await effort(page).selectOption("max");
-  await expect(row(page, "Effort")).toContainText(
-    "Saved: the next start uses claude-sonnet-5-5 with effort max.",
-  );
-  expect(await asked(page, "set_relay_model")).toEqual([
-    { hive: "alpha", model: "claude-sonnet-5-5", effort: "high" },
-    { hive: "alpha", model: "claude-sonnet-5-5", effort: "max" },
-  ]);
-  await expect(model(page)).toHaveValue("claude-sonnet-5-5");
-  await expect(effort(page)).toHaveValue("max");
-});
-
-test("of two quick changes only the last choice is saved", async ({ page }) => {
+test("of two quick changes both are saved", async ({ page }) => {
   await open(page, idle);
   await expect(model(page).locator("option")).toHaveCount(3);
   await page.evaluate(() => {
@@ -249,31 +219,13 @@ test("of two quick changes only the last choice is saved", async ({ page }) => {
       control.dispatchEvent(new Event("change"));
     }
   });
-  await expect(row(page, "Effort")).toContainText(
-    "Saved: the next start uses claude-sonnet-5-5 with effort max.",
-  );
-  expect(await asked(page, "set_relay_model")).toEqual([
-    { hive: "alpha", model: "claude-sonnet-5-5", effort: "max" },
-  ]);
-});
-
-test("a choice the hive refuses is not saved, and the saved one comes back", async ({ page }) => {
-  await open(page, idle);
-  await effort(page).selectOption("low");
-  await expect(row(page, "Effort")).toContainText(
-    "Could not save the model and effort: The hive refuses claude-opus-5-5 with effort low.",
-  );
-  await expect(effort(page)).toHaveValue("high");
-  expect(await asked(page, "set_relay_model")).toEqual([]);
-
-  // One the hive accepts and the service cannot save.
-  await page.evaluate(() => {
-    (window as unknown as Scripted).service.fails = { set_relay_model: "disk full" };
+  await expect(row(page, "Effort")).toContainText("Saved as the default.");
+  expect((await asked(page, "set_default_model")).at(-1)).toEqual({
+    model: "claude-sonnet-5-5",
+    effort: "max",
   });
-  await model(page).selectOption("claude-sonnet-5-5");
-  await expect(row(page, "Model")).toContainText("Could not save the model and effort: disk full");
-  await expect(model(page)).toHaveValue("claude-opus-5-5");
-  await expect(row(page, "Effort")).not.toContainText("Could not save");
+  await expect(model(page)).toHaveValue("claude-sonnet-5-5");
+  await expect(effort(page)).toHaveValue("max");
 });
 
 test("Another model lets a model be typed", async ({ page }) => {
@@ -283,36 +235,16 @@ test("Another model lets a model be typed", async ({ page }) => {
   // A new state from the service does not take the box away.
   await send(page, "forager://state", idle);
   await expect(modelName(page)).toBeVisible();
-  expect(await asked(page, "set_relay_model")).toEqual([]);
+  expect(await asked(page, "set_default_model")).toEqual([]);
 
-  await modelName(page).fill("claude-haiku-5-5");
-  await modelName(page).press("Enter");
-  await expect(row(page, "Model")).toContainText("The hive refuses claude-haiku-5-5");
-  await expect(modelName(page)).toBeHidden();
-  await expect(model(page)).toHaveValue("claude-opus-5-5");
-  await expect(model(page)).toBeFocused();
-
-  await model(page).selectOption("Another model…");
   await modelName(page).fill(" claude-opus-7 ");
   await modelName(page).press("Enter");
-  await expect(row(page, "Model")).toContainText("Saved: the next start uses claude-opus-7");
+  await expect(row(page, "Model")).toContainText("Saved as the default.");
+  await expect(modelName(page)).toBeHidden();
   await expect(model(page)).toHaveValue("claude-opus-7");
-  expect(await asked(page, "set_relay_model")).toEqual([
-    { hive: "alpha", model: "claude-opus-7", effort: "high" },
-  ]);
-});
-
-test("with no model saved, an effort waits for a model", async ({ page }) => {
-  await open(page, { ...idle, relay_model: null });
-  await expect(model(page).locator("option:checked")).toHaveText("Choose a model");
-  await effort(page).selectOption("max");
-  await expect(row(page, "Effort")).toContainText(
-    "Choose a model too. The two are saved together.",
-  );
-  await model(page).selectOption("claude-sonnet-5-5");
-  await expect(row(page, "Model")).toContainText("Saved: the next start uses");
-  expect(await asked(page, "set_relay_model")).toEqual([
-    { hive: "alpha", model: "claude-sonnet-5-5", effort: "max" },
+  await expect(model(page)).toBeFocused();
+  expect(await asked(page, "set_default_model")).toEqual([
+    { model: "claude-opus-7", effort: "high" },
   ]);
 });
 
@@ -347,49 +279,39 @@ test("while a relay runs, each change says what the relay does with it", async (
   );
   await model(page).selectOption("claude-sonnet-5-5");
   await expect(row(page, "Model")).toContainText(
-    `The relay running now keeps its model and effort (claude-opus-5-5, high) ${until}`,
+    `The relay running now keeps its model and effort ${until}`,
   );
   await role(page).fill("scanner");
   await role(page).blur();
   await expect(row(page, "Role")).toContainText(`The relay running now keeps its role ${until}`);
-
-  // Back to what the relay was started with: nothing waits for the next start.
-  await model(page).selectOption("claude-opus-5-5");
-  await expect(row(page, "Model")).toContainText("claude-opus-5-5 with effort high.");
-  await expect(row(page, "Model")).not.toContainText("running now");
 });
 
 test("with no hive chosen, the page says so and leads to Hives", async ({ page }) => {
   await open(page, noHive);
   await expect(reserve(page)).toHaveValue("30");
-  await expect(row(page, "Model, effort and role")).toContainText("You have not chosen one yet.");
-  for (const control of [model(page), modelName(page), effort(page), role(page)])
-    await expect(control).toBeHidden();
-  expect(await asked(page, "check_hive_rules")).toEqual([]);
-
-  // A hive that is chosen brings its rows.
-  await send(page, "forager://state", idle);
+  await expect(page.locator("#no-hive")).toContainText("You have not chosen one yet.");
+  await expect(role(page)).toBeHidden();
+  // The defaults need no hive.
   await expect(model(page)).toHaveValue("claude-opus-5-5");
-  await expect(row(page, "Model, effort and role")).toBeHidden();
+
+  // A hive that is chosen brings its row.
+  await send(page, "forager://state", idle);
+  await expect(role(page)).toHaveValue("reviewer");
+  await expect(page.locator("#no-hive")).toBeHidden();
   await send(page, "forager://state", noHive);
   await page.getByRole("link", { name: "Choose a hive" }).click();
   await expect(page.getByRole("heading", { name: "Choose a hive", level: 1 })).toBeVisible();
 });
 
-test("another hive brings its own model, effort and role", async ({ page }) => {
+test("another hive brings its own role, and no other default model", async ({ page }) => {
   await open(page, idle);
-  await model(page).selectOption("Another model…");
   await send(page, "forager://state", {
     ...idle,
     hive: { hub_url: "https://beta.example", hive_name: "beta" },
-    relay_model: { model: "claude-sonnet-5-5", effort: "medium" },
     relay_role: null,
   });
-  await expect(row(page, "Model")).toContainText("Saved for beta");
-  await expect(model(page)).toHaveValue("claude-sonnet-5-5");
-  await expect(modelName(page)).toBeHidden();
-  await expect(effort(page)).toHaveValue("medium");
   await expect(role(page)).toHaveValue("");
+  await expect(model(page)).toHaveValue("claude-opus-5-5");
 });
 
 test("failing setup checks are named, with the way to the checklist", async ({ page }) => {
@@ -555,12 +477,13 @@ for (const colorScheme of SCHEMES) {
         await expect(row(page, "Setup checks")).toContainText(/ready\.|Not ready: /);
         await expect(row(page, "Forager")).toBeVisible();
         // With every row there can be, and a message in one.
-        if (state.hive !== null) {
-          await effort(page).selectOption("low");
-          await expect(row(page, "Effort")).toContainText("Could not save");
-          await model(page).selectOption("Another model…");
-          await expect(modelName(page)).toBeVisible();
-        }
+        await page.evaluate(() => {
+          (window as unknown as Scripted).service.fails = { set_default_model: "disk full" };
+        });
+        await effort(page).selectOption("low");
+        await expect(row(page, "Effort")).toContainText("Could not save");
+        await model(page).selectOption("Another model…");
+        await expect(modelName(page)).toBeVisible();
 
         for (const size of [WINDOW, SMALLEST]) {
           await page.setViewportSize(size);

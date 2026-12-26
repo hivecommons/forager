@@ -54,8 +54,12 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
             return now;
           case "set_relay_model":
             now = { ...now, hive_model: { model: args.model, effort: args.effort } };
-            now.relay_model = now.hive_model;
             return now;
+          case "set_default_model":
+            now = { ...now, default_model: { model: args.model, effort: args.effort } };
+            return now;
+          case "tool_models":
+            return accepted[now.tool as string];
           case "run_setup_checks_cmd":
             return {
               container_runtime: "Ok",
@@ -192,9 +196,9 @@ test("Preferences saves the tool, and a model with the effort in its name", asyn
   await expect(page.locator("#tool-desc")).not.toContainText("agreement");
   await expect(page.locator("#checks-desc")).toHaveText("All three are ready.");
   await model(page).selectOption("gemini-helium-high");
-  await expect(page.locator("#model-status")).toContainText("Saved: the next start uses");
-  expect(await asked(page, "set_relay_model")).toEqual([
-    { hive: "bees", model: "gemini-helium-high", effort: "high" },
+  await expect(page.locator("#model-status")).toContainText("Saved as the default.");
+  expect(await asked(page, "set_default_model")).toEqual([
+    { model: "gemini-helium-high", effort: "high" },
   ]);
 });
 
@@ -262,7 +266,8 @@ test("Welcome shows Codex's own sign-in in place of Claude Code's", async ({ pag
 
 for (const url of ["/choose-hive", "/preferences"])
   test(`${url} has Codex's models when Codex is the tool`, async ({ page }) => {
-    await open(page, url, codex);
+    // Preferences has the saved default in its list, Hives the hive's own.
+    await open(page, url, url === "/preferences" ? { ...codex, default_model: sol } : codex);
     await expect(model(page).locator("option", { hasText: "gpt" })).toHaveText([
       "gpt-6.3-astra",
       "gpt-5.5",

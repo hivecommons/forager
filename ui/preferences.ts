@@ -7,14 +7,12 @@ import {
   EFFORT_LEVELS,
   cleanRole,
   modelOptions,
-  modelSavedText,
-  modelsNote,
   reserveOptions,
   reserveSavedText,
   roleSavedText,
-  rulesSummary,
 } from "./hive-choice.js";
-import type { ModelOffer, RulesCheck } from "./hive-choice.js";
+import { FIRST_EFFORT } from "./default-model.js";
+import type { ModelEffort } from "./default-model.js";
 import { relayStopped } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
@@ -33,7 +31,9 @@ interface PreferencesState extends RelayState {
   // The share of the usage kept for the contributor, in percent.
   quota_reserve_percent?: number;
   setup?: { consent: unknown };
-  // The limits of a relay for every hive without its own.
+  // The model and effort, for the chosen AI tool, and the limits of a relay for
+  // every hive without its own.
+  default_model?: ModelEffort;
   default_limits?: RelayLimits;
 }
 
@@ -49,18 +49,13 @@ let connected = false;
 // How many saves of each setting are on their way. Its control is left alone
 // meanwhile.
 const saves = { reserve: 0, choice: 0, role: 0 };
-// Counts the choices of a model and effort, so only the last one is saved.
-let choiceRequest = 0;
-// The hive, and the AI tool, the Model list and the rules are for.
-let rulesFor: string | null = null;
-let rulesTool = "claude";
+// The hive the Role row is for, and the AI tool the Model list is for.
+let roleFor: string | null = null;
+let modelsFor: string | null = null;
+// The models Forager offers for that tool.
+let models: string[] = [];
 // The last answer of the setup checks.
 let checks: Pick<SetupChecks, CheckName> | null = null;
-// Its answer to a check with no model: what it accepts.
-let accepts: RulesCheck | null = null;
-// Which of the models Forager offers for that tool it accepts; null while it is
-// being asked.
-let offer: ModelOffer | null = null;
 let checking = false;
 // The rows of the default limits, and what this computer has.
 const LIMITS: Record<Limit, string> = { memory_gb: "memory-limit", cpus: "cpu-limit" };
@@ -166,25 +161,21 @@ async function saveLimit(limit: Limit): Promise<void> {
 }
 
 // Show `model` in the Model list, with the Model name box when it is "Another
-// model…", and what the hive says about models.
+// model…".
 function showModel(model: string): void {
-  const saved = state?.relay_model?.model ?? "";
+  const saved = state?.default_model?.model ?? "";
   const kept = [saved, model === ANOTHER_MODEL ? "" : model];
-  const models = modelOptions(offer, [accepts], kept, toolOf(state));
+  const offered = modelOptions({ models, all_answered: true }, [], kept, toolOf(state));
   const select = byId<HTMLSelectElement>("model");
+  select.disabled = state?.default_model === undefined;
   // Once a model is saved, there is always one.
-  fill(select, [...(saved === "" ? [""] : []), ...models, ANOTHER_MODEL], (value) =>
+  fill(select, [...(saved === "" ? [""] : []), ...offered, ANOTHER_MODEL], (value) =>
     value === "" ? "Choose a model" : value === ANOTHER_MODEL ? "Another model…" : value,
   );
   select.value = model;
   // A box that goes gives the keyboard focus back to the list.
   if (document.activeElement === byId("model-name") && model !== ANOTHER_MODEL) select.focus();
   byId("model-name-row").hidden = model !== ANOTHER_MODEL;
-
-  byId("model-note").textContent = modelsNote(offer, [accepts], toolOf(state));
-  // Patterns are of use only when Forager has no model of its own to offer.
-  const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, toolOf(state)) : "";
   renderEffort(model);
 }
 
@@ -193,60 +184,39 @@ function renderEffort(model: string): void {
   const effort = byId<HTMLSelectElement>("effort");
   const named = effortInName(toolOf(state), model);
   if (named !== null) effort.value = named;
-  effort.disabled = named !== null;
+  effort.disabled = named !== null || state?.default_model === undefined;
 }
 
-// The saved model and effort. Without a saved choice the effort picked stays.
-function showSavedChoice(): void {
-  const saved = state?.relay_model;
-  showModel(saved?.model ?? "");
-  if (saved) byId<HTMLSelectElement>("effort").value = saved.effort;
-}
-
+// The saved default model and effort.
 function renderChoice(): void {
   const picked = byId<HTMLSelectElement>("model").value;
-  if (saves.choice > 0 || picked === ANOTHER_MODEL) showModel(picked);
-  else showSavedChoice();
+  if (saves.choice > 0) return;
+  byId<HTMLSelectElement>("effort").value = state?.default_model?.effort || FIRST_EFFORT;
+  showModel(picked === ANOTHER_MODEL ? picked : (state?.default_model?.model ?? ""));
 }
 
-// Save the model and effort shown, which the service keeps together, once the
-// hive has accepted them. What came of it is said in the row of the control
-// that was changed, `line`.
+// Save the model and effort shown as the default, which the service keeps
+// together. What came of it is said in the row of the control that was changed,
+// `line`.
 async function saveChoice(line: "model-status" | "effort-status"): Promise<void> {
-  const hive = state?.hive?.hive_name;
-  if (!hive) return;
-  const picked = byId<HTMLSelectElement>("model").value;
-  const named = picked === ANOTHER_MODEL ? byId<HTMLInputElement>("model-name").value : picked;
+  const select = byId<HTMLSelectElement>("model");
+  const typed = byId<HTMLInputElement>("model-name").value.trim();
   // While a name is still to be typed, an effort is saved with the saved model.
-  const model = named.trim() || (state?.relay_model?.model ?? "");
+  const model =
+    (select.value === ANOTHER_MODEL ? typed : select.value) || (state?.default_model?.model ?? "");
+  if (select.value === ANOTHER_MODEL && typed !== "") showModel(typed);
   renderEffort(model);
   const effort = byId<HTMLSelectElement>("effort").value;
-  const request = ++choiceRequest;
   say("model-status", "");
   say("effort-status", "");
-  if (model === "") return say(line, "Choose a model too. The two are saved together.");
-
   saves.choice++;
-  let text = "";
-  let failed = false;
   try {
-    const check = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
-    // A choice made since then is the one to save.
-    if (request === choiceRequest) {
-      if (!check.can_start) throw check.why ?? "This hive does not accept this setup.";
-      state = await invoke<PreferencesState>("set_relay_model", { hive, model, effort });
-      const running = relayRuns() ? { choice: state.relay?.model ?? null } : null;
-      text = modelSavedText({ model, effort }, running);
-    }
+    state = await invoke<PreferencesState>("set_default_model", { model, effort });
+    say(line, limitsSavedText(null, relayRuns(), "model and effort"));
   } catch (err) {
-    text = `Could not save the model and effort: ${err}`;
-    failed = true;
+    say(line, `Could not save the model and effort: ${err}`, true);
   }
   saves.choice--;
-  if (request === choiceRequest) {
-    say(line, text, failed);
-    showSavedChoice();
-  }
   render();
 }
 
@@ -274,35 +244,20 @@ async function saveRole(): Promise<void> {
   render();
 }
 
-// Ask `hive` what it accepts and which of the models Forager offers. What was
-// typed, said or answered for another hive or AI tool goes.
-function askHive(hive: string | null): void {
+// The models Forager offers for the chosen AI tool. What was typed or said for
+// another tool goes.
+async function loadModels(): Promise<void> {
   const tool = toolOf(state);
-  const current = () => rulesFor === hive && rulesTool === tool;
-  rulesFor = hive;
-  rulesTool = tool;
-  accepts = null;
-  offer = null;
-  choiceRequest++;
+  modelsFor = tool;
+  models = [];
   byId<HTMLInputElement>("model-name").value = "";
-  for (const line of ["model-status", "effort-status", "role-status"]) say(line, "");
-  showSavedChoice();
-  if (hive === null) return;
-  void invoke<ModelOffer>("offered_models", { hive })
-    // The note in the row says that a model can still be typed.
-    .catch(() => ({ models: [], all_answered: false }))
-    .then((answer) => {
-      if (!current()) return;
-      offer = answer;
-      renderChoice();
-    });
-  void invoke<RulesCheck>("check_hive_rules", { hive, model: "", effort: "" })
-    .catch(() => null)
-    .then((answer) => {
-      if (!current()) return;
-      accepts = answer;
-      renderChoice();
-    });
+  byId<HTMLSelectElement>("model").value = "";
+  for (const line of ["model-status", "effort-status"]) say(line, "");
+  // Without the list a model can still be typed.
+  const answer = await invoke<string[]>("tool_models", { tool }).catch(() => []);
+  if (modelsFor !== tool) return;
+  models = answer;
+  renderChoice();
 }
 
 function render(): void {
@@ -312,9 +267,10 @@ function render(): void {
   byId("no-hive").hidden = hive !== null;
   for (const row of document.querySelectorAll<HTMLElement>("[data-of-hive]"))
     row.hidden = hive === null;
-  byId("for-hive").textContent = hive ?? "";
   renderTool();
-  if (hive !== rulesFor || toolOf(state) !== rulesTool) askHive(hive);
+  if (toolOf(state) !== modelsFor) void loadModels();
+  if (hive !== roleFor) say("role-status", "");
+  roleFor = hive;
   renderReserve();
   renderLimits();
   renderChoice();
@@ -404,7 +360,7 @@ async function showVersion(): Promise<void> {
 document.addEventListener("DOMContentLoaded", async () => {
   const effort = byId<HTMLSelectElement>("effort");
   fill(effort, [...EFFORT_LEVELS], (level) => level);
-  effort.value = "high";
+  effort.value = FIRST_EFFORT;
 
   byId("tool").addEventListener("change", () => void saveTool());
   byId("reserve").addEventListener("change", () => void saveReserve());

@@ -3,6 +3,11 @@
 This page is for people who want to try the newest Forager and say what does
 not work. You need no programming tools and no rights on the project.
 
+**Forager is not ready for general use yet.** It has no releases, and it is not
+in any software store or on Flathub. Expect things to break and to change from
+one build to the next. The steps below are the only way to install it without
+building it yourself.
+
 Forager lends your AI tool to a hive: a project that takes help from
 contributors' AI tools. An AI agent works on small tasks in a container on
 your computer. **Its pull requests and comments are public, under your GitHub
@@ -35,7 +40,9 @@ starts it, and collects what a bug report needs.
    gh auth login
    ```
 
-2. Add Flathub for your user. Forager's runtime comes from there:
+2. Forager needs the GNOME runtime, a set of shared libraries that Flatpak
+   downloads from Flathub. Let Flatpak use Flathub for that. Forager itself is
+   not on Flathub and does not come from there:
 
    ```sh
    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

@@ -5,6 +5,7 @@ mod setup;
 mod service;
 mod autostart;
 mod commands;
+mod feedback;
 mod logging;
 mod session;
 mod tray;
@@ -42,6 +43,7 @@ fn main() -> tauri::Result<()> {
         .manage(commands::SignInState::default())
         .manage(tray::StatusSurfaces::default())
         .manage(session::Sessions::default())
+        .manage(feedback::Kept::default())
         .on_page_load(|webview, page| {
             if webview.label() == "main" && page.event() == PageLoadEvent::Started {
                 // A reload or navigation abandons the previous page's device flow.
@@ -117,6 +119,14 @@ fn main() -> tauri::Result<()> {
             session::take_control,
             session::session_keys,
             session::let_go,
+            feedback::kept_feedback,
+            feedback::keep_feedback,
+            feedback::open_issues,
+            feedback::feedback_account,
+            feedback::feedback_report,
+            feedback::send_feedback,
+            feedback::look_for_feedback,
+            feedback::finish_in_browser,
         ]))
         .build(tauri::generate_context!())?;
 

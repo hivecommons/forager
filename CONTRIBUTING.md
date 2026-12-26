@@ -65,6 +65,16 @@ Please do not report security vulnerabilities in public issues — see
 [SECURITY.md](SECURITY.md) for the private reporting path and for what
 counts as security-sensitive in Forager.
 
+### Design requests
+
+An idea about how Forager looks, sent from the app's Feedback page, says
+"Design request. Needs an approved mock-up before any code." in its first
+line. For maintainers:
+
+- It keeps the `hold` label until a mock-up is approved and is on the issue.
+- GitHub leaves the label out when the sender may not set labels. Do not give
+  such an issue `triage/accepted` before its mock-up is approved and on it.
+
 ## Code of conduct
 
 By participating in this project you agree to abide by its

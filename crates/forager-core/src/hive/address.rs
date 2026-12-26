@@ -96,11 +96,6 @@ impl HiveAddress {
     }
 }
 
-/// Whether `address` is a hive's address without encryption.
-pub fn is_http(address: &str) -> bool {
-    HiveAddress::parse(address).is_ok_and(|address| address.is_http())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

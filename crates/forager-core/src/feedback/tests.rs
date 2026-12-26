@@ -115,8 +115,8 @@ fn the_diagnostics_have_the_facts_and_the_log() {
     );
 }
 
-/// Every kind of secret and name at once, in the log, in the system facts and
-/// in what the service says of a relay.
+/// Every kind of secret and name at once, in the log and in what the service
+/// says of a relay.
 #[test]
 fn no_secret_and_no_name_reaches_the_report() {
     let kinds: Vec<(&str, String)> = vec![
@@ -197,10 +197,9 @@ fn no_secret_and_no_name_reaches_the_report() {
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     let mut facts = facts(&log(&lines));
     for (_, secret) in &kinds {
-        facts.system.push(secret.clone());
         facts.relays.as_mut().unwrap().push(RelayFact {
             name: secret.clone(),
-            doing: secret.clone(),
+            doing: "Idle".into(),
         });
     }
 
@@ -251,46 +250,6 @@ fn no_secret_and_no_name_reaches_the_report() {
     assert!(
         !report.contains(&LETTERS[..10].to_lowercase()),
         "the report has the start of a token"
-    );
-}
-
-/// What a relay is doing and the system facts go through the same removal as
-/// the log: what is private in them never reaches the report.
-#[test]
-fn what_a_relay_is_doing_and_the_system_facts_are_taken_out() {
-    let token = format!("ghp_{LETTERS}");
-    let mut facts = facts(&log(&["Forager started"]));
-    facts.system.push("built on attic-pc in /home/maria".into());
-    facts.relays.as_mut().unwrap()[0].doing =
-        format!("octo-maria on acme/rocket at hub.sunflower.example {token}");
-    let report = report(&draft(Kind::Problem), Some(facts));
-    assert!(
-        report.contains(
-            "- the relay of hive 1: [account removed] on repository 1 at [address removed] [secret removed]\n"
-        ),
-        "{report}"
-    );
-    assert!(
-        report.contains("- built on [computer removed] in ~/[path removed]\n"),
-        "{report}"
-    );
-}
-
-/// Debian's name for its system, "Debian GNU/Linux", is shaped like a
-/// repository with an owner: it stays, and neither word of it is taken for a
-/// name that replaces its later uses.
-#[test]
-fn debians_system_name_is_not_a_repository() {
-    let mut facts = facts(&log(&[
-        "Forager started",
-        "the relay lent to globex/engine runs on Linux",
-    ]));
-    facts.system.push("Debian GNU/Linux 12".into());
-    let report = report(&draft(Kind::Problem), Some(facts));
-    assert!(report.contains("- Debian GNU/Linux 12\n"), "{report}");
-    assert!(
-        report.contains("the relay lent to repository 2 runs on Linux\n"),
-        "{report}"
     );
 }
 

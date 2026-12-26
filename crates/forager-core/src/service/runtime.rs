@@ -249,6 +249,10 @@ impl Shared {
         // The start was all there was to stop. The hive's own relay is named
         // here too: `Quit` without a name would stop the other relays as well.
         if matches!(cmd, ServiceCommand::QuitNamed { .. }) {
+            if !slow.named {
+                let _not_while_polling = self.polling.lock().await;
+                self.state_machine.lock().await.record_own_start_quit();
+            }
             return Some(Event::Reply(self.current_state().await));
         }
         None

@@ -753,6 +753,14 @@ impl ServiceStateMachine {
         }
     }
 
+    /// Record that the contributor cancelled the start of the hive's own
+    /// relay: unless another relay is supervised, Forager is not lending.
+    pub(super) fn record_own_start_quit(&mut self) {
+        if !self.supervises() {
+            self.record_lending(false);
+        }
+    }
+
     /// Save whether Forager lends to its hive, for a service started later. A
     /// relay it supervises is no longer one that was left running.
     fn record_lending(&mut self, lending: bool) {

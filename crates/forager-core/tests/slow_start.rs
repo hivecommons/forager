@@ -109,9 +109,18 @@ async fn ready_service(
     dir: &Path,
     stop_fails: bool,
 ) -> (Arc<ForagerService>, Arc<SlowHive>, Sender<Option<&'static str>>) {
-    let settings = dir.join("settings.json");
     let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
         "consent_records":{"bees/claude":true}}"#;
+    ready_service_saved(dir, stop_fails, saved).await
+}
+
+/// As `ready_service`, with `saved` as the settings an earlier service left.
+async fn ready_service_saved(
+    dir: &Path,
+    stop_fails: bool,
+    saved: &str,
+) -> (Arc<ForagerService>, Arc<SlowHive>, Sender<Option<&'static str>>) {
+    let settings = dir.join("settings.json");
     std::fs::write(&settings, saved).unwrap();
     let inner = FakeHiveClient::new();
     inner.add_joined_externally("bees", "https://hub.example.com");
@@ -258,6 +267,25 @@ async fn cancelling_one_relays_download_keeps_the_service() {
     answers.send(None).unwrap();
     assert_eq!(send(&service, ServiceCommand::Start).await, "");
     assert!(service.get_state().await.relay.is_some());
+}
+
+#[tokio::test]
+async fn cancelling_a_resumed_download_does_not_ask_to_resume_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
+        "consent_records":{"bees/claude":true},"lending_for":"bees"}"#;
+    let (service, _hive, answers) = ready_service_saved(dir.path(), false, saved).await;
+    let lending_for = || {
+        let settings = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+        serde_json::from_str::<Value>(&settings).unwrap()["lending_for"].clone()
+    };
+    let start = downloading_start(&service, &answers).await;
+    assert_eq!(lending_for(), json!("bees"));
+
+    let cancel = ServiceCommand::QuitNamed { name: "bees".into(), finish_first: false };
+    assert_eq!(send_during_the_download(&service, &answers, cancel).await, "");
+    start.await.unwrap();
+    assert_eq!(lending_for(), Value::Null);
 }
 
 #[tokio::test]

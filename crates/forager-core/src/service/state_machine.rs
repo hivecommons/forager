@@ -3515,10 +3515,9 @@ impl ServiceStateMachine {
     /// The hive the contributor chose last becomes the joined hive (without
     /// one, or when hivectl no longer has it, the active profile, which the
     /// relay asks for work first, and failing that the first one listed).
-    /// With consent recorded — the setup was lending before — the service asks
-    /// for attention with one action that resumes it, rather than silently
-    /// auto-starting work; without consent the window's consent flow
-    /// applies, as for a fresh join. A hive joined, or work started, while
+    /// If the setup was lending before, the service asks for attention rather
+    /// than silently auto-starting work: with one action that resumes it, or
+    /// for the agreement first when it is missing. A hive joined, or work started, while
     /// the profiles were being read wins: nothing is restored over it.
     pub async fn finish_restore(
         &mut self,
@@ -3562,8 +3561,7 @@ impl ServiceStateMachine {
             description: None,
             open_work_count: 0,
         });
-        let interrupted = self.state.setup.consent == CheckResult::Ok
-            && self.settings.lending_for.as_deref() == Some(profile.name.as_str());
+        let interrupted = self.settings.lending_for.as_deref() == Some(profile.name.as_str());
         // The model and effort saved for this hive's relay come back with
         // the hive, as they do on a join: the window shows what Start will
         // give the relay.
@@ -3572,9 +3570,14 @@ impl ServiceStateMachine {
             // Forager was lending when the last service ended, and the
             // contributor had not stopped it: say so instead of looking
             // like a setup that was never started. Work is not auto-started; one
-            // Start resumes it.
+            // Start resumes it. After an update that asks for the agreement
+            // again, that comes first.
             self.state.mode = Mode::NeedsAttention;
-            self.state.reason = Some(Reason::lending_paused_after_restart());
+            self.state.reason = Some(if self.state.setup.consent == CheckResult::Ok {
+                Reason::lending_paused_after_restart()
+            } else {
+                Reason::consent_needed()
+            });
         }
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
@@ -3626,6 +3629,10 @@ impl ServiceStateMachine {
             return Err(e);
         }
         self.state.setup.consent = CheckResult::Ok;
+        // Lending that was waiting for the agreement can now be resumed.
+        if matches!(self.state.reason, Some(Reason::ConsentNeeded { .. })) {
+            self.state.reason = Some(Reason::lending_paused_after_restart());
+        }
         self.broadcast_state().await;
         Ok(())
     }

@@ -4,7 +4,9 @@
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
+use forager_core::reason::Reason;
 use forager_core::service::ServiceCommand;
+use forager_core::state::Mode;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -83,4 +85,24 @@ async fn an_agreement_for_one_hive_from_an_earlier_version_is_asked_for_again() 
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(saved["consent"]["statement"], 1);
     assert_eq!(saved["consent_records"]["bees/claude"], true);
+}
+
+/// An update to this version stops a relay that was running, and the old
+/// agreement no longer counts. The contributor is told both.
+#[tokio::test]
+async fn lending_that_an_update_interrupted_asks_for_the_agreement_and_then_to_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = r#"{"start_at_login":false,"quota_reserve_percent":20,"consent_records":{"bees/claude":true},"lending_for":"bees"}"#;
+    std::fs::write(dir.path().join("settings.json"), old).unwrap();
+
+    let mut sm = service(dir.path()).await;
+    let joined = serde_json::from_value(json!({"name": "bees", "active": true})).unwrap();
+    sm.finish_restore(Ok(vec![joined])).await;
+    assert_eq!(sm.current_state().mode, Mode::NeedsAttention);
+    assert_eq!(sm.current_state().reason, Some(Reason::consent_needed()));
+
+    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    assert_eq!(sm.current_state().mode, Mode::NeedsAttention);
+    let paused = Reason::lending_paused_after_restart();
+    assert_eq!(sm.current_state().reason, Some(paused));
 }

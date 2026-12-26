@@ -34,7 +34,7 @@ pub enum Reason {
     FeatureMissing { what: String, action: String },
     /// Container runtime not available.
     RuntimeMissing { action: String },
-    /// Consent not yet given for this hive/tool.
+    /// The contributor has not agreed to the consent statement.
     ConsentNeeded { action: String },
     /// Setup incomplete (hivectl, sign-in, etc.).
     SetupIncomplete { action: String },

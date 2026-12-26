@@ -5,9 +5,9 @@
 //! shows in `hivectl hives list`, and one added or removed there shows here
 //! the next time Forager reads the list.
 //!
-//! No task may be taken for a hive until the contributor has confirmed
-//! [`CONSENT_STATEMENT`] for that hive and AI tool, and the tool, model and
-//! effort they chose meet the hive's rules.
+//! No task may be taken until the contributor has confirmed
+//! [`CONSENT_STATEMENT`], once for every hive and AI tool, and the tool,
+//! model and effort they chose meet the hive's rules.
 
 use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
 use crate::settings::Settings;

@@ -84,7 +84,14 @@ test("Help in the sidebar leads to the Help page, the same on every page", async
   const status = await sidebar("/simple-view.html");
   expect(status).toContain('href="help.html"');
   const help = ["/help.html", "/help-troubleshooting.html", "/help-permissions.html"];
-  for (const file of ["/choose-hive.html", "/preferences.html", "/relays.html", ...help])
+  for (const file of [
+    "/activity.html",
+    "/choose-hive.html",
+    "/preferences.html",
+    "/relays.html",
+    "/feedback.html",
+    ...help,
+  ])
     expect(await sidebar(file), file).toBe(status);
 
   await open(page, "/simple-view");

@@ -264,6 +264,38 @@ window was closed and by relays you run outside Forager. Forager finds it by
 your GitHub account, so you have to be signed in. A hive keeps a limited
 history: a busy one may not go back 30 days.
 
+## Sending feedback
+
+The **Feedback** page, in the sidebar, sends a problem or an idea to
+Forager's public issue list on GitHub, with the GitHub account Forager is
+signed in with. Choose **Something is wrong** or **I have an idea** and
+answer the questions. While you write the title, the page shows open issues
+like it. It compares them on your computer.
+
+Nothing is sent before you press **Send**. **Review** first shows the exact
+title and text. You can change or remove any of it.
+
+- **Is this about how Forager looks or is laid out?** An idea of this kind is
+  a design request. A maintainer looks at the design before anyone builds it.
+  When it is sent, open the issue and drag in a sketch or a screenshot.
+- **Include diagnostics** adds the versions of Forager, hivectl and the
+  container program, your system, what each relay is doing and why, and the
+  last 200 lines of Forager's log. Forager takes out sign-ins and tokens, your
+  user, computer and account names, folders, e-mail addresses and the
+  addresses of hives. It never adds settings files or anything from the AI's
+  session. No list of rules finds everything, so read the text in **Review**.
+- **Include hive and relay names** is off: they appear as "hive 1" and
+  "relay 1", and repositories as "repository 1".
+
+If the report cannot be sent, your text stays. Try again, copy it, or finish
+in the browser. If GitHub's answer never came, the report may have arrived:
+Forager looks for it before it offers to send it again. What you write is
+kept while you visit other pages, until you send it or Forager's window
+process ends. It is never written to disk.
+
+Report a security problem privately instead, as
+[SECURITY.md](../SECURITY.md) describes.
+
 ## After you start
 
 - [The quota reserve](../README.md#the-quota-reserve): how much of your AI

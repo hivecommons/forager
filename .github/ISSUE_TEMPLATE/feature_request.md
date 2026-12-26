@@ -4,6 +4,9 @@ about: Propose a new feature or a change in behaviour
 labels: enhancement
 ---
 
+<!-- An idea about how Forager looks or is laid out needs an approved mock-up
+     before any code. Drag in a sketch or a screenshot if you have one. -->
+
 ## Problem to solve
 
 <!-- What can you not do today, or what is painful? Include your use case. -->

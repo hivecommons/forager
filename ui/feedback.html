@@ -32,6 +32,14 @@
             </a>
           </li>
           <li>
+            <a class="nav-item" href="activity.html" title="Activity">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.6 5.2A6.2 6.2 0 1 1 1.8 8M2.2 2.2v3.2h3.2M8 4.8V8l2.3 1.6" />
+              </svg>
+              <span class="sidebar-text">Activity</span>
+            </a>
+          </li>
+          <li>
             <a class="nav-item" href="choose-hive.html" title="Hives">
               <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
@@ -101,7 +109,12 @@
           <p class="page-subtitle" id="subtitle"></p>
         </div>
         <div class="page-tools">
-          <button class="btn" type="button" data-help-page="getting-started">
+          <button
+            class="btn"
+            type="button"
+            data-help-page="getting-started"
+            data-help-section="sending-feedback"
+          >
             <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="8" cy="8" r="6.3" />
               <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
@@ -144,6 +157,10 @@
             <input class="field" id="report-title" type="text" maxlength="200" autocomplete="off" />
           </div>
           <p class="text-danger" id="title-error" hidden>Give it a title.</p>
+          <div id="similar">
+            <p class="hint" id="similar-hint" role="status"></p>
+            <ul class="similar" id="similar-list" role="list"></ul>
+          </div>
           <div class="question" id="design-row">
             <label for="design">Is this about how Forager looks or is laid out?</label>
             <input class="switch" id="design" type="checkbox" role="switch" />

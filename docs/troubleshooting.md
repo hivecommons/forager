@@ -387,7 +387,10 @@ the relay, and a start Forager refuses at once has one line with the code. The
 first line of a stop says whether the task is finished first or handed back. A
 stop Forager makes by itself says `by Forager`.
 
-To attach diagnostics to a bug report:
+The **Feedback** page, in the sidebar, writes a report with the last 200 of
+these lines and takes private things out of them first (see
+[Sending feedback](getting-started.md#sending-feedback)). To write one
+yourself, attach:
 
 - the **state and reason** the app was showing (the words in the window,
   and the reason code from the sections above — for example

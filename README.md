@@ -472,15 +472,17 @@ the Flatpak runs both processes in its sandbox, where the state dir is the
 app's own,
 `~/.var/app/io.github.hivecommons.Forager/.local/state/forager`. About a
 week of daily files is kept; older ones are removed. Nothing leaves the
-machine.
+machine, except the last 200 lines when you send them with a report from the
+**Feedback** page, which shows them first.
 
 The background service runs with its stderr discarded, so these files are the
 only readable record of service-side failures — service startup errors, socket
 accept errors, the lost-connection warnings behind a tray or title that says
 "Not connected", and update-check failures. If the directory cannot be
-written, say on a read-only home, logs go to stderr instead. When reporting a
-bug, attach the log file for the day it happened; the bug report template asks
-for it.
+written, say on a read-only home, logs go to stderr instead. The
+**Feedback** page puts the newest lines in a report. When you write one
+yourself, attach the log file for the day it happened; the bug report template
+asks for it.
 
 ## More documentation
 

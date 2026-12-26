@@ -120,7 +120,7 @@ impl Reason {
             Reason::HandedBack { .. } => "Paused too long; the task was handed back to the hive",
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
-            Reason::AgySignInNeeded { .. } => "Waiting for agy to be signed in",
+            Reason::AgySignInNeeded { .. } => "Waiting for agy: its sign-in, or its first usage reading",
             Reason::LoginExpired { which, .. } => match which {
                 LoginType::Github => "GitHub login expired",
                 LoginType::Claude => "Claude Code login expired",

@@ -13,10 +13,10 @@ test("the sign-in command opens the hive's relay in its own runtime", () => {
   assert.match(signInCommand("bees", "krun"), /^podman exec /);
 });
 
-test("a relay that waits for agy's sign-in says so", () => {
+test("a relay that waits for agy says for what", () => {
   const reason = { AgySignInNeeded: { action: "Sign in to Google in a terminal" } };
   assert.equal(
     reasonText(reason),
-    "Waiting for agy to be signed in. Sign in to Google in a terminal.",
+    "Waiting for agy: its sign-in, or its first usage reading. Sign in to Google in a terminal.",
   );
 });

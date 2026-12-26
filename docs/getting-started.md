@@ -152,16 +152,22 @@ screen.
 agy runs inside the relay's container, and you sign in to Google there, once.
 Forager cannot do it for you yet.
 
-1. Choose **Start**. After a moment the **Status** page says "Waiting for agy
-   to be signed in" and shows a command. It takes no task while it waits.
+1. Choose **Start**. After a moment the **Status** page says "Waiting for agy"
+   and shows a command. It takes no task while it waits.
 2. Run that command in a terminal, for example
    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
-   hive named `bees`. It opens agy in the relay's container.
+   hive named `bees`. It opens agy in the relay's container. A sign-in
+   to agy on the computer itself does not count.
 3. Choose the Google sign-in and follow what agy shows: open its address in
    your browser, and paste back the code if it asks for one.
-4. When agy shows its prompt, press Ctrl+B, then D, to leave it running.
+4. When agy shows its prompt, leave it running: hold Ctrl and press B, let go
+   of both, then press the d key alone, without Shift. If a list opens instead,
+   press q and try again.
 
-Work starts within about five minutes. hivectl saves the sign-in on this
+Then wait: Forager needs agy's first usage reading, which can take about six
+minutes. Until then the Status page looks the same as before the sign-in.
+
+hivectl saves the sign-in on this
 computer, in its folder for that hive, each time the relay stops normally, and
 gives it to the next one. You sign in again when you work for another hive,
 when Google ends the sign-in, or when the computer or the container stopped
@@ -218,7 +224,8 @@ open the same session in a terminal, with **Copy** beside each:
 - **To take control**: what you type goes to the AI. Do not press Ctrl+C or
   type `exit`: that can interrupt the AI or end it.
 
-To leave a terminal, press Ctrl+B, then D. Do not just close it: with Docker it
+To leave a terminal, hold Ctrl and press B, let go of both, then press the d
+key alone, without Shift. If a list opens instead, press q and try again. Do not just close it: with Docker it
 then stays connected until the relay stops. While a terminal is connected, also
 one that only watches, the relay does not answer the AI's questions for you, and
 it does not hand back a task that waits for a sign-in.

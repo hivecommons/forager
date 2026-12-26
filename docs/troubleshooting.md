@@ -69,7 +69,7 @@ subscription — a lapsed or changed subscription can make the quota
 unreadable. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
-### `AGY_SIGN_IN_NEEDED` — "Waiting for agy to be signed in"
+### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
 
 The relay runs agy, and hivectl has no reading of agy's usage. Either agy is
 not signed in (never, or not any more), or it is and the first reading has not
@@ -77,7 +77,7 @@ come yet: hivectl does not say which. The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already
-shows its prompt, wait about five minutes. If the reason stays after that,
+shows its prompt, wait about six minutes. If the reason stays after that,
 the relay's container image may be older than hive 6.401.1: such a relay does
 not report a reading that comes while it is held. Your hivectl's version does
 not matter for this. hivectl gets the newest image at each start, so stop

@@ -237,6 +237,8 @@ export function whyLine(state: SimpleState): string {
     const next = state.hive ? `choose ${start}` : "choose a hive";
     return `${stopped}. To contribute again, ${next}.`;
   }
+  // The steps for agy are on the Status page itself, right below this line.
+  if (state.reason?.AgySignInNeeded) return reasonText({ AgySignInNeeded: { action: "" } });
   if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {
     case "Idle":

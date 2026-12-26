@@ -99,14 +99,11 @@ const push = (page: Page, next: Record<string, unknown>) =>
 
 const field = (page: Page, key: string) => page.locator(`dd[data-field="${key}"]`);
 
-test("shows the running task: hive, repository, issue, running time and progress", async ({
-  page,
-}) => {
+test("shows the running task: hive, repository, issue and running time", async ({ page }) => {
   await expect(field(page, "hive")).toHaveText("example-hive");
   await expect(field(page, "repository")).toHaveText("example-org/example-repo");
   await expect(field(page, "task")).toHaveText("#123");
   await expect(field(page, "elapsed")).toHaveText("18 min");
-  await expect(field(page, "progress")).toHaveText("Running the tests");
   await expect(field(page, "quota")).toHaveText("62% left · stops at your 20% reserve");
   await expect(page).toHaveTitle("Forager — Working");
 });

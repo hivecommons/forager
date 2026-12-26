@@ -473,8 +473,22 @@ permission: 4px corners, upper case, each with its own colour pair.
   >
   <div class="status-banner-text">
     <h2 class="status-banner-title" id="state-title">Working on a task</h2>
-    <p class="status-banner-detail">hivecommons/hive · #1234</p>
-    <p class="status-banner-note">Running for 12 min · Running the tests</p>
+    <div class="task">
+      <div class="status-banner-detail">
+        <a id="task-link" href="…">
+          <dl>
+            <dt class="visually-hidden">Repository</dt>
+            <dd>hivecommons/hive</dd>
+            <dt class="visually-hidden">Working on</dt>
+            <dd>#1234</dd>
+          </dl>
+        </a>
+      </div>
+      <dl class="status-banner-note">
+        <dt>Running for</dt>
+        <dd>12 min</dd>
+      </dl>
+    </div>
   </div>
   <div class="status-banner-actions">
     <button class="btn btn-medium" type="button">Pause</button>
@@ -484,7 +498,12 @@ permission: 4px corners, upper case, each with its own colour pair.
 
 The first card on the Status page. A 40px round icon, the state in words,
 one line of detail, an optional smaller note, and the actions for this
-state on the right. `data-kind` picks the icon's colours:
+state on the right. While a task runs, the detail line is the repository
+and the issue or pull request, as one link to it on GitHub: the link
+(`#task-link`) is as wide as its words, and loses its `href` and reads as
+plain text when the hive sends no address for the task
+(`ui/simple-view.ts`). The note says how long the task has run.
+`data-kind` picks the icon's colours:
 
 | `data-kind`    | Icon          | Colours                                | Title             | Actions          |
 | -------------- | ------------- | -------------------------------------- | ----------------- | ---------------- |

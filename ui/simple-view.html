@@ -132,20 +132,23 @@
               Connecting to the background service…
             </h2>
             <p class="status-banner-detail" id="why"></p>
-            <dl class="task" id="task" hidden>
+            <div class="task" id="task" hidden>
               <div class="status-banner-detail">
-                <dt class="visually-hidden">Repository</dt>
-                <dd data-field="repository"></dd>
-                <dt class="visually-hidden">Working on</dt>
-                <dd data-field="task"></dd>
+                <!-- Plain text while it has no address: see renderTask. -->
+                <a id="task-link">
+                  <dl>
+                    <dt class="visually-hidden">Repository</dt>
+                    <dd data-field="repository"></dd>
+                    <dt class="visually-hidden">Working on</dt>
+                    <dd data-field="task"></dd>
+                  </dl>
+                </a>
               </div>
-              <div class="status-banner-note">
+              <dl class="status-banner-note">
                 <dt>Running for</dt>
                 <dd data-field="elapsed"></dd>
-                <dt class="visually-hidden">Progress</dt>
-                <dd data-field="progress"></dd>
-              </div>
-            </dl>
+              </dl>
+            </div>
           </div>
           <div class="status-banner-actions">
             <a class="btn btn-medium btn-primary" id="attention-action" hidden></a>

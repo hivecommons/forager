@@ -1,5 +1,5 @@
 // Simple View: while a task runs, its hive, repository, issue or pull
-// request, running time and progress; Forager's state in words, colour and
+// request, and running time; Forager's state in words, colour and
 // shape; Pause and "No new tasks".
 
 import { signInCommand } from "./ai-tool.ts";
@@ -19,6 +19,8 @@ import {
   whyLine,
   windowTitle,
   withToolName,
+  taskOnGitHub,
+  taskText,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
 import {
@@ -99,6 +101,42 @@ function showInSidebar(kind: StatusKind, label: string, hive: string): void {
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = label;
   byId("sidebar-hive").textContent = hive;
+}
+
+// The task in the banner: a link to it on GitHub, or plain text when the hive
+// sent something else. The link stays the same element, so it keeps the
+// keyboard focus when a new state arrives.
+function renderTask(): void {
+  const task = state?.task ?? null;
+  byId("task").hidden = task === null;
+  const link = byId<HTMLAnchorElement>("task-link");
+  const found = task && taskOnGitHub(task);
+  if (!task || !found) {
+    link.removeAttribute("href");
+    link.removeAttribute("aria-label");
+    return;
+  }
+  link.href = found.address;
+  link.setAttribute(
+    "aria-label",
+    `${found.repository} ${taskText(task)} on GitHub, opens in your browser`,
+  );
+}
+
+// Open the task in the browser. The app checks and builds the address itself.
+async function openTask(event: Event): Promise<void> {
+  const found = state?.task && taskOnGitHub(state.task);
+  if (!found) return;
+  event.preventDefault();
+  byId("error").textContent = "";
+  const { repository, number, address } = found;
+  try {
+    await invoke("open_on_github", { repository, number });
+  } catch (err) {
+    console.error("Failed to open the task:", err);
+    byId("error").textContent =
+      `Forager could not open your browser. The task is at this address: ${address}`;
+  }
 }
 
 // The usage card. It is there only once the service has measured the quota.
@@ -239,7 +277,7 @@ function render(): void {
 
   renderDetails();
   byId("details-card").hidden = false;
-  byId("task").hidden = state.task === null;
+  renderTask();
   renderUsage();
   renderTool();
   renderAgySignIn();
@@ -507,6 +545,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-keep").addEventListener("click", () => {
     void send("keep_contributing");
   });
+  byId("task-link").addEventListener("click", (event) => void openTask(event));
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {
     await send("set_no_new_tasks", { enabled: checkbox.checked });

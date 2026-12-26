@@ -255,6 +255,42 @@ mod tests {
             assert_eq!(link(address), HelpLink::Refuse, "{address}");
         }
     }
+
+    #[test]
+    fn only_an_issue_of_a_github_repository_has_an_address_to_open() {
+        for (repository, number, address) in [
+            ("owner/repo", "7", "https://github.com/owner/repo/issues/7"),
+            (
+                "My-Org_1/.github",
+                "27042",
+                "https://github.com/My-Org_1/.github/issues/27042",
+            ),
+        ] {
+            assert_eq!(issue_address(repository, number).as_deref(), Ok(address));
+        }
+        for repository in [
+            "",
+            "owner",
+            "owner/",
+            "/repo",
+            "owner/repo/extra",
+            "owner/..",
+            "../repo",
+            "gitlab.com/repo",
+            "https://gitlab.com/owner/repo",
+            "owner@example.com/repo",
+            "owner/repo?x",
+            "owner/repo#x",
+            "owner/repo\\x",
+            "owner/repo\n",
+            "owner/r\u{e9}po",
+        ] {
+            assert!(issue_address(repository, "7").is_err(), "{repository:?}");
+        }
+        for number in ["", "#7", "-7", "7a", " 7", "7/../8", "7?x", "\u{0667}"] {
+            assert!(issue_address("owner/repo", number).is_err(), "{number:?}");
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -399,6 +435,38 @@ fn open_browser(app: &AppHandle, url: &str) -> Result<(), &'static str> {
         tracing::warn!("Could not open the browser for sign-in: {e}");
         "Could not open the browser for sign-in."
     })
+}
+
+/// The address on GitHub of the issue or pull request `number` of
+/// `repository`. GitHub leads on from it when the number is a pull request's.
+/// Both come from a hive, so anything but `owner/name` and digits is refused:
+/// a page can never use this to open another site. `taskOnGitHub` in
+/// `ui/simple-view-model.ts` has the same rule.
+fn issue_address(repository: &str, number: &str) -> Result<String, String> {
+    let owner_has_dot = repository
+        .split('/')
+        .next()
+        .is_some_and(|owner| owner.contains('.'));
+    if owner_has_dot || !descriptions::is_repository_name(repository) {
+        return Err(format!("{repository:?} is not a repository on GitHub."));
+    }
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("{number:?} is not the number of an issue."));
+    }
+    Ok(format!("https://github.com/{repository}/issues/{number}"))
+}
+
+/// Open an issue or pull request on GitHub in the browser.
+#[tauri::command]
+pub async fn open_on_github(
+    app: AppHandle,
+    repository: String,
+    number: String,
+) -> Result<(), String> {
+    let address = issue_address(&repository, &number)?;
+    app.opener()
+        .open_url(address, None::<&str>)
+        .map_err(|e| format!("Could not open the browser: {e}"))
 }
 
 /// Open the permissions screen in a new window.

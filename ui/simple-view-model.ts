@@ -15,7 +15,6 @@ export interface TaskView {
   repository: string;
   issue_or_pr: string;
   elapsed_seconds: number;
-  progress: string | null;
 }
 
 /// The part of the service's state the Simple View reads.
@@ -26,16 +25,7 @@ export interface SimpleState extends RelaysState {
 
 export interface Field {
   /// Stable key, used as the element's data attribute.
-  key:
-    | "hive"
-    | "role"
-    | "repository"
-    | "task"
-    | "elapsed"
-    | "progress"
-    | "tool"
-    | "isolation"
-    | "quota";
+  key: "hive" | "role" | "repository" | "task" | "elapsed" | "tool" | "isolation" | "quota";
   label: string;
   value: string;
 }
@@ -144,6 +134,23 @@ export function taskText(task: TaskView): string {
   return /^\d+$/.test(name) ? `#${name}` : name;
 }
 
+/// An issue or pull request on GitHub.
+export interface GitHubTask {
+  repository: string;
+  number: string;
+  address: string;
+}
+
+/// Where `task` is on GitHub, which leads on from the address when the number
+/// is a pull request's. Null when the hive sent anything but `owner/name` and a
+/// number. `issue_address` in src-tauri/src/commands.rs has the same rule.
+export function taskOnGitHub(task: TaskView): GitHubTask | null {
+  const { repository } = task;
+  const number = /^#(\d+)$/.exec(taskText(task))?.[1];
+  if (!number || !/^[A-Za-z0-9_-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/.test(repository)) return null;
+  return { repository, number, address: `https://github.com/${repository}/issues/${number}` };
+}
+
 /// The agent role on the relay's row: the one the running relay asked its
 /// hive for, or the one it will ask for at its next start. Null when there
 /// is none either way.
@@ -193,11 +200,6 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
       value: task
         ? formatElapsed(task.elapsed_seconds + (state.mode === "Paused" ? 0 : sinceSnapshot))
         : "—",
-    },
-    {
-      key: "progress",
-      label: "Progress",
-      value: task ? (task.progress ?? "No progress reported yet") : "—",
     },
     {
       key: "tool",

@@ -6,7 +6,7 @@ use forager_core::reason::{LoginType, Reason};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::state::{ForagerState, Mode, TaskView};
 use forager_core::status::{
-    ICON_SIZE, StatusKind, disconnected, fallback_notice, icon_rgba, mode_label, surface,
+    StatusKind, disconnected, fallback_notice, mode_label, surface,
 };
 use std::collections::HashSet;
 
@@ -33,7 +33,7 @@ fn every_mode_maps_to_one_kind_whether_or_not_a_task_runs() {
     assert_eq!(StatusKind::of(Mode::Working, false), StatusKind::Working);
     assert_eq!(StatusKind::of(Mode::Draining, true), StatusKind::Working);
     // Draining is entered from idle and paused too, with nothing to
-    // finish: the ring, not the working disc.
+    // finish.
     assert_eq!(StatusKind::of(Mode::Draining, false), StatusKind::Idle);
     assert_eq!(StatusKind::of(Mode::Paused, true), StatusKind::Paused);
     assert_eq!(StatusKind::of(Mode::Paused, false), StatusKind::Paused);
@@ -45,46 +45,18 @@ fn every_mode_maps_to_one_kind_whether_or_not_a_task_runs() {
 }
 
 #[test]
-fn icons_are_the_right_size_and_pairwise_distinct() {
-    let icons: Vec<Vec<u8>> = StatusKind::ALL
-        .iter()
-        .map(|&kind| icon_rgba(kind))
-        .collect();
-    for icon in &icons {
-        assert_eq!(icon.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
-    }
-    let distinct: HashSet<&Vec<u8>> = icons.iter().collect();
-    assert_eq!(distinct.len(), StatusKind::ALL.len());
-}
-
-#[test]
-fn icons_differ_in_shape_not_only_colour() {
-    // Reduce each icon to its silhouette and its white marks: these differ
-    // even for someone who cannot tell the colours apart.
-    let shape = |kind| -> Vec<(bool, bool)> {
-        icon_rgba(kind)
-            .chunks(4)
-            .map(|p| (p[3] != 0, p[..3] == [255, 255, 255]))
-            .collect()
-    };
-    let shapes: HashSet<Vec<(bool, bool)>> =
-        StatusKind::ALL.iter().map(|&kind| shape(kind)).collect();
-    assert_eq!(shapes.len(), StatusKind::ALL.len());
-}
-
-#[test]
-fn the_icon_for_a_state_follows_its_mode() {
+fn the_kind_for_a_state_follows_its_mode() {
     assert_eq!(
-        icon_rgba(surface(&with_task(state(Mode::Draining))).kind),
-        icon_rgba(StatusKind::Working)
+        surface(&with_task(state(Mode::Draining))).kind,
+        StatusKind::Working
     );
     assert_eq!(
-        icon_rgba(surface(&state(Mode::Draining)).kind),
-        icon_rgba(StatusKind::Idle)
+        surface(&state(Mode::Draining)).kind,
+        StatusKind::Idle
     );
     assert_eq!(
-        icon_rgba(surface(&state(Mode::Paused)).kind),
-        icon_rgba(StatusKind::Paused)
+        surface(&state(Mode::Paused)).kind,
+        StatusKind::Paused
     );
 }
 

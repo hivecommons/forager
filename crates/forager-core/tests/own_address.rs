@@ -134,3 +134,25 @@ async fn it_is_remembered_after_a_restart_until_the_address_changes() {
     assert_eq!(code(&send(&mut sm, json!({"type": "Start"})).await.1), Some("HTTP_NOT_ACCEPTED"));
     assert!(moved.relay_starts().is_empty());
 }
+
+/// hivectl asks the hive about a new relay, with the registration token.
+#[tokio::test]
+async fn a_relay_is_added_to_an_http_hive_only_once_that_is_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    hive.add_joined_externally("home", "wss://hive.home.example/contribute");
+    let mut sm = service(&hive, dir.path()).await;
+    let add = |name: &str| json!({"type": "AddRelay", "name": name, "model": "claude-opus-5-5", "effort": "high"});
+    assert_eq!(send(&mut sm, add("first")).await.1, None);
+
+    // Moved to an address without encryption with hivectl, while the service runs.
+    hive.move_joined_externally("home", HOME);
+    let (state, refused) = send(&mut sm, add("second")).await;
+    assert_eq!(code(&refused), Some("HTTP_NOT_ACCEPTED"));
+    assert_eq!(state["http_unaccepted"], true, "the window asks for it");
+    assert_eq!(hive.relay_adds().len(), 1, "hivectl is not asked to add it");
+
+    send(&mut sm, accept(HOME)).await;
+    assert_eq!(send(&mut sm, add("second")).await.1, None);
+    assert_eq!(hive.relay_adds().len(), 2);
+}

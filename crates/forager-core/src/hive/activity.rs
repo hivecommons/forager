@@ -97,9 +97,13 @@ pub struct PullRequest {
 }
 
 /// The contributor's tasks that ended on `hive` in the last `days` days.
-pub async fn activity(hive: Option<&HiveRef>, days: u16) -> Activity {
+/// With `http_unaccepted`, the GitHub name is neither looked up nor sent.
+pub async fn activity(hive: Option<&HiveRef>, http_unaccepted: bool, days: u16) -> Activity {
     match hive {
         None => Activity::NoHive,
+        Some(hive) if http_unaccepted => Activity::HttpNotAccepted {
+            hive: hive.hive_name.clone(),
+        },
         Some(hive) => {
             let base = HiveAddress::parse(&hive.hub_url).map(|address| address.base());
             read(&hive.hive_name, base, auth::github_login(), days).await

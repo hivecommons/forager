@@ -2911,6 +2911,38 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         }
+        // hivectl asks the hive whether it accepts the relay, and sends the
+        // registration token with it. The address is read again, as for a
+        // start: it can be changed with hivectl while the service runs.
+        let list_client = client.clone();
+        match tokio::task::spawn_blocking(move || list_client.joined_hives()).await {
+            Ok(Ok(profiles)) => self.follow_address(&profiles),
+            Ok(Err(e)) => {
+                self.outbox.push(Event::Error {
+                    code: "ADD_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
+            Err(e) => {
+                self.outbox.push(Event::Error {
+                    code: "ADD_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
+        }
+        let joined = self.state.hive.as_ref();
+        if let Some((code, text)) =
+            joined.and_then(|hive| self.http_not_accepted(&hive.hive_name, &hive.hub_url))
+        {
+            self.broadcast_state().await;
+            self.outbox.push(Event::Error {
+                code: code.to_string(),
+                text,
+            });
+            return Ok(());
+        }
         let added = tokio::task::spawn_blocking(move || {
             let given = crate::hive::RelayModel {
                 model: &model.model,

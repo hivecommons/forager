@@ -966,11 +966,7 @@ pub fn build_commit() -> Option<crate::core::version::BuildCommit> {
 #[tauri::command]
 pub async fn finished_tasks(days: u16) -> Result<Activity, String> {
     let state = get_service_state().await?;
-    // The GitHub name is not sent without encryption before that is accepted.
-    if let (true, Some(hive)) = (state.http_unaccepted, &state.hive) {
-        return Ok(Activity::HttpNotAccepted { hive: hive.hive_name.clone() });
-    }
-    Ok(activity::activity(state.hive.as_ref(), days).await)
+    Ok(activity::activity(state.hive.as_ref(), state.http_unaccepted, days).await)
 }
 
 /// The hive's accepted models and minimum effort, set against the

@@ -91,6 +91,20 @@ pub async fn is_offered() -> bool {
 /// `~/.local/bin/hivectl` on the host. The error is a sentence for the
 /// contributor.
 pub async fn install() -> Result<(), String> {
+    logged(download_and_install().await)
+}
+
+/// Write how an install ended to the log. The window shows the error once, and
+/// a feedback report sends the log, not what was on the screen.
+fn logged(result: Result<(), String>) -> Result<(), String> {
+    match &result {
+        Ok(()) => tracing::info!("hivectl was installed to ~/.local/bin"),
+        Err(e) => tracing::warn!("hivectl was not installed: {e}"),
+    }
+    result
+}
+
+async fn download_and_install() -> Result<(), String> {
     let assets = latest_assets()
         .await?
         .ok_or("hive's latest release has no signed hivectl for this computer.")?;
@@ -273,6 +287,10 @@ async fn install_with(
 }
 
 #[cfg(test)]
+#[path = "../../../tests/captured_log/mod.rs"]
+mod captured_log;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -310,6 +328,23 @@ mod tests {
         "hivectl-linux-amd64.sha256",
         "hivectl-linux-amd64.sigstore.json",
     ];
+
+    #[test]
+    fn how_an_install_ended_is_logged() {
+        super::captured_log::start();
+
+        let refused = "The hivectl download does not match its checksum. Nothing was installed.";
+        assert_eq!(logged(Err(refused.into())), Err(refused.to_string()));
+        assert_eq!(logged(Ok(())), Ok(()));
+
+        assert_eq!(
+            super::captured_log::take(&["hivectl"]),
+            [
+                format!("WARN hivectl was not installed: {refused}"),
+                "INFO hivectl was installed to ~/.local/bin".to_string(),
+            ]
+        );
+    }
 
     #[test]
     fn a_release_with_all_three_assets_for_this_computer_is_offered() {

@@ -94,8 +94,11 @@ pub enum Command {
         #[serde(default)]
         anyway: bool,
     },
-    /// Join a hive on a hub. `address` is the hive's own address when the
-    /// hive was picked from the hub's list; an older window does not send it.
+    /// Join a hive on a hub, or one at its own address. `address` is the
+    /// hive's own address, typed for a hive that is not on a hub or picked
+    /// from the hub's list; an older window does not send it. An address
+    /// without encryption is refused until [`Command::AcceptHttp`] has
+    /// accepted it for that hive.
     JoinHive {
         hub: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

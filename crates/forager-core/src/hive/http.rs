@@ -1,4 +1,6 @@
-//! HTTP client for hub and hive API calls — HTTPS, no redirects.
+//! HTTP client for hub and hive API calls — a hub over HTTPS only, a hive's
+//! own address also without encryption and never with a login, and redirects
+//! are not followed.
 
 use crate::hive::address::HiveAddress;
 use crate::hive::{Admission, HiveError, HiveListing, HiveRef};

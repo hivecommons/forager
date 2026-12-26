@@ -10,12 +10,25 @@ use std::process::Command;
 /// The file Flatpak creates at the root of every sandbox.
 const FLATPAK_INFO: &str = "/.flatpak-info";
 
+/// Runs hivectl on the host with its arguments. `~/.local/bin`, where Forager
+/// installs hivectl, is looked in last: some systems have that folder on the
+/// `PATH` only after the next login, or never. Nothing is remembered, so a
+/// hivectl installed while Forager runs is used at once. A missing one ends
+/// with 127 and the words `flatpak-spawn` has for a missing program.
+const RUN_HIVECTL: &str = r#"PATH="$PATH:$HOME/.local/bin"
+command -v hivectl >/dev/null 2>&1 || {
+  echo "hivectl: No such file or directory" >&2
+  exit 127
+}
+exec hivectl "$@""#;
+
 /// Whether Forager runs inside a Flatpak sandbox.
 pub fn in_flatpak() -> bool {
     Path::new(FLATPAK_INFO).exists()
 }
 
-/// A command that runs `program` on the host.
+/// A command that runs `program` on the host. The program `hivectl` is also
+/// found in `~/.local/bin` when that folder is not on the `PATH`.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     command_for(program.as_ref(), in_flatpak())
 }
@@ -45,19 +58,26 @@ pub(crate) fn command_with_env_for(
     env: &[(&str, &str)],
     in_flatpak: bool,
 ) -> Command {
-    if in_flatpak {
+    let hivectl = program == "hivectl";
+    let start = if hivectl { OsStr::new("sh") } else { program };
+    let mut command = if in_flatpak {
         let mut command = Command::new("flatpak-spawn");
         command.arg("--host").arg("--watch-bus");
         for (name, value) in env {
             command.arg(format!("--env={name}={value}"));
         }
-        command.arg(program);
+        command.arg(start);
         command
     } else {
-        let mut command = Command::new(program);
+        let mut command = Command::new(start);
         command.envs(env.iter().copied());
         command
+    };
+    if hivectl {
+        // The last one is the shell's `$0`, not an argument for hivectl.
+        command.args(["-c", RUN_HIVECTL, "hivectl"]);
     }
+    command
 }
 
 /// Whether the Podman behind this `podman info --format json` report can

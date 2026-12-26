@@ -49,8 +49,9 @@ walks through that screen, joining a hive and the consent statement.
     podman rm hivectl-extract
     ```
 
-    Replace `podman` with `docker` to do the same with Docker, and make
-    sure `~/.local/bin` is on your `PATH`. On a host installed with hive's
+    Replace `podman` with `docker` to do the same with Docker. Forager finds
+    hivectl in `~/.local/bin` also when that folder is not on your `PATH`;
+    a terminal does not. On a host installed with hive's
     `bin/hive-podman-setup.sh` this is already done: the installer keeps a
     hivectl at `~/.local/bin/hivectl` (rootless) or
     `/usr/local/bin/hivectl` (rootful) and refreshes it on every re-run.

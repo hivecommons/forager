@@ -441,7 +441,7 @@ and
 ## Seeing what Forager is doing
 
 Once you start, the window shows the Status page: the hive, repository,
-issue or pull request, how long the task has run, its progress, and Pause
+issue or pull request with a link to it, how long the task has run, Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
 The sidebar leads to your finished work, the hives, the preferences and the

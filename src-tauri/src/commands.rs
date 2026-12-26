@@ -437,10 +437,36 @@ fn open_browser(app: &AppHandle, url: &str) -> Result<(), &'static str> {
     })
 }
 
-/// The address on GitHub of the issue or pull request `number` of `repository`.
-#[allow(dead_code)]
-fn issue_address(_repository: &str, _number: &str) -> Result<String, String> {
-    Err("Not written yet.".to_string())
+/// The address on GitHub of the issue or pull request `number` of
+/// `repository`. GitHub leads on from it when the number is a pull request's.
+/// Both come from a hive, so anything but `owner/name` and digits is refused:
+/// a page can never use this to open another site. `taskOnGitHub` in
+/// `ui/simple-view-model.ts` has the same rule.
+fn issue_address(repository: &str, number: &str) -> Result<String, String> {
+    let owner_has_dot = repository
+        .split('/')
+        .next()
+        .is_some_and(|owner| owner.contains('.'));
+    if owner_has_dot || !descriptions::is_repository_name(repository) {
+        return Err(format!("{repository:?} is not a repository on GitHub."));
+    }
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("{number:?} is not the number of an issue."));
+    }
+    Ok(format!("https://github.com/{repository}/issues/{number}"))
+}
+
+/// Open an issue or pull request on GitHub in the browser.
+#[tauri::command]
+pub async fn open_on_github(
+    app: AppHandle,
+    repository: String,
+    number: String,
+) -> Result<(), String> {
+    let address = issue_address(&repository, &number)?;
+    app.opener()
+        .open_url(address, None::<&str>)
+        .map_err(|e| format!("Could not open the browser: {e}"))
 }
 
 /// Open the permissions screen in a new window.

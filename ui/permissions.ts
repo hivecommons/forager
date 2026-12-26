@@ -130,6 +130,7 @@ const PERMISSIONS: Permission[] = [
       "Polls GitHub for token completion",
       "Token piped directly to hivectl on stdin (never in window memory)",
       "Scopes: repo, read:org, workflow (same as hivectl)",
+      "Opens the task a relay works on at github.com, only when you choose its link on the Status page",
     ],
   },
 ];

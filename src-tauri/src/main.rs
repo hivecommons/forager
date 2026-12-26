@@ -99,6 +99,8 @@ fn main() -> tauri::Result<()> {
             commands::update_settings,
             commands::set_relay_role,
             commands::set_relay_model,
+            commands::set_default_model,
+            commands::tool_models,
             commands::set_tool,
             commands::set_limits,
             commands::computer,

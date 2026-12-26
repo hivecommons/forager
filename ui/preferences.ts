@@ -20,6 +20,9 @@ import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
+import { saveLimits, savingLimits, showLimit } from "./limits.js";
+import type { Computer, Limit, RelayLimits } from "./limits.js";
 import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -30,6 +33,8 @@ interface PreferencesState extends RelayState {
   // The share of the usage kept for the contributor, in percent.
   quota_reserve_percent?: number;
   setup?: { consent: unknown };
+  // The limits of a relay for every hive without its own.
+  default_limits?: RelayLimits;
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -57,6 +62,9 @@ let accepts: RulesCheck | null = null;
 // being asked.
 let offer: ModelOffer | null = null;
 let checking = false;
+// The rows of the default limits, and what this computer has.
+const LIMITS: Record<Limit, string> = { memory_gb: "memory-limit", cpus: "cpu-limit" };
+let computer: Computer | null = null;
 
 const relayRuns = (): boolean => state !== null && state.relay !== null && !relayStopped(state);
 
@@ -133,6 +141,29 @@ async function saveReserve(): Promise<void> {
     say("reserve-status", `Could not save what to keep for yourself: ${err}`, true);
   }
   saves.reserve--;
+  render();
+}
+
+function renderLimits(): void {
+  const saved = state?.default_limits;
+  if (savingLimits() || saved === undefined) return;
+  for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][]) {
+    const list = byId<HTMLSelectElement>(id);
+    list.disabled = false;
+    showLimit(list, limit, saved[limit] ?? HIVECTL_LIMITS[limit], computer);
+  }
+}
+
+async function saveLimit(limit: Limit): Promise<void> {
+  const id = LIMITS[limit];
+  const value = Number(byId<HTMLSelectElement>(id).value);
+  try {
+    const saved = state?.default_limits ?? {};
+    state = await saveLimits<PreferencesState>(null, saved, { [limit]: value });
+    say(`${id}-status`, limitsSavedText(null, relayRuns()));
+  } catch (err) {
+    say(`${id}-status`, `Could not save the limit: ${err}`, true);
+  }
   render();
 }
 
@@ -287,6 +318,7 @@ function render(): void {
   renderTool();
   if (hive !== rulesFor || toolOf(state) !== rulesTool) askHive(hive);
   renderReserve();
+  renderLimits();
   renderChoice();
   renderRole();
 }
@@ -378,6 +410,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   byId("tool").addEventListener("change", () => void saveTool());
   byId("reserve").addEventListener("change", () => void saveReserve());
+  for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][])
+    byId(id).addEventListener("change", () => void saveLimit(limit));
   byId("model").addEventListener("change", () => {
     // "Another model…" is saved once its name is typed.
     if (byId<HTMLSelectElement>("model").value === ANOTHER_MODEL) showModel(ANOTHER_MODEL);
@@ -399,6 +433,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   void runChecks();
   void showVersion();
   void showCommit();
+  void readComputer().then((answer) => {
+    computer = answer;
+    byId("memory-room").textContent = memoryRoomText(answer);
+    renderLimits();
+  });
   void listen<PreferencesState>("forager://state", receive);
   void listen<null>("forager://disconnected", () => {
     connected = false;

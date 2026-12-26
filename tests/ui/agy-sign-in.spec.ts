@@ -63,10 +63,16 @@ const COMMAND = "podman exec -it hive-contributor-bees tmux attach -t contributo
 test("the steps are there while agy waits for its sign-in, and only then", async ({ page }) => {
   await open(page, waiting);
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
-  await expect(page.locator("#why")).toContainText("Waiting for agy to be signed in.");
+  // The steps are right below, so the line does not send anybody to them.
+  await expect(page.locator("#why")).toHaveText(
+    "Waiting for agy: its sign-in, or its first usage reading.",
+  );
   await expect(help(page)).toBeVisible();
   await expect(help(page).locator("code")).toHaveText(COMMAND);
-  await expect(help(page)).toContainText("press Ctrl+B, then D, to leave it running");
+  await expect(help(page)).toContainText(
+    "hold Ctrl and press B, let go of both, then press the d key alone, without Shift",
+  );
+  await expect(help(page)).toContainText("A sign-in to agy on the computer itself does not count.");
   await expect(page.locator("#tool-card")).toContainText("agy");
 
   await send(page, ready);
@@ -74,6 +80,14 @@ test("the steps are there while agy waits for its sign-in, and only then", async
   // Google ended the sign-in: the same steps again.
   await send(page, waiting);
   await expect(help(page)).toBeVisible();
+});
+
+test("the card first says that somebody who is signed in only has to wait", async ({ page }) => {
+  await open(page, waiting);
+  const first = help(page).locator("h2 + *");
+  await expect(first).toHaveText(
+    "Already signed in here? Then there is nothing to do: Forager waits for agy's first usage reading, which can take about six minutes.",
+  );
 });
 
 test("the command names Docker when the relay runs in Docker", async ({ page }) => {

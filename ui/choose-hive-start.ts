@@ -13,6 +13,7 @@ import { failureText, relayStatusLines, relayStopped, startFailure } from "./rel
 import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
+import { savingLimits } from "./limits.js";
 import { showTool, toolLock, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
 import { byId, newTool, page, renderSetup, showNewsAfter } from "./choose-hive.js";
@@ -154,13 +155,13 @@ export async function saveReserve(): Promise<boolean> {
   return saved;
 }
 
-// Wait for a save of the share to keep that Start must not overtake. Says
-// whether it was made: if not, the line under its box says why.
-async function reserveIsSaved(): Promise<boolean> {
+// Wait for a save that Start must not overtake. Says whether it was made: if
+// not, `line` says why.
+async function isSaved(save: Promise<boolean>, line: string): Promise<boolean> {
   byId<HTMLButtonElement>("btn-start").disabled = true;
-  const saved = await page.reserveSaved;
+  const saved = await save;
   renderSetup();
-  if (!saved) byId("reserve-status").scrollIntoView({ block: "nearest" });
+  if (!saved) byId(line).scrollIntoView({ block: "nearest" });
   return saved;
 }
 
@@ -198,7 +199,8 @@ function startFailed(text: string, focused: boolean): void {
 }
 
 export async function start(): Promise<void> {
-  if (reserveSaves > 0 && !(await reserveIsSaved())) return;
+  if (reserveSaves > 0 && !(await isSaved(page.reserveSaved, "reserve-status"))) return;
+  if (savingLimits() && !(await isSaved(page.limitsSaved, "limits-status"))) return;
   const button = byId<HTMLButtonElement>("btn-start");
   const focused = document.activeElement === button;
   button.disabled = true;

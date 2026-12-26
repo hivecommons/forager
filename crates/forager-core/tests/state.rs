@@ -264,6 +264,8 @@ fn forager_state_serialization() {
         after_task: None,
         starting: None,
         relay_roles: Default::default(),
+        default_model: Default::default(),
+        hive_model: Default::default(),
         default_limits: Default::default(),
         hive_limits: Default::default(),
         hold_deadline: None,

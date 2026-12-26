@@ -48,6 +48,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_models: HashMap<String, SavedModel>,
 
+    /// The model and effort for every hive without its own: AI tool -> the two
+    /// values. For the hive's own relay, an empty value in `relay_models`
+    /// follows these.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub default_models: HashMap<String, SavedModel>,
+
     /// The limits of a relay's container, for every hive without its own.
     #[serde(default, skip_serializing_if = "RelayLimits::is_empty")]
     pub default_limits: RelayLimits,
@@ -108,14 +114,28 @@ pub fn normalize_role(text: &str) -> std::result::Result<Option<String>, String>
     Ok(Some(role))
 }
 
-/// A model and reasoning effort saved for one relay. The two are always
-/// saved together.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// A model and reasoning effort saved for one relay, or as the default. An
+/// empty value is not chosen.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SavedModel {
     /// The model's name, as the AI tool takes it.
     pub model: String,
     /// The reasoning effort, one of [`crate::join::EFFORT_LEVELS`].
     pub effort: String,
+}
+
+/// The effort of a hive when neither it nor the defaults have one.
+pub const FIRST_EFFORT: &str = "high";
+
+/// A model and effort of which either can be empty, not chosen. Each one that
+/// is chosen is checked as in [`checked_model`].
+pub fn checked_choice(model: &str, effort: &str) -> std::result::Result<SavedModel, String> {
+    let filled = |value: &str, instead: &str| match value {
+        "" => instead.to_string(),
+        value => value.to_string(),
+    };
+    checked_model(&filled(model, "none"), &filled(effort, FIRST_EFFORT))?;
+    Ok(SavedModel { model: model.to_string(), effort: effort.to_string() })
 }
 
 /// A model and effort as the window sends them, in the form that is saved.
@@ -267,8 +287,39 @@ impl Settings {
         }
     }
 
-    /// The model and effort the relay saved as `relay` is started with, if
-    /// a choice is saved for it and the chosen AI tool.
+    /// The default model and effort for the chosen AI tool.
+    pub fn default_model(&self) -> SavedModel {
+        self.default_models.get(self.tool()).cloned().unwrap_or_default()
+    }
+
+    /// Set the default model and effort for the chosen AI tool.
+    pub fn set_default_model(&mut self, model: SavedModel) {
+        let tool = self.tool().to_string();
+        if model == SavedModel::default() {
+            self.default_models.remove(&tool);
+        } else {
+            self.default_models.insert(tool, model);
+        }
+    }
+
+    /// The model and effort the own relay of `hive` is started with: the
+    /// hive's own, and the defaults for what it has none for. An agy model
+    /// that has its effort in its name runs at that one. `None` when there is
+    /// no model.
+    pub fn model_for(&self, hive: &str) -> Option<SavedModel> {
+        let own = self.relay_model(hive).cloned().unwrap_or_default();
+        let default = self.default_model();
+        let first = |values: [&str; 3]| values.into_iter().find(|v| !v.is_empty()).map(str::to_string);
+        let model = first([&own.model, &default.model, ""])?;
+        let named = crate::join::effort_in_name(self.tool(), &model).unwrap_or_default();
+        let effort = first([named, &own.effort, &default.effort])
+            .unwrap_or_else(|| FIRST_EFFORT.to_string());
+        Some(SavedModel { model, effort })
+    }
+
+    /// The model and effort saved for the relay saved as `relay` and the
+    /// chosen AI tool, if any. The hive's own relay is started with
+    /// [`Self::model_for`] it.
     pub fn relay_model(&self, relay: &str) -> Option<&SavedModel> {
         self.relay_models.get(&self.model_key(relay))
     }

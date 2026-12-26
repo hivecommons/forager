@@ -20,6 +20,7 @@ test("every page's title is Forager, or Forager, a long dash and the page's name
 test("what contributors read calls the page Status, not Simple View", () => {
   const texts = [
     "../README.md",
+    "../docs/using-forager.md",
     "../docs/getting-started.md",
     "../flatpak/io.github.hivecommons.Forager.metainfo.xml",
   ];

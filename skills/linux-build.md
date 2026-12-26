@@ -12,5 +12,5 @@ The script prefers Podman when available. Set `CONTAINER_ENGINE=docker`
 to select Docker, as Linux CI does.
 
 The script does not run the Playwright end-to-end suite in `tests/ui/`
-that CI's `a11y` job runs on every pull request; the README's
-"End-to-end tests" section gives the local commands.
+that CI's `a11y` job runs on every pull request; the "End-to-end tests"
+section of [Building Forager](../docs/building.md) gives the local commands.

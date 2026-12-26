@@ -36,12 +36,12 @@ export const LINKS: Record<string, { text: string; address: string }> = {
   hivectl_yourself: {
     text: "Install it yourself",
     address:
-      "https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host",
+      "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#what-forager-needs-on-the-host",
   },
   hivectl_install: {
     text: "How to get hivectl",
     address:
-      "https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host",
+      "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#what-forager-needs-on-the-host",
   },
   claude_install: {
     text: "Read about installing Claude Code",

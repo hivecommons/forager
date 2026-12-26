@@ -1,6 +1,10 @@
 // What the choose-hive and consent screens show, kept apart from the page so
 // it can be tested without a window.
 
+import { TOOLS, toolInfo } from "./ai-tool.ts";
+
+export { EFFORT_LEVELS } from "./ai-tool.ts";
+
 // A hive on the hub, as `list_hub_hives` sends it.
 export interface HubHive {
   name: string;
@@ -55,13 +59,6 @@ export const ANOTHER_MODEL = "another model";
 
 // Rust's CheckResult: "Ok", or { Missing: { fix } }.
 export type CheckResult = "Ok" | { Missing: { fix: string } };
-
-export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
-
-// The effort levels as a regex alternation, for the end of an agy model's
-// name. The Model list filter and the effort-in-name detection both build on
-// it, so a new level in EFFORT_LEVELS reaches every place that reads it.
-export const EFFORT_ALTERNATION = `(${EFFORT_LEVELS.join("|")})`;
 
 // The shares of the usage, in percent, the page offers to keep.
 const RESERVE_CHOICES = [0, 10, 20, 30, 40, 50];
@@ -163,17 +160,9 @@ export function chosenHives(
   return markJoined(unmarked, [profile], hub).map((hive) => hive.joined);
 }
 
-// What the name of a model of `tool` looks like. Patterns are not names, and
-// a hive may list names to read, such as "Claude Opus 5". agy has Gemini
-// models, and Claude models whose names end in an effort.
-const MODEL_NAME = {
-  claude: /^claude-\S+$/,
-  agy: new RegExp(`^(gemini-\\S+|claude-\\S+-${EFFORT_ALTERNATION})$`),
-} as const;
-
 // The names a hive lists that `tool` takes as a model.
 function listedModels(checks: (RulesCheck | null)[], tool: string): string[] {
-  const takes = MODEL_NAME[tool === "agy" ? "agy" : "claude"];
+  const takes = toolInfo(tool).modelName;
   return checks
     .flatMap((check) => (check && !check.accepted_models_are_patterns ? check.accepted_models : []))
     .filter((name) => takes.test(name));
@@ -199,7 +188,7 @@ export function modelsNote(
   checks: (RulesCheck | null)[],
   tool = "claude",
 ): string {
-  const kind = tool === "agy" ? "agy" : "Claude";
+  const kind = toolInfo(tool).short;
   if (offer === null) return `Asking the hive which ${kind} models it accepts…`;
   if (!offer.all_answered)
     return `The hive did not answer for every ${kind} model Forager offers. To use one that is not in the list, choose "Another model…" and type its name.`;
@@ -208,12 +197,25 @@ export function modelsNote(
   return "";
 }
 
+// The models the hive accepts, without the ones only another tool takes.
+function modelsFor(check: RulesCheck, tool?: string): string[] {
+  if (tool === undefined || check.accepted_models_are_patterns) return check.accepted_models;
+  const others = TOOLS.filter((other) => other.name !== tool);
+  const own = check.accepted_models.filter(
+    (name) =>
+      toolInfo(tool).modelName.test(name) || !others.some(({ modelName }) => modelName.test(name)),
+  );
+  return own.length > 0 ? own : check.accepted_models;
+}
+
 // What the hive accepts, in one line. `withPatterns` is false when the Model
 // list already has what a contributor needs from a hive's patterns, most of
 // which are for tools Forager does not run.
-export function rulesSummary(check: RulesCheck, withPatterns = true): string {
+// With `tool`, names of models only another tool takes are left out, unless
+// there are no others.
+export function rulesSummary(check: RulesCheck, withPatterns = true, tool?: string): string {
   const hidden = check.accepted_models_are_patterns && !withPatterns;
-  const listed = hidden ? "" : check.accepted_models.join(", ");
+  const listed = hidden ? "" : modelsFor(check, tool).join(", ");
   const models = check.accepted_models_are_patterns ? `models matching ${listed}` : listed;
   const acceptance = listed
     ? `This hive accepts: ${models}.`

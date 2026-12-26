@@ -504,7 +504,7 @@ impl HivectlClient {
         // Without them none of the three is added, except that a tool other
         // than hivectl's default always has to be named.
         if model.is_some() || tool != crate::join::DEFAULT_TOOL {
-            env.push((AGENT_BACKEND_ENV, tool));
+            env.push((AGENT_BACKEND_ENV, crate::tools::backend_of(tool)));
         }
         if tool == crate::join::AGY_TOOL {
             env.push((AGY_PERSIST_AUTH_ENV, "1"));
@@ -571,10 +571,10 @@ impl HivectlClient {
             .find(|row| row.get("name").and_then(Value::as_str) == Some(profile))
             .and_then(|row| row.get("backend")?.as_str())
             .unwrap_or_default();
-        if saved.is_empty() || saved == tool {
+        if saved.is_empty() || saved == crate::tools::backend_of(tool) {
             return Ok(());
         }
-        let fix = if crate::join::TOOLS.contains(&saved) {
+        let fix = if crate::tools::find(saved).is_some() {
             format!("Choose {saved} in Forager, or add the hive again without a tool")
         } else {
             "Add the hive again without a tool".to_string()
@@ -650,6 +650,7 @@ impl Hive for HivectlClient {
             .into_iter()
             .find(|j| j.name == hive)
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
+        let tool = crate::tools::backend_of(tool);
         let (tool, model, effort) = (tool.to_string(), model.to_string(), effort.to_string());
         http::block_on_http(&profile.hub, move |client| async move {
             client.check_model(&tool, &model, &effort).await
@@ -671,6 +672,7 @@ impl Hive for HivectlClient {
             .find(|j| j.name == hive)
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
         let models: Vec<String> = models.iter().map(|m| m.to_string()).collect();
+        let tool = crate::tools::backend_of(tool);
         let (tool, effort) = (tool.to_string(), effort.to_string());
         http::block_on_http(&profile.hub, move |client| async move {
             Ok(client.check_models(&tool, &models, &effort, MODEL_ANSWER_LIMIT).await)
@@ -1984,6 +1986,7 @@ mod tests {
         assert_eq!(start("agy", None), "agy none 1");
         assert_eq!(start("agy", Some("gemini-helium-high")), "agy gemini-helium-high 1");
         assert_eq!(start("claude", Some("claude-opus-5-5")), "claude claude-opus-5-5 none");
+        assert_eq!(start("codex", None), "codex none none");
     }
 
     /// The tool a profile saves wins over the one Forager gives, so Forager
@@ -1992,7 +1995,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_relay_start_is_refused_when_the_profile_saves_another_tool() {
-        for (tool, saved) in [("agy", "claude"), ("claude", "agy"), ("claude", "codex")] {
+        for (tool, saved) in [("agy", "claude"), ("claude", "agy"), ("claude", "no-such-tool")] {
             let path = tool_recording_hivectl(&format!("start-{tool}-not-{saved}"), saved);
             let refused = client_for(path.clone())
                 .relay_start_with_tool("bees", 20, None, tool, None)
@@ -2002,7 +2005,7 @@ mod tests {
             assert!(refused.contains(&why), "{refused}");
             // Only a tool Forager can lend is offered as the way out.
             let offered = refused.contains(&format!("Choose {saved} in Forager"));
-            assert_eq!(offered, saved != "codex", "{refused}");
+            assert_eq!(offered, saved != "no-such-tool", "{refused}");
             assert!(!std::path::Path::new(&format!("{path}.env")).exists());
         }
     }

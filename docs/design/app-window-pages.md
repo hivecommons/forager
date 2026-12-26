@@ -7,7 +7,7 @@ page shows and which prototype file shows it, how today's pages become the
 new ones, in what order, what has been decided, and what the design shows
 that the app cannot do yet.
 
-All nine pages of the running app use the design: Welcome
+All ten pages of the running app use the design: Welcome
 (`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359),
 Permissions (`ui/permissions.html`, #394), Hives (`ui/choose-hive.html`,
 #398), Your relays (`ui/relays.html`, #399), Preferences
@@ -209,10 +209,11 @@ Notes on the steps:
 
 - **Step 1 brought the shell with its first page.** The sidebar is plain
   HTML repeated in each page, so the layout needs no script. Status,
-  Activity, Hives, Your relays, Preferences and Help have it. The next page that takes it adds a test to
+  Activity, Hives, Your relays, Preferences, Help and Feedback have it. The
+  next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
-  apart from `aria-current`. Today the sidebar has five links: Status,
-  Activity, Hives, Preferences and Help. `ui/simple-view.ts` fills `.sidebar-status`
+  apart from `aria-current`. Today the sidebar has six links: Status,
+  Activity, Hives, Preferences, Help and Feedback. `ui/simple-view.ts` fills `.sidebar-status`
   itself; the next page needs the same from the state a page can ask for
   (`get_state`) and be told about (the `forager://state` and
   `forager://disconnected` events), so move that part to a small shared

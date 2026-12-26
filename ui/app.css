@@ -652,6 +652,35 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
+/* ---------- A command to run in a terminal, with Copy ---------- */
+
+.command {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-block-start: 0.375rem;
+}
+
+.command code {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--page);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.command .btn {
+  flex: none;
+}
+
+/* What the chosen AI tool needs. */
+.tool-note > * + * {
+  margin-block-start: 0.375rem;
+}
+
 /* A row list of finished tasks: a mark, how the task ended, and when. */
 .work .row {
   align-items: flex-start;

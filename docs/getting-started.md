@@ -90,6 +90,9 @@ After you join, the **Before you start** section asks for these choices:
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those.
+- **Memory limit** and **CPU limit**: how much of this computer the relay may
+  use for this hive. They follow the defaults on the **Preferences** page until
+  you choose others here, and are saved as soon as you change them.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20%, is the same
   for every hive, and is saved as soon as you change it. With 0%, Forager
@@ -247,6 +250,11 @@ says why and shows the saved value again.
   accepts them. The **Choose a hive** screen then shows them too.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
+- **Memory limit** and **CPU limit**: how much of this computer each relay may
+  use, for every hive without limits of its own. A task that needs more memory
+  is stopped. To give one hive other limits, choose them on the **Choose a
+  hive** screen. They are marked "own" there, and **Use the default limits**
+  goes back to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
@@ -255,8 +263,8 @@ says why and shows the saved value again.
   built from with the commit's date in your time zone. Two test builds can have
   the same version; the commit tells them apart.
 
-A relay that is already running keeps its model, effort and role until it is
-stopped and started again. Relays you added on the **Your relays** screen
+A relay that is already running keeps its model, effort, role and limits until
+it is stopped and started again. Relays you added on the **Your relays** screen
 have a role, model and effort of their own.
 
 ## Seeing what you have done

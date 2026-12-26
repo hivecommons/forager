@@ -244,7 +244,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
 | `SetDefaultModel` | Save the model and effort, for the chosen AI tool, of every hive without its own; an empty one is not chosen. |
 | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
-| `GiveConsent` | Record consent for a hive and tool. |
+| `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
 
@@ -391,7 +391,7 @@ suggested action:
 | `HIVE_TOO_OLD` | Hive version below the minimum. |
 | `FEATURE_MISSING` | Optional feature missing on the hive. |
 | `RUNTIME_MISSING` | Container runtime not available. |
-| `CONSENT_NEEDED` | Consent not yet given for this hive/tool. |
+| `CONSENT_NEEDED` | The consent statement is not agreed to yet. |
 | `SETUP_INCOMPLETE` | Setup incomplete (hivectl, sign-in, etc.). |
 | `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
 | `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |

@@ -77,8 +77,7 @@ pub enum ServiceCommand {
         hive: String,
     },
     GiveConsent {
-        hive: String,
-        tool: String,
+        statement: u32,
     },
     UpdateSetup {
         checks: SetupPrerequisites,
@@ -199,7 +198,7 @@ impl From<Command> for ServiceCommand {
             }
             Command::SetTool { tool } => ServiceCommand::SetTool { tool },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
-            Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
+            Command::GiveConsent { statement } => ServiceCommand::GiveConsent { statement },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {
                 crate::protocol::SignInType::Github => ServiceCommand::UpdateSettings {

@@ -385,8 +385,8 @@ pub enum HiveError {
     #[error("waiting for {hive} to approve your request to contribute")]
     AccessPending { hive: String },
 
-    #[error("consent required for hive {hive} and tool {tool}")]
-    ConsentRequired { hive: String, tool: String },
+    #[error("consent required")]
+    ConsentRequired,
 
     #[error("quota unmeasurable for tool {tool}")]
     QuotaUnmeasurable { tool: String },
@@ -419,7 +419,7 @@ impl HiveError {
                 let cap_str = capability.as_str();
                 Reason::feature_missing(cap_str)
             }
-            HiveError::ConsentRequired { .. } => Reason::consent_needed(),
+            HiveError::ConsentRequired => Reason::consent_needed(),
             HiveError::QuotaUnmeasurable { .. } => Reason::quota_unmeasurable(),
             HiveError::LoginExpired { which } => {
                 let lt = match which.as_str() {

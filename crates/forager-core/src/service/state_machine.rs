@@ -531,6 +531,7 @@ impl ServiceStateMachine {
         self.state.default_model = self.settings.default_model();
         self.state.default_limits = self.settings.default_limits;
         self.state.tool = self.settings.tool().to_string();
+        self.state.setup.consent = self.consent();
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
         self.settings_file = Some(path);
@@ -668,8 +669,8 @@ impl ServiceStateMachine {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
             }
-            ServiceCommand::GiveConsent { hive, tool } => {
-                self.handle_give_consent(hive, tool).await?;
+            ServiceCommand::GiveConsent { statement } => {
+                self.handle_give_consent(statement).await?;
             }
             ServiceCommand::UpdateSetup { checks } => {
                 self.state.setup.prerequisites = checks;
@@ -1382,7 +1383,6 @@ impl ServiceStateMachine {
             self.broadcast_state().await;
         } else {
             if self.state.hive.is_none() {
-                self.state.setup.consent = self.consent_for(&hive.hive_name);
                 // The role, model and effort saved for this hive's relay
                 // come back with the hive, as they do on a restore: the
                 // window shows what the next Start asks for and gives.
@@ -3238,10 +3238,9 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    /// Whether the contributor agreed to work for `hive` with the chosen AI
-    /// tool.
-    fn consent_for(&self, hive: &str) -> CheckResult {
-        if self.settings.has_consent(hive, self.settings.tool()) {
+    /// Whether the contributor agreed to the consent statement.
+    fn consent(&self) -> CheckResult {
+        if self.settings.has_consent() {
             CheckResult::Ok
         } else {
             CheckResult::Missing {
@@ -3250,11 +3249,9 @@ impl ServiceStateMachine {
         }
     }
 
-    /// Choose the AI tool Forager lends. Consent is given for a hive and a
-    /// tool, so a tool the contributor has not agreed to for the joined hive
-    /// asks for it again, and the model and effort shown become the ones saved
-    /// for the new tool. Refused while a relay runs, which would go on with
-    /// the old tool.
+    /// Choose the AI tool Forager lends. The model and effort shown become the
+    /// ones saved for the new tool. Refused while a relay runs, which would go
+    /// on with the old tool.
     async fn handle_set_tool(&mut self, tool: String) -> Result<()> {
         if tools::find(&tool).is_none() {
             self.outbox.push(Event::Error {
@@ -3287,7 +3284,6 @@ impl ServiceStateMachine {
         }
         self.state.tool = tool;
         if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
-            self.state.setup.consent = self.consent_for(&hive);
             self.state.relay_model = self.settings.model_for(&hive);
         }
         // What stopped the other tool's relay says nothing about this one.
@@ -3500,8 +3496,6 @@ impl ServiceStateMachine {
         if switching {
             self.record_lending(false);
         }
-        // Consent is per hive and tool: joining another hive needs it again.
-        self.state.setup.consent = self.consent_for(&joined.hive_name);
         // Each hive's relay keeps its own role.
         self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
         // And its own model and effort.
@@ -3520,12 +3514,10 @@ impl ServiceStateMachine {
     ///
     /// The hive the contributor chose last becomes the joined hive (without
     /// one, or when hivectl no longer has it, the active profile, which the
-    /// relay asks for work first, and failing that the first one listed),
-    /// with its consent read from the persisted settings. With
-    /// consent recorded — the setup was lending before — the service asks
-    /// for attention with one action that resumes it, rather than silently
-    /// auto-starting work; without consent the window's consent flow
-    /// applies, as for a fresh join. A hive joined, or work started, while
+    /// relay asks for work first, and failing that the first one listed).
+    /// If the setup was lending before, the service asks for attention rather
+    /// than silently auto-starting work: with one action that resumes it, or
+    /// for the agreement first when it is missing. A hive joined, or work started, while
     /// the profiles were being read wins: nothing is restored over it.
     pub async fn finish_restore(
         &mut self,
@@ -3560,7 +3552,6 @@ impl ServiceStateMachine {
         else {
             return std::mem::take(&mut self.outbox);
         };
-        let consent = self.consent_for(&profile.name);
         // The role saved for this hive's relay comes back with the hive,
         // as it does on a join: the window shows what Start will ask for.
         self.state.relay_role = self.settings.relay_role(&profile.name).map(str::to_string);
@@ -3570,9 +3561,7 @@ impl ServiceStateMachine {
             description: None,
             open_work_count: 0,
         });
-        let interrupted = consent == CheckResult::Ok
-            && self.settings.lending_for.as_deref() == Some(profile.name.as_str());
-        self.state.setup.consent = consent;
+        let interrupted = self.settings.lending_for.as_deref() == Some(profile.name.as_str());
         // The model and effort saved for this hive's relay come back with
         // the hive, as they do on a join: the window shows what Start will
         // give the relay.
@@ -3581,9 +3570,14 @@ impl ServiceStateMachine {
             // Forager was lending when the last service ended, and the
             // contributor had not stopped it: say so instead of looking
             // like a setup that was never started. Work is not auto-started; one
-            // Start resumes it.
+            // Start resumes it. After an update that asks for the agreement
+            // again, that comes first.
             self.state.mode = Mode::NeedsAttention;
-            self.state.reason = Some(Reason::lending_paused_after_restart());
+            self.state.reason = Some(if self.state.setup.consent == CheckResult::Ok {
+                Reason::lending_paused_after_restart()
+            } else {
+                Reason::consent_needed()
+            });
         }
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
@@ -3616,20 +3610,28 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    async fn handle_give_consent(&mut self, hive: String, tool: String) -> Result<()> {
-        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
-        if joined != Some(hive.as_str()) {
+    async fn handle_give_consent(&mut self, statement: u32) -> Result<()> {
+        // What a window of another version showed is not what this one asks.
+        if statement != join::CONSENT_STATEMENT_NUMBER {
             self.outbox.push(Event::Error {
-                code: "CONSENT_NOT_JOINED".to_string(),
-                text: format!("Join {hive} before agreeing to work for it"),
+                code: "CONSENT_CHANGED".to_string(),
+                text: "The statement has changed. Close this window, open Forager again and read it"
+                    .to_string(),
             });
             return Ok(());
         }
 
-        self.settings.set_consent(&hive, &tool, true);
-        self.save_settings()?;
-        if tool == self.settings.tool() {
-            self.state.setup.consent = CheckResult::Ok;
+        // Saved first: an agreement that cannot be saved is not used.
+        let before = self.settings.consent.clone();
+        self.settings.give_consent((self.wall_clock)());
+        if let Err(e) = self.save_settings() {
+            self.settings.consent = before;
+            return Err(e);
+        }
+        self.state.setup.consent = CheckResult::Ok;
+        // Lending that was waiting for the agreement can now be resumed.
+        if matches!(self.state.reason, Some(Reason::ConsentNeeded { .. })) {
+            self.state.reason = Some(Reason::lending_paused_after_restart());
         }
         self.broadcast_state().await;
         Ok(())
@@ -3879,10 +3881,9 @@ mod tests {
         }
     }
 
-    fn consent(hive: &str) -> ServiceCommand {
+    fn consent() -> ServiceCommand {
         ServiceCommand::GiveConsent {
-            hive: hive.into(),
-            tool: DEFAULT_TOOL.into(),
+            statement: join::CONSENT_STATEMENT_NUMBER,
         }
     }
 
@@ -3902,21 +3903,21 @@ mod tests {
         assert!(has_error(&events, "CONSENT_NEEDED"));
         assert!(!fake.is_relay_started());
 
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert!(fake.is_relay_started());
     }
 
     #[tokio::test]
-    async fn consent_is_only_for_the_joined_hive() {
+    async fn consent_to_another_statement_is_refused() {
         let mut sm = ready_machine_with_hive();
-        let events = sm.handle_command(consent("test-hive")).await.unwrap();
-        assert!(has_error(&events, "CONSENT_NOT_JOINED"));
-
-        sm.handle_command(join("test-hive")).await.unwrap();
-        let events = sm.handle_command(consent("other-hive")).await.unwrap();
-        assert!(has_error(&events, "CONSENT_NOT_JOINED"));
+        let other = ServiceCommand::GiveConsent {
+            statement: join::CONSENT_STATEMENT_NUMBER + 1,
+        };
+        let events = sm.handle_command(other).await.unwrap();
+        assert!(has_error(&events, "CONSENT_CHANGED"));
         assert_ne!(sm.state.setup.consent, CheckResult::Ok);
+        assert_eq!(sm.settings.consent, None);
     }
 
     #[tokio::test]
@@ -3991,13 +3992,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn consent_is_remembered_per_hive_across_restarts() {
+    async fn consent_is_remembered_for_every_hive_across_restarts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
 
         let mut sm = ready_machine_with_hive().with_settings_file(path.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         assert!(path.exists());
 
         let mut restarted = ready_machine_with_hive().with_settings_file(path.clone());
@@ -4005,7 +4006,7 @@ mod tests {
         assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
 
         restarted.handle_command(join("other-hive")).await.unwrap();
-        assert_ne!(restarted.state.setup.consent, CheckResult::Ok);
+        assert_eq!(restarted.state.setup.consent, CheckResult::Ok);
     }
 
     /// The hives a restarted service reads from hivectl at startup.
@@ -4025,7 +4026,7 @@ mod tests {
             .with_hive(fake.clone())
             .with_settings_file(path.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(ServiceCommand::Start).await.unwrap();
 
         // The service starts again: a new machine over the same settings
@@ -4059,7 +4060,7 @@ mod tests {
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = ready_machine().with_hive(fake.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        assert!(!sm.settings.has_consent("test-hive", DEFAULT_TOOL));
+        assert!(!sm.settings.has_consent());
 
         let mut restarted = ready_machine().with_hive(fake.clone());
         restarted.finish_restore(restore_from(&fake)).await;
@@ -4175,7 +4176,7 @@ mod tests {
     async fn consenting_machine(fake: Arc<FakeHiveClient>) -> ServiceStateMachine {
         let mut sm = ready_machine().with_hive(fake);
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm
     }
 
@@ -5349,8 +5350,7 @@ mod tests {
             .await
             .unwrap();
         sm.handle_command(ServiceCommand::GiveConsent {
-            hive: "test-hive".into(),
-            tool: "codex".into(),
+            statement: join::CONSENT_STATEMENT_NUMBER,
         })
         .await
         .unwrap();
@@ -5671,7 +5671,7 @@ mod tests {
             .with_hive(fake.clone())
             .with_settings_file(path.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(set_role("reviewer")).await.unwrap();
 
         // The service starts again over the same settings and profiles.
@@ -5852,7 +5852,7 @@ mod tests {
         // The run before the restart: joined, consented, choice saved.
         let mut sm = ready_machine().with_hive(fake.clone()).with_settings_file(path.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         save_opus_high(&mut sm).await;
 
         // The service starts again over the same settings and profiles.
@@ -6165,7 +6165,7 @@ mod tests {
         });
         let mut sm = ready_machine().with_hive(hive.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         with_task(&hive.inner, "working");
         sm.poll_relay().await;
@@ -6248,7 +6248,7 @@ mod tests {
         assert_eq!(fake.get_relay_status().status, "stopped");
         assert!(sm.relay.is_none());
 
-        sm.handle_command(consent("other-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert_eq!(
             sm.relay.as_ref().map(|r| r.profile()),
@@ -6797,7 +6797,7 @@ mod tests {
         });
         let mut sm = ready_machine().with_hive(hive.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(add_relay("test-hive-review", None))
             .await
             .unwrap();
@@ -7352,7 +7352,7 @@ mod tests {
         let mut sm = consenting_machine(Arc::new(FakeHiveClient::new()))
             .await
             .with_settings_file(dir.path().join("settings.json"));
-        sm.handle_command(consent("test-hive")).await.unwrap();
+        sm.handle_command(consent()).await.unwrap();
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert_eq!(sm.relay.as_ref().map(Relay::reserve_percent), Some(20));
 
@@ -7846,7 +7846,7 @@ mod tests {
                 .with_hive(fake.clone())
                 .with_settings_file(path.clone());
             sm.handle_command(join("test-hive")).await.unwrap();
-            sm.handle_command(consent("test-hive")).await.unwrap();
+            sm.handle_command(consent()).await.unwrap();
             for command in commands {
                 sm.handle_command(command).await.unwrap();
             }

@@ -68,7 +68,7 @@ const chooseHive = (joined: boolean) => ({
   },
 });
 
-const statement = { points: ["One point."], confirmation: "I agree.", tool: "claude" };
+const statement = { points: ["One point."], confirmation: "I agree.", statement: 1 };
 
 test("Choose a hive says why a role was not saved, without a code", async ({ page }) => {
   await open(page, "/choose-hive.html", chooseHive(true), {
@@ -123,13 +123,13 @@ test("the consent page says why the agreement was not recorded, without a code",
       consent_statement: statement,
       get_state: state("Alpha", { Missing: { fix: "Agree to the statement." } }),
     },
-    { give_consent: "Join Alpha before agreeing to work for it (CONSENT_NOT_JOINED)" },
+    { give_consent: "Open the statement again and read it (CONSENT_CHANGED)" },
   );
   await page.getByLabel("I agree.").check();
   await page.getByRole("button", { name: "Agree" }).click();
 
   await expect(page.getByRole("status")).toHaveText(
-    "Could not record your agreement: Join Alpha before agreeing to work for it",
+    "Could not record your agreement: Open the statement again and read it",
   );
 });
 

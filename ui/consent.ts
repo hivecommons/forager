@@ -1,5 +1,5 @@
 // Consent screen: the statement, confirmed by an explicit action, recorded
-// by the service for the joined hive and the AI tool.
+// by the service for every hive and AI tool.
 
 import type { CheckResult } from "./hive-choice.js";
 import { invoke } from "./tauri.js";
@@ -7,7 +7,8 @@ import { invoke } from "./tauri.js";
 interface ConsentStatement {
   points: string[];
   confirmation: string;
-  tool: string;
+  /// Which statement it is. The service refuses the agreement to another one.
+  statement: number;
 }
 
 interface ForagerState {
@@ -63,9 +64,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     agree.disabled = true;
     return;
   }
-  byId("for-hive").textContent = `Read this before any task for ${hive} runs.`;
+  byId("for-hive").textContent = "Read this before any task runs.";
   if (state.setup.consent === "Ok") {
-    status.textContent = `You have already agreed for ${hive}.`;
+    status.textContent = "You have already agreed.";
   }
 
   // Agreeing takes an explicit action: the box is never ticked for you.
@@ -78,7 +79,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!agree.checked) return;
     button.disabled = true;
     try {
-      const after = await invoke<ForagerState>("give_consent", { hive, tool: statement.tool });
+      const after = await invoke<ForagerState>("give_consent", { statement: statement.statement });
       if (after.setup.consent === "Ok") {
         window.location.href = "choose-hive.html";
         return;

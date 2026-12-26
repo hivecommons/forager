@@ -22,7 +22,7 @@ export interface TaskView {
 export interface SimpleState extends RelaysState {
   task: TaskView | null;
   quota: QuotaView | null;
-  /// Consent is for the hive and the AI tool that are chosen now.
+  /// Consent is given once, for every hive and AI tool.
   setup?: { consent: "Ok" | { Missing: { fix: string } } };
 }
 

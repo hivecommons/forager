@@ -153,10 +153,12 @@ install, the runtime is reached through the host; see
 
 ### `CONSENT_NEEDED` — "Consent required before starting work"
 
-This hive and tool combination needs your consent before work starts
-(each hive and tool pair is consented to separately).
+You have not agreed to the statement about what Forager will do. Forager asks
+for that once, for every hive and AI tool, and again only when what the
+statement says changes.
 
-*What to do:* review and confirm the consent statement the app shows.
+*What to do:* choose **Review consent** on the Status page, tick the box and
+choose **Agree**.
 
 ### `SETUP_INCOMPLETE` — "Setup incomplete; see checklist"
 

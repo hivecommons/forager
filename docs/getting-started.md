@@ -82,8 +82,7 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy or Codex. Each keeps its own model and effort, and
-  each needs your agreement for the hive.
+- **AI tool**: Claude Code, agy or Codex. Each keeps its own model and effort.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`.
@@ -120,7 +119,7 @@ the screen says so when your choice is another one, and **Start** then only
 saves it.
 
 **Start** also stays unavailable until you have agreed to the consent
-statement for that hive. Once you start, Forager opens the Status page,
+statement. Once you start, Forager opens the Status page,
 which shows what it is working on (see
 [Seeing what Forager is doing](using-forager.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
@@ -156,14 +155,16 @@ In plain terms:
   any time.
 
 To agree, you tick the box that says
-*"I understand, and I agree to let an AI agent work for this hive on this computer."*
+*"I understand, and I agree to let an AI agent work for the hives I choose on this computer."*
 and choose **Agree**. The box is never ticked for you. **Not now** goes back
 without agreeing, and no task runs.
 
-Your agreement is recorded for that hive and that AI tool only. Joining
-another hive, or lending a different AI tool, asks again. You can read the
-statement again at any time from **Before you start** on the Choose a hive
-screen.
+Your agreement is recorded once, for every hive you choose and every AI tool.
+Forager asks again only when what the statement says changes. You can read it
+again at any time from **Before you start** on the **Choose a hive** screen.
+
+Versions of Forager before this one recorded an agreement for each hive. Those
+do not count for every hive, so you are asked once more.
 
 ## Signing in to agy
 
@@ -256,7 +257,7 @@ says why and shows the saved value again.
 
 - **AI tool**: the AI tool Forager lends, the same for every hive. For another
   tool than Claude Code, the text below it says how to sign in. You cannot
-  change it while a relay runs, and each hive needs your agreement for each tool.
+  change it while a relay runs.
 - **Keep for myself**: the share of your usage Forager leaves for you, the
   same for every hive.
 - **Model** and **Effort**: what the hive's own relay is started with. They

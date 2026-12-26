@@ -140,8 +140,8 @@ export function renderSetup(): void {
   const consent = page.state?.setup.consent ?? { Missing: { fix: "" } };
   byId("consent-status").textContent =
     consent === "Ok"
-      ? `You have agreed to let an AI agent work for ${hive} on this computer.`
-      : `Before any task for ${hive} runs, read and agree to what Forager will do.`;
+      ? "You have agreed to let an AI agent work for the hives you choose on this computer."
+      : "Before any task runs, read and agree to what Forager will do.";
   byId("btn-consent").textContent =
     consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
   // Until the contributor has agreed, reading it is the one thing to do.

@@ -5,9 +5,9 @@
 //! shows in `hivectl hives list`, and one added or removed there shows here
 //! the next time Forager reads the list.
 //!
-//! No task may be taken for a hive until the contributor has confirmed
-//! [`CONSENT_STATEMENT`] for that hive and AI tool, and the tool, model and
-//! effort they chose meet the hive's rules.
+//! No task may be taken until the contributor has confirmed
+//! [`CONSENT_STATEMENT`], once for every hive and AI tool, and the tool,
+//! model and effort they chose meet the hive's rules.
 
 use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
 use crate::settings::Settings;
@@ -17,8 +17,8 @@ pub use crate::tools::{AGY_TOOL, DEFAULT_TOOL};
 use serde::{Deserialize, Serialize};
 
 /// The statement a contributor confirms, by an explicit action, before the
-/// first task for a hive runs. Each paragraph is one point of the spec's
-/// "Consent before work starts" requirement.
+/// first task runs. It covers every hive and AI tool. Each paragraph is one
+/// point of the spec's "Consent before work starts" requirement.
 pub const CONSENT_STATEMENT: [&str; 4] = [
     "An AI agent will run commands on this computer, inside a container that Forager starts for each task. It can read and change only what is in that container.",
     "It opens public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.",
@@ -26,9 +26,13 @@ pub const CONSENT_STATEMENT: [&str; 4] = [
     "You can stop at any time: Pause holds the current task, \"No new tasks\" finishes it and takes nothing more, and Quit lets you finish it or hand it back now.",
 ];
 
+/// Which statement this is. Raise it when what the statement says changes,
+/// and everyone is asked again; new words for the same points keep it.
+pub const CONSENT_STATEMENT_NUMBER: u32 = 1;
+
 /// The confirmation the contributor gives, worded as the action they take.
 pub const CONSENT_CONFIRMATION: &str =
-    "I understand, and I agree to let an AI agent work for this hive on this computer.";
+    "I understand, and I agree to let an AI agent work for the hives I choose on this computer.";
 
 /// Reasoning-effort levels, lowest first.
 pub const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -205,15 +209,12 @@ pub fn offered_models_for(
 }
 
 /// Fails with [`HiveError::ConsentRequired`] until the contributor has
-/// confirmed the consent statement for this hive and tool.
-pub fn require_consent(settings: &Settings, hive: &str, tool: &str) -> Result<(), HiveError> {
-    if settings.has_consent(hive, tool) {
+/// confirmed the consent statement.
+pub fn require_consent(settings: &Settings) -> Result<(), HiveError> {
+    if settings.has_consent() {
         Ok(())
     } else {
-        Err(HiveError::ConsentRequired {
-            hive: hive.to_string(),
-            tool: tool.to_string(),
-        })
+        Err(HiveError::ConsentRequired)
     }
 }
 
@@ -226,7 +227,7 @@ pub fn may_take_task(
     hive: &str,
     choice: &ModelChoice,
 ) -> Result<(), HiveError> {
-    require_consent(settings, hive, &choice.tool)?;
+    require_consent(settings)?;
     let check = check_hive_rules(client, hive, choice)?;
     if check.can_start {
         Ok(())
@@ -522,16 +523,13 @@ mod tests {
     }
 
     #[test]
-    fn consent_is_required_per_hive_and_tool() {
+    fn consent_to_another_statement_does_not_count() {
         let mut settings = Settings::new();
-        assert!(matches!(
-            require_consent(&settings, "bees", DEFAULT_TOOL),
-            Err(HiveError::ConsentRequired { .. })
-        ));
-        settings.set_consent("bees", DEFAULT_TOOL, true);
-        assert!(require_consent(&settings, "bees", DEFAULT_TOOL).is_ok());
-        assert!(require_consent(&settings, "wasps", DEFAULT_TOOL).is_err());
-        assert!(require_consent(&settings, "bees", "other-tool").is_err());
+        assert!(matches!(require_consent(&settings), Err(HiveError::ConsentRequired)));
+        settings.give_consent(1_798_000_000);
+        assert!(require_consent(&settings).is_ok());
+        settings.consent.as_mut().unwrap().statement += 1;
+        assert!(require_consent(&settings).is_err());
     }
 
     #[test]

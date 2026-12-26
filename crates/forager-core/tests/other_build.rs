@@ -17,6 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Duration, timeout};
 
 const SETTINGS: &str = r#"{"start_at_login":false,"quota_reserve_percent":35,
+    "consent":{"statement":1,"given_at":1798000000},
     "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"}}"#;
 
 /// A service in `dir` whose relay works on a task.

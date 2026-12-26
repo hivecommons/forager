@@ -401,8 +401,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height });
         const main = page.locator("main");
         expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-        if (width === 800)
-          expect(await main.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+        // "Recent work" is below the fold on purpose; the controls above it are not.
+        if (width === 800) await expect(page.locator("#btn-stop")).toBeInViewport({ ratio: 1 });
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       }
     };

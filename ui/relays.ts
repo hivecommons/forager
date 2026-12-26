@@ -134,6 +134,18 @@ function renderList(): void {
         if (row.name === focusedRow && action === focusedAction) target = button;
         actions.append(button);
       });
+      // A relay that can be stopped runs, so it has a session to look at.
+      if (row.actions.includes("stop")) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn";
+        button.dataset.action = "session";
+        button.textContent = "Open session";
+        button.setAttribute("aria-label", `Open session: ${row.name}`);
+        button.addEventListener("click", () => void openSession(row.name));
+        if (row.name === focusedRow && focusedAction === "session") target = button;
+        actions.append(button);
+      }
       item.append(actions);
       return item;
     }),
@@ -308,6 +320,17 @@ function act(action: RelayAction, relay: string): void {
         send("quit", { finishFirst: false }),
       );
       break;
+  }
+}
+
+// Open the window with the session of `relay`. It changes nothing, so it need
+// not wait for another request.
+async function openSession(relay: string): Promise<void> {
+  fail("");
+  try {
+    await invoke("open_session", { relay });
+  } catch (err) {
+    fail(`Could not open the session of ${relay}: ${err}`);
   }
 }
 

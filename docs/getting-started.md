@@ -180,6 +180,30 @@ The relays beside the hive's own run Claude Code, so choose Claude Code as the
 AI tool to use them. All your relays use the same Claude Code account, and each stops taking
 tasks at the same quota reserve.
 
+## Watching the AI at work
+
+**Open session** on the **Status** page opens a window that shows what the AI
+of the hive's own relay shows on its screen, a new picture about every second.
+Each running relay you added has its own **Open session** on the **Your
+relays** screen. You can only look: keys you press there do nothing, and the
+relay works on as if nobody looked. The window says when the relay stops, and
+shows its session again when it runs again. Nothing of the session is saved or
+logged.
+
+The AI's screen is wide. Make the window wider to see all of it, or scroll.
+
+**Use your own terminal**, at the foot of that window, has the commands that
+open the same session in a terminal, with **Copy** beside each:
+
+- **To watch**: keys you press do nothing.
+- **To take control**: what you type goes to the AI. Do not press Ctrl+C or
+  type `exit`: that can interrupt the AI or end it.
+
+To leave a terminal, press Ctrl+B, then D. Do not just close it: with Docker it
+then stays connected until the relay stops. While a terminal is connected, also
+one that only watches, the relay does not answer the AI's questions for you, and
+it does not hand back a task that waits for a sign-in.
+
 ## Preferences
 
 The **Preferences** page, in the sidebar, shows the settings Forager keeps.
@@ -216,6 +240,9 @@ A link opens in your browser.
 - **Handed back**: the task went back to the hive before it was done, for
   another contributor to take. A task that ended without anything to show for
   it is in the list, and in none of the numbers.
+
+The **Status** page has the last three tasks under **Recent work**, and a line
+for the last 24 hours.
 
 The hive keeps this list, not Forager, so it also has what was done while the
 window was closed and by relays you run outside Forager. Forager finds it by

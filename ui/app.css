@@ -680,6 +680,25 @@ summary:focus-visible {
   color: var(--danger);
 }
 
+/* The heading over such a list, with a link beside it, and a line under it. */
+.work-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.work-head .section-title {
+  flex: 1;
+}
+
+.work-head a {
+  font-size: 0.8125rem;
+}
+
+.work-summary {
+  margin: 0 0 0.5rem 0.125rem;
+}
+
 /* The card in place of the list, when there is none. */
 .work-none {
   padding: 1.25rem 0.875rem;

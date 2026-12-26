@@ -28,6 +28,7 @@ import {
   startCancelled,
   startFailure,
 } from "./relay-status.ts";
+import { recentWork } from "./recent-work.ts";
 import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
 
@@ -276,6 +277,13 @@ function render(): void {
   const keep = byId<HTMLButtonElement>("btn-keep");
   keep.hidden = !state.after_task;
 
+  const session = byId<HTMLButtonElement>("btn-session");
+  session.disabled = !relayRunning(state);
+  // Also what a screen reader says after the button's name.
+  session.title = session.disabled
+    ? "You can open it while the relay runs."
+    : "See live what the AI does. Watching changes nothing.";
+
   const stop = byId<HTMLButtonElement>("btn-stop");
   // A quit that waits stops the relay too, and stopping it now would quit.
   stop.disabled = !relayRunning(state) || state.after_task === "Quit";
@@ -326,7 +334,7 @@ function render(): void {
   // One of these controls had the keyboard focus and is gone, or cannot be
   // used because the relay stopped. The focus moves on instead of being lost.
   // While a relay runs, a control that is still there keeps it.
-  const had = [action, button, start, chooseFirst, checkbox, keep, stop].find(
+  const had = [action, button, start, chooseFirst, checkbox, keep, session, stop].find(
     (el) => el === focused,
   );
   const lost = had?.hidden || (had?.matches(":disabled") && !relayRunning(state));
@@ -355,6 +363,8 @@ function renderRelays(): void {
   byId("relays-section").hidden = rows.length === 0;
 }
 
+const followWork = recentWork(byId("recent-work"), byId("recent-heading"), byId("recent-said"));
+
 function receive(next: SimpleState): void {
   byId("connection-error").textContent = "";
   const restart = byId<HTMLButtonElement>("btn-restart-service");
@@ -363,6 +373,7 @@ function receive(next: SimpleState): void {
   state = withToolName(next);
   receivedAt = Date.now();
   render();
+  followWork(state);
 }
 
 function showDisconnected(message: string): void {
@@ -388,6 +399,7 @@ function disconnect(): void {
   }
   state = null;
   shown = null;
+  followWork(null);
   byId("details").replaceChildren();
   byId("relays").replaceChildren();
   for (const value of document.querySelectorAll("dd[data-field]")) value.textContent = "—";
@@ -410,6 +422,7 @@ function disconnect(): void {
   checkbox.checked = false;
   checkbox.disabled = true;
   byId<HTMLButtonElement>("btn-stop").disabled = true;
+  byId<HTMLButtonElement>("btn-session").disabled = true;
   byId("btn-keep").hidden = true;
   showDisconnected(
     "Forager lost its connection to the background service and is trying to start it again. This window updates again when the service is back.",
@@ -429,6 +442,16 @@ async function restartService(): Promise<void> {
   } catch (err) {
     button.disabled = false;
     byId("error").textContent = `Forager could not restart the background service: ${err}`;
+  }
+}
+
+// Open the window with the session of the hive's own relay.
+async function openSession(): Promise<void> {
+  byId("error").textContent = "";
+  try {
+    await invoke("open_session");
+  } catch (err) {
+    byId("error").textContent = `Forager could not open the session: ${err}`;
   }
 }
 
@@ -477,6 +500,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   byId("btn-start").addEventListener("click", () => void startContributing());
   byId("btn-copy").addEventListener("click", () => void copyCommand());
+  byId("btn-session").addEventListener("click", () => void openSession());
   byId("btn-restart-service").addEventListener("click", () => {
     void restartService();
   });

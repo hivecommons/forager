@@ -17,7 +17,7 @@ APP=io.github.hivecommons.Forager
 ARCH=$(uname -m)
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/forager-test
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/forager-test
-# Flatpak sets XDG_STATE_HOME to ~/.var/app/<id>/.local/state (the README names another folder).
+# Flatpak sets XDG_STATE_HOME to ~/.var/app/<id>/.local/state (the "Logs" section of docs/using-forager.md names this app's folder).
 LOGS=$HOME/.var/app/$APP/.local/state/forager
 mkdir -p "$STATE" "$CACHE"
 

@@ -36,7 +36,7 @@ container runtime."
   A Podman that is installed but cannot run containers has its own text here.
 - **2. hivectl.** The hive command-line tool that Forager uses to join hives
   and run work. If it is missing or too old, install it yourself (see
-  [What Forager needs on the host](../README.md#what-forager-needs-on-the-host)),
+  [What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host)),
   or choose **Download and install hivectl** when the step offers it: hive's
   latest release then has a signed one for your computer, and Forager
   verifies the file before it installs it.
@@ -116,7 +116,7 @@ when your choice is another one, and **Start** then only saves it.
 **Start** also stays unavailable until you have agreed to the consent
 statement for that hive. Once you start, Forager opens the Status page,
 which shows what it is working on (see
-[Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
+[Seeing what Forager is doing](using-forager.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
 
 After **Stop contributing**, choose **Start contributing** on the Status page
@@ -291,8 +291,8 @@ history: a busy one may not go back 30 days.
 
 ## After you start
 
-- [The quota reserve](../README.md#the-quota-reserve): how much of your AI
+- [The quota reserve](using-forager.md#the-quota-reserve): how much of your AI
   subscription Forager keeps for you.
-- [When Forager refuses to start work](../README.md#when-forager-refuses-to-start-work):
+- [When Forager refuses to start work](using-forager.md#when-forager-refuses-to-start-work):
   what each reason means and how to fix it.
-- [Logs](../README.md#logs): where to look when something goes wrong.
+- [Logs](using-forager.md#logs): where to look when something goes wrong.

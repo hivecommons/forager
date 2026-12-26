@@ -5,9 +5,7 @@
 use forager_core::reason::{LoginType, Reason};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::state::{ForagerState, Mode, TaskView};
-use forager_core::status::{
-    StatusKind, disconnected, fallback_notice, mode_label, surface,
-};
+use forager_core::status::{StatusKind, disconnected, fallback_notice, mode_label, surface};
 use std::collections::HashSet;
 
 fn state(mode: Mode) -> ForagerState {
@@ -50,14 +48,8 @@ fn the_kind_for_a_state_follows_its_mode() {
         surface(&with_task(state(Mode::Draining))).kind,
         StatusKind::Working
     );
-    assert_eq!(
-        surface(&state(Mode::Draining)).kind,
-        StatusKind::Idle
-    );
-    assert_eq!(
-        surface(&state(Mode::Paused)).kind,
-        StatusKind::Paused
-    );
+    assert_eq!(surface(&state(Mode::Draining)).kind, StatusKind::Idle);
+    assert_eq!(surface(&state(Mode::Paused)).kind, StatusKind::Paused);
 }
 
 #[test]

@@ -18,7 +18,7 @@ pub enum StatusKind {
 }
 
 impl StatusKind {
-    /// Every kind, for exhaustive tests and icon generation.
+    /// Every kind, for exhaustive tests.
     pub const ALL: [StatusKind; 5] = [
         StatusKind::Working,
         StatusKind::Paused,
@@ -31,9 +31,9 @@ impl StatusKind {
     /// Draining still runs a task, so it shows as working while one does;
     /// its label says it takes no new task. The state machine also enters
     /// Draining from Idle or Paused, where nothing runs and nothing new
-    /// will, so without a task it shows the idle ring. Working keeps the
-    /// working disc without a task too: the relay is live and takes the
-    /// next task between two.
+    /// will, so without a task it shows as idle. Working stays working
+    /// without a task too: the relay is live and takes the next task
+    /// between two.
     pub fn of(mode: Mode, task_running: bool) -> Self {
         match (mode, task_running) {
             (Mode::Working, _) | (Mode::Draining, true) => StatusKind::Working,

@@ -84,7 +84,7 @@ fn diagnostics(facts: Facts, names: bool, room: usize) -> String {
     }
     let mut text = String::from("\n## Diagnostics\n");
     for fact in &facts.system {
-        text += &format!("- {}\n", remove::fact(fact));
+        text += &format!("- {}\n", remove::fact(&removal.text(fact)));
     }
     match &facts.relays {
         None => text += "- The background service did not answer\n",
@@ -92,7 +92,8 @@ fn diagnostics(facts: Facts, names: bool, room: usize) -> String {
         Some(relays) => {
             for relay in relays {
                 let name = remove::fact(&removal.name(&relay.name));
-                text += &format!("- {name}: {}\n", relay.doing);
+                let doing = remove::fact(&removal.text(&relay.doing));
+                text += &format!("- {name}: {doing}\n");
             }
         }
     }

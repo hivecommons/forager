@@ -14,6 +14,8 @@ export interface SlowStart {
   downloading: boolean;
   // When the start began, as seconds since the Unix epoch.
   since: number;
+  // How much of that image is downloaded, in bytes, when hivectl says so.
+  pull?: { done: number; total: number } | null;
 }
 
 export interface RelayState {

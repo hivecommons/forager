@@ -149,6 +149,61 @@ test("a download is announced once, not each time the clock moves", async ({ pag
   await expect(card(page, "Starting the relay")).not.toContainText("How much is left");
 });
 
+// `done` of the 2.1 GB of the relay's container image.
+const pulled = (done: number, total = 2_128_429_167) => ({
+  ...idle,
+  starting: { ...downloading.starting, pull: { done, total } },
+});
+
+test("a bar shows how much is downloaded, once hivectl says it", async ({ page }) => {
+  await open(page, "/simple-view", downloading);
+  const bar = card(page).getByRole("progressbar", { name: "Downloaded" });
+  await expect(bar).toHaveCount(0);
+
+  await sendState(page, pulled(900_000_000));
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => (el as HTMLProgressElement).position)).toBeCloseTo(0.42, 2);
+  await expect(card(page)).toContainText("0.9 of 2.1 GB");
+  await expect(card(page)).toContainText("42%");
+  await expect(card(page)).toContainText(DETAIL);
+  await expect(card(page)).toContainText("Time so far: 3 min.");
+  await expect(card(page)).not.toContainText("How much is left");
+
+  // Never all of it too early.
+  await sendState(page, pulled(2_128_000_000));
+  await expect(card(page)).toContainText("99%");
+  await sendState(page, pulled(40_900_000, 311_000_000));
+  await expect(card(page)).toContainText("40 of 311 MB");
+
+  await sendState(page, slow);
+  await expect(card(page, "Starting the relay")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("a download that is complete says that it is being unpacked", async ({ page }) => {
+  await open(page, "/simple-view", pulled(900_000_000));
+  await sendState(page, pulled(2_128_429_167));
+  await expect(card(page)).toContainText("2.1 of 2.1 GB");
+  await expect(card(page)).toContainText("100%");
+  await expect(card(page)).toContainText(
+    "Everything is downloaded. It is now being unpacked, which can take a minute.",
+  );
+  await expect(card(page)).not.toContainText(DETAIL);
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`the bar fits a small window and is accessible, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 600, height: 500 });
+    await open(page, "/simple-view", pulled(900_000_000));
+    const bar = card(page).getByRole("progressbar");
+    await expect(bar).toBeVisible();
+    expect((await bar.boundingBox())!.width).toBeGreaterThan(200);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(violations.map((v) => v.id)).toEqual([]);
+  });
+}
+
 test("the Status page shows the download in place of the idle banner", async ({ page }) => {
   await open(page, "/simple-view", downloading);
   await expect(card(page)).toBeVisible();

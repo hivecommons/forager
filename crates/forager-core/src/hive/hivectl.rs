@@ -1643,10 +1643,8 @@ mod tests {
         let env = [(AGENT_ROLE_ENV, "reviewer")];
         let command = crate::host::command_with_env_for(std::ffi::OsStr::new("hivectl"), &env, true);
         let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(
-            args,
-            ["--host", "--watch-bus", "--env=HIVE_AGENT_ROLE=reviewer", "hivectl"]
-        );
+        let start = ["--host", "--watch-bus", "--env=HIVE_AGENT_ROLE=reviewer", "sh"];
+        assert_eq!(args[..4], start);
     }
 
     /// The sentences hive's role admission writes, as the relay prints

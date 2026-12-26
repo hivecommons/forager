@@ -103,19 +103,73 @@ pub fn podman_maps_subordinate_ids(info: &[u8]) -> Option<bool> {
 mod tests {
     use super::*;
 
+    /// What `hivectl -c script` prints on a host with this `HOME` and `PATH`.
+    /// The hivectl there is a link to the shell, so it runs `script`.
+    fn as_hivectl(home: &Path, path: &str, script: &str) -> std::process::Output {
+        command_for(OsStr::new("hivectl"), false)
+            .args(["-c", script])
+            .env("HOME", home)
+            .env("PATH", path)
+            .output()
+            .unwrap()
+    }
+
+    fn link_hivectl(dir: &Path) -> String {
+        std::fs::create_dir_all(dir).unwrap();
+        let link = dir.join("hivectl");
+        std::os::unix::fs::symlink("/bin/sh", &link).unwrap();
+        format!("{}\n", link.display())
+    }
+
+    /// Some systems add `~/.local/bin` to the `PATH` only at a login, or
+    /// never, and Forager installs hivectl there.
+    #[test]
+    fn hivectl_is_found_in_local_bin_when_it_is_not_on_the_path() {
+        let home = tempfile::tempdir().unwrap();
+        let which = "command -v hivectl";
+
+        let missing = as_hivectl(home.path(), "/usr/bin:/bin", which);
+        assert_eq!(missing.status.code(), Some(127));
+        let said = String::from_utf8_lossy(&missing.stderr).into_owned();
+        assert!(said.contains("No such file or directory"), "{said}");
+
+        // hivectl finds itself, and the other programs there, as well.
+        let installed = link_hivectl(&home.path().join(".local/bin"));
+        let found = as_hivectl(home.path(), "/usr/bin:/bin", which);
+        assert_eq!(String::from_utf8_lossy(&found.stdout), installed);
+
+        // One on the PATH is used first.
+        let elsewhere = home.path().join("elsewhere");
+        let first = link_hivectl(&elsewhere);
+        let path = format!("/usr/bin:/bin:{}", elsewhere.display());
+        let found = as_hivectl(home.path(), &path, which);
+        assert_eq!(String::from_utf8_lossy(&found.stdout), first);
+    }
+
+    #[test]
+    fn inside_flatpak_hivectl_is_looked_for_on_the_host() {
+        let mut command = command_for(OsStr::new("hivectl"), true);
+        command.arg("version");
+        assert_eq!(command.get_program(), "flatpak-spawn");
+        let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(args.len(), 7, "{args:?}");
+        assert_eq!(args[..4], ["--host", "--watch-bus", "sh", "-c"]);
+        assert_eq!(args[5..], ["hivectl", "version"]);
+    }
+
     #[test]
     fn outside_flatpak_the_program_runs_directly() {
-        let command = command_for(OsStr::new("hivectl"), false);
-        assert_eq!(command.get_program(), "hivectl");
+        let command = command_for(OsStr::new("podman"), false);
+        assert_eq!(command.get_program(), "podman");
         assert_eq!(command.get_args().count(), 0);
     }
 
     #[test]
     fn inside_flatpak_the_program_runs_on_the_host() {
-        let command = command_for(OsStr::new("hivectl"), true);
+        let command = command_for(OsStr::new("podman"), true);
         assert_eq!(command.get_program(), "flatpak-spawn");
         let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(args, ["--host", "--watch-bus", "hivectl"]);
+        assert_eq!(args, ["--host", "--watch-bus", "podman"]);
     }
 
     /// `flatpak-spawn --host` does not pass the sandbox's environment to the
@@ -125,16 +179,16 @@ mod tests {
     fn inside_flatpak_added_environment_goes_to_flatpak_spawn() {
         let env = [("HIVE_CLIENT_NAME", "forager")];
 
-        let command = command_with_env_for(OsStr::new("hivectl"), &env, false);
-        assert_eq!(command.get_program(), "hivectl");
+        let command = command_with_env_for(OsStr::new("podman"), &env, false);
+        assert_eq!(command.get_program(), "podman");
         assert_eq!(command.get_args().count(), 0);
 
-        let command = command_with_env_for(OsStr::new("hivectl"), &env, true);
+        let command = command_with_env_for(OsStr::new("podman"), &env, true);
         assert_eq!(command.get_program(), "flatpak-spawn");
         let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(
             args,
-            ["--host", "--watch-bus", "--env=HIVE_CLIENT_NAME=forager", "hivectl"]
+            ["--host", "--watch-bus", "--env=HIVE_CLIENT_NAME=forager", "podman"]
         );
     }
 }

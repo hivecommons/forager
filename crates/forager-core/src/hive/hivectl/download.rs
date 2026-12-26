@@ -339,15 +339,12 @@ mod tests {
         let refused = "The hivectl download does not match its checksum. Nothing was installed.";
         assert_eq!(logged(Err(refused.into())), Err(refused.to_string()));
         assert_eq!(logged(Ok(())), Ok(()));
-        let unseen = INSTALLED_NOT_ON_PATH.to_string();
-        assert_eq!(logged(Err(unseen.clone())), Err(unseen));
 
         assert_eq!(
             super::captured_log::take(&["hivectl"]),
             [
                 format!("WARN hivectl was not installed: {refused}"),
                 "INFO hivectl was installed to ~/.local/bin".to_string(),
-                format!("WARN {INSTALLED_NOT_ON_PATH}"),
             ]
         );
     }
@@ -512,11 +509,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_install_the_session_cannot_find_says_so() {
+    async fn an_install_off_the_sessions_path_is_an_install() {
         let home = tempfile::tempdir().unwrap();
         let digest = sha256(SIGNED).to_hex();
         let said = install_with(shell(home.path(), SYSTEM_PATH), &digest, SIGNED).await;
-        assert!(said.unwrap_err().contains("Log out and back in"));
+        assert_eq!(said, Ok(()));
         assert!(home.path().join(".local/bin/hivectl").exists());
     }
 
@@ -529,7 +526,9 @@ mod tests {
 
         let digest = sha256(SIGNED).to_hex();
         let said = install_with(shell(home.path(), SYSTEM_PATH), &digest, SIGNED).await;
-        assert!(said.unwrap_err().contains("already a hivectl"));
+        let said = said.unwrap_err();
+        assert!(said.contains("already a hivectl"), "{said}");
+        assert!(!said.contains("log out"), "{said}");
         assert_eq!(std::fs::read(bin.join("hivectl")).unwrap(), b"mine");
     }
 

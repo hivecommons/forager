@@ -9,15 +9,31 @@
   </head>
   <body>
     <main class="session">
-      <header>
-        <h1 class="page-title" id="relay">Session</h1>
-        <!-- Says each change once. The session itself is not announced: it changes all the time. -->
-        <p class="page-subtitle" id="seen" role="status">Connecting to the session…</p>
+      <header class="session-header">
+        <div>
+          <h1 class="page-title" id="relay">Session</h1>
+          <!-- Says each change once. The session itself is not announced: it changes all the time. -->
+          <p class="page-subtitle" id="seen" role="status">Connecting to the session…</p>
+          <p class="text-danger" id="problem" role="alert"></p>
+        </div>
+        <button class="btn" id="take" type="button" disabled>Take control</button>
+        <button class="btn btn-primary" id="back" type="button" hidden>Back to watching</button>
       </header>
 
       <section class="screen" id="screen" aria-label="Session" tabindex="0" hidden>
         <div class="screen-lines" id="lines" dir="ltr" translate="no"></div>
+        <textarea
+          class="screen-keys"
+          id="keys"
+          rows="1"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-describedby="keys-hint"
+          hidden
+        ></textarea>
       </section>
+      <p class="visually-hidden" id="keys-hint">Press F6 to leave the session.</p>
       <div class="screen-empty" id="empty"></div>
 
       <details class="disclosure card" id="terminal" hidden>
@@ -57,10 +73,41 @@
           <p id="holds">
             While a terminal is connected, also one that only watches, the relay does not answer the
             AI's questions for you, and it does not hand back a task that waits for a sign-in. So
-            leave when you are done. This window is not a connected terminal and changes nothing.
+            leave when you are done. Watching in this window is not a connected terminal and changes
+            nothing.
           </p>
         </div>
       </details>
+
+      <dialog
+        class="card ask-dialog"
+        id="take-dialog"
+        aria-labelledby="take-heading"
+        aria-describedby="take-what"
+      >
+        <div class="card-stack">
+          <h2 class="card-title" id="take-heading">Take control of this session?</h2>
+          <div class="take-what" id="take-what">
+            <p>
+              What you type goes to the AI. <kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>exit</kbd> can
+              interrupt it or end it.
+            </p>
+            <p>
+              While you are in control, the relay does not answer the AI's questions for you. So
+              choose <strong>Back to watching</strong>, or close the window, when you are done.
+              Forager does it for you after ten minutes without a key.
+            </p>
+            <p>
+              <kbd>F6</kbd> moves the keyboard from the session to
+              <strong>Back to watching</strong>.
+            </p>
+          </div>
+          <button class="btn btn-medium btn-primary" id="take-yes" type="button">
+            Take control
+          </button>
+          <button class="btn btn-medium" id="take-no" type="button" autofocus>Cancel</button>
+        </div>
+      </dialog>
     </main>
     <script type="module" src="./session.js"></script>
   </body>

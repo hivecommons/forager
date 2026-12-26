@@ -206,7 +206,7 @@ mod tests {
             assert_eq!(link(address), HelpLink::Show, "{address}");
         }
         for address in [
-            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#logs",
             "https://example.com/",
         ] {
             assert_eq!(link(address), HelpLink::Browser, "{address}");
@@ -241,7 +241,7 @@ mod tests {
         }
         for address in [
             "https://github.com/hivecommons/forager/issues/new/choose",
-            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#logs",
         ] {
             assert_eq!(link(address), HelpLink::Browser, "{address}");
         }

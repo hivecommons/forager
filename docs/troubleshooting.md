@@ -92,7 +92,7 @@ take tasks and push) or the Claude Code one (used to run work).
 *What to do:* sign in again from the app — the reason's action names
 which login. For GitHub, Forager reuses an existing GitHub CLI sign-in
 when there is one (see the [browser sign-in](using-forager.md#browser-sign-in)
-section of the README), so `gh auth status` in a terminal also tells you
+section of Using Forager), so `gh auth status` in a terminal also tells you
 whether that sign-in is still valid (a browser sign-in is kept by
 `hivectl` separately from the terminal's `gh`, which then reports nothing
 about it, so rely on the app's own state). After signing in, the app recovers
@@ -226,9 +226,9 @@ reached, your trust level is too low, the owner's **Acting as** setting
 replaced the role you chose, or the hive has no such role.
 
 *What to do:* follow the action's text. Most cases need the hive's owner to
-grant the role or change a setting; the README's
+grant the role or change a setting; the
 [When the hive says no](using-forager.md#run-two-or-more-clankers-with-different-roles)
-table lists each message and its fix. To work without a role, clear the
+table in Using Forager lists each message and its fix. To work without a role, clear the
 Agent role box and Start again.
 
 ### `LENDING_PAUSED_AFTER_RESTART` — "Lending is paused after a restart"

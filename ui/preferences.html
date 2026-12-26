@@ -160,12 +160,12 @@
             </span>
           </div>
 
-          <!-- In place of the rows below while no hive is chosen. -->
+          <!-- In place of the row below while no hive is chosen. -->
           <div class="row" id="no-hive" hidden>
             <div class="row-text">
-              <p class="row-label" id="no-hive-label">Model, effort and role</p>
+              <p class="row-label" id="no-hive-label">Agent role</p>
               <p class="row-desc" id="no-hive-desc">
-                These are saved for the hive you work for. You have not chosen one yet.
+                This is saved for the hive you work for. You have not chosen one yet.
               </p>
             </div>
             <a class="btn" href="choose-hive.html" aria-describedby="no-hive-label no-hive-desc"
@@ -173,44 +173,6 @@
             >
           </div>
 
-          <div class="row" data-of-hive hidden>
-            <div class="row-text">
-              <label class="row-label" for="model">Model</label>
-              <p class="row-desc" id="model-desc">
-                Saved for <span id="for-hive"></span> and used from the next start. Checked against
-                the hive's rules.
-              </p>
-              <p class="row-desc" id="rules"></p>
-              <p class="row-desc" id="model-note" aria-live="polite"></p>
-              <p class="row-desc" id="model-status" aria-live="polite"></p>
-            </div>
-            <span class="select">
-              <select id="model" aria-describedby="model-desc rules model-note"></select>
-            </span>
-          </div>
-          <div class="row" id="model-name-row" hidden>
-            <div class="row-text">
-              <label class="row-label" for="model-name">Model name</label>
-              <p class="row-desc" id="model-name-desc">
-                The model's full name. It is saved when you press Enter or leave the box.
-              </p>
-            </div>
-            <input
-              class="field"
-              id="model-name"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              aria-describedby="model-name-desc"
-            />
-          </div>
-          <div class="row" data-of-hive hidden>
-            <div class="row-text">
-              <label class="row-label" for="effort">Effort</label>
-              <p class="row-desc" id="effort-status" aria-live="polite"></p>
-            </div>
-            <span class="select"><select id="effort"></select></span>
-          </div>
           <div class="row" data-of-hive hidden>
             <div class="row-text">
               <label class="row-label" for="role">Role</label>
@@ -239,6 +201,40 @@
           A hive uses these unless you give it its own on the Hives page. Used from the next start.
         </p>
         <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="model">Model</label>
+              <p class="row-desc" id="model-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select id="model" aria-describedby="model-status" disabled></select>
+            </span>
+          </div>
+          <div class="row" id="model-name-row" hidden>
+            <div class="row-text">
+              <label class="row-label" for="model-name">Model name</label>
+              <p class="row-desc" id="model-name-desc">
+                The model's full name. It is saved when you press Enter or leave the box.
+              </p>
+            </div>
+            <input
+              class="field"
+              id="model-name"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-describedby="model-name-desc"
+            />
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="effort">Effort</label>
+              <p class="row-desc" id="effort-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select id="effort" aria-describedby="effort-status" disabled></select>
+            </span>
+          </div>
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="memory-limit">Memory limit</label>

@@ -260,16 +260,15 @@ says why and shows the saved value again.
   change it while a relay runs.
 - **Keep for myself**: the share of your usage Forager leaves for you, the
   same for every hive.
-- **Model** and **Effort**: what the hive's own relay is started with. They
-  are saved for the hive you work for, together, and only when that hive
-  accepts them. The **Choose a hive** screen then shows them too.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
-- **Memory limit** and **CPU limit**: how much of this computer each relay may
-  use, for every hive without limits of its own. A task that needs more memory
-  is stopped. To give one hive other limits, choose them on the **Choose a
-  hive** screen. They are marked "own" there, and **Use the defaults** goes back
-  to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
+- **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
+  unless you give it its own on the **Choose a hive** screen. They are for the
+  AI tool chosen now: each tool has its own. The effort is `high` until you
+  choose another.
+- **Memory limit** and **CPU limit**, also defaults: how much of this computer
+  each relay may use. A task that needs more memory is stopped. Without a choice
+  a relay gets 4 GB and 2 CPUs.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.

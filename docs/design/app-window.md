@@ -517,8 +517,11 @@ While a relay start takes long, a `working` banner with a turning ring
 (`.busy-ring`) in place of the play triangle stands on the Status, Choose a
 hive and Your relays pages (`ui/slow-start.ts`): "Downloading what the relay
 needs" or "Starting the relay", what is downloaded, the time so far, and
-Cancel. The title names a relay that is not the hive's own. How much is done is not known, so there is no bar and no
-percentage. The ring does not turn when the desktop asks for reduced motion.
+Cancel. The title names a relay that is not the hive's own. A bar (`.pull`) with
+the size and the percentage stands above the time when `starting.pull` says how
+much is downloaded; without it the time says that how much is left is not
+known. Once all of it is downloaded, the text says that it is being unpacked.
+The ring does not turn when the desktop asks for reduced motion.
 The card needs `starting` in the service's state; a service that does not
 send it shows no card, and the pages say nothing of the start.
 

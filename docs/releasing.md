@@ -122,6 +122,11 @@ flatpak install --user ./Forager-aarch64.flatpak
 flatpak run io.github.hivecommons.Forager
 ```
 
+With the first release that is meant for everybody, put these steps in the
+**Install** section of the [README](../README.md). It says until then that
+Forager is not ready and has no releases, and so does the start of
+[Testing Forager](testing.md).
+
 The bundle refers to Flathub for its runtime. Flathub submission and the
 first production release are separate maintainer tasks; see
 [flathub.md](flathub.md) for the manifest, the CI check that keeps it

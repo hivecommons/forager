@@ -1,6 +1,7 @@
 //! Platform-independent types and logic for Forager.
 
 pub mod error;
+pub mod feedback;
 pub mod protocol;
 pub mod reason;
 pub mod settings;

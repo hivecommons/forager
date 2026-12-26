@@ -115,8 +115,11 @@ relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
 shutdown sends is refused by the adoption's window, and the process it
-leaves behind would run the relay unsupervised. The same holds for one
-found after an `Exit`.
+leaves behind would run the relay unsupervised. An `Exit` is not refused
+that way: one that does not finish the task is answered at once, and the
+relay the search then finds is stopped the same way; one that finishes
+the task first waits for the search and drains the relay it finds, so
+that one stays supervised until its task is done.
 
 A command whose effect depends on that relay (joining a hive, a pause, "no
 new tasks", a stop, changing the AI tool, adding or removing a relay, an

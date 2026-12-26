@@ -17,9 +17,14 @@ test_tool = "nextest"
 # defaults to that many tests at once. forager-core's tests are not
 # compute-bound: they start processes, poll sockets and sleep for tens of
 # milliseconds, so four workers leave the runner idle while they wait. Run
-# twice as many tests at once to overlap that waiting. The same tests run
-# against the same mutants; only the wall clock of each suite run shrinks,
-# which is what keeps a hundred-odd mutants inside the job's time budget
-# (the runs at 8dcffafe and before finished at 43 minutes or were cancelled
-# at the 45-minute timeout, with no margin for a slower runner).
-additional_cargo_test_args = ["--test-threads=8"]
+# four times as many tests at once to overlap that waiting. The same tests
+# run against the same mutants; only the wall clock of each suite run
+# shrinks, which is what keeps a hundred-odd mutants inside the job's time
+# budget. Eight threads (bb9aa1bd) was not enough for the diff at c4d19ca:
+# that run's 95 mutants needed about 45m30s against the job's 45-minute
+# timeout, and was cancelled with the results already printed (run
+# 52017755147) - about 22 of those minutes were the mutants' test runs, all
+# at eight tests at once. The tests keep to their own temp directories
+# (keyed by process id) and bind no fixed ports, so more of them at once
+# changes no test's view of the world.
+additional_cargo_test_args = ["--test-threads=16"]

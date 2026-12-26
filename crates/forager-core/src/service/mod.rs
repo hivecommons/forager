@@ -63,6 +63,10 @@ pub enum ServiceCommand {
     SetTool {
         tool: String,
     },
+    SetLimits {
+        hive: Option<String>,
+        limits: crate::settings::RelayLimits,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -187,6 +191,7 @@ impl From<Command> for ServiceCommand {
                 ServiceCommand::SetModel { hive, model, effort }
             }
             Command::SetTool { tool } => ServiceCommand::SetTool { tool },
+            Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
             Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

@@ -230,6 +230,7 @@ test("every page with the sidebar ends it with Quit Forager, which leads to the 
     "/relays",
     "/preferences",
     "/help",
+    "/feedback",
   ]) {
     await page.goto(url);
     await expect(page.locator(".sidebar .nav-item").last(), url).toHaveText("Quit Forager");

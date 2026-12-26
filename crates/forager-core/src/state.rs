@@ -36,15 +36,30 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
-    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. It cannot
+    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. It cannot
     /// change while a relay runs, so it is also the running relay's.
     #[serde(default = "default_tool")]
     pub tool: String,
     /// The model and effort the joined hive's relay is given the next time
-    /// it starts, if a choice is saved for this hive. A running relay keeps
-    /// what it started with.
+    /// it starts: its own, or else the defaults. Missing when there is no
+    /// model. A running relay keeps what it started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_model: Option<crate::settings::SavedModel>,
+    /// The model and effort, for the chosen AI tool, of every hive without its
+    /// own. An empty value is not chosen.
+    #[serde(default)]
+    pub default_model: crate::settings::SavedModel,
+    /// The model and effort the joined hive has of its own. An empty value
+    /// follows the default.
+    #[serde(default)]
+    pub hive_model: crate::settings::SavedModel,
+    /// The limits of a relay's container for every hive without its own.
+    #[serde(default)]
+    pub default_limits: crate::settings::RelayLimits,
+    /// The limits the joined hive has of its own. A running relay keeps the
+    /// limits it was started with.
+    #[serde(default)]
+    pub hive_limits: crate::settings::RelayLimits,
     /// The share of the AI quota kept for the contributor, in percent, as
     /// it is saved. Here also while no relay runs, so the window can show
     /// it before a start; `quota` has the reserve a running relay is held
@@ -111,6 +126,17 @@ pub struct StartingRelay {
     pub downloading: bool,
     /// When the start began, in seconds since the Unix epoch.
     pub since: u64,
+    /// How much of that image is downloaded, when hivectl says so.
+    #[serde(default)]
+    pub pull: Option<ImagePull>,
+}
+
+/// How much of a container image is downloaded, in bytes. What the computer
+/// already had counts as downloaded.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImagePull {
+    pub done: u64,
+    pub total: u64,
 }
 
 /// What Forager does once the task it finishes is done.

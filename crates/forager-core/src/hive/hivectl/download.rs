@@ -63,12 +63,8 @@ if [ "$(sha256sum < "$tmp")" != "$1  -" ]; then
 fi
 chmod 755 "$tmp"
 mv -f "$tmp" "$target"
-command -v hivectl >/dev/null 2>&1 || exit 4
 "#;
 const ALREADY_THERE: i32 = 3;
-const NOT_ON_PATH: i32 = 4;
-/// The error for [`NOT_ON_PATH`]: hivectl is in place all the same.
-const INSTALLED_NOT_ON_PATH: &str = "hivectl was verified and installed to ~/.local/bin, but your session does not look for programs there yet. Log out and back in, then open Forager again. If hivectl is still missing, add ~/.local/bin to your PATH.";
 
 /// The three assets of one release for one architecture.
 #[derive(Debug, PartialEq, Eq)]
@@ -101,7 +97,6 @@ pub async fn install() -> Result<(), String> {
 fn logged(result: Result<(), String>) -> Result<(), String> {
     match &result {
         Ok(()) => tracing::info!("hivectl was installed to ~/.local/bin"),
-        Err(e) if e == INSTALLED_NOT_ON_PATH => tracing::warn!("{e}"),
         Err(e) => tracing::warn!("hivectl was not installed: {e}"),
     }
     result
@@ -280,8 +275,7 @@ async fn install_with(
     .map_err(failed)?;
     match output.status.code() {
         Some(0) => Ok(()),
-        Some(ALREADY_THERE) => Err("There is already a hivectl on your PATH or in ~/.local/bin, so Forager did not install another. If Forager does not find it, log out and back in, or add ~/.local/bin to your PATH.".into()),
-        Some(NOT_ON_PATH) => Err(INSTALLED_NOT_ON_PATH.into()),
+        Some(ALREADY_THERE) => Err("There is already a hivectl on this computer that Forager could not run, so it did not install another. It is on your PATH or in ~/.local/bin. Remove it, then choose Download and install hivectl again.".into()),
         _ => Err(format!(
             "Could not install hivectl: {}",
             String::from_utf8_lossy(&output.stderr).trim()
@@ -339,15 +333,12 @@ mod tests {
         let refused = "The hivectl download does not match its checksum. Nothing was installed.";
         assert_eq!(logged(Err(refused.into())), Err(refused.to_string()));
         assert_eq!(logged(Ok(())), Ok(()));
-        let unseen = INSTALLED_NOT_ON_PATH.to_string();
-        assert_eq!(logged(Err(unseen.clone())), Err(unseen));
 
         assert_eq!(
             super::captured_log::take(&["hivectl"]),
             [
                 format!("WARN hivectl was not installed: {refused}"),
                 "INFO hivectl was installed to ~/.local/bin".to_string(),
-                format!("WARN {INSTALLED_NOT_ON_PATH}"),
             ]
         );
     }
@@ -512,11 +503,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_install_the_session_cannot_find_says_so() {
+    async fn an_install_off_the_sessions_path_is_an_install() {
         let home = tempfile::tempdir().unwrap();
         let digest = sha256(SIGNED).to_hex();
         let said = install_with(shell(home.path(), SYSTEM_PATH), &digest, SIGNED).await;
-        assert!(said.unwrap_err().contains("Log out and back in"));
+        assert_eq!(said, Ok(()));
         assert!(home.path().join(".local/bin/hivectl").exists());
     }
 
@@ -529,7 +520,9 @@ mod tests {
 
         let digest = sha256(SIGNED).to_hex();
         let said = install_with(shell(home.path(), SYSTEM_PATH), &digest, SIGNED).await;
-        assert!(said.unwrap_err().contains("already a hivectl"));
+        let said = said.unwrap_err();
+        assert!(said.contains("already a hivectl"), "{said}");
+        assert!(!said.contains("log out"), "{said}");
         assert_eq!(std::fs::read(bin.join("hivectl")).unwrap(), b"mine");
     }
 

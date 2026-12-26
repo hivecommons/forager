@@ -6,6 +6,7 @@ use crate::core::{
     protocol::Command,
     settings::hivectl_path,
     state::ForagerState,
+    tools::models_for,
 };
 use crate::service::{ensure_service_running, get_service_state, leave, send_command};
 use crate::setup::{self, SetupView};
@@ -206,7 +207,7 @@ mod tests {
             assert_eq!(link(address), HelpLink::Show, "{address}");
         }
         for address in [
-            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#logs",
             "https://example.com/",
         ] {
             assert_eq!(link(address), HelpLink::Browser, "{address}");
@@ -241,7 +242,7 @@ mod tests {
         }
         for address in [
             "https://github.com/hivecommons/forager/issues/new/choose",
-            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#logs",
         ] {
             assert_eq!(link(address), HelpLink::Browser, "{address}");
         }
@@ -801,8 +802,8 @@ pub async fn set_relay_role(
 }
 
 /// Save the model and effort the relay of `hive` is given the next time it
-/// starts. `hive` must be the joined hive. An empty model with an empty
-/// effort forgets the saved choice.
+/// starts. `hive` must be the joined hive. An empty model or effort is not
+/// chosen: the default then applies.
 #[tauri::command]
 pub async fn set_relay_model(
     hive: String,
@@ -812,11 +813,40 @@ pub async fn set_relay_model(
     send_command(Command::SetModel { hive, model, effort }).await
 }
 
-/// Choose the AI tool Forager lends, `claude` or `agy`. Refused while a relay
+/// Save the model and effort, for the chosen AI tool, of every hive that has
+/// none of its own. An empty one is not chosen.
+#[tauri::command]
+pub async fn set_default_model(model: String, effort: String) -> Result<ForagerState, String> {
+    send_command(Command::SetDefaultModel { model, effort }).await
+}
+
+/// The models Forager offers for `tool`, whatever a hive accepts.
+#[tauri::command]
+pub fn tool_models(tool: String) -> Vec<&'static str> {
+    models_for(&tool).to_vec()
+}
+
+/// Choose the AI tool Forager lends, one of `forager_core::tools::TOOLS`. Refused while a relay
 /// runs.
 #[tauri::command]
 pub async fn set_tool(tool: String) -> Result<ForagerState, String> {
     send_command(Command::SetTool { tool }).await
+}
+
+/// Set the limits of the relays of `hive`, which must be the joined hive, from
+/// their next start; without a `hive`, of every hive without its own.
+#[tauri::command]
+pub async fn set_limits(
+    hive: Option<String>,
+    limits: forager_core::settings::RelayLimits,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetLimits { hive, limits }).await
+}
+
+/// The memory and processors of this computer.
+#[tauri::command]
+pub fn computer() -> forager_core::computer::Computer {
+    forager_core::computer::read()
 }
 
 /// Join a hive by slug. `hub` is the hub the hive was listed on and

@@ -1,5 +1,6 @@
 //! Platform-independent types and logic for Forager.
 
+pub mod computer;
 pub mod error;
 pub mod feedback;
 pub mod protocol;
@@ -13,6 +14,7 @@ pub mod signin;
 pub mod join;
 pub mod service;
 pub mod session;
+pub mod tools;
 pub mod version;
 
 pub use error::{Error, Result};

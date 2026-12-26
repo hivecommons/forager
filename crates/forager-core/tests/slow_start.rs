@@ -4,15 +4,17 @@
 mod captured_log;
 
 use forager_core::hive::fake::FakeHiveClient;
+use forager_core::hive::hivectl::HivectlClient;
 use forager_core::hive::{
     Admission, Hive, HiveError, HiveListing, JoinedHive, RelayModel, RelayStatus,
 };
 use forager_core::protocol::AuthToken;
 use forager_core::service::socket::SocketConfig;
 use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
-use forager_core::state::{Capabilities, CheckResult, HiveRef, SetupPrerequisites};
+use forager_core::state::{Capabilities, CheckResult, HiveRef, ImagePull, SetupPrerequisites};
 use serde_json::{Value, json};
 use std::future::{Future, ready};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -39,6 +41,8 @@ struct SlowHive {
     stopped: Mutex<Vec<String>>,
     /// Whether hivectl cannot stop a relay.
     stop_fails: bool,
+    /// How much of the image hivectl says is downloaded.
+    pull: Mutex<Option<ImagePull>>,
 }
 
 impl Hive for SlowHive {
@@ -58,6 +62,10 @@ impl Hive for SlowHive {
                 stderr: printed.into(),
             }),
         }
+    }
+    fn image_pull(&self, name: &str) -> Option<ImagePull> {
+        assert_eq!(name, "bees");
+        *self.pull.lock().unwrap()
     }
     fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
         self.stopped.lock().unwrap().push(name.to_string());
@@ -122,6 +130,7 @@ async fn ready_service(
         answers: Mutex::new(answers),
         stopped: Mutex::default(),
         stop_fails,
+        pull: Mutex::default(),
     });
     let options = ServiceOptions {
         hive: Some(hive.clone()),
@@ -226,6 +235,68 @@ async fn a_start_waits_for_a_long_download_and_says_so() {
     assert_ne!(state["relay"], Value::Null);
     assert_eq!(state["starting"], Value::Null);
     assert!(hive.stopped.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_state_has_how_much_of_the_image_is_downloaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (service, hive, answers) = ready_service(dir.path(), false).await;
+    let start = downloading_start(&service, &answers).await;
+    let state = serde_json::to_value(service.get_state().await).unwrap();
+    assert_eq!(state["starting"]["pull"], Value::Null);
+
+    for done in [246_217_356, 2_128_429_167] {
+        let total = 2_128_429_167;
+        *hive.pull.lock().unwrap() = Some(ImagePull { done, total });
+        answers.send(Some(DOWNLOADING)).unwrap();
+        let pull = json!({ "done": done, "total": total });
+        wait_until(&service, |state| state["starting"]["pull"] == pull).await;
+    }
+
+    // The relay's own start is no download.
+    answers.send(Some(STARTING)).unwrap();
+    let state = wait_until(&service, |state| state["starting"]["downloading"] == json!(false)).await;
+    assert_eq!(state["starting"]["pull"], Value::Null);
+    answers.send(None).unwrap();
+    assert_eq!(start.await.unwrap(), "");
+}
+
+#[test]
+fn hivectl_says_how_much_of_the_image_is_downloaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("hivectl");
+    // Answers `relay status <name> -o json` with the file of that name.
+    let script = "#!/bin/sh\n[ \"$1 $2 $4 $5\" = 'relay status -o json' ] && cat \"$(dirname \"$0\")/$3\"\n";
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let client = HivectlClient::lazy(Some(program.display().to_string()));
+    let pull = |rest: &str| {
+        let status = format!(r#"{{"schema":"hive.relay.status/v1","state":"stopped"{rest}}}"#);
+        std::fs::write(dir.path().join("bees"), status).unwrap();
+        client.image_pull("bees")
+    };
+    let progress = |done: u64, total: u64| {
+        pull(&format!(
+            r#","image_pull":{{"image":"ghcr.io/hivecommons/hive-contributor:candidate","started_at":"2026-12-25T02:14:57Z","progress":{{"layers_total":52,"layers_done":6,"bytes_total":{total},"bytes_done":{done}}}}}"#
+        ))
+    };
+
+    // Another test that forks while the script is open for writing makes the
+    // first run fail with "text file busy".
+    for _ in 0..20 {
+        if progress(1, 2).is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (done, total) = (246_217_356, 2_128_429_167);
+    assert_eq!(progress(done, total), Some(ImagePull { done, total }));
+    // Never more than all of it, and nothing to divide by zero.
+    assert_eq!(progress(9, 4), Some(ImagePull { done: 4, total: 4 }));
+    assert_eq!(progress(0, 0), None);
+    // An older hivectl, and one that does not know the size yet.
+    assert_eq!(pull(""), None);
+    assert_eq!(pull(r#","image_pull":{"image":"x","started_at":"2026-12-25T02:14:57Z"}"#), None);
 }
 
 #[tokio::test]

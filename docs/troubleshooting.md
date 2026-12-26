@@ -66,10 +66,11 @@ in the same line (see [diagnostics](#diagnostics)).
 
 *What to do:* use an AI tool with measurable quota, or check your
 subscription — a lapsed or changed subscription can make the quota
-unreadable. Run `hivectl capabilities` to see what your hivectl and hive
+unreadable. Codex says how much is left only for a ChatGPT sign-in, not for
+an API key: sign in again with `codex login --device-auth`. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
-### `AGY_SIGN_IN_NEEDED` — "Waiting for agy to be signed in"
+### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
 
 The relay runs agy, and hivectl has no reading of agy's usage. Either agy is
 not signed in (never, or not any more), or it is and the first reading has not
@@ -77,12 +78,20 @@ come yet: hivectl does not say which. The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already
-shows its prompt, wait about five minutes. If the reason stays after that,
+shows its prompt, wait about six minutes. If the reason stays after that,
 the relay's container image may be older than hive 6.401.1: such a relay does
 not report a reading that comes while it is held. Your hivectl's version does
 not matter for this. hivectl gets the newest image at each start, so stop
 contributing and start again while you are online. If you set
 `HIVE_SKIP_PULL` or `HIVE_CONTRIBUTOR_IMAGE` yourself, unset it first.
+
+### `TOOL_SIGN_IN_NEEDED` — "The AI tool is not signed in"
+
+The AI tool you lend uses the sign-in its own program has on this computer,
+and there is none, or it has ended. The reason names the command to run.
+
+*What to do:* run that command in a terminal, finish the sign-in, then start
+again. For Codex it is `codex login --device-auth`.
 
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 
@@ -91,8 +100,8 @@ take tasks and push) or the Claude Code one (used to run work).
 
 *What to do:* sign in again from the app — the reason's action names
 which login. For GitHub, Forager reuses an existing GitHub CLI sign-in
-when there is one (see the [browser sign-in](../README.md#browser-sign-in)
-section of the README), so `gh auth status` in a terminal also tells you
+when there is one (see the [browser sign-in](using-forager.md#browser-sign-in)
+section of Using Forager), so `gh auth status` in a terminal also tells you
 whether that sign-in is still valid (a browser sign-in is kept by
 `hivectl` separately from the terminal's `gh`, which then reports nothing
 about it, so rely on the app's own state). After signing in, the app recovers
@@ -228,9 +237,9 @@ reached, your trust level is too low, the owner's **Acting as** setting
 replaced the role you chose, or the hive has no such role.
 
 *What to do:* follow the action's text. Most cases need the hive's owner to
-grant the role or change a setting; the README's
-[When the hive says no](../README.md#run-two-or-more-clankers-with-different-roles)
-table lists each message and its fix. To work without a role, clear the
+grant the role or change a setting; the
+[When the hive says no](using-forager.md#run-two-or-more-clankers-with-different-roles)
+table in Using Forager lists each message and its fix. To work without a role, clear the
 Agent role box and Start again.
 
 ### `LENDING_PAUSED_AFTER_RESTART` — "Lending is paused after a restart"
@@ -389,7 +398,10 @@ the relay, and a start Forager refuses at once has one line with the code. The
 first line of a stop says whether the task is finished first or handed back. A
 stop Forager makes by itself says `by Forager`.
 
-To attach diagnostics to a bug report:
+The **Feedback** page, in the sidebar, writes a report with the last 200 of
+these lines and takes private things out of them first (see
+[Sending feedback](getting-started.md#sending-feedback)). To write one
+yourself, attach:
 
 - the **state and reason** the app was showing (the words in the window,
   and the reason code from the sections above — for example

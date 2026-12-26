@@ -238,10 +238,12 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub. |
-| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort saved for the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
-| `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
+| `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
+| `SetDefaultModel` | Save the model and effort, for the chosen AI tool, of every hive without its own; an empty one is not chosen. |
+| `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -306,8 +308,10 @@ answers that "its supervisor is still starting it": hivectl then waits for
 the same relay (`wait_for_start` in `service/relay.rs`). After each such
 answer the snapshot's `starting` says which relay it is, whether its image
 is being downloaded (the last line of hivectl's launch log is
-`Pulling <image>`) and since when. There is no percentage, because hivectl
-does not report how much is done.
+`Pulling <image>`) and since when. While it is, `starting.pull` has how many
+bytes of the image are there and how many there are in all, from `image_pull`
+in `hivectl relay status`. A hivectl that does not say (before 6.415.0), or
+does not know yet, leaves it `null`.
 
 - A start fails after 100 s in all that are not spent downloading, and a
   download after two hours. The relay is then stopped.
@@ -381,6 +385,7 @@ suggested action:
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
+| `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
 | `HIVE_TOO_OLD` | Hive version below the minimum. |
@@ -520,13 +525,33 @@ name (`relay_models`), the two together. `SetModel` saves them for the
 joined hive's relay; it names the hive and is refused (`MODEL_NOT_JOINED`)
 for any other. A value a relay start would refuse, or an effort Forager does
 not offer, is refused when it is saved (`INVALID_MODEL`). The snapshot
-carries the joined hive's saved choice as `relay_model`, left out when there
-is none. Start passes it to `hivectl relay start` beside the role; with
-nothing saved it passes none. The model and effort Forager started the
+carries what the next start uses as `relay_model`, left out when there is no
+model. Start passes it to `hivectl relay start` beside the role; without a
+model it passes neither. The model and effort Forager started the
 running relay with are on its relay view (`relay.model`), left out when it
 was given none and for an adopted relay, so the two differ after a change
 until the next start. A profile that saves its own model or effort
 in hivectl keeps it.
+
+`default_models` in the settings has the model and effort, by AI tool, of every
+hive without its own; `SetDefaultModel` saves the chosen tool's. An empty value
+in `relay_models` is not chosen: the hive's own relay then takes the default
+(`Settings::model_for`), and effort `high` when there is none. The effort in
+the name of an agy model wins over both. The snapshot carries the two as
+`default_model` and `hive_model`, for the window to show which value is the
+hive's own. A named relay does not follow the defaults: hivectl keeps the model
+it was added with. Whether the hive accepts the default is for the window to
+ask before a start, as for any other choice.
+
+**Limits.** How much memory and how many CPUs the container of a relay may use
+is in the settings twice: `default_limits` for every hive, and `hive_limits`,
+by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
+A start takes the hive's own value for each limit, or else the default, and
+passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
+`HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
+applies. The hive's named relays get the same limits. The snapshot carries
+`default_limits` and the joined hive's `hive_limits`. The window reads what this
+computer has with the `computer` command, to offer only limits it can give.
 
 **Timers.** The relay poll runs every 15 s; the update check
 (`update_check.rs`) runs at start, then 24 h after a check that got an
@@ -589,7 +614,7 @@ back); everything else the window shows comes from the state snapshot.
 | `crates/forager-core/src/service/state_machine.rs` | Command handling and state transitions. |
 | `crates/forager-core/src/service/relay.rs` | Relay start and supervision, hand-back timing. |
 | `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
-| `crates/forager-core/src/service/notify.rs` | Login-expiry and hand-back notices. |
+| `crates/forager-core/src/service/notify.rs` | Login-expiry, AI-tool sign-in and hand-back notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
 | `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session, and typing in it. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |

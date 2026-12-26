@@ -38,7 +38,7 @@ to check the scanner itself.
 
 CI additionally runs a Playwright end-to-end suite over the built UI
 (`tests/ui/`) that `--test` does not cover; see
-[End-to-end tests](README.md#end-to-end-tests) for the local commands.
+[End-to-end tests](docs/building.md#end-to-end-tests) for the local commands.
 
 ## Code style
 

@@ -131,16 +131,28 @@ pub enum Command {
         relay: Option<String>,
     },
     /// Save the model and effort the relay of `hive` is given the next
-    /// time it starts. `hive` must be the joined hive. An empty model with
-    /// an empty effort forgets the saved choice.
+    /// time it starts. `hive` must be the joined hive. An empty model or
+    /// effort is not chosen: the default then applies.
     SetModel {
         hive: String,
         model: String,
         effort: String,
     },
-    /// Choose the AI tool Forager lends, one of [`crate::join::TOOLS`].
+    /// Save the model and effort, for the chosen AI tool, of every hive that
+    /// has none of its own. An empty one is not chosen.
+    SetDefaultModel { model: String, effort: String },
+    /// Choose the AI tool Forager lends, one of [`crate::tools::TOOLS`].
     /// Refused while a relay runs.
     SetTool { tool: String },
+    /// Set how much of this computer the container of a relay for `hive` may
+    /// use, from its next start; without a `hive`, for every hive that has no
+    /// limits of its own. A limit that is left out is not set: the default, or
+    /// else hivectl's own, then applies. `hive` must be the joined hive.
+    SetLimits {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hive: Option<String>,
+        limits: crate::settings::RelayLimits,
+    },
     /// Agree to the consent statement with this number, for every hive and AI
     /// tool. Refused when the service has another statement.
     GiveConsent { statement: u32 },
@@ -254,6 +266,10 @@ mod tests {
             after_task: None,
             starting: None,
             relay_roles: Default::default(),
+            default_model: Default::default(),
+            hive_model: Default::default(),
+            default_limits: Default::default(),
+            hive_limits: Default::default(),
             hold_deadline: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {

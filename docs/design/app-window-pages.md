@@ -7,13 +7,13 @@ page shows and which prototype file shows it, how today's pages become the
 new ones, in what order, what has been decided, and what the design shows
 that the app cannot do yet.
 
-All nine pages of the running app use the design: Welcome
+All ten pages of the running app use the design: Welcome
 (`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359),
 Permissions (`ui/permissions.html`, #394), Hives (`ui/choose-hive.html`,
 #398), Your relays (`ui/relays.html`, #399), Preferences
 (`ui/preferences.html`, #401), Help (`ui/help.html`, #404), Consent
-(`ui/consent.html`, #405) and Activity (`ui/activity.html`, #509). The
-prototypes are static pages in
+(`ui/consent.html`, #405), Activity (`ui/activity.html`, #509) and Feedback
+(`ui/feedback.html`). The prototypes are static pages in
 `ui/prototype/`, with no script and no data; every value on them is a
 sample.
 
@@ -110,11 +110,20 @@ Permissions, How Forager works), a note that the pages work offline, and
 "Open in a separate window". "Help with this page" on the other pages opens
 that window at once, so that it can be read beside the page.
 
+### Feedback
+
+Sends a problem or an idea to Forager's issue list, in three steps on one
+page. The questions: two buttons for the kind, a card with the questions, and
+a row list with the two diagnostics switches. Review: a note that the report
+will be public and under which account, and a card with its exact title and
+text, editable. Then a status banner: sent, not sent, or not known. A design
+idea has one more question, the page it is about. No prototype.
+
 ### Welcome
 
 The first-run setup checklist, alone in the window. The header, the check
-list with the four checks (Container Runtime, hivectl, GitHub Sign-In,
-Claude Code Sign-In), and the action bar: "Recheck setup" and "View
+list with the four checks (Container runtime, hivectl, GitHub sign-in,
+Claude Code sign-in), and the action bar: "Recheck setup" and "View
 Permissions" on the left; on the right a note ("All checks passed" or "Fix
 1 item to continue") and **Continue**, disabled until every check is ready.
 
@@ -200,10 +209,11 @@ Notes on the steps:
 
 - **Step 1 brought the shell with its first page.** The sidebar is plain
   HTML repeated in each page, so the layout needs no script. Status,
-  Activity, Hives, Your relays, Preferences and Help have it. The next page that takes it adds a test to
+  Activity, Hives, Your relays, Preferences, Help and Feedback have it. The
+  next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
-  apart from `aria-current`. Today the sidebar has five links: Status,
-  Activity, Hives, Preferences and Help. `ui/simple-view.ts` fills `.sidebar-status`
+  apart from `aria-current`. Today the sidebar has six links: Status,
+  Activity, Hives, Preferences, Help and Feedback. `ui/simple-view.ts` fills `.sidebar-status`
   itself; the next page needs the same from the state a page can ask for
   (`get_state`) and be told about (the `forager://state` and
   `forager://disconnected` events), so move that part to a small shared

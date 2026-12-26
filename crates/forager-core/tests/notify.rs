@@ -58,3 +58,40 @@ fn a_hand_back_that_only_stopped_the_relay_says_the_hive_still_holds_it() {
     assert!(body.contains("Your paused task"), "{body}");
     assert!(body.contains("lease runs out"), "{body}");
 }
+
+/// A tool signed in to on this computer: its sign-in ending arrives as
+/// ToolSignInNeeded (for_tool rewrote LoginExpired, which the notifier used
+/// to look for), and still notifies once, with the tool's command.
+#[test]
+fn a_tool_sign_in_needed_notifies_once_with_its_command() {
+    let mut notifier = LoginExpiryNotifier::default();
+    let needed = Reason::tool_sign_in_needed("codex login --device-auth");
+    let notice = notifier.observe(Some(&needed)).expect("the tool notifies");
+    assert!(is_login_notice(&notice));
+    let body = notification_body(&notice);
+    assert!(body.contains("the AI tool is not signed in"), "{body}");
+    assert!(body.contains("Run codex login --device-auth"), "{body}");
+    assert_eq!(notifier.observe(Some(&needed)), None);
+}
+
+/// The tool's sign-in and a login expiry are different announcements.
+#[test]
+fn a_tool_sign_in_and_a_login_expiry_each_notify() {
+    let mut notifier = LoginExpiryNotifier::default();
+    assert!(
+        notifier
+            .observe(Some(&Reason::tool_sign_in_needed("codex login --device-auth")))
+            .is_some()
+    );
+    assert!(notifier.observe(Some(&Reason::login_expired(LoginType::Github))).is_some());
+}
+
+/// Signing in again re-arms the tool's announcement too.
+#[test]
+fn a_tool_sign_in_needed_notifies_again_after_it_was_fixed() {
+    let mut notifier = LoginExpiryNotifier::default();
+    let needed = Reason::tool_sign_in_needed("codex login --device-auth");
+    assert!(notifier.observe(Some(&needed)).is_some());
+    assert_eq!(notifier.observe(None), None);
+    assert!(notifier.observe(Some(&needed)).is_some());
+}

@@ -67,6 +67,15 @@
               <span class="sidebar-text">Help</span>
             </a>
           </li>
+          <li>
+            <a class="nav-item" href="feedback.html" title="Feedback">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 3h12v8H8l-3.2 2.7V11H2z" />
+                <path d="M5 6h6M5 8.4h4" />
+              </svg>
+              <span class="sidebar-text">Feedback</span>
+            </a>
+          </li>
         </ul>
       </nav>
       <!-- Not a section, so not in the list above. The question is on the Status page. -->
@@ -189,6 +198,22 @@
                 <span class="select"><select id="effort"></select></span>
               </div>
               <div class="labelled">
+                <label for="memory-limit"
+                  >Memory limit<span id="memory-limit-own" class="own" hidden> · own</span></label
+                >
+                <span class="select">
+                  <select id="memory-limit" aria-describedby="limits-hint" disabled></select>
+                </span>
+              </div>
+              <div class="labelled">
+                <label for="cpu-limit"
+                  >CPU limit<span id="cpu-limit-own" class="own" hidden> · own</span></label
+                >
+                <span class="select">
+                  <select id="cpu-limit" aria-describedby="limits-hint" disabled></select>
+                </span>
+              </div>
+              <div class="labelled">
                 <label for="reserve">Keep for myself</label>
                 <span class="select">
                   <select id="reserve" aria-describedby="reserve-hint"></select>
@@ -234,6 +259,7 @@
             </div>
             <p id="rules" class="hint card-hint"></p>
             <p id="tool-note" class="hint card-hint" aria-live="polite"></p>
+            <div id="tool-sign-in" class="tool-note card-hint" hidden></div>
             <div class="why-line">
               <p id="model-note" class="hint card-hint" aria-live="polite"></p>
               <button
@@ -249,6 +275,17 @@
             <p id="model-status" class="hint card-hint" aria-live="polite"></p>
             <p id="reserve-status" class="hint card-hint" aria-live="polite"></p>
             <p id="role-status" class="hint card-hint" aria-live="polite"></p>
+            <p id="limits-status" class="hint card-hint" aria-live="polite"></p>
+            <div class="why-line">
+              <p id="limits-hint" class="hint card-hint">
+                The memory and CPU limits are for each relay. A task that needs more memory is
+                stopped. A limit you choose here is for this hive only. The
+                <a href="preferences.html">defaults</a> are in Preferences.
+              </p>
+              <button class="btn" id="btn-default-limits" type="button" hidden>
+                Use the default limits
+              </button>
+            </div>
             <p id="reserve-hint" class="hint card-hint">
               Forager stops taking tasks when this much of your usage is left. With 0%, it takes
               tasks until none is left, then waits for your usage to reset.

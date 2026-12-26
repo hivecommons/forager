@@ -6,6 +6,8 @@ use crate::hive::{
 };
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
+use crate::settings::RelayLimits;
+use crate::state::ImagePull;
 use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -20,6 +22,8 @@ pub mod download;
 /// Real hivectl implementation.
 pub struct HivectlClient {
     hivectl_path: String,
+    /// The limits of the relays it starts.
+    limits: RelayLimits,
 }
 
 /// How long one hivectl call may run before it is killed. Calls run on a
@@ -71,6 +75,11 @@ const AGENT_ROLE_ENV: &str = "HIVE_AGENT_ROLE";
 /// under Docker whenever a `docker` program is installed, and does not ask
 /// whether Docker's daemon answers.
 const CONTAINER_RUNTIME_ENV: &str = "HIVE_CONTAINER_RUNTIME";
+
+/// The environment variables hivectl reads the limits of a relay's container
+/// from: the memory with its unit, and the number of CPUs.
+const CONTAINER_MEMORY_ENV: &str = "HIVE_CONTAINER_MEMORY";
+const CONTAINER_CPUS_ENV: &str = "HIVE_CONTAINER_CPUS";
 
 /// The environment variables hivectl reads a relay's AI tool, model and
 /// reasoning effort from, for each of the three that the profile it starts
@@ -136,12 +145,13 @@ struct RunOutput {
     stderr: String,
 }
 
-/// Whether a failed call means hivectl is missing on the host. Inside Flatpak
-/// the spawned program is `flatpak-spawn`, which always starts, so a missing
-/// host program shows as a failed exit with this message on stderr rather
-/// than as a spawn error.
-fn host_program_missing(in_flatpak: bool, stderr: &str) -> bool {
-    in_flatpak && stderr.contains("No such file or directory")
+/// Whether a failed call means hivectl is missing on the host. The spawned
+/// program is the shell that looks for hivectl ([`crate::host::command`]), or
+/// `flatpak-spawn` inside Flatpak. Both always start, so a missing host
+/// program shows as a failed exit with this message on stderr rather than as
+/// a spawn error. `may_be` is whether the exit can mean that.
+fn host_program_missing(may_be: bool, stderr: &str) -> bool {
+    may_be && stderr.contains("No such file or directory")
 }
 
 /// Why a hivectl call produced no output.
@@ -314,6 +324,7 @@ impl HivectlClient {
     pub fn lazy(hivectl_path: Option<String>) -> Self {
         Self {
             hivectl_path: auth::hivectl_program(hivectl_path.as_deref()).to_owned(),
+            limits: RelayLimits::default(),
         }
     }
 
@@ -409,7 +420,8 @@ impl HivectlClient {
         }
 
         if !output.status.success() {
-            if host_program_missing(crate::host::in_flatpak(), &output.stderr) {
+            let may_be = crate::host::in_flatpak() || output.status.code() == Some(127);
+            if host_program_missing(may_be, &output.stderr) {
                 return Err(HiveError::HivectlNotFound(format!(
                     "{}: {}",
                     self.hivectl_path,
@@ -492,7 +504,7 @@ impl HivectlClient {
         // Without them none of the three is added, except that a tool other
         // than hivectl's default always has to be named.
         if model.is_some() || tool != crate::join::DEFAULT_TOOL {
-            env.push((AGENT_BACKEND_ENV, tool));
+            env.push((AGENT_BACKEND_ENV, crate::tools::backend_of(tool)));
         }
         if tool == crate::join::AGY_TOOL {
             env.push((AGY_PERSIST_AUTH_ENV, "1"));
@@ -503,6 +515,11 @@ impl HivectlClient {
             env.push((AGENT_MODEL_ENV, model));
             env.push((AGENT_EFFORT_ENV, effort));
         }
+        // Without a chosen limit none is added, so hivectl's own applies.
+        let memory = self.limits.memory_gb.map(|gb| format!("{gb}g"));
+        let cpus = self.limits.cpus.map(|cpus| cpus.to_string());
+        env.extend(memory.as_deref().map(|memory| (CONTAINER_MEMORY_ENV, memory)));
+        env.extend(cpus.as_deref().map(|cpus| (CONTAINER_CPUS_ENV, cpus)));
         self.refuse_another_saved_tool(profile, tool)?;
         // hivectl picks Docker whenever a `docker` program is installed.
         // Where Docker's daemon does not answer and Podman can run
@@ -554,10 +571,10 @@ impl HivectlClient {
             .find(|row| row.get("name").and_then(Value::as_str) == Some(profile))
             .and_then(|row| row.get("backend")?.as_str())
             .unwrap_or_default();
-        if saved.is_empty() || saved == tool {
+        if saved.is_empty() || saved == crate::tools::backend_of(tool) {
             return Ok(());
         }
-        let fix = if crate::join::TOOLS.contains(&saved) {
+        let fix = if crate::tools::find(saved).is_some() {
             format!("Choose {saved} in Forager, or add the hive again without a tool")
         } else {
             "Add the hive again without a tool".to_string()
@@ -633,6 +650,7 @@ impl Hive for HivectlClient {
             .into_iter()
             .find(|j| j.name == hive)
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
+        let tool = crate::tools::backend_of(tool);
         let (tool, model, effort) = (tool.to_string(), model.to_string(), effort.to_string());
         http::block_on_http(&profile.hub, move |client| async move {
             client.check_model(&tool, &model, &effort).await
@@ -654,6 +672,7 @@ impl Hive for HivectlClient {
             .find(|j| j.name == hive)
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
         let models: Vec<String> = models.iter().map(|m| m.to_string()).collect();
+        let tool = crate::tools::backend_of(tool);
         let (tool, effort) = (tool.to_string(), effort.to_string());
         http::block_on_http(&profile.hub, move |client| async move {
             Ok(client.check_models(&tool, &models, &effort, MODEL_ANSWER_LIMIT).await)
@@ -713,6 +732,11 @@ impl Hive for HivectlClient {
         })
     }
 
+    fn with_limits(&self, limits: RelayLimits) -> Option<Arc<dyn Hive>> {
+        let hivectl_path = self.hivectl_path.clone();
+        Some(Arc::new(Self { hivectl_path, limits }))
+    }
+
     fn relay_start(
         &self,
         profile: &str,
@@ -767,6 +791,14 @@ impl Hive for HivectlClient {
         // `hive.relay.status/v1` object.
         let data: Value = self.run_json(&["relay", "status", name])?;
         Ok(parse_relay_status(&data))
+    }
+
+    fn image_pull(&self, name: &str) -> Option<ImagePull> {
+        let status: Value = self.run_json(&["relay", "status", name]).ok()?;
+        let progress = status.get("image_pull")?.get("progress")?;
+        let bytes = |key: &str| progress.get(key).and_then(Value::as_u64);
+        let (done, total) = (bytes("bytes_done")?, bytes("bytes_total")?);
+        (total > 0).then(|| ImagePull { done: done.min(total), total })
     }
 
     fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
@@ -1176,7 +1208,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_host_program_is_detected_only_inside_flatpak() {
+    fn a_missing_host_program_is_told_from_a_failed_call() {
         let stderr = "Failed to execute child process \"hivectl\" (No such file or directory)";
         assert!(host_program_missing(true, stderr));
         assert!(!host_program_missing(false, stderr));
@@ -1283,6 +1315,7 @@ mod tests {
     fn client_for(path: String) -> HivectlClient {
         HivectlClient {
             hivectl_path: path,
+            limits: RelayLimits::default(),
         }
     }
 
@@ -1618,6 +1651,27 @@ mod tests {
         assert_eq!(recorded_role(&path, "bees-review"), "reviewer");
     }
 
+    /// The limits reach hivectl in its environment, each only when it is
+    /// chosen, so that hivectl's own limit applies otherwise.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_start_sets_only_the_chosen_limits() {
+        if [CONTAINER_MEMORY_ENV, CONTAINER_CPUS_ENV].iter().any(|n| std::env::var_os(n).is_some()) {
+            return;
+        }
+        let path = fake_hivectl(
+            "start-limits",
+            r#"[ "$1 $2" = "relay start" ] || exit 1
+            echo "${HIVE_CONTAINER_MEMORY-not set} ${HIVE_CONTAINER_CPUS-not set}" >> "$0.limits""#,
+        );
+        for (memory_gb, cpus) in [(None, None), (Some(6), None), (Some(16), Some(3))] {
+            let client = client_for(path.clone()).with_limits(RelayLimits { memory_gb, cpus }).unwrap();
+            client.relay_start("bees", 20, None, None).unwrap();
+        }
+        let given = std::fs::read_to_string(format!("{path}.limits")).unwrap();
+        assert_eq!(given, "not set not set\n6g not set\n16g 3\n");
+    }
+
     /// hivectl refuses a named relay without a backend and a model, so the
     /// add names both, and the effort with them.
     #[cfg(unix)]
@@ -1643,10 +1697,8 @@ mod tests {
         let env = [(AGENT_ROLE_ENV, "reviewer")];
         let command = crate::host::command_with_env_for(std::ffi::OsStr::new("hivectl"), &env, true);
         let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert_eq!(
-            args,
-            ["--host", "--watch-bus", "--env=HIVE_AGENT_ROLE=reviewer", "hivectl"]
-        );
+        let start = ["--host", "--watch-bus", "--env=HIVE_AGENT_ROLE=reviewer", "sh"];
+        assert_eq!(args[..4], start);
     }
 
     /// The sentences hive's role admission writes, as the relay prints
@@ -1934,6 +1986,7 @@ mod tests {
         assert_eq!(start("agy", None), "agy none 1");
         assert_eq!(start("agy", Some("gemini-helium-high")), "agy gemini-helium-high 1");
         assert_eq!(start("claude", Some("claude-opus-5-5")), "claude claude-opus-5-5 none");
+        assert_eq!(start("codex", None), "codex none none");
     }
 
     /// The tool a profile saves wins over the one Forager gives, so Forager
@@ -1942,7 +1995,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_relay_start_is_refused_when_the_profile_saves_another_tool() {
-        for (tool, saved) in [("agy", "claude"), ("claude", "agy"), ("claude", "codex")] {
+        for (tool, saved) in [("agy", "claude"), ("claude", "agy"), ("claude", "no-such-tool")] {
             let path = tool_recording_hivectl(&format!("start-{tool}-not-{saved}"), saved);
             let refused = client_for(path.clone())
                 .relay_start_with_tool("bees", 20, None, tool, None)
@@ -1952,7 +2005,7 @@ mod tests {
             assert!(refused.contains(&why), "{refused}");
             // Only a tool Forager can lend is offered as the way out.
             let offered = refused.contains(&format!("Choose {saved} in Forager"));
-            assert_eq!(offered, saved != "codex", "{refused}");
+            assert_eq!(offered, saved != "no-such-tool", "{refused}");
             assert!(!std::path::Path::new(&format!("{path}.env")).exists());
         }
     }

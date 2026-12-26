@@ -7,9 +7,10 @@ pub mod fake;
 pub mod hivectl;
 pub mod http;
 
-use crate::state::{Capabilities, HiveRef};
+use crate::state::{Capabilities, HiveRef, ImagePull};
 use crate::reason::Reason;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Hive listing from hub API.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -232,8 +233,14 @@ pub trait Hive: Send + Sync {
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError>;
 
+    /// This client, starting relays with `limits`. `None` from a client that
+    /// has no use for them.
+    fn with_limits(&self, _limits: crate::settings::RelayLimits) -> Option<Arc<dyn Hive>> {
+        None
+    }
+
     /// [`Hive::relay_start`] for the AI tool `tool`, one of
-    /// [`crate::join::TOOLS`]. The default can start only Claude Code.
+    /// [`crate::tools::TOOLS`]. The default can start only Claude Code.
     fn relay_start_with_tool(
         &self,
         profile: &str,
@@ -269,6 +276,13 @@ pub trait Hive: Send + Sync {
     /// Get the status of the relay saved as `name` (the profile it runs
     /// for, or a named relay).
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;
+
+    /// How much of the container image of the relay saved as `name` is
+    /// downloaded, while its start downloads it. `None` when hivectl does not
+    /// say: an older one never does.
+    fn image_pull(&self, _name: &str) -> Option<ImagePull> {
+        None
+    }
 
     /// Pause the relay saved as `name`: the current task's agent stops (no
     /// new tool calls or output) and the relay takes no new work. The call

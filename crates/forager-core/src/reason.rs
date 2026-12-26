@@ -22,6 +22,8 @@ pub enum Reason {
     /// cannot tell the two apart. The relay runs and takes no task, so the
     /// contributor can sign in inside its container.
     AgySignInNeeded { action: String },
+    /// The AI tool has to be signed in to on this computer first.
+    ToolSignInNeeded { action: String },
     /// Login expired (GitHub or AI tool).
     LoginExpired { which: LoginType, action: String },
     /// Model not accepted by the hive.
@@ -94,6 +96,7 @@ impl Reason {
             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
             Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
+            Reason::ToolSignInNeeded { .. } => "TOOL_SIGN_IN_NEEDED",
             Reason::LoginExpired { .. } => "LOGIN_EXPIRED",
             Reason::ModelNotAccepted { .. } => "MODEL_NOT_ACCEPTED",
             Reason::HiveTooOld { .. } => "HIVE_TOO_OLD",
@@ -120,7 +123,8 @@ impl Reason {
             Reason::HandedBack { .. } => "Paused too long; the task was handed back to the hive",
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
-            Reason::AgySignInNeeded { .. } => "Waiting for agy to be signed in",
+            Reason::AgySignInNeeded { .. } => "Waiting for agy: its sign-in, or its first usage reading",
+            Reason::ToolSignInNeeded { .. } => "The AI tool is not signed in",
             Reason::LoginExpired { which, .. } => match which {
                 LoginType::Github => "GitHub login expired",
                 LoginType::Claude => "Claude Code login expired",
@@ -164,6 +168,7 @@ impl Reason {
             Reason::QuotaReserveReached { action } => Some(action),
             Reason::QuotaUnmeasurable { action } => Some(action),
             Reason::AgySignInNeeded { action } => Some(action),
+            Reason::ToolSignInNeeded { action } => Some(action),
             Reason::LoginExpired { action, .. } => Some(action),
             Reason::ModelNotAccepted { action } => Some(action),
             Reason::HiveTooOld { action } => Some(action),
@@ -221,6 +226,13 @@ impl Reason {
     pub fn agy_sign_in_needed() -> Self {
         Reason::AgySignInNeeded {
             action: "Follow the steps on the Status page".to_string(),
+        }
+    }
+
+    /// Create a ToolSignInNeeded reason for a tool that `command` signs in to.
+    pub fn tool_sign_in_needed(command: &str) -> Self {
+        Reason::ToolSignInNeeded {
+            action: format!("Run {command} in a terminal, then start again"),
         }
     }
 

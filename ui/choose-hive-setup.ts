@@ -108,7 +108,7 @@ export function renderSetup(): void {
   const shown = page.rules ?? page.accepts;
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns) : "";
+  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
 
   // While a start is on its way, Start is unavailable and needs no reason.
   const busy = page.starting || Boolean(page.state?.starting);

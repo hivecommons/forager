@@ -20,7 +20,10 @@ import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
-import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
+import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
+import { saveLimits, savingLimits, showLimit } from "./limits.js";
+import type { Computer, Limit, RelayLimits } from "./limits.js";
+import { effortInName, showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState {
@@ -30,6 +33,8 @@ interface PreferencesState extends RelayState {
   // The share of the usage kept for the contributor, in percent.
   quota_reserve_percent?: number;
   setup?: { consent: unknown };
+  // The limits of a relay for every hive without its own.
+  default_limits?: RelayLimits;
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -57,6 +62,9 @@ let accepts: RulesCheck | null = null;
 // being asked.
 let offer: ModelOffer | null = null;
 let checking = false;
+// The rows of the default limits, and what this computer has.
+const LIMITS: Record<Limit, string> = { memory_gb: "memory-limit", cpus: "cpu-limit" };
+let computer: Computer | null = null;
 
 const relayRuns = (): boolean => state !== null && state.relay !== null && !relayStopped(state);
 
@@ -94,6 +102,8 @@ function renderTool(): void {
   showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
   if (lock !== null) say("tool-status", lock);
   else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
+  showToolNote(byId("tool-sign-in"), state);
+  byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
   const consent = state?.setup?.consent ?? "Ok";
   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
 }
@@ -102,11 +112,7 @@ async function saveTool(): Promise<void> {
   const tool = byId<HTMLSelectElement>("tool").value;
   try {
     state = await invoke<PreferencesState>("set_tool", { tool });
-    const signIn = "agy needs a Google sign-in, once, in a terminal.";
-    say(
-      "tool-status",
-      tool === "agy" ? `Saved. ${signIn} After Start, the Status page shows how.` : "Saved.",
-    );
+    say("tool-status", "Saved.");
   } catch (err) {
     say("tool-status", `Could not change the AI tool: ${err}`, true);
   }
@@ -136,6 +142,29 @@ async function saveReserve(): Promise<void> {
   render();
 }
 
+function renderLimits(): void {
+  const saved = state?.default_limits;
+  if (savingLimits() || saved === undefined) return;
+  for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][]) {
+    const list = byId<HTMLSelectElement>(id);
+    list.disabled = false;
+    showLimit(list, limit, saved[limit] ?? HIVECTL_LIMITS[limit], computer);
+  }
+}
+
+async function saveLimit(limit: Limit): Promise<void> {
+  const id = LIMITS[limit];
+  const value = Number(byId<HTMLSelectElement>(id).value);
+  try {
+    const saved = state?.default_limits ?? {};
+    state = await saveLimits<PreferencesState>(null, saved, { [limit]: value });
+    say(`${id}-status`, limitsSavedText(null, relayRuns()));
+  } catch (err) {
+    say(`${id}-status`, `Could not save the limit: ${err}`, true);
+  }
+  render();
+}
+
 // Show `model` in the Model list, with the Model name box when it is "Another
 // model…", and what the hive says about models.
 function showModel(model: string): void {
@@ -155,7 +184,7 @@ function showModel(model: string): void {
   byId("model-note").textContent = modelsNote(offer, [accepts], toolOf(state));
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns) : "";
+  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, toolOf(state)) : "";
   renderEffort(model);
 }
 
@@ -287,6 +316,7 @@ function render(): void {
   renderTool();
   if (hive !== rulesFor || toolOf(state) !== rulesTool) askHive(hive);
   renderReserve();
+  renderLimits();
   renderChoice();
   renderRole();
 }
@@ -378,6 +408,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   byId("tool").addEventListener("change", () => void saveTool());
   byId("reserve").addEventListener("change", () => void saveReserve());
+  for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][])
+    byId(id).addEventListener("change", () => void saveLimit(limit));
   byId("model").addEventListener("change", () => {
     // "Another model…" is saved once its name is typed.
     if (byId<HTMLSelectElement>("model").value === ANOTHER_MODEL) showModel(ANOTHER_MODEL);
@@ -399,6 +431,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   void runChecks();
   void showVersion();
   void showCommit();
+  void readComputer().then((answer) => {
+    computer = answer;
+    byId("memory-room").textContent = memoryRoomText(answer);
+    renderLimits();
+  });
   void listen<PreferencesState>("forager://state", receive);
   void listen<null>("forager://disconnected", () => {
     connected = false;

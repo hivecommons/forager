@@ -308,8 +308,10 @@ answers that "its supervisor is still starting it": hivectl then waits for
 the same relay (`wait_for_start` in `service/relay.rs`). After each such
 answer the snapshot's `starting` says which relay it is, whether its image
 is being downloaded (the last line of hivectl's launch log is
-`Pulling <image>`) and since when. There is no percentage, because hivectl
-does not report how much is done.
+`Pulling <image>`) and since when. While it is, `starting.pull` has how many
+bytes of the image are there and how many there are in all, from `image_pull`
+in `hivectl relay status`. A hivectl that does not say (before 6.415.0), or
+does not know yet, leaves it `null`.
 
 - A start fails after 100 s in all that are not spent downloading, and a
   download after two hours. The relay is then stopped.

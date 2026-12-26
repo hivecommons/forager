@@ -4,7 +4,9 @@
 use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
-use crate::state::{self, Capabilities, HiveRef, Mode, QuotaView, RelayView, TaskView};
+use crate::state::{
+    self, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
+};
 use crate::tools::{self, SignIn};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -815,12 +817,12 @@ pub struct StartWatch {
     /// stopped.
     stop_failed: Arc<AtomicBool>,
     /// Told, each time hivectl answers that the relay is still being started,
-    /// whether its container image is being downloaded.
-    progress: UnboundedSender<bool>,
+    /// whether its container image is being downloaded, and how much of it is.
+    progress: UnboundedSender<(bool, Option<ImagePull>)>,
 }
 
 impl StartWatch {
-    pub fn new(progress: UnboundedSender<bool>) -> Self {
+    pub fn new(progress: UnboundedSender<(bool, Option<ImagePull>)>) -> Self {
         StartWatch {
             cancelled: Arc::default(),
             stop_failed: Arc::default(),
@@ -856,7 +858,7 @@ fn wait_for_start(
         let answer = ask();
         if answer.is_ok() && downloading + otherwise > 0 {
             // The download is over; the relay's first quota reading is next.
-            let _ = watch.progress.send(false);
+            let _ = watch.progress.send((false, None));
             // Asked again in the moment between the relay's start and its
             // first status, hivectl does not wait for that status.
             for _ in 0..20 {
@@ -892,7 +894,8 @@ fn wait_for_start(
         if otherwise >= START_LIMIT_SECONDS {
             return failed(format!("the relay did not start within {START_LIMIT_SECONDS} seconds"));
         }
-        let _ = watch.progress.send(download);
+        let pull = if download { hive.image_pull(profile) } else { None };
+        let _ = watch.progress.send((download, pull));
     }
 }
 

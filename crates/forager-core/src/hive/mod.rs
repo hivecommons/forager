@@ -7,7 +7,7 @@ pub mod fake;
 pub mod hivectl;
 pub mod http;
 
-use crate::state::{Capabilities, HiveRef};
+use crate::state::{Capabilities, HiveRef, ImagePull};
 use crate::reason::Reason;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -276,6 +276,13 @@ pub trait Hive: Send + Sync {
     /// Get the status of the relay saved as `name` (the profile it runs
     /// for, or a named relay).
     fn relay_status(&self, name: &str) -> Result<RelayStatus, HiveError>;
+
+    /// How much of the container image of the relay saved as `name` is
+    /// downloaded, while its start downloads it. `None` when hivectl does not
+    /// say: an older one never does.
+    fn image_pull(&self, _name: &str) -> Option<ImagePull> {
+        None
+    }
 
     /// Pause the relay saved as `name`: the current task's agent stops (no
     /// new tool calls or output) and the relay takes no new work. The call

@@ -7,6 +7,7 @@ use crate::hive::{
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
 use crate::settings::RelayLimits;
+use crate::state::ImagePull;
 use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -790,6 +791,14 @@ impl Hive for HivectlClient {
         // `hive.relay.status/v1` object.
         let data: Value = self.run_json(&["relay", "status", name])?;
         Ok(parse_relay_status(&data))
+    }
+
+    fn image_pull(&self, name: &str) -> Option<ImagePull> {
+        let status: Value = self.run_json(&["relay", "status", name]).ok()?;
+        let progress = status.get("image_pull")?.get("progress")?;
+        let bytes = |key: &str| progress.get(key).and_then(Value::as_u64);
+        let (done, total) = (bytes("bytes_done")?, bytes("bytes_total")?);
+        (total > 0).then(|| ImagePull { done: done.min(total), total })
     }
 
     fn relay_pause(&self, name: &str) -> Result<(), HiveError> {

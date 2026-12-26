@@ -614,7 +614,7 @@ back); everything else the window shows comes from the state snapshot.
 | `crates/forager-core/src/service/state_machine.rs` | Command handling and state transitions. |
 | `crates/forager-core/src/service/relay.rs` | Relay start and supervision, hand-back timing. |
 | `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
-| `crates/forager-core/src/service/notify.rs` | Login-expiry and hand-back notices. |
+| `crates/forager-core/src/service/notify.rs` | Login-expiry, AI-tool sign-in and hand-back notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
 | `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session, and typing in it. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |

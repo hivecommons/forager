@@ -248,6 +248,9 @@ The **Preferences** page, in the sidebar, shows the settings Forager keeps.
 Each one is saved as soon as you change it. If it cannot be saved, its row
 says why and shows the saved value again.
 
+- **AI tool**: the AI tool Forager lends, the same for every hive. For another
+  tool than Claude Code, the text below it says how to sign in. You cannot
+  change it while a relay runs, and each hive needs your agreement for each tool.
 - **Keep for myself**: the share of your usage Forager leaves for you, the
   same for every hive.
 - **Model** and **Effort**: what the hive's own relay is started with. They

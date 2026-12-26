@@ -194,11 +194,17 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
     await expect(tool(page)).toBeDisabled();
   });
 
-test("Your relays says why none can be added for agy", async ({ page }) => {
-  await open(page, "/relays", agy);
-  await expect(page.locator("#tool-note")).toContainText("other relays can only run Claude Code");
-  await expect(page.getByRole("heading", { name: "Add a relay" })).toBeHidden();
-});
+for (const [label, state] of [
+  ["agy", agy],
+  ["Codex", codex],
+] as const)
+  test(`Your relays names the tool it says none can be added for: ${label}`, async ({ page }) => {
+    await open(page, "/relays", state);
+    await expect(page.locator("#tool-note")).toContainText(
+      `Your AI tool is ${label}, and other relays can only run Claude Code`,
+    );
+    await expect(page.getByRole("heading", { name: "Add a relay" })).toBeHidden();
+  });
 
 const COMMAND = "codex login --device-auth";
 

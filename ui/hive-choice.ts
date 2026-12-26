@@ -1,6 +1,10 @@
 // What the choose-hive and consent screens show, kept apart from the page so
 // it can be tested without a window.
 
+import { TOOLS, toolInfo } from "./ai-tool.ts";
+
+export { EFFORT_LEVELS } from "./ai-tool.ts";
+
 // A hive on the hub, as `list_hub_hives` sends it.
 export interface HubHive {
   name: string;
@@ -55,10 +59,6 @@ export const ANOTHER_MODEL = "another model";
 
 // Rust's CheckResult: "Ok", or { Missing: { fix } }.
 export type CheckResult = "Ok" | { Missing: { fix: string } };
-
-import { TOOLS, toolInfo } from "./ai-tool.ts";
-
-export { EFFORT_LEVELS } from "./ai-tool.ts";
 
 // The shares of the usage, in percent, the page offers to keep.
 const RESERVE_CHOICES = [0, 10, 20, 30, 40, 50];

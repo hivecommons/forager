@@ -24,6 +24,9 @@ pub struct Tool {
     /// ([`crate::join::offered_models_for`]). A model that is not here can be
     /// typed.
     pub models: &'static [&'static str],
+    /// Whether the name of one of its models ends in the effort it runs at.
+    /// The window has the same rule (`effortInName` in `ui/ai-tool.ts`).
+    pub effort_in_name: bool,
 }
 
 /// Where the contributor signs in to an AI tool.
@@ -58,6 +61,7 @@ pub const TOOLS: &[Tool] = &[
             "claude-opus-5-5",
             "claude-sonnet-5-5",
         ],
+        effort_in_name: false,
     },
     // The name of an agy model ends in the effort it runs at.
     Tool {
@@ -74,6 +78,7 @@ pub const TOOLS: &[Tool] = &[
             "claude-opus-5-5-medium",
             "claude-sonnet-5-5-high",
         ],
+        effort_in_name: true,
     },
     // The models are those Codex itself lists, as hive has them in
     // codexStaticModels (src/pkg/dashboard/cli_models.go).
@@ -93,6 +98,7 @@ pub const TOOLS: &[Tool] = &[
             "gpt-6-luna",
             "gpt-5.5",
         ],
+        effort_in_name: false,
     },
 ];
 

@@ -11,6 +11,7 @@ import {
   statusKind,
   whyLine,
   windowTitle,
+  withToolName,
 } from "./simple-view-model.ts";
 import type { Mode, SimpleState } from "./simple-view-model.ts";
 
@@ -230,4 +231,14 @@ test("a hive without a relay is not contributing, and says how to start", () => 
     quota: null,
   };
   assert.equal(whyLine(state), "Not contributing. To contribute, choose Start contributing.");
+});
+
+test("the usage reading names the AI tool as the list does, not as hivectl does", () => {
+  const reading = (tool: string) =>
+    withToolName({ ...working(), quota: { ...working().quota!, tool } });
+  assert.equal(reading("claude").quota?.tool, "Claude Code");
+  assert.equal(reading("agy").quota?.tool, "agy (Google Antigravity)");
+  assert.equal(reading("codex").quota?.tool, "Codex (OpenAI)");
+  // Without a reading there is nothing to name.
+  assert.equal(withToolName({ ...working(), quota: null }).quota, null);
 });

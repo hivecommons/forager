@@ -261,12 +261,14 @@ export function whyLine(state: SimpleState): string {
   }
 }
 
-/// `state` with the AI tool named as contributors know it. The service names
-/// it as hivectl does: "claude" is Claude Code.
+/// `state` with the AI tool named as contributors know it: the name the AI
+/// tool list has for it. The service names it as hivectl does: "claude" is
+/// Claude Code.
 export function withToolName(state: SimpleState): SimpleState {
   const { quota } = state;
-  if (quota?.tool !== "claude") return state;
-  return { ...state, quota: { ...quota, tool: "Claude Code" } };
+  if (quota === null) return state;
+  const label = toolInfo(quota.tool).label;
+  return label === quota.tool ? state : { ...state, quota: { ...quota, tool: label } };
 }
 
 /// What to say to a screen reader when the state changes: nothing for a

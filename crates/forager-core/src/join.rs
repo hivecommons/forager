@@ -40,13 +40,18 @@ pub fn effort_rank(effort: &str) -> Option<usize> {
         .position(|level| level.eq_ignore_ascii_case(effort.trim()))
 }
 
-/// The effort an agy model runs at, which is the end of its name: "high" for
-/// "gemini-helium-high". `None` when the name does not say it, and for every
-/// other tool. The window has the same rule (`effortInName` in
-/// `ui/ai-tool.ts`).
+/// The effort a model of a tool whose model names end in their effort runs
+/// at: "high" for agy's "gemini-helium-high". `None` when the name does not
+/// say it, and for every tool whose model names never do. Which tools those
+/// are is the registry's to say ([`crate::tools::Tool::effort_in_name`]);
+/// the window has the same rule (`effortInName` in `ui/ai-tool.ts`).
 pub fn effort_in_name(tool: &str, model: &str) -> Option<&'static str> {
+    let names_effort = crate::tools::find(tool).is_some_and(|tool| tool.effort_in_name);
+    if !names_effort {
+        return None;
+    }
     let ends = |level: &&str| model.strip_suffix(level).is_some_and(|start| start.ends_with('-'));
-    EFFORT_LEVELS.into_iter().find(|level| tool == AGY_TOOL && ends(level))
+    EFFORT_LEVELS.into_iter().find(|level| ends(level))
 }
 
 /// The tool, model and effort a contributor chose to lend.

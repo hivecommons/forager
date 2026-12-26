@@ -144,6 +144,7 @@ test("the sidebar leads to Status, Hives and Help", async ({ page }) => {
     "Hives",
     "Preferences",
     "Help",
+    "Feedback",
   ]);
 
   const help = nav.getByRole("link", { name: "Help", exact: true });

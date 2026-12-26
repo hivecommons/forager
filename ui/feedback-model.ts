@@ -51,3 +51,7 @@ export function draftOf(written: Written) {
     names: written.names,
   };
 }
+
+// A stand-in that builds and does nothing, to see the tests fail.
+export const similar = (_title: string, _issues: { number: number; title: string }[]) =>
+  [] as { number: number; title: string }[];

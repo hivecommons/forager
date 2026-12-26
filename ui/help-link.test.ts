@@ -19,6 +19,7 @@ const WITH_HELP = [
   "consent.html",
   "permissions.html",
   "relays.html",
+  "feedback.html",
 ];
 
 const SIDEBAR = /<header class="sidebar">[\s\S]*?<\/header>/;

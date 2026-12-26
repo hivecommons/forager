@@ -29,7 +29,10 @@ beside **Continue** names the step to do, such as "Step 1 of 4: install a
 container runtime."
 
 - **1. Container runtime.** Forager runs every task inside a container, so
-  it needs Podman (recommended) or Docker.
+  it needs Podman (recommended) or Docker. If neither is there, the step shows
+  the command that installs Podman on Fedora, Debian, Ubuntu, Arch, openSUSE
+  and systems made from them, and links to Podman's instructions for others.
+  A Podman that is installed but cannot run containers has its own text here.
 - **2. hivectl.** The hive command-line tool that Forager uses to join hives
   and run work. If it is missing or too old, install it yourself (see
   [What Forager needs on the host](../README.md#what-forager-needs-on-the-host)),
@@ -42,15 +45,18 @@ container runtime."
   to type at `github.com/login/device` in your browser. You can copy the
   code, open the page again from the step, and cancel the sign-in while it
   waits.
-- **4. Claude Code sign-in.** Needed to run the AI tasks. Choose **Sign in
-  to Claude Code**, sign in in your browser, then paste the code Claude
-  shows you back into Forager. Claude Code must be installed on your
-  computer. This step is not there when you lend agy, which you
-  [sign in to after the first Start](#signing-in-to-agy).
+- **4. Claude Code sign-in.** Needed to run the AI tasks. You need a Claude
+  plan that includes Claude Code; the free plan does not. If Claude Code is not
+  installed on your computer, the step shows the command that installs it.
+  Then choose **Sign in to Claude Code**, sign in in your browser, and paste
+  the code Claude shows you back into Forager. This step is not there when you
+  lend agy, which you [sign in to after the first Start](#signing-in-to-agy).
 
 After you do what the open step asks, choose **Recheck setup**: the checks
-run again and the next step opens. When a sign-in cannot be done in the app,
-the step shows the command-line steps instead. **View Permissions** lists
+run again and the next step opens. You do not have to restart Forager. A
+program can be in `~/.local/bin` while your session does not look there yet;
+the step then asks you to log out and back in. When a sign-in cannot be done
+in the app, the step shows the command-line steps instead. **View Permissions** lists
 what Forager can access and why (also in
 [Permissions](permissions.md)).
 

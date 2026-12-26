@@ -102,6 +102,10 @@ pub enum Command {
         address: Option<String>,
         hive: String,
     },
+    /// Accept that the connection to `hive` at `address`, an `http://` or
+    /// `ws://` address, is not encrypted. Without it, joining and starting
+    /// such a hive is refused. Another address of the hive needs it again.
+    AcceptHttp { hive: String, address: String },
     /// Save a second, named relay for the joined hive (hivectl `hives add
     /// <hive> --relay <name>`), with its own role. Start it afterwards with
     /// `Start` naming it. hivectl saves the model and effort with the
@@ -250,6 +254,8 @@ mod tests {
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
+            http_unaccepted: false,
+            http_accepted: Default::default(),
             after_task: None,
             starting: None,
             relay_roles: Default::default(),

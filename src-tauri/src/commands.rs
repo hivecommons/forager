@@ -2,7 +2,7 @@
 
 use crate::core::{
     hive::JoinedHive,
-    join::{self, HubHive, ModelChoice, ModelOffer, RulesCheck},
+    join::{self, FoundHive, HubHive, ModelChoice, ModelOffer, RulesCheck},
     protocol::Command,
     settings::hivectl_path,
     state::ForagerState,
@@ -830,6 +830,13 @@ pub async fn join_hive(
     send_command(Command::JoinHive { hub, address, hive }).await
 }
 
+/// Accept that the connection to `hive` at `address` is not encrypted, which
+/// joining and starting it wait for.
+#[tauri::command]
+pub async fn accept_http(hive: String, address: String) -> Result<ForagerState, String> {
+    send_command(Command::AcceptHttp { hive, address }).await
+}
+
 /// Give consent for a hive/tool combination.
 #[tauri::command]
 pub async fn give_consent(hive: String, tool: String) -> Result<ForagerState, String> {
@@ -898,6 +905,14 @@ pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
     .await
 }
 
+/// The hive that answers at `address`, for a hive that is not on a hub. It is
+/// asked without a login, and nothing is registered.
+#[tauri::command]
+pub async fn find_hive(address: String) -> Result<FoundHive, String> {
+    let accepted = get_service_state().await?.http_accepted;
+    with_hivectl(move |client| join::find_hive(client, &address, &accepted)).await
+}
+
 /// A description `describe_hives` found, for the hive at `index` of its list.
 #[derive(Clone, serde::Serialize)]
 pub struct FoundDescription {
@@ -951,6 +966,10 @@ pub fn build_commit() -> Option<crate::core::version::BuildCommit> {
 #[tauri::command]
 pub async fn finished_tasks(days: u16) -> Result<Activity, String> {
     let state = get_service_state().await?;
+    // The GitHub name is not sent without encryption before that is accepted.
+    if let (true, Some(hive)) = (state.http_unaccepted, &state.hive) {
+        return Ok(Activity::HttpNotAccepted { hive: hive.hive_name.clone() });
+    }
     Ok(activity::activity(state.hive.as_ref(), days).await)
 }
 

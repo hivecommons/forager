@@ -106,6 +106,8 @@ fn main() -> tauri::Result<()> {
             commands::give_consent,
             commands::default_hub,
             commands::list_hub_hives,
+            commands::find_hive,
+            commands::accept_http,
             commands::describe_hives,
             commands::open_hive_list,
             commands::joined_hives,

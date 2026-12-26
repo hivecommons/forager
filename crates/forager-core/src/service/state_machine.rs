@@ -9,6 +9,7 @@ use crate::{
         StartingRelay, TaskView,
     },
 };
+use crate::hive::address::HiveAddress;
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL, TOOLS};
 use crate::service::notify::{self, LoginExpiryNotifier};
@@ -566,6 +567,8 @@ impl ServiceStateMachine {
             update_check_last_ok: None,
             relays: Vec::new(),
             relay_roles: Default::default(),
+            http_unaccepted: false,
+            http_accepted: Default::default(),
             after_task: None,
             starting: None,
             hold_deadline: None,
@@ -654,6 +657,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
+            }
+            ServiceCommand::AcceptHttp { hive, address } => {
+                self.handle_accept_http(hive, address).await?;
             }
             ServiceCommand::GiveConsent { hive, tool } => {
                 self.handle_give_consent(hive, tool).await?;
@@ -825,8 +831,61 @@ impl ServiceStateMachine {
                 "Consent required before starting work".into(),
             ))
         } else {
-            None
+            let hive = self.state.hive.as_ref()?;
+            self.http_not_accepted(&hive.hive_name, &hive.hub_url)
         }
+    }
+
+    /// The refusal to connect to `hive` when its `address` is without
+    /// encryption and the contributor has not accepted that.
+    fn http_not_accepted(&self, hive: &str, address: &str) -> Option<(&'static str, String)> {
+        (!self.settings.may_connect(hive, address)).then(|| {
+            (
+                "HTTP_NOT_ACCEPTED",
+                format!("The address of {hive} starts with http://, so the connection is not encrypted. Accept that on the Hives page first"),
+            )
+        })
+    }
+
+    /// Why `hive` cannot be joined at its address, if it cannot: the relay
+    /// could not reach it there, or it is without encryption and the
+    /// contributor has not accepted that. Asked before the join sends anything.
+    pub fn address_refusal(&self, hub: &str, address: Option<&str>, hive: &str) -> Option<Event> {
+        let address = address.unwrap_or(hub);
+        let (code, text) = match HiveAddress::parse(address) {
+            // hivectl says what is wrong with an encrypted one.
+            Err(_) if self.settings.may_connect(hive, address) => return None,
+            Err(e) => ("ADDRESS_REFUSED", e.to_string()),
+            Ok(read) => match read.refuse_this_computer() {
+                Err(e) => ("ADDRESS_REFUSED", e.to_string()),
+                Ok(()) => self.http_not_accepted(hive, address)?,
+            },
+        };
+        Some(Event::Error {
+            code: code.to_string(),
+            text,
+        })
+    }
+
+    /// Take over the address hivectl has for the joined hive now, which can
+    /// be changed with hivectl while the service runs.
+    pub fn follow_address(&mut self, profiles: &[crate::hive::JoinedHive]) {
+        let Some(hive) = &mut self.state.hive else { return };
+        let same = |p: &&crate::hive::JoinedHive| p.name.eq_ignore_ascii_case(&hive.hive_name);
+        match profiles.iter().find(same) {
+            Some(profile) if !profile.hub.is_empty() => hive.hub_url = profile.hub.clone(),
+            _ => return,
+        }
+        self.show_http();
+    }
+
+    /// Put in the state whether the joined hive still needs its unencrypted
+    /// address accepted, and which hives have it accepted.
+    fn show_http(&mut self) {
+        let hive = self.state.hive.as_ref();
+        self.state.http_unaccepted =
+            hive.is_some_and(|hive| !self.settings.may_connect(&hive.hive_name, &hive.hub_url));
+        self.state.http_accepted = self.settings.http_accepted.clone();
     }
 
     /// Run Start's checks and say what is left to do. Refusals (no setup, no
@@ -3490,7 +3549,8 @@ impl ServiceStateMachine {
         address: Option<String>,
         hive: String,
     ) -> Result<()> {
-        if let Some(refusal) = self.join_refusal(&hive) {
+        let refusal = self.join_refusal(&hive);
+        if let Some(refusal) = refusal.or_else(|| self.address_refusal(&hub, address.as_deref(), &hive)) {
             self.outbox.push(refusal);
             return Ok(());
         }
@@ -3508,6 +3568,32 @@ impl ServiceStateMachine {
         };
         let events = self.finish_join(hive, result).await;
         self.outbox = events;
+        Ok(())
+    }
+
+    async fn handle_accept_http(&mut self, hive: String, address: String) -> Result<()> {
+        let checked = crate::join::validate_hive_name(&hive).and_then(|()| HiveAddress::parse(&address));
+        let address = match checked {
+            Ok(address) => address,
+            Err(e) => {
+                self.outbox.push(Event::Error {
+                    code: "ADDRESS_REFUSED".to_string(),
+                    text: e.to_string(),
+                });
+                return Ok(());
+            }
+        };
+        // There is nothing to accept about an encrypted address.
+        if address.is_http() {
+            // Saved first: what cannot be saved is not accepted.
+            let before = self.settings.http_accepted.clone();
+            self.settings.http_accepted.insert(hive, address.base());
+            if let Err(e) = self.save_settings() {
+                self.settings.http_accepted = before;
+                return Err(e);
+            }
+        }
+        self.broadcast_state().await;
         Ok(())
     }
 
@@ -3546,6 +3632,7 @@ impl ServiceStateMachine {
     /// Queue the current state for all connected clients.
     pub async fn broadcast_state(&mut self) {
         self.sync_relay_summaries();
+        self.show_http();
         let event = Event::State(self.state.clone());
         self.broadcast_event(&event).await;
     }

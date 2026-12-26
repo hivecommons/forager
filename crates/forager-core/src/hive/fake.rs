@@ -332,6 +332,11 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().delays.insert(operation.to_string(), delay);
     }
 
+    /// Replace hivectl's profiles, as changing them outside Forager does.
+    pub fn set_joined(&self, joined: Vec<JoinedHive>) {
+        self.inner.lock().unwrap().joined = joined;
+    }
+
     /// Add a profile the way `hivectl hives add` run outside Forager would.
     pub fn add_joined_externally(&self, name: &str, hub: &str) {
         self.inner.lock().unwrap().joined.push(JoinedHive {

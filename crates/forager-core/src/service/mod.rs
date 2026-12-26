@@ -68,6 +68,10 @@ pub enum ServiceCommand {
         address: Option<String>,
         hive: String,
     },
+    AcceptHttp {
+        hive: String,
+        address: String,
+    },
     GiveConsent {
         hive: String,
         tool: String,
@@ -187,6 +191,7 @@ impl From<Command> for ServiceCommand {
                 ServiceCommand::SetModel { hive, model, effort }
             }
             Command::SetTool { tool } => ServiceCommand::SetTool { tool },
+            Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
             Command::GiveConsent { hive, tool } => ServiceCommand::GiveConsent { hive, tool },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

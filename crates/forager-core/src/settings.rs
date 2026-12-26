@@ -23,6 +23,12 @@ pub struct Settings {
     #[serde(default)]
     pub consent_records: HashMap<String, bool>,
 
+    /// The hives whose address without encryption the contributor accepted:
+    /// hive -> that address, as [`crate::hive::address::HiveAddress::base`]
+    /// writes it. A hive that moves to another one is asked about again.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub http_accepted: HashMap<String, String>,
+
     /// Last known hive capabilities (for offline display).
     #[serde(default)]
     pub cached_capabilities: HashMap<String, CachedCapabilities>,
@@ -175,6 +181,17 @@ impl Settings {
         self.consent_records.insert(format!("{}/{}", hive, tool), given);
     }
 
+    /// Whether `hive` may be connected to at `address`: it is encrypted, or the
+    /// contributor accepted that this one is not.
+    pub fn may_connect(&self, hive: &str, address: &str) -> bool {
+        match crate::hive::address::HiveAddress::parse(address) {
+            Ok(address) if address.is_http() => self.http_accepted.get(hive) == Some(&address.base()),
+            Ok(_) => true,
+            // Not an address to accept, one with a password in it for example.
+            Err(_) => !starts_unencrypted(address),
+        }
+    }
+
     /// The agent role the relay saved as `relay` asks its hive for, if any.
     pub fn relay_role(&self, relay: &str) -> Option<&str> {
         self.relay_roles.get(relay).map(String::as_str)
@@ -287,9 +304,26 @@ pub fn write_atomically(path: &std::path::Path, contents: &str) -> std::io::Resu
     result
 }
 
+/// Whether an address that cannot be read still says it is without encryption.
+fn starts_unencrypted(address: &str) -> bool {
+    let address = address.trim().to_ascii_lowercase();
+    address.starts_with("http:") || address.starts_with("ws:")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unencrypted_address_that_cannot_be_accepted_is_never_used() {
+        let mut s = Settings::new();
+        for address in ["http://bee:secret-placeholder@hive.example", " WS://hive.example/a,b"] {
+            s.http_accepted.insert("bees".into(), address.into());
+            assert!(!s.may_connect("bees", address), "{address}");
+        }
+        assert!(s.may_connect("bees", "wss://hive.example/contribute"));
+        assert!(s.may_connect("bees", ""));
+    }
 
     #[test]
     fn settings_defaults() {

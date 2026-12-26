@@ -70,6 +70,13 @@ pub struct ForagerState {
     /// hive's own relay, whose row this list repeats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relays: Vec<RelaySummary>,
+    /// The joined hive's address is without encryption and the contributor has
+    /// not accepted that: nothing can be started until they do.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub http_unaccepted: bool,
+    /// The hives whose unencrypted address was accepted, and that address.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub http_accepted: std::collections::HashMap<String, String>,
     /// What Forager does by itself once the task it finishes is done, when
     /// the contributor asked for that. Left out of the snapshot otherwise:
     /// "no new tasks" also finishes a task, and keeps the relay afterwards.

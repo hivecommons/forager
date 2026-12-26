@@ -289,8 +289,19 @@ impl Shared {
         }
     }
 
+    /// Read the joined hive's address from hivectl, so that a start is held to
+    /// the address the relay will use. Outside the state lock, as hivectl can
+    /// take a while. A list that cannot be read is the start's to report.
+    async fn follow_address(&self) {
+        let Some(client) = self.state_machine.lock().await.hive_client() else { return };
+        if let Ok(Ok(profiles)) = tokio::task::spawn_blocking(move || client.joined_hives()).await {
+            self.state_machine.lock().await.follow_address(&profiles);
+        }
+    }
+
     async fn start_and_publish(&self, named: Option<String>) -> Event {
         let _one_at_a_time = self.starting.lock().await;
+        self.follow_address().await;
         // Closes when this start has ended, whichever way.
         let (_ended, done) = watch::channel(());
         let (plan, hive) = {
@@ -398,7 +409,8 @@ impl Shared {
         let _one_at_a_time = self.joining.lock().await;
         let client = {
             let sm = self.state_machine.lock().await;
-            if let Some(refusal) = sm.join_refusal(&hive) {
+            let refusal = sm.join_refusal(&hive);
+            if let Some(refusal) = refusal.or_else(|| sm.address_refusal(&hub, address.as_deref(), &hive)) {
                 return refusal;
             }
             sm.hive_client()
@@ -1600,6 +1612,25 @@ pub(super) mod tests {
         }
         assert!(service.get_state().await.relay.is_some());
         (service, hive)
+    }
+
+    #[tokio::test]
+    async fn an_address_changed_with_hivectl_is_asked_about_before_a_start() {
+        let dir = tempdir().unwrap();
+        let (service, hive) = service_with_relay(dir.path()).await;
+        service.shared.handle(ServiceCommand::Quit { finish_first: false }).await;
+        let starts = hive.relay_starts().len();
+
+        let mut moved = crate::hive::Hive::joined_hives(hive.as_ref()).unwrap();
+        moved[0].hub = "http://hive.home.example:3001/contribute".into();
+        hive.set_joined(moved);
+        for start in [ServiceCommand::Start, ServiceCommand::StartNamed { name: "second".into() }] {
+            let answer = service.shared.handle(start).await;
+            assert!(matches!(&answer, Event::Error { code, .. } if code == "HTTP_NOT_ACCEPTED"), "{answer:?}");
+        }
+        assert_eq!(hive.relay_starts().len(), starts);
+        assert!(service.get_state().await.http_unaccepted);
+        service.shutdown().await.unwrap();
     }
 
     #[tokio::test]

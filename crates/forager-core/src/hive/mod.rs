@@ -1,6 +1,7 @@
 //! Hive client interface — the single boundary to hive.
 
 pub mod activity;
+pub mod address;
 pub mod descriptions;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
@@ -389,6 +390,11 @@ pub enum HiveError {
     #[error("IO error: {0}")]
     Io(String),
 
+    /// An address that cannot be used, or that no hive answers at, in a
+    /// sentence to show.
+    #[error("{0}")]
+    Address(String),
+
     #[error("other: {0}")]
     Other(String),
 }
@@ -423,6 +429,7 @@ impl HiveError {
             | HiveError::HivectlFailed { .. }
             | HiveError::TokenLeaked
             | HiveError::AccessPending { .. }
+            | HiveError::Address(_)
             | HiveError::Io(_)
             | HiveError::Other(_) => Reason::setup_incomplete(),
         }

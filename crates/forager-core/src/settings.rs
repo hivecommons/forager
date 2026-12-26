@@ -42,6 +42,15 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_models: HashMap<String, SavedModel>,
 
+    /// The limits of a relay's container, for every hive without its own.
+    #[serde(default, skip_serializing_if = "RelayLimits::is_empty")]
+    pub default_limits: RelayLimits,
+
+    /// The limits a hive has of its own: hive name -> limits. What is not
+    /// set here comes from `default_limits`.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub hive_limits: HashMap<String, RelayLimits>,
+
     /// When a check for a newer Forager release last got an answer, as
     /// seconds since the Unix epoch, so a service restarted while the
     /// check keeps failing does not forget how stale the update channel's
@@ -134,6 +143,30 @@ pub fn checked_model(model: &str, effort: &str) -> std::result::Result<Option<Sa
     }))
 }
 
+/// How much of this computer the container of one relay may use. What is
+/// `None` was not chosen: then hivectl uses its own limit, 4 GB of memory and
+/// 2 CPUs.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RelayLimits {
+    /// Memory, in GB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_gb: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u16>,
+}
+
+impl RelayLimits {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether a relay can be started with these. A limit of 0 would be no
+    /// limit to hivectl, which is not what somebody who chose one asked for.
+    pub fn is_valid(&self) -> bool {
+        self.memory_gb != Some(0) && self.cpus != Some(0)
+    }
+}
+
 impl Settings {
     pub fn new() -> Self {
         Self {
@@ -187,6 +220,34 @@ impl Settings {
             Some(role) => self.relay_roles.insert(relay.to_string(), role),
             None => self.relay_roles.remove(relay),
         };
+    }
+
+    /// The limits `hive` has of its own.
+    pub fn own_limits(&self, hive: &str) -> RelayLimits {
+        self.hive_limits.get(hive).copied().unwrap_or_default()
+    }
+
+    /// The limits a relay for `hive` is started with: the hive's own, and the
+    /// defaults for what it has none for.
+    pub fn limits_for(&self, hive: &str) -> RelayLimits {
+        let own = self.own_limits(hive);
+        RelayLimits {
+            memory_gb: own.memory_gb.or(self.default_limits.memory_gb),
+            cpus: own.cpus.or(self.default_limits.cpus),
+        }
+    }
+
+    /// Set the limits `hive` has of its own, or the defaults without one.
+    pub fn set_limits(&mut self, hive: Option<&str>, limits: RelayLimits) {
+        match hive {
+            None => self.default_limits = limits,
+            Some(hive) if limits.is_empty() => {
+                self.hive_limits.remove(hive);
+            }
+            Some(hive) => {
+                self.hive_limits.insert(hive.to_string(), limits);
+            }
+        }
     }
 
     /// The model and effort the relay saved as `relay` is started with, if

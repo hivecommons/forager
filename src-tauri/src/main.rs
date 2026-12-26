@@ -100,6 +100,8 @@ fn main() -> tauri::Result<()> {
             commands::set_relay_role,
             commands::set_relay_model,
             commands::set_tool,
+            commands::set_limits,
+            commands::computer,
             commands::add_relay,
             commands::remove_relay,
             commands::join_hive,

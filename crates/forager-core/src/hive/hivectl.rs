@@ -652,7 +652,7 @@ impl Hive for HivectlClient {
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
         let tool = crate::tools::backend_of(tool);
         let (tool, model, effort) = (tool.to_string(), model.to_string(), effort.to_string());
-        http::block_on_http(&profile.hub, move |client| async move {
+        http::block_on_hive(&profile.hub, move |client| async move {
             client.check_model(&tool, &model, &effort).await
         })
     }
@@ -674,7 +674,7 @@ impl Hive for HivectlClient {
         let models: Vec<String> = models.iter().map(|m| m.to_string()).collect();
         let tool = crate::tools::backend_of(tool);
         let (tool, effort) = (tool.to_string(), effort.to_string());
-        http::block_on_http(&profile.hub, move |client| async move {
+        http::block_on_hive(&profile.hub, move |client| async move {
             Ok(client.check_models(&tool, &models, &effort, MODEL_ANSWER_LIMIT).await)
         })
     }
@@ -727,7 +727,7 @@ impl Hive for HivectlClient {
             .find(|j| j.name == hive)
             .or_else(|| hives.iter().find(is_relay_of))
             .ok_or_else(|| HiveError::Other(format!("{hive} is not one of your hives in hivectl")))?;
-        http::block_on_http(&profile.hub, |client| async move {
+        http::block_on_hive(&profile.hub, |client| async move {
             client.hive_api_version().await
         })
     }

@@ -94,14 +94,21 @@ pub enum Command {
         #[serde(default)]
         anyway: bool,
     },
-    /// Join a hive on a hub. `address` is the hive's own address when the
-    /// hive was picked from the hub's list; an older window does not send it.
+    /// Join a hive on a hub, or one at its own address. `address` is the
+    /// hive's own address, typed for a hive that is not on a hub or picked
+    /// from the hub's list; an older window does not send it. An address
+    /// without encryption is refused until [`Command::AcceptHttp`] has
+    /// accepted it for that hive.
     JoinHive {
         hub: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         address: Option<String>,
         hive: String,
     },
+    /// Accept that the connection to `hive` at `address`, an `http://` or
+    /// `ws://` address, is not encrypted. Without it, joining and starting
+    /// such a hive is refused. Another address of the hive needs it again.
+    AcceptHttp { hive: String, address: String },
     /// Save a second, named relay for the joined hive (hivectl `hives add
     /// <hive> --relay <name>`), with its own role. Start it afterwards with
     /// `Start` naming it. hivectl saves the model and effort with the
@@ -263,6 +270,8 @@ mod tests {
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
+            http_unaccepted: false,
+            http_accepted: Default::default(),
             after_task: None,
             starting: None,
             relay_roles: Default::default(),

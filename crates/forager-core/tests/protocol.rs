@@ -26,6 +26,8 @@ fn minimal_state() -> ForagerState {
         update_check_failing: false,
         update_check_last_ok: None,
         relays: Vec::new(),
+        http_unaccepted: false,
+        http_accepted: Default::default(),
         after_task: None,
         starting: None,
         relay_roles: Default::default(),

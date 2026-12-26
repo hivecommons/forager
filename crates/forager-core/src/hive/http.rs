@@ -1,5 +1,8 @@
-//! HTTP client for hub and hive API calls — HTTPS, no redirects.
+//! HTTP client for hub and hive API calls — a hub over HTTPS only, a hive's
+//! own address also without encryption and never with a login, and redirects
+//! are not followed.
 
+use crate::hive::address::HiveAddress;
 use crate::hive::{Admission, HiveError, HiveListing, HiveRef};
 use std::time::Duration;
 
@@ -37,6 +40,16 @@ impl HttpClient {
             client,
             hub_url,
             auth_token,
+        })
+    }
+
+    /// A client for a hive's own address, which may be without encryption. It
+    /// carries no login: only what the hive tells everybody is asked for.
+    fn for_hive(address: &HiveAddress) -> Result<Self, HiveError> {
+        Ok(Self {
+            client: build_client()?,
+            hub_url: address.base(),
+            auth_token: None,
         })
     }
 
@@ -196,6 +209,51 @@ impl HttpClient {
             .map(str::to_string))
     }
 
+    /// What the hive says about itself in its public
+    /// `GET /api/contribute/status`. Fails when what answers is not a hive.
+    /// Needs no login.
+    pub async fn hive_status(&self) -> Result<HiveStatus, HiveError> {
+        let not_a_hive = || HiveError::Address("What answers at that address is not a hive.".into());
+        // The request is made here rather than through `get_json`, which was
+        // written for a hub: a connection failure is told apart from an HTTP
+        // refusal where the request fails, not by reading the rendered
+        // message back, and a refusal is worded for a hive from the start.
+        let response = match self
+            .request(reqwest::Method::GET, "/api/contribute/status")
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(_) => {
+                return Err(HiveError::Address(
+                    "Forager could not connect to that address. Check that it is right, that the hive is running and, for https://, that its certificate is valid.".into(),
+                ));
+            }
+        };
+        if self.check_redirect(&response).is_err() {
+            return Err(HiveError::Address(
+                "That address sends Forager on to another one, which it does not follow. Ask the hive's owner for the address to use.".into(),
+            ));
+        }
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Err(not_a_hive());
+        }
+        if !response.status().is_success() {
+            return Err(refused("hive", response).await);
+        }
+        let data: serde_json::Value = response.json().await.map_err(|_| not_a_hive())?;
+        if !data.get("api_version").is_some_and(|version| version.is_string()) {
+            return Err(not_a_hive());
+        }
+        Ok(HiveStatus {
+            open_work: data
+                .get("actionable_items")
+                .and_then(|count| count.as_u64())
+                .and_then(|count| u32::try_from(count).ok()),
+            description: data.get("description").and_then(|text| text.as_str()).and_then(one_line),
+        })
+    }
+
     /// Join a hive (requires auth token).
     pub async fn join(&self, hive: &str) -> Result<HiveRef, HiveError> {
         if self.auth_token.is_none() {
@@ -235,6 +293,14 @@ impl HttpClient {
     }
 }
 
+/// What a hive says about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiveStatus {
+    /// The tasks a contributor can be offered, when the hive says.
+    pub open_work: Option<u32>,
+    pub description: Option<String>,
+}
+
 /// The error for an answer that is no success. Pages show its words, so the
 /// body is not passed on as it is: a proxy in front of a hive that is down
 /// answers with a web page.
@@ -265,8 +331,8 @@ fn error_message(body: &str) -> Option<String> {
 
 /// The HTTP origin of a hub or hive address, as hivectl's `HubHTTPBase`
 /// derives it: `wss://` becomes `https://`, a trailing `/contribute` is
-/// dropped. Only HTTPS is accepted, since Forager never follows redirects
-/// or talks to a hive in clear text.
+/// dropped. Only HTTPS is accepted: a hub's list is never read without
+/// encryption. A hive's own address is a [`HiveAddress`].
 pub fn http_base(address: &str) -> Result<String, HiveError> {
     let address = address.trim();
     let rest = if let Some(rest) = address.strip_prefix("wss://") {
@@ -298,7 +364,26 @@ where
     F: FnOnce(HttpClient) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<T, HiveError>>,
 {
-    let client = HttpClient::new(http_base(address)?, None)?;
+    block_on(HttpClient::new(http_base(address)?, None)?, call)
+}
+
+/// [`block_on_http`] for a hive's own address, which may be without
+/// encryption. No login is sent.
+pub fn block_on_hive<T, F, Fut>(address: &str, call: F) -> Result<T, HiveError>
+where
+    T: Send + 'static,
+    F: FnOnce(HttpClient) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<T, HiveError>>,
+{
+    block_on(HttpClient::for_hive(&HiveAddress::parse(address)?)?, call)
+}
+
+fn block_on<T, F, Fut>(client: HttpClient, call: F) -> Result<T, HiveError>
+where
+    T: Send + 'static,
+    F: FnOnce(HttpClient) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<T, HiveError>>,
+{
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1038,6 +1123,56 @@ mod tests {
             Err(HiveError::RedirectRefused { .. })
         ));
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_hive_is_asked_about_itself_without_a_login() {
+        let body = r#"{"api_version":"1.4","actionable_items":5,"description":"Bees at\n home"}"#;
+        let (base, server) = serve(vec![
+            reply(200, body),
+            reply(200, r#"{"api_version":"1.4"}"#),
+            reply(200, r#"{"status":"ok"}"#),
+            reply(200, "<html></html>"),
+            reply(404, ""),
+            reply(503, "<html></html>"),
+            reply(403, "not a\nmember\n"),
+            Reply { status: 302, headers: "location: https://elsewhere.example/\r\n", body: String::new() },
+        ])
+        .await;
+        let client = HttpClient::for_hive(&HiveAddress::parse(&base).unwrap()).unwrap();
+        let known = HiveStatus { open_work: Some(5), description: Some("Bees at home".into()) };
+        assert_eq!(client.hive_status().await.unwrap(), known);
+        let unknown = HiveStatus { open_work: None, description: None };
+        assert_eq!(client.hive_status().await.unwrap(), unknown);
+        for said in [
+            "What answers at that address is not a hive.",
+            "What answers at that address is not a hive.",
+            "What answers at that address is not a hive.",
+            "the hive has a problem right now (HTTP 503); try again in a few minutes.",
+            "HTTP 403 Forbidden: not a member",
+            "That address sends Forager on to another one, which it does not follow. Ask the hive's owner for the address to use.",
+        ] {
+            assert_eq!(client.hive_status().await.unwrap_err().to_string(), said);
+        }
+        for request in server.await.unwrap() {
+            assert_eq!(request_line(&request), "GET /api/contribute/status HTTP/1.1");
+            assert!(!request.to_lowercase().contains("authorization"));
+        }
+        let gone = client.hive_status().await.unwrap_err().to_string();
+        assert!(gone.starts_with("Forager could not connect to that address."), "{gone}");
+    }
+
+    #[tokio::test]
+    async fn a_hive_without_encryption_is_asked_about_a_model() {
+        let (base, server) = serve(vec![reply(200, r#"{"allowed":true}"#)]).await;
+        let address = base.replacen("http", "ws", 1) + "/contribute";
+        let asked = tokio::task::spawn_blocking(move || {
+            block_on_hive(&address, |client| async move { client.check_model("claude", "m", "low").await })
+        });
+        assert!(asked.await.unwrap().unwrap().allowed);
+        assert!(request_line(&server.await.unwrap()[0]).starts_with("GET /api/contribute/check?"));
+        // A hub's list is still read with encryption only.
+        assert!(block_on_http(&base, |client| async move { client.hubs_hives().await }).is_err());
     }
 
     #[tokio::test]

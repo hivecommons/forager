@@ -5,7 +5,8 @@
 use crate::hive::HiveError;
 use crate::hive::descriptions::is_repository_name;
 use crate::hive::hivectl::auth::{self, GitHubLogin};
-use crate::hive::http::{build_client, http_base, one_line};
+use crate::hive::address::HiveAddress;
+use crate::hive::http::{build_client, one_line};
 use crate::state::HiveRef;
 use serde::Serialize;
 use serde_json::Value;
@@ -34,6 +35,9 @@ pub enum Activity {
     SignedOut { hive: String },
     /// There is a sign-in, and GitHub did not confirm whose it is.
     SignInUnverified { hive: String },
+    /// The hive's address is without encryption, which the contributor has
+    /// not accepted, so their GitHub name was not sent there.
+    HttpNotAccepted { hive: String },
     /// The hive gave no usable answer.
     NoAnswer { hive: String },
     /// The hive answered. `more` says that it may have older tasks of the
@@ -93,11 +97,15 @@ pub struct PullRequest {
 }
 
 /// The contributor's tasks that ended on `hive` in the last `days` days.
-pub async fn activity(hive: Option<&HiveRef>, days: u16) -> Activity {
+/// With `http_unaccepted`, the GitHub name is neither looked up nor sent.
+pub async fn activity(hive: Option<&HiveRef>, http_unaccepted: bool, days: u16) -> Activity {
     match hive {
         None => Activity::NoHive,
+        Some(hive) if http_unaccepted => Activity::HttpNotAccepted {
+            hive: hive.hive_name.clone(),
+        },
         Some(hive) => {
-            let base = http_base(&hive.hub_url);
+            let base = HiveAddress::parse(&hive.hub_url).map(|address| address.base());
             read(&hive.hive_name, base, auth::github_login(), days).await
         }
     }

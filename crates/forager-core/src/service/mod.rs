@@ -76,6 +76,10 @@ pub enum ServiceCommand {
         address: Option<String>,
         hive: String,
     },
+    AcceptHttp {
+        hive: String,
+        address: String,
+    },
     GiveConsent {
         statement: u32,
     },
@@ -197,6 +201,7 @@ impl From<Command> for ServiceCommand {
                 ServiceCommand::SetDefaultModel { model, effort }
             }
             Command::SetTool { tool } => ServiceCommand::SetTool { tool },
+            Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
             Command::GiveConsent { statement } => ServiceCommand::GiveConsent { statement },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },

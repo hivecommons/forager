@@ -24,6 +24,12 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
 
+# cargo-mutants runs each mutant's tests with nextest (`.cargo/mutants.toml`
+# says so): nextest stops at the first failing test, so a mutant that a test
+# catches costs that one test instead of a whole suite run, which keeps the
+# advisory mutation job inside its time budget.
+RUN cargo install --locked --version 0.9.154 cargo-nextest
+
 ARG INSTALL_COVERAGE=false
 RUN if [ "$INSTALL_COVERAGE" = true ]; then \
       rustup component add llvm-tools-preview \

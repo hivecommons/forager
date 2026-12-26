@@ -5337,6 +5337,46 @@ mod tests {
         assert_ne!(sm.state.reason, Some(Reason::login_expired(LoginType::Claude)));
     }
 
+    /// A tool signed in to on this computer shows up as ToolSignInNeeded
+    /// (for_tool rewrites LoginExpired so the reason carries the tool's
+    /// sign-in command). The notice is sent anyway, once.
+    #[tokio::test]
+    async fn a_codex_relay_whose_sign_in_ended_is_announced_once() {
+        let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+        let mut sm = ready_machine().with_hive(fake.clone());
+        sm.handle_command(join("test-hive")).await.unwrap();
+        sm.handle_command(ServiceCommand::SetTool { tool: "codex".into() })
+            .await
+            .unwrap();
+        sm.handle_command(ServiceCommand::GiveConsent {
+            hive: "test-hive".into(),
+            tool: "codex".into(),
+        })
+        .await
+        .unwrap();
+        sm.handle_command(ServiceCommand::Start).await.unwrap();
+
+        let mut status = fake.get_relay_status();
+        status.idle_reason = Some("login_expired".into());
+        fake.set_relay_status(status);
+        let events = sm.poll_relay().await;
+        assert_eq!(
+            sm.state.reason,
+            Some(Reason::tool_sign_in_needed("codex login --device-auth"))
+        );
+        let notice = events
+            .iter()
+            .find_map(|e| match e {
+                Event::Notice { reason } => Some(reason.clone()),
+                _ => None,
+            })
+            .expect("the ended sign-in is announced");
+        assert!(notify::is_login_notice(&notice), "{notice}");
+        assert!(notify::notification_body(&notice).contains("codex login --device-auth"));
+        let again = sm.poll_relay().await;
+        assert!(!again.iter().any(|e| matches!(e, Event::Notice { .. })), "{again:?}");
+    }
+
     #[tokio::test]
     async fn an_idle_no_new_tasks_drain_does_not_hold_the_hive() {
         let mut sm = ready_machine_with_hive();

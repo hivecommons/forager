@@ -29,9 +29,9 @@ Check both again before you start a step.
 
 | Page        | Prototype                                           | Window                | Scrolls at 800 x 600 |
 | ----------- | --------------------------------------------------- | --------------------- | -------------------- |
-| Status      | `app-status.html`: waiting for work                 | app window, sidebar   | no                   |
-| Status      | `app-status-working.html`: working on a task        | app window, sidebar   | no                   |
-| Status      | `app-status-paused.html`: paused, Details open      | app window, sidebar   | no                   |
+| Status      | `app-status.html`: waiting for work                 | app window, sidebar   | yes, in main         |
+| Status      | `app-status-working.html`: working on a task        | app window, sidebar   | yes, in main         |
+| Status      | `app-status-paused.html`: paused, Details open      | app window, sidebar   | yes, in main         |
 | Activity    | no prototype: the fifth section of the mock-up      | app window, sidebar   | yes, in main         |
 | Hives       | `app-hives.html`                                    | app window, sidebar   | yes, in main         |
 | Preferences | `app-preferences.html`                              | app window, sidebar   | yes, in main         |
@@ -41,6 +41,11 @@ Check both again before you start a step.
 | Permissions | `app-permissions.html`                              | 700 x 600, no sidebar | yes, in the body     |
 
 All prototypes are in `ui/prototype/`.
+
+The last column is about the app's page. The Status prototypes themselves fit
+the window: they do not draw "Recent work", which the app's page has below the
+fold on purpose. Down to "Stop contributing" the page fits 800 x 600, unless
+something extra, such as the list of other relays, pushes that button down.
 
 ### Status
 
@@ -63,6 +68,10 @@ What Forager is doing now. From the top:
    running, then take no more." It is disabled while paused, as the
    checkbox is today.
 5. Details, closed until asked for: Relay, Isolation, Role, Logs.
+
+The app's page also has "Recent work", which the prototypes do not draw: the
+last three finished tasks, with "See all" leading to Activity. It is between
+the rows with the switch and "Stop contributing" and Details.
 
 ### Hives
 

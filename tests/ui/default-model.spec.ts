@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-// The model and effort on the choose-hive page: the chosen hive's own, or the
-// defaults it follows.
+// The model and effort: the defaults on the Preferences page, and the chosen
+// hive's own on the choose-hive page.
 
 type Choice = { model: string; effort: string };
 const NONE = { model: "", effort: "" };
@@ -74,6 +74,7 @@ async function open(page: Page, path: string, service: Service): Promise<void> {
         models: models.filter((model) => !refuses.includes(model)),
         all_answered: true,
       },
+      tool_models: models,
       computer: { memory_gb: 16, free_memory_gb: 11, cpus: 4 },
       run_setup_checks_cmd: {
         container_runtime: "Ok",
@@ -92,6 +93,10 @@ async function open(page: Page, path: string, service: Service): Promise<void> {
           const can_start = model !== "" && !low && !refuses.includes(model);
           return { can_start, why: can_start ? null : why, accepted_models: [], min_effort };
         }
+        case "set_default_model":
+          if (full) throw "the disk is full";
+          state = { ...state, default_model: { model, effort } };
+          return now();
         case "set_relay_model":
           if (slow) await new Promise<void>((done) => waiting.push(done));
           if (full) throw "the disk is full";
@@ -161,6 +166,49 @@ const asked = (page: Page) =>
       .map(([name, args]) => (name === "start_contributing" ? name : args)),
   );
 const alpha = (model: string, effort: string) => ({ hive: "alpha", model, effort });
+
+test("Preferences saves the default model and effort", async ({ page }) => {
+  await open(page, "/preferences", { default_model: NONE });
+  // hivectl's own effort, while none is chosen.
+  await expect.poll(() => shown(page)).toEqual(["Choose a model", "high"]);
+  await expect(model(page).locator("option")).toHaveCount(5);
+  await page.getByLabel("Effort").selectOption("max");
+  const saved = "Saved as the default. Used from the next start.";
+  await expect(page.locator("#effort-status")).toHaveText(saved);
+  await page.getByLabel("Model", { exact: true }).selectOption(OPUS);
+  await expect(page.locator("#model-status")).toHaveText(saved);
+  await expect(page.locator("#effort-status")).toHaveText("");
+
+  await model(page).selectOption("Another model…");
+  await page.getByLabel("Model name").fill(" claude-opus-7 ");
+  await page.keyboard.press("Enter");
+  await expect(model(page)).toHaveValue("claude-opus-7");
+  await expect(model(page)).toBeFocused();
+  expect(await asked(page)).toEqual([
+    { model: "", effort: "max" },
+    { model: OPUS, effort: "max" },
+    { model: "claude-opus-7", effort: "max" },
+  ]);
+});
+
+test("a default that cannot be saved goes back, and a running relay is named", async ({ page }) => {
+  const relay = { isolation: "podman", status: "ready" };
+  const default_model = { model: OPUS, effort: "high" };
+  await open(page, "/preferences", { default_model, full: true });
+  await expect(model(page)).toHaveValue(OPUS);
+  await model(page).selectOption(SONNET);
+  await expect(page.locator("#model-status")).toHaveText(
+    "Could not save the model and effort: the disk is full",
+  );
+  await expect(model(page)).toHaveValue(OPUS);
+
+  const other = await page.context().newPage();
+  await open(other, "/preferences", { default_model, relay });
+  await effort(other).selectOption("max");
+  await expect(other.locator("#effort-status")).toContainText(
+    "The relay running now keeps its model and effort until it is stopped and started again.",
+  );
+});
 
 test("a hive follows the defaults until it has its own", async ({ page }) => {
   await open(page, "/choose-hive", { default_model: { model: OPUS, effort: "max" } });
@@ -312,7 +360,7 @@ test("a choice saved by an earlier Forager is not saved again", async ({ page })
 
 const LONG = "claude-model-".repeat(8);
 for (const colorScheme of ["light", "dark"] as const)
-  for (const path of ["/choose-hive"])
+  for (const path of ["/preferences", "/choose-hive"])
     test(`${path} with defaults fits the smallest window and is accessible (${colorScheme})`, async ({
       page,
     }) => {
@@ -324,7 +372,7 @@ for (const colorScheme of ["light", "dark"] as const)
         hive_limits: { memory_gb: 8 },
         refuses: [LONG],
       });
-      await expect(why(page)).toContainText("Choose one for this");
+      if (path === "/choose-hive") await expect(why(page)).toContainText("Choose one for this");
       const beyond = () =>
         page.evaluate(() => {
           const { scrollWidth, clientWidth } = document.documentElement;

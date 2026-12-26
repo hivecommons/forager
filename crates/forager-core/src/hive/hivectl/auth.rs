@@ -118,29 +118,18 @@ pub enum GitHubLogin {
     Unverified,
 }
 
-/// `gh api user` with the token variables dropped. `env -u` does it on the
-/// host too.
-fn gh_user_command() -> std::process::Command {
+/// `gh` with the token variables dropped. `env -u` does it on the host too.
+pub(crate) fn gh_command() -> std::process::Command {
     let mut gh = crate::host::command("env");
-    gh.args(["-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh"])
-        .args(["api", "user", "--hostname", "github.com", "--jq", ".login"]);
+    gh.args(["-u", "GH_TOKEN", "-u", "GITHUB_TOKEN", "gh"]);
     gh
 }
 
-/// How a request Forager makes itself is signed in: the sign-in that
-/// [`github_login`] names. It has no `Debug`, so that no log line can have it.
-pub(crate) enum Credential {
-    /// The token hivectl keeps.
-    Token(String),
-    /// The GitHub CLI's own sign-in: `gh` makes the request, and Forager never
-    /// has the token.
-    Gh,
-}
-
-pub(crate) async fn credential_in(
-    _config_dir: Option<&Path>,
-) -> (Option<Credential>, Option<String>) {
-    (None, None)
+/// `gh api user`, for the login.
+fn gh_user_command() -> std::process::Command {
+    let mut gh = gh_command();
+    gh.args(["api", "user", "--hostname", "github.com", "--jq", ".login"]);
+    gh
 }
 
 /// Mirror hivectl's contributor login until it exposes a read-only status
@@ -268,23 +257,65 @@ struct GitHubHostUser {
     oauth_token: Option<String>,
 }
 
+impl GitHubHost {
+    fn token(&self) -> Option<&str> {
+        fn usable(token: &Option<String>) -> Option<&str> {
+            token
+                .as_deref()
+                .map(str::trim)
+                .filter(|token| !token.is_empty())
+        }
+        usable(&self.oauth_token).or_else(|| {
+            let user = self.users.as_ref()?.get(self.user.as_deref()?)?;
+            usable(&user.oauth_token)
+        })
+    }
+}
+
+/// How a request Forager makes itself is signed in: the sign-in that
+/// [`github_login`] names. It has no `Debug`, so that no log line can have it.
+pub(crate) enum Credential {
+    /// The token hivectl keeps.
+    Token(String),
+    /// The GitHub CLI's own sign-in: `gh` makes the request, and Forager never
+    /// has the token.
+    Gh,
+}
+
+/// The sign-in for a request to GitHub, and the login the stored one is saved
+/// under. GitHub is not asked.
+pub(crate) async fn credential() -> (Option<Credential>, Option<String>) {
+    let (config_dir, _) = sign_in_sources();
+    credential_in(config_dir.as_deref()).await
+}
+
+pub(crate) async fn credential_in(
+    config_dir: Option<&Path>,
+) -> (Option<Credential>, Option<String>) {
+    let Some(dir) = config_dir else {
+        return (Some(Credential::Gh), None);
+    };
+    let hosts = dir.join("gh").join("hosts.yml");
+    let host_cat = hosts_file_command(&hosts, crate::host::in_flatpak());
+    let data = match read_hosts_file(&hosts, host_cat).await {
+        Ok(data) => data,
+        Err(error) if error.kind() == ErrorKind::NotFound => return (Some(Credential::Gh), None),
+        Err(_) => return (None, None),
+    };
+    let hosts: Option<HashMap<String, GitHubHost>> = serde_yaml_ng::from_slice(&data).ok();
+    let Some(host) = hosts.and_then(|mut hosts| hosts.remove("github.com")) else {
+        return (None, None);
+    };
+    let token = host.token().map(|token| Credential::Token(token.into()));
+    (token, host.user)
+}
+
 /// The login of the stored sign-in `data`, once GitHub confirms it and the
 /// scopes hive work needs.
 async fn verify_stored_github_sign_in(data: &[u8], user_url: &str) -> Option<String> {
     let hosts: HashMap<String, GitHubHost> = serde_yaml_ng::from_slice(data).ok()?;
     let host = hosts.get("github.com")?;
-    let token = host
-        .oauth_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-        .or_else(|| {
-            let user = host.users.as_ref()?.get(host.user.as_deref()?)?;
-            user.oauth_token
-                .as_deref()
-                .map(str::trim)
-                .filter(|token| !token.is_empty())
-        })?;
+    let token = host.token()?;
     let response = reqwest::Client::builder()
         .user_agent("Forager")
         .redirect(reqwest::redirect::Policy::none())

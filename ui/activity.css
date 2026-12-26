@@ -1,0 +1,25 @@
+/* The Activity page: only what ui/app.css, the look of every page, has no rule
+   for. Loaded after app.css. */
+
+/* app.css gives buttons and cards a `display`, which would win over the
+   `hidden` attribute. */
+[hidden] {
+  display: none !important;
+}
+
+.totals .stat {
+  min-inline-size: 7rem;
+}
+
+.totals .stat-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.625rem;
+}
+
+/* The days stand as far apart as the parts of the page. */
+#work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}

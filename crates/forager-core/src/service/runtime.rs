@@ -53,6 +53,10 @@ fn lending(state: &ForagerState) -> Logged {
         .collect()
 }
 
+/// How long a command waits for the service's startup work: shorter than the
+/// 5 s a window waits for an ordinary reply.
+const STARTUP_WAIT: Duration = Duration::from_secs(3);
+
 /// What the service shares with the handlers of its client connections.
 pub struct Shared {
     state_machine: Mutex<ServiceStateMachine>,
@@ -70,8 +74,11 @@ pub struct Shared {
     /// holding the state lock.
     joining: Mutex<()>,
     /// Held while hivectl starts a relay, so starts run one at a time
-    /// without holding the state lock.
-    starting: Mutex<()>,
+    /// without holding the state lock. The service's startup work holds it
+    /// first, until it has looked for a relay that is already running.
+    starting: Arc<Mutex<()>>,
+    /// Closed once the startup work has ended, whichever way.
+    startup: watch::Receiver<()>,
     /// The start that holds `starting`, once it takes longer than usual.
     slow_start: std::sync::Mutex<Option<SlowStart>>,
     /// Held while a relay poll has the relay out of the state machine, so
@@ -92,6 +99,85 @@ impl Shared {
     /// requester's terminal reply. Hold the lock through publication to keep
     /// observers in command order.
     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+        match self.turn_after_startup(&cmd).await {
+            Ok(turn) => self.handle_in_turn(cmd, turn).await,
+            Err(refusal) => refusal,
+        }
+    }
+
+    /// Whether `cmd` has to wait for the startup work, because what it does
+    /// depends on the relay that work may find, or on a start that waits for
+    /// it too. The rest is handled at once: a start waits by itself, a named
+    /// relay to pause cannot be there yet, and nothing holds up the end of the
+    /// service, whose startup work then stops what it finds.
+    pub(super) fn waits_for_startup(&self, cmd: &ServiceCommand) -> bool {
+        let needs_the_relay = matches!(
+            cmd,
+            ServiceCommand::JoinHive { .. }
+                | ServiceCommand::Pause
+                | ServiceCommand::Resume
+                | ServiceCommand::SetNoNewTasks { .. }
+                | ServiceCommand::SetNoNewTasksNamed { .. }
+                | ServiceCommand::Quit { .. }
+                | ServiceCommand::QuitNamed { .. }
+                | ServiceCommand::KeepContributing
+                | ServiceCommand::Exit { finish_first: true, anyway: false }
+                | ServiceCommand::AddRelay { .. }
+                | ServiceCommand::RemoveRelay { .. }
+                | ServiceCommand::SetTool { .. }
+        );
+        needs_the_relay && self.startup.has_changed().is_ok()
+    }
+
+    /// Wait for the startup work if `cmd` has to, in the order the commands
+    /// came, starts included. Returns the turn, to be held while the command
+    /// is handled, or the refusal when the work takes too long or the service
+    /// ends. Dropping this future gives the command up.
+    pub(super) async fn turn_after_startup(
+        &self,
+        cmd: &ServiceCommand,
+    ) -> Result<Option<tokio::sync::MutexGuard<'_, ()>>, Event> {
+        if !self.waits_for_startup(cmd) {
+            return Ok(None);
+        }
+        let turn = tokio::select! {
+            biased;
+            () = self.ending() => None,
+            turn = tokio::time::timeout(STARTUP_WAIT, self.starting.lock()) => Some(turn),
+        };
+        match turn {
+            Some(Ok(turn)) if !self.leaving.load(Ordering::Relaxed) => Ok(Some(turn)),
+            Some(Err(_)) if self.waits_for_startup(cmd) => {
+                Err(ServiceStateMachine::still_starting_up())
+            }
+            // The startup work is done and a command that came earlier holds
+            // the lock: this one is handled as it is at any other time.
+            Some(Err(_)) => Ok(None),
+            _ => Err(Event::Error {
+                code: "QUITTING".into(),
+                text: "Forager is quitting".into(),
+            }),
+        }
+    }
+
+    /// Wait until the service begins to end.
+    async fn ending(&self) {
+        let mut shutdown = self.shutdown_tx.subscribe();
+        let mut events = self.events.subscribe();
+        while !self.leaving.load(Ordering::Relaxed) {
+            tokio::select! {
+                _ = shutdown.recv() => return,
+                _ = events.recv() => {}
+            }
+        }
+    }
+
+    /// [`Self::handle`] for a command that has waited for the startup work.
+    pub(super) async fn handle_in_turn(
+        self: &Arc<Self>,
+        cmd: ServiceCommand,
+        _turn: Option<tokio::sync::MutexGuard<'_, ()>>,
+    ) -> Event {
         let cmd = match cmd {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 return self.join(hub, address, hive).await;
@@ -340,12 +426,10 @@ impl Shared {
     /// profiles, so a relay that outlived a previous service instance — its
     /// detached supervisor kept it taking tasks — is supervised again
     /// instead of consuming quota unsupervised. Runs once, when the service
-    /// starts, and only reads hivectl: nothing is started.
+    /// starts, and only reads hivectl: nothing is started. The caller holds
+    /// `starting`, so a Start that arrives meanwhile sees the adopted relay
+    /// instead of starting beside it.
     async fn adopt_orphaned_relay(self: &Arc<Self>) {
-        // A relay start waits for the adoption, so a Start that arrives
-        // while it runs sees the adopted relay instead of starting beside
-        // it.
-        let _one_at_a_time = self.starting.lock().await;
         let ((client, reserve, tool), preferred, left) = {
             let mut sm = self.state_machine.lock().await;
             let Some(taken) = sm.begin_adopt() else {
@@ -682,6 +766,7 @@ impl ForagerService {
         if let Some(path) = options.settings_file {
             machine = machine.with_settings_file(path);
         }
+        let (starting_up, startup) = watch::channel(());
         let shared = Arc::new(Shared {
             state_machine: Mutex::new(machine),
             events,
@@ -689,11 +774,14 @@ impl ForagerService {
             shutdown_tx: shutdown_tx.clone(),
             stopped: Notify::new(),
             joining: Mutex::new(()),
-            starting: Mutex::new(()),
+            starting: Default::default(),
+            startup,
             slow_start: std::sync::Mutex::new(None),
             polling: Mutex::new(()),
             leaving: AtomicBool::new(false),
         });
+        // Taken before the first command can come.
+        let first_turn = shared.starting.clone().lock_owned().await;
 
         let supervised = shared.clone();
         every(RELAY_POLL_INTERVAL, shutdown_tx.subscribe(), move || {
@@ -722,6 +810,9 @@ impl ForagerService {
         let startup = tokio::spawn(async move {
             restorer.restore_joined_hive().await;
             restorer.adopt_orphaned_relay().await;
+            // The commands that wait go first, in their order.
+            drop(first_turn);
+            drop(starting_up);
         });
 
         info!(
@@ -790,6 +881,11 @@ impl ForagerService {
     /// the poll enforces keep being enforced. A relay that cannot be
     /// stopped is reported, not fatal: the socket is still released.
     pub async fn shutdown_gracefully(&self) -> Result<()> {
+        // A quit of Forager has seen to every relay already, or the startup
+        // work stops the one it finds.
+        if self.shared.leaving.load(Ordering::Relaxed) {
+            return self.shutdown().await;
+        }
         if let Err(e) = self
             .send_command(ServiceCommand::StopForShutdown)
             .await
@@ -1809,7 +1905,8 @@ pub(super) mod tests {
             shutdown_tx: shutdown_tx.clone(),
             stopped: Notify::new(),
             joining: Mutex::new(()),
-            starting: Mutex::new(()),
+            starting: Default::default(),
+            startup: watch::channel(()).1,
             slow_start: std::sync::Mutex::new(None),
             polling: Mutex::new(()),
             leaving: AtomicBool::new(false),

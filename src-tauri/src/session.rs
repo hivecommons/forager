@@ -9,22 +9,28 @@
 
 use crate::core::{
     join::validate_hive_name,
-    session::{PATIENCE, Session, Snapshot, Watch},
+    session::{Control, MOST_KEYS, PATIENCE, RENEW, Session, Snapshot, Watch},
     state::{ForagerState, RelayStatus, RelayView},
 };
 use crate::service::get_service_state;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 use tauri::ipc::Invoke;
 use tauri::{
     AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
+use tokio::time::Instant;
 
 /// The start of the label of every session window.
 const LABEL: &str = "session-";
 
 /// The commands a session window may call. No other window may call them.
-const OWN_COMMANDS: [&str; 1] = ["session_view"];
+const OWN_COMMANDS: [&str; 4] = ["session_view", "take_control", "session_keys", "let_go"];
+
+/// Control ends by itself after this long without a key: while it lasts the
+/// relay leaves the AI's questions to the person who has it.
+const FORGOTTEN: Duration = Duration::from_secs(10 * 60);
 
 /// Whether the window `label` may call the app's command `command`.
 fn may_call(label: &str, command: &str) -> bool {
@@ -60,6 +66,67 @@ pub struct Sessions(Mutex<HashMap<String, Arc<Watched>>>);
 struct Watched {
     relay: String,
     watch: tokio::sync::Mutex<Option<Watch>>,
+    control: tokio::sync::Mutex<Held>,
+}
+
+/// Whether a window has control of its session.
+#[derive(Default)]
+enum Held {
+    #[default]
+    No,
+    /// With the time of the last key.
+    Yes(Control, Instant),
+    /// It ended by itself, for lack of keys or with the session.
+    Ended(End),
+}
+
+/// Why control ended by itself.
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum End {
+    Forgotten,
+    Lost,
+}
+
+impl Watched {
+    /// End control once no key came for `after`. Waits for that as long as
+    /// the window has control, and keeps neither the window nor its session.
+    async fn end_when_forgotten(this: Weak<Watched>, after: Duration) {
+        loop {
+            let Some(watched) = this.upgrade() else {
+                return;
+            };
+            let until = {
+                let mut control = watched.control.lock().await;
+                let Held::Yes(_, last) = &*control else {
+                    return;
+                };
+                let until = *last + after;
+                if until <= Instant::now() {
+                    *control = Held::Ended(End::Forgotten);
+                    return;
+                }
+                until
+            };
+            drop(watched);
+            tokio::time::sleep_until(until).await;
+        }
+    }
+
+    /// Whether the window has control, and why it ended if it did by itself.
+    async fn held(&self, runs: bool) -> (bool, Option<End>) {
+        let mut control = self.control.lock().await;
+        if let Held::Yes(line, _) = &mut *control {
+            if runs && !line.ended() {
+                return (true, None);
+            }
+            *control = Held::Ended(End::Lost);
+        }
+        match &*control {
+            Held::Ended(end) => (false, Some(*end)),
+            _ => (false, None),
+        }
+    }
 }
 
 /// The relay `name` in the service's state, when it runs: the hive's own or
@@ -89,6 +156,10 @@ pub struct SessionView {
     isolation: Option<String>,
     state: Seen,
     snapshot: Option<Snapshot>,
+    /// Whether this window has control of the session.
+    control: bool,
+    /// Why its control ended by itself, until it is taken or given up again.
+    ended: Option<End>,
 }
 
 #[derive(serde::Serialize, Debug, PartialEq)]
@@ -132,6 +203,7 @@ pub async fn open_session(
     let watched = Watched {
         relay: relay.clone(),
         watch: Default::default(),
+        control: Default::default(),
     };
     sessions
         .0
@@ -153,10 +225,74 @@ pub async fn open_session(
     })?;
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
-            // Ends the command that reads the session.
+            // Ends the commands that read the session and control it.
             app.state::<Sessions>().0.lock().unwrap().remove(&label);
         }
     });
+    Ok(())
+}
+
+/// The session of the window that calls.
+fn of_window(window: &WebviewWindow, sessions: &Sessions) -> Result<Arc<Watched>, String> {
+    let watched = sessions.0.lock().unwrap().get(window.label()).cloned();
+    watched.ok_or_else(|| "This window has no session.".into())
+}
+
+/// Take control of the session of the calling window's relay.
+#[tauri::command]
+pub async fn take_control(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+) -> Result<(), String> {
+    let watched = of_window(&window, &sessions)?;
+    let mut control = watched.control.lock().await;
+    if matches!(*control, Held::Yes(..)) {
+        return Ok(());
+    }
+    let state = get_service_state().await?;
+    let relay = running(&state, &watched.relay)
+        .ok_or_else(|| format!("{} is not running.", watched.relay))?;
+    let session = Session::of(&watched.relay, &relay.isolation)
+        .ok_or("Forager cannot open this session.")?;
+    let line = Control::start(move || session.control_command(), RENEW)
+        .await
+        .ok_or("The session did not answer.")?;
+    *control = Held::Yes(line, Instant::now());
+    tauri::async_runtime::spawn(Watched::end_when_forgotten(
+        Arc::downgrade(&watched),
+        FORGOTTEN,
+    ));
+    Ok(())
+}
+
+/// Type `keys` in the session of the calling window's relay, which the window
+/// has taken control of.
+#[tauri::command]
+pub async fn session_keys(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    keys: String,
+) -> Result<(), String> {
+    if keys.len() > MOST_KEYS {
+        return Err("That is too much text at once.".into());
+    }
+    let watched = of_window(&window, &sessions)?;
+    let mut control = watched.control.lock().await;
+    let Held::Yes(line, last) = &mut *control else {
+        return Err("This window is not in control.".into());
+    };
+    if !line.keys(keys.as_bytes()).await {
+        *control = Held::Ended(End::Lost);
+        return Err("The session did not take the keys.".into());
+    }
+    *last = Instant::now();
+    Ok(())
+}
+
+/// Go back to watching the session of the calling window's relay.
+#[tauri::command]
+pub async fn let_go(window: WebviewWindow, sessions: State<'_, Sessions>) -> Result<(), String> {
+    *of_window(&window, &sessions)?.control.lock().await = Held::No;
     Ok(())
 }
 
@@ -166,8 +302,7 @@ pub async fn session_view(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
 ) -> Result<SessionView, String> {
-    let watched = sessions.0.lock().unwrap().get(window.label()).cloned();
-    let watched = watched.ok_or("This window has no session.")?;
+    let watched = of_window(&window, &sessions)?;
     let mut watch = watched.watch.lock().await;
     let state = get_service_state().await?;
     let relay = running(&state, &watched.relay);
@@ -197,11 +332,14 @@ pub async fn session_view(
     if snapshot.is_none() {
         *watch = None;
     }
+    let (control, ended) = watched.held(isolation.is_some()).await;
     Ok(SessionView {
         relay: watched.relay.clone(),
         isolation,
         state: seen,
         snapshot,
+        control,
+        ended,
     })
 }
 
@@ -213,14 +351,18 @@ mod tests {
     #[test]
     fn a_session_window_may_only_look_and_no_other_window_may() {
         for window in ["session-bees", "session-bees:2"] {
-            assert!(may_call(window, "session_view"), "{window}");
+            for command in ["session_view", "take_control", "session_keys", "let_go"] {
+                assert!(may_call(window, command), "{window}: {command}");
+            }
             for command in ["quit_forager", "start_contributing", "get_state", "open_session", ""] {
                 assert!(!may_call(window, command), "{window}: {command}");
             }
         }
         for window in ["main", "help", "permissions"] {
             assert!(may_call(window, "quit_forager"), "{window}");
-            assert!(!may_call(window, "session_view"), "{window}");
+            for command in ["session_view", "take_control", "session_keys", "let_go"] {
+                assert!(!may_call(window, command), "{window}: {command}");
+            }
         }
     }
 
@@ -279,5 +421,51 @@ mod tests {
         assert_eq!(isolation(&runs, "old"), None);
         assert_eq!(isolation(&runs, "wasps"), None);
         assert_eq!(isolation(&state(serde_json::Value::Null), "bees"), None);
+    }
+
+    /// A window with control of a session that takes every key.
+    async fn in_control() -> Arc<Watched> {
+        let start = || {
+            let mut command = std::process::Command::new("sh");
+            let script = "echo '%session-changed $0 x'; while read -r _; do echo '%end 1 1 1'; done";
+            command.args(["-c", script]);
+            command
+        };
+        let line = Control::start(start, RENEW).await.expect("control");
+        Arc::new(Watched {
+            relay: "bees".into(),
+            watch: Default::default(),
+            control: tokio::sync::Mutex::new(Held::Yes(line, Instant::now())),
+        })
+    }
+
+    #[tokio::test]
+    async fn control_nobody_uses_ends_and_a_key_makes_it_last() {
+        let after = Duration::from_millis(300);
+        let window = in_control().await;
+        assert_eq!(window.held(true).await, (true, None));
+        let started = Instant::now();
+        tokio::join!(Watched::end_when_forgotten(Arc::downgrade(&window), after), async {
+            tokio::time::sleep(after / 3).await;
+            if let Held::Yes(_, last) = &mut *window.control.lock().await {
+                *last = Instant::now();
+            }
+        });
+        assert!(started.elapsed() >= after + after / 3, "{:?}", started.elapsed());
+        assert_eq!(window.held(true).await, (false, Some(End::Forgotten)));
+        // It is said until the window takes control again.
+        assert_eq!(window.held(true).await, (false, Some(End::Forgotten)));
+    }
+
+    #[tokio::test]
+    async fn control_ends_with_the_relay_and_with_the_window() {
+        let window = in_control().await;
+        assert_eq!(window.held(false).await, (false, Some(End::Lost)));
+
+        let window = in_control().await;
+        let forgotten = Watched::end_when_forgotten(Arc::downgrade(&window), FORGOTTEN);
+        drop(window);
+        // Returns at once: it does not keep the window's control.
+        forgotten.await;
     }
 }

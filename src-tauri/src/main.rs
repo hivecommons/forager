@@ -114,6 +114,9 @@ fn main() -> tauri::Result<()> {
             commands::close_permissions_window,
             session::open_session,
             session::session_view,
+            session::take_control,
+            session::session_keys,
+            session::let_go,
         ]))
         .build(tauri::generate_context!())?;
 

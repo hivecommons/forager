@@ -18,6 +18,7 @@
     "ui/relays.ts",
     "ui/preferences.ts",
     "ui/help-link.ts",
-    "ui/help.ts"
+    "ui/help.ts",
+    "ui/activity.ts"
   ]
 }

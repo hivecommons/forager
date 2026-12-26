@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Activity</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./activity.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="activity.html" title="Activity" aria-current="page">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.6 5.2A6.2 6.2 0 1 1 1.8 8M2.2 2.2v3.2h3.2M8 4.8V8l2.3 1.6" />
+              </svg>
+              <span class="sidebar-text">Activity</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="preferences.html" title="Preferences">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" />
+              </svg>
+              <span class="sidebar-text">Preferences</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="help.html" title="Help">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+      <!-- Not a section, so not in the list above. The question is on the Status page. -->
+      <a class="nav-item" id="link-quit" href="simple-view.html#quit" title="Quit Forager">
+        <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 1.8v5.7" />
+          <path d="M4.6 3.9a5.6 5.6 0 1 0 6.8 0" />
+        </svg>
+        <span class="sidebar-text">Quit Forager</span>
+      </a>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
+
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title" id="title" tabindex="-1">Activity</h1>
+          <p class="page-subtitle" id="subtitle">Your finished work, newest first.</p>
+        </div>
+        <div class="page-tools">
+          <button
+            class="btn"
+            type="button"
+            data-help-page="getting-started"
+            data-help-section="seeing-what-you-have-done"
+          >
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" />
+            </svg>
+            Help with this page
+          </button>
+        </div>
+      </header>
+
+      <!-- Says what the list below has, for screen readers. -->
+      <p id="said" class="visually-hidden" role="status"></p>
+
+      <div class="toolbar">
+        <label class="toolbar-label" for="period">Period</label>
+        <span class="select">
+          <select id="period">
+            <option value="1">Last 24 hours</option>
+            <option value="7" selected>Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+        </span>
+        <label class="toolbar-label" for="filter">Show</label>
+        <span class="select">
+          <select id="filter">
+            <option value="">Everything</option>
+            <option value="done">Finished</option>
+            <option value="back">Handed back</option>
+            <option value="failed">Failed</option>
+          </select>
+        </span>
+      </div>
+
+      <dl class="stat-row totals" id="totals" hidden>
+        <div class="card stat">
+          <dt class="stat-label">Finished</dt>
+          <dd class="stat-value" id="total-finished"></dd>
+        </div>
+        <div class="card stat">
+          <dt class="stat-label">Pull requests opened</dt>
+          <dd class="stat-value" id="total-opened"></dd>
+        </div>
+        <div class="card stat">
+          <dt class="stat-label">Handed back</dt>
+          <dd class="stat-value" id="total-back"></dd>
+        </div>
+        <div class="card stat">
+          <dt class="stat-label">Failed</dt>
+          <dd class="stat-value" id="total-failed"></dd>
+        </div>
+      </dl>
+      <p class="hint" id="more" hidden>
+        The hive gives the newest 500 tasks. Older ones of this period are not listed or counted.
+      </p>
+
+      <div id="work"></div>
+
+      <p class="hint" id="foot" hidden>
+        This is all the work done with your GitHub account on this hive, also by relays you run
+        outside Forager.
+      </p>
+    </main>
+    <script type="module" src="./activity.js"></script>
+    <script type="module" src="./help-link.js"></script>
+  </body>
+</html>

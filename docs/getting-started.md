@@ -203,6 +203,25 @@ A relay that is already running keeps its model, effort and role until it is
 stopped and started again. Relays you added on the **Your relays** screen
 have a role, model and effort of their own.
 
+## Seeing what you have done
+
+The **Activity** page, in the sidebar, lists the tasks you finished on the
+hive you work for, by day, with the newest first. Each one says how it ended,
+with a link to its pull request, how long it took, and the model and effort.
+A link opens in your browser.
+
+- **Period**: the last 24 hours, 7 days or 30 days.
+- **Show**: everything, or only the tasks that were finished, handed back or
+  failed. The numbers above the list count the whole period.
+- **Handed back**: the task went back to the hive before it was done, for
+  another contributor to take. A task that ended without anything to show for
+  it is in the list, and in none of the numbers.
+
+The hive keeps this list, not Forager, so it also has what was done while the
+window was closed and by relays you run outside Forager. Forager finds it by
+your GitHub account, so you have to be signed in. A hive keeps a limited
+history: a busy one may not go back 30 days.
+
 ## After you start
 
 - [The quota reserve](../README.md#the-quota-reserve): how much of your AI

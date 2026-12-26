@@ -60,8 +60,10 @@ also ends when it is signalled (Ctrl-C) or a newer window takes over.
 
 A session window shows what the AI of one relay shows. The window process
 reads that itself, with one `docker exec` or `podman exec` that takes a
-snapshot of the tmux session each time it is asked, and never attaches to it:
-the relay counts every attached terminal as a person who is there. The text
+snapshot of the tmux session each time it is asked, and does not attach to it:
+the relay counts every attached terminal as a person who is there. Taking
+control starts a second one that does attach, in tmux's control mode, and takes
+the keys as numbers. Both end with their input, so none is left behind. The text
 is untrusted, so these windows have no Tauri permission and may call only the
 commands `src-tauri/src/session.rs` names for them. A new command for another
 window needs nothing there.
@@ -115,8 +117,26 @@ relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
 shutdown sends is refused by the adoption's window, and the process it
-leaves behind would run the relay unsupervised. The same holds for one
-found after an `Exit`. Reading hivectl
+leaves behind would run the relay unsupervised. An `Exit` is not refused
+that way: one that does not finish the task is answered at once, and the
+relay the search then finds is stopped the same way; one that finishes
+the task first waits for the search and drains the relay it finds, so
+that one stays supervised until its task is done.
+
+A command whose effect depends on that relay (joining a hive, a pause, a
+resume, "no new tasks", a stop, "keep contributing", changing the AI tool,
+adding or removing a relay, an `Exit` that finishes the task first) waits
+for this startup work, for 3 s at most, and then acts on the relay that was
+found. "No new tasks" or a stop aimed at a named relay waits as well, and
+is then told no relay of that name is running unless a `Start` of it came
+first; a pause or resume aimed at a named relay is answered at once, for
+the search never looks for one. The commands that wait, and
+a `Start`, run in the order they came. If the work takes longer, the command
+is refused with `START_IN_PROGRESS` and "Forager is still starting up. Try
+again in a moment." If its window goes away meanwhile, the command is
+dropped. Any other `Exit` and the end of the service do not wait.
+
+Reading hivectl
 here is best effort and needs no consent of its own, since adoption only
 supervises a relay that already runs. If another service already owns the
 socket, the newcomer exits 0
@@ -568,7 +588,7 @@ back); everything else the window shows comes from the state snapshot.
 | `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
 | `crates/forager-core/src/service/notify.rs` | Login-expiry and hand-back notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
-| `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session. |
+| `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session, and typing in it. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |
 | `src-tauri/src/main.rs` | Entry point; `--service` mode split. |
 | `src-tauri/src/service/mod.rs` | Window side: `watch_state`, `run_service`. |

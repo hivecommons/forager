@@ -72,13 +72,13 @@ const failure = (page: Page) =>
 const guide = (section: string) => ({ page: "getting-started", section });
 const WITH_SIDEBAR = [
   { url: "/simple-view", opens: guide("the-status-page") },
-  { url: "/choose-hive", opens: guide("2-choosing-a-hive") },
+  { url: "/choose-hive", opens: guide("3-choosing-a-hive") },
   { url: "/preferences", opens: guide("preferences") },
   { url: "/relays", opens: guide("running-more-than-one-relay") },
 ];
 const WITHOUT_SIDEBAR = [
   { url: "/first-run", opens: guide("1-setup-checks") },
-  { url: "/consent", opens: guide("3-consent-what-forager-will-do") },
+  { url: "/consent", opens: guide("2-consent-what-forager-will-do") },
   { url: "/permissions", opens: { page: "permissions", section: null } },
 ];
 

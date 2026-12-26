@@ -10,7 +10,7 @@ command-line tool for every hive interaction — joining a hive, signing in,
 starting, pausing and stopping the relay — and runs each task the relay
 takes in a container. The first-run screen checks for everything below and
 names a fix for whatever is missing; [Getting started](getting-started.md)
-walks through that screen, joining a hive and the consent statement.
+walks through that screen, the consent statement and joining a hive.
 
 - **hivectl**, the hive command-line client. Forager looks for `hivectl` on
   your `PATH` (there is no setting for another path yet) and refuses to

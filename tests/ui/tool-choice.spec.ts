@@ -122,12 +122,12 @@ test("Welcome does not ask for Claude Code when agy is the tool", async ({ page 
   await open(page, "/first-run", claude);
   const go = page.getByRole("button", { name: "Continue" });
   await expect(tool(page)).toHaveValue("claude");
-  await expect(page.locator("#continue-hint")).toContainText("Claude Code Sign-In");
+  await expect(page.locator("#continue-hint")).toHaveText("Step 4 of 4: Claude Code sign-in.");
   await expect(go).toBeDisabled();
 
   await tool(page).selectOption("agy (Google Antigravity)");
-  await expect(page.getByRole("heading", { name: "agy Sign-In" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Claude Code Sign-In" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "agy sign-in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Claude Code sign-in" })).toBeHidden();
   await expect(go).toBeEnabled();
   expect(await asked(page, "set_tool")).toEqual([{ tool: "agy" }]);
 
@@ -169,7 +169,7 @@ test("Hives shows the models, the effort and the consent of the tool", async ({ 
 test("Preferences saves the tool, and a model with the effort in its name", async ({ page }) => {
   await open(page, "/preferences", claude);
   await expect(tool(page)).toHaveValue("claude");
-  await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code Sign-In.");
+  await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code sign-in.");
   await tool(page).selectOption("agy");
   await expect(page.locator("#tool-status")).toContainText("Saved. agy needs a Google sign-in");
   await expect(page.locator("#tool-consent")).toBeVisible();
@@ -268,7 +268,7 @@ test("Continue is right for a tool saved while a sign-in ran", async ({ page }) 
   await tool(page).selectOption("agy");
   await page.getByRole("button", { name: "Renew GitHub sign-in" }).click();
   await answer(page, "set_tool", "as scripted");
-  await expect(page.getByRole("heading", { name: "agy Sign-In" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "agy sign-in" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 
   await answer(page, "sign_in_github", false);

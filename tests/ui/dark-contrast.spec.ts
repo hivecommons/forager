@@ -81,7 +81,7 @@ const setupChecks = {
   container_runtime: "Ok",
   hivectl: {
     Missing: {
-      fix: "Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.",
+      fix: "Install hivectl. Then press Recheck setup.",
     },
   },
   github_signin: "Ok",
@@ -101,9 +101,9 @@ test("dark scheme: the Welcome screen is readable with passed and failed checks"
   page,
 }) => {
   await open(page, "/first-run", { get_state: idle, run_setup_checks_cmd: setupChecks });
-  await expect(page.locator("#continue-hint")).toHaveText("Fix the following to continue: hivectl");
+  await expect(page.locator("#continue-hint")).toHaveText("One step left: hivectl.");
   await expect(page.locator("#check-container-runtime .check-status")).toHaveText("Ready");
-  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Missing");
+  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Do this now");
 
   expect(await lowContrast(page)).toEqual([]);
 });

@@ -8,6 +8,7 @@ pub mod remove;
 mod tests;
 
 use facts::Facts;
+use remove::Removal;
 use serde::Deserialize;
 
 /// The most characters GitHub takes in an issue.
@@ -45,6 +46,94 @@ pub struct Draft {
 
 /// The text of the report, with `facts` when the contributor includes the
 /// diagnostics.
-pub fn report(_draft: &Draft, _facts: Option<Facts>) -> String {
-    String::new()
+pub fn report(draft: &Draft, facts: Option<Facts>) -> String {
+    let (kind, first, second) = match draft.kind {
+        Kind::Problem => ("A problem.", "What happened", "What I expected"),
+        Kind::Idea => ("An idea.", "What I would like", "What it would help me do"),
+        Kind::Design => (
+            // Searched for on GitHub: keep the words.
+            "Design request. Needs an approved mock-up before any code.",
+            "What is hard to see, find or use",
+            "What I would like instead",
+        ),
+    };
+    let mut text = format!("**{kind}**\n");
+    if draft.kind == Kind::Design {
+        text += &format!("\n## Page\n{}\n", remove::fact(&draft.page));
+    }
+    for (question, answer) in [(first, &draft.first), (second, &draft.second)] {
+        let answer = remove::typed(answer);
+        let answer = Some(answer.trim()).filter(|answer| !answer.is_empty());
+        text += &format!("\n## {question}\n{}\n", answer.unwrap_or("(no answer)"));
+    }
+    let end = "\nSent from Forager\n";
+    if let Some(facts) = facts {
+        let room = MOST_AT_FIRST.saturating_sub(text.chars().count() + end.len());
+        text += &diagnostics(facts, draft.names, room);
+    }
+    text + end
+}
+
+/// The diagnostics, in at most `room` characters: the oldest lines of the log
+/// go first, and the report says how many did.
+fn diagnostics(facts: Facts, names: bool, room: usize) -> String {
+    let log = facts.log;
+    let mut removal = Removal::new(facts.private, names);
+    for entry in &log {
+        removal.learn(&entry.text);
+    }
+    let mut text = String::from("\n## Diagnostics\n");
+    for fact in &facts.system {
+        text += &format!("- {}\n", remove::fact(fact));
+    }
+    match &facts.relays {
+        None => text += "- The background service did not answer\n",
+        Some(relays) if relays.is_empty() => text += "- No relay runs\n",
+        Some(relays) => {
+            for relay in relays {
+                let name = remove::fact(&removal.name(&relay.name));
+                text += &format!("- {name}: {}\n", relay.doing);
+            }
+        }
+    }
+    let lines: Vec<String> = log
+        .iter()
+        .map(|entry| {
+            let line: String = removal.text(&entry.text).replace('\n', " ");
+            let short: String = line.chars().take(400).collect();
+            let cut = if short.len() < line.len() { " …" } else { "" };
+            let left_out = match entry.more {
+                0 => String::new(),
+                more => format!(" [{more} more lines of output left out]"),
+            };
+            format!("{} {}{cut}{left_out}\n", entry.head, short.trim_end())
+        })
+        .collect();
+    if lines.is_empty() {
+        return text + "\nForager's log has no lines.\n";
+    }
+    // Longer than any run of backticks in the log, which would end it.
+    let ticks = lines
+        .iter()
+        .flat_map(|line| line.split(|c| c != '`'))
+        .map(str::len)
+        .max();
+    let fence = "`".repeat(ticks.unwrap_or(0).max(2) + 1);
+    let note = "\nThe last 000 lines of Forager's log (times in UTC). 000 older ones were left out to fit.\n";
+    let mut room = room.saturating_sub(text.chars().count() + note.len() + 2 * fence.len() + 8);
+    let fitting = lines.iter().rev().take_while(|line| {
+        let fits = line.chars().count() <= room;
+        room = room.saturating_sub(line.chars().count());
+        fits
+    });
+    let kept = fitting.count();
+    let dropped = match lines.len() - kept {
+        0 => String::new(),
+        dropped => format!(" {dropped} older ones were left out to fit."),
+    };
+    text += &format!("\nThe last {kept} lines of Forager's log (times in UTC).{dropped}\n");
+    text + &format!(
+        "{fence}text\n{}{fence}\n",
+        lines[lines.len() - kept..].concat()
+    )
 }

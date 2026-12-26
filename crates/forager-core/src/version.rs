@@ -1,5 +1,6 @@
 //! Dotted version numbers, as the hivectl and hive API floors compare them.
 
+use serde::Serialize;
 use std::cmp::Ordering;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::OnceLock;
@@ -21,6 +22,42 @@ pub fn build_id() -> Option<&'static str> {
         Some(format!("{:016x}", hasher.finish()))
     };
     BUILD_ID.get_or_init(read).as_deref()
+}
+
+/// The commit a program was built from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BuildCommit {
+    /// The first 8 characters of its hash.
+    pub commit: String,
+    /// Whether files were changed after that commit.
+    pub modified: bool,
+    /// When it was made, as seconds since the Unix epoch.
+    pub committed_at: Option<u64>,
+}
+
+/// The commit the running program was built from. It is part of the program,
+/// so it is about this copy, not about the newest one. `None` when the build
+/// was not told: `scripts/build-linux.sh` tells it, a plain `cargo build` does
+/// not.
+pub fn build_commit() -> Option<BuildCommit> {
+    read_commit(option_env!("FORAGER_COMMIT")?, option_env!("FORAGER_COMMIT_TIME"))
+}
+
+/// `named` is a commit's hash, with `-modified` after it when files were
+/// changed since; `time` is in seconds since the Unix epoch.
+fn read_commit(named: &str, time: Option<&str>) -> Option<BuildCommit> {
+    let (hash, modified) = match named.strip_suffix("-modified") {
+        Some(hash) => (hash, true),
+        None => (named, false),
+    };
+    if !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(BuildCommit {
+        commit: hash.get(..8)?.to_string(),
+        modified,
+        committed_at: time.and_then(|time| time.parse().ok()),
+    })
 }
 
 /// Whether dotted version `found` is at least `minimum`. A leading `v` and
@@ -57,6 +94,34 @@ fn version_parts(version: &str) -> Option<Vec<u64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_commit_is_read_from_what_the_build_was_told() {
+        let hash = "e193e9d9a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        let commit = |modified, committed_at| {
+            Some(BuildCommit {
+                commit: "e193e9d9".into(),
+                modified,
+                committed_at,
+            })
+        };
+        assert_eq!(read_commit(hash, Some("1798282120")), commit(false, Some(1798282120)));
+        assert_eq!(read_commit(&format!("{hash}-modified"), None), commit(true, None));
+        assert_eq!(read_commit(hash, Some("soon")), commit(false, None));
+        for unknown in ["", "e193e9d", "not-a-commit", "-modified"] {
+            assert_eq!(read_commit(unknown, None), None, "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn the_program_knows_its_commit_when_the_build_was_told() {
+        // scripts/build-linux.sh sets it for the build and the tests alike.
+        let told = std::env::var("FORAGER_COMMIT").ok();
+        assert_eq!(
+            build_commit().map(|build| build.commit),
+            told.map(|commit| commit[..8].to_string())
+        );
+    }
 
     #[test]
     fn versions_compare_by_number_not_text() {

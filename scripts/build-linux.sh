@@ -35,6 +35,16 @@ case "$engine" in
   *) echo 'CONTAINER_ENGINE must be podman or docker.' >&2; exit 2 ;;
 esac
 
+# The commit this checkout is at goes into the program, which shows it in
+# Preferences and in Feedback reports. It is read here because Git in the
+# container may not be able to. A source archive has none.
+if commit=$(git -C "$root" rev-parse --verify --quiet HEAD) &&
+    [[ $(git -C "$root" rev-parse --show-toplevel) -ef $root ]]; then
+  commit_time=$(git -C "$root" log -1 --format=%ct)
+  git -C "$root" diff --quiet HEAD -- || commit+=-modified
+  run_args+=(--env "FORAGER_COMMIT=$commit" --env "FORAGER_COMMIT_TIME=$commit_time")
+fi
+
 # The end-to-end check of hive's signed release assets (the ignored test in
 # crates/forager-core/src/hive/hivectl/download.rs) reads GitHub, so it runs
 # only when CI asks for it with FORAGER_E2E_HIVECTL=1.

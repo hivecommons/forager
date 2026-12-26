@@ -110,6 +110,7 @@ fn main() -> tauri::Result<()> {
             commands::open_hive_list,
             commands::joined_hives,
             commands::finished_tasks,
+            commands::build_commit,
             commands::check_hive_rules,
             commands::offered_models,
             commands::consent_statement,

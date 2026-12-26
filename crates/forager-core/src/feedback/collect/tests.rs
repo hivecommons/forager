@@ -68,3 +68,22 @@ fn each_relay_is_told_with_its_reason() {
     assert_eq!(alone, [("sunflower".into(), "Idle (NO_WORK)".into())]);
     assert_eq!(told(json!({ "hive": null })), [] as [(String, String); 0]);
 }
+
+#[test]
+fn the_report_names_the_commit_of_the_running_build() {
+    let version = env!("CARGO_PKG_VERSION");
+    let build = |modified| BuildCommit {
+        commit: "e193e9d9".into(),
+        modified,
+        committed_at: Some(1_798_282_120),
+    };
+    assert_eq!(forager("Flatpak", None), format!("Forager {version} (Flatpak)"));
+    assert_eq!(
+        forager("Flatpak", Some(build(false))),
+        format!("Forager {version} (Flatpak), commit e193e9d9")
+    );
+    assert_eq!(
+        forager("Flatpak", Some(build(true))),
+        format!("Forager {version} (Flatpak), commit e193e9d9 with local changes")
+    );
+}

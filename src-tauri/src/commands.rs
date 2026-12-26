@@ -940,6 +940,12 @@ pub async fn joined_hives() -> Result<Vec<JoinedHive>, String> {
     with_hivectl(|client| crate::core::hive::Hive::joined_hives(client)).await
 }
 
+/// The commit the running app was built from, or `null` when that is not known.
+#[tauri::command]
+pub fn build_commit() -> Option<crate::core::version::BuildCommit> {
+    crate::core::version::build_commit()
+}
+
 /// The contributor's tasks that ended on the chosen hive in the last `days`
 /// days, or why they cannot be shown.
 #[tauri::command]

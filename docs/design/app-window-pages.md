@@ -98,7 +98,8 @@ Four titled row lists:
   Effort (select); Role (text field); Run containers with (select).
 - **Setup and privacy**: Setup checks (Check again); Permissions (View,
   opens the Permissions window); Logs (Open folder).
-- **About**: Forager with its version (Check for updates).
+- **About**: Forager with its version, and under it the commit it was built
+  from with its date in the system's time zone (Check for updates).
 
 ### Help
 

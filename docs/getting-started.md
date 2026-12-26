@@ -229,7 +229,9 @@ says why and shows the saved value again.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
 - **Permissions**: **View** lists what Forager can access and why.
-- **About**: the version of Forager you are running.
+- **About**: the version of Forager you are running, and the commit it was
+  built from with the commit's date in your time zone. Two test builds can have
+  the same version; the commit tells them apart.
 
 A relay that is already running keeps its model, effort and role until it is
 stopped and started again. Relays you added on the **Your relays** screen

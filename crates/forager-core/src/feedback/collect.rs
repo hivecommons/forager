@@ -9,6 +9,7 @@ use super::remove::Private;
 use crate::hive::hivectl::{auth, HivectlClient};
 use crate::hive::Hive;
 use crate::state::ForagerState;
+use crate::version::BuildCommit;
 use std::path::Path;
 use std::time::Duration;
 use tokio::{process::Command, time::timeout};
@@ -62,7 +63,7 @@ pub async fn collect(
         .iter()
         .find_map(|file| std::fs::read_to_string(file).ok());
     let system = vec![
-        format!("Forager {} ({install})", env!("CARGO_PKG_VERSION")),
+        forager(install, crate::version::build_commit()),
         format!("hivectl {}", hivectl_version(hivectl.as_deref())),
         containers(docker.as_deref(), podman.as_deref()),
         distribution(&release.unwrap_or_default()),
@@ -99,6 +100,17 @@ async fn printed(program: &str, args: &[&str]) -> Option<String> {
         .filter(|output| output.status.success())?;
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Some(text).filter(|text| !text.is_empty())
+}
+
+fn forager(install: &str, build: Option<BuildCommit>) -> String {
+    let version = format!("Forager {} ({install})", env!("CARGO_PKG_VERSION"));
+    match build {
+        Some(BuildCommit { commit, modified, .. }) => {
+            let changes = if modified { " with local changes" } else { "" };
+            format!("{version}, commit {commit}{changes}")
+        }
+        None => version,
+    }
 }
 
 fn hivectl_version(printed: Option<&str>) -> String {

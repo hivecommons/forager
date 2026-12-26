@@ -6,6 +6,9 @@
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
+#[cfg(test)]
+mod tests;
+
 /// What Forager knows to be private, to be found in the log.
 #[derive(Default)]
 pub struct Private {

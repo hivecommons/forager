@@ -409,7 +409,7 @@ test("failing setup checks are named, with the way to the checklist", async ({ p
 
   await script({ fails: {}, checks: twoMissing });
   await again.press("Enter");
-  await expect(checks).toContainText("Not ready: Container Runtime, GitHub Sign-In.");
+  await expect(checks).toContainText("Not ready: Container runtime, GitHub sign-in.");
   await expect(again).toBeHidden();
   const link = checks.getByRole("link", { name: "Open setup checklist" });
   await expect(link).toBeFocused();

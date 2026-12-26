@@ -80,9 +80,7 @@ const open = async (
   }, service);
   await page.goto(firstRunUrl);
   // The checks have answered, and one of them fails.
-  await expect(page.locator("#continue-hint")).toHaveText(
-    "Fix the following to continue: GitHub Sign-In",
-  );
+  await expect(page.locator("#continue-hint")).toHaveText("One step left: GitHub sign-in.");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 };
 
@@ -117,9 +115,7 @@ test("with no relay the link to what Forager is doing stays hidden", async ({ pa
   await stateWasRead(page);
 
   await expect(simpleViewLink(page)).toBeHidden();
-  await expect(page.locator("#continue-hint")).toHaveText(
-    "Fix the following to continue: GitHub Sign-In",
-  );
+  await expect(page.locator("#continue-hint")).toHaveText("One step left: GitHub sign-in.");
 });
 
 test("a restart that paused lending links to the resume prompt", async ({ page }) => {
@@ -141,9 +137,7 @@ test("a service that does not answer leaves the link hidden and the checklist as
   await stateWasRead(page);
 
   await expect(simpleViewLink(page)).toBeHidden();
-  await expect(page.locator("#continue-hint")).toHaveText(
-    "Fix the following to continue: GitHub Sign-In",
-  );
+  await expect(page.locator("#continue-hint")).toHaveText("One step left: GitHub sign-in.");
 });
 
 test("a relay that starts while the checklist is open brings up the link to what Forager is doing", async ({
@@ -171,7 +165,7 @@ test("a state without a relay that arrives while the checklist is open takes the
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 });
 
-const INSTALL_HIVECTL = "Install hivectl (see the README), then restart Forager.";
+const INSTALL_HIVECTL = "Install hivectl. Then press Recheck setup.";
 
 // The checks of a computer without hivectl. `offered` is whether hive's
 // release has one to download, and `refusal` why the install fails, if it does.
@@ -212,7 +206,7 @@ const openWithoutHivectl = async (page: Page, offered: boolean, refusal: string 
     { offered, refusal, fix: INSTALL_HIVECTL },
   );
   await page.goto(firstRunUrl);
-  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Missing");
+  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Do this now");
 };
 
 const downloadButton = (page: Page) =>
@@ -223,7 +217,7 @@ test("without a signed hivectl in hive's release only the install instruction sh
 }) => {
   await openWithoutHivectl(page, false);
 
-  await expect(page.locator("#check-hivectl .check-fix")).toHaveText(INSTALL_HIVECTL);
+  await expect(page.locator("#check-hivectl .check-help")).toHaveText(INSTALL_HIVECTL);
   await expect(downloadButton(page)).toBeHidden();
 });
 
@@ -246,7 +240,7 @@ test("a hivectl that cannot be verified leaves the check failing and says why", 
   await downloadButton(page).click();
 
   await expect(page.locator("#signin-progress")).toHaveText(refusal);
-  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Missing");
+  await expect(page.locator("#check-hivectl .check-status")).toHaveText("Do this now");
   await expect(downloadButton(page)).toBeEnabled();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 });

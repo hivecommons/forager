@@ -23,6 +23,8 @@ On a push to `main`, a scheduled run or a manual run, the Flatpak packaging
 check keeps the x86_64 bundle it built, installed and launched as a workflow
 artifact named `flatpak-x86_64`, so the current `main` can be installed for
 testing without cutting a release. Pull request runs keep nothing.
+[Testing Forager](testing.md) is the guide for testers, with a script that
+does the steps below.
 Downloading an artifact needs a GitHub sign-in, and artifacts expire (after
 90 days by default). With the GitHub CLI:
 
@@ -119,6 +121,11 @@ sha256sum --check Forager-aarch64.flatpak.sha256
 flatpak install --user ./Forager-aarch64.flatpak
 flatpak run io.github.hivecommons.Forager
 ```
+
+With the first release that is meant for everybody, put these steps in the
+**Install** section of the [README](../README.md). It says until then that
+Forager is not ready and has no releases, and so does the start of
+[Testing Forager](testing.md).
 
 The bundle refers to Flathub for its runtime. Flathub submission and the
 first production release are separate maintainer tasks; see

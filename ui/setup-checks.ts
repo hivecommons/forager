@@ -23,10 +23,10 @@ export const CHECK_ORDER: CheckName[] = [
 ];
 
 export const CHECK_LABELS: Record<CheckName, string> = {
-  container_runtime: "Container Runtime",
+  container_runtime: "Container runtime",
   hivectl: "hivectl",
-  github_signin: "GitHub Sign-In",
-  claude_signin: "Claude Code Sign-In",
+  github_signin: "GitHub sign-in",
+  claude_signin: "Claude Code sign-in",
 };
 
 export function fixHint(result: CheckResult): string | undefined {

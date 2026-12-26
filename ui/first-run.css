@@ -27,22 +27,28 @@
 /* A check that shows its fix has its buttons under the fix, side by side.
    The rule reads the fix and not data-state, so the buttons stay in place
    while Recheck runs. */
-.check:has(.check-fix:not([hidden])) {
+.check:has(.check-help:not([hidden])) {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: 0 0.75rem;
 }
 
-.check:has(.check-fix:not([hidden])) .check-actions {
+.check:has(.check-help:not([hidden])) .check-actions {
   flex-flow: row wrap;
   align-items: center;
   grid-row: 2;
   grid-column: 2;
 }
 
-.check:has(.check-fix:not([hidden])) .check-actions > .btn {
+.check:has(.check-help:not([hidden])) .check-actions > .btn {
   margin-block-start: 0.5rem;
+}
+
+/* A step that is not failing any more, as while GitHub's sign-in is renewed,
+   has its text in the plain colour. */
+.check:not([data-state="failing"]) .check-fix {
+  color: var(--text);
 }
 
 /* A fix can hold a long address or a command. */
@@ -50,16 +56,49 @@
   overflow-wrap: anywhere;
 }
 
-#github-device-instructions {
+.check-fix a {
+  color: inherit;
+}
+
+.check-help,
+#github-device {
+  max-inline-size: 100%;
+}
+
+/* A command or a code, with its buttons beside it. */
+.check-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.5rem 0.25rem;
+}
+
+.check-command code {
+  min-inline-size: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--surface);
   color: var(--text);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 #github-device-code {
-  display: inline-block;
+  color: var(--text);
   font-size: 1.125rem;
   line-height: 1.5rem;
   letter-spacing: 0.08em;
   user-select: all;
+}
+
+/* waiting: an empty ring */
+.check[data-state="waiting"] .check-icon::before {
+  inset: 0.1875rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
 }
 
 /* The note takes the room between the buttons and wraps inside it: it can

@@ -2,14 +2,17 @@
 
 import { showTool, toolLock, toolOf } from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
-import { CHECK_LABELS, CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
-import type { CheckName, CheckResult, SetupChecks } from "./setup-checks.js";
+import { CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
+import type { CheckName, SetupChecks } from "./setup-checks.js";
+import { continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
+import type { Help, SetupHelp, Step } from "./setup-steps.js";
 import { channel, invoke, listen } from "./tauri.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;
   claude_browser_signin: boolean;
   hivectl_download: boolean;
+  help?: SetupHelp;
 }
 
 type SignInEvent =
@@ -23,6 +26,10 @@ let signingIn = false;
 // the service has answered, and the last answer of the checks.
 let toolState: ServiceSnapshot | null = null;
 let lastChecks: SetupView | null = null;
+// What the rows were last drawn from. The service's state arrives often: rows
+// that would stay the same are left alone, with the focus and the selection
+// in them.
+let drawn = "";
 
 function getCheckElement(name: CheckName): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-check="${name}"]`);
@@ -30,53 +37,142 @@ function getCheckElement(name: CheckName): HTMLElement {
   return el;
 }
 
-function updateCheckDisplay(name: CheckName, result: CheckResult, canAct: boolean): void {
-  const el = getCheckElement(name);
-  const fix = el.querySelector(".check-fix") as HTMLElement;
-  const action = el.querySelector(".check-action") as HTMLButtonElement | null;
-  const status = el.querySelector(".check-status") as HTMLElement;
+// `text` with the button it names in bold.
+function sentence(text: string): (string | Node)[] {
+  const button = "Recheck setup";
+  return text.split(button).flatMap((part, i) => {
+    if (i === 0) return [part];
+    const name = document.createElement("strong");
+    name.textContent = button;
+    return [name, part];
+  });
+}
 
-  const hint = fixHint(result);
-  // app.css draws the mark and the colours of the row from this attribute.
-  el.dataset.state = hint === undefined ? "ready" : "failing";
-  fix.hidden = true;
-  status.textContent = "";
+function paragraph(...content: (string | Node)[]): HTMLElement {
+  const line = document.createElement("p");
+  line.className = "check-fix";
+  line.append(...content);
+  return line;
+}
 
-  if (action) {
-    action.hidden = !canAct || (name !== "github_signin" && hint === undefined);
-    if (name === "github_signin") {
-      action.textContent = hint === undefined ? "Renew GitHub sign-in" : "Sign in to GitHub";
-    }
-    // The way to fix a failing check is large and filled; Renew is small.
-    action.classList.toggle("btn-large", hint !== undefined);
-    action.classList.toggle("btn-primary", hint !== undefined);
-  }
-  if (hint === undefined) {
-    status.textContent = name.endsWith("_signin") ? "Signed in" : "Ready";
-  } else {
-    status.textContent = name.endsWith("_signin") ? "Signed out" : "Missing";
-    fix.hidden = false;
-    fix.textContent = hint;
+// Copy a command or a code, or select it where the clipboard cannot be written.
+async function copy(source: HTMLElement): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(source.textContent ?? "");
+    signInStatus.textContent = "Copied.";
+  } catch {
+    window.getSelection()?.selectAllChildren(source);
+    signInStatus.textContent = "The text is selected: press Ctrl+C to copy it.";
   }
 }
 
-function updateContinueButton(checks: Pick<SetupChecks, CheckName>): void {
-  const btn = document.getElementById("btn-continue") as HTMLButtonElement;
-  const hint = document.getElementById("continue-hint") as HTMLElement;
+function commandLine(command: string): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "check-command";
+  const code = document.createElement("code");
+  code.textContent = command;
+  const button = document.createElement("button");
+  button.className = "btn";
+  button.type = "button";
+  const what = document.createElement("span");
+  what.className = "visually-hidden";
+  what.textContent = " the command";
+  button.append("Copy", what);
+  button.addEventListener("click", () => void copy(code));
+  line.append(code, button);
+  return line;
+}
 
-  const failing = failingChecks(checks, toolOf(toolState));
-
-  if (failing.length === 0) {
-    btn.disabled = false;
-    btn.textContent = "Continue";
-    hint.textContent = "All checks passed. Click Continue to proceed.";
-    hint.classList.remove("text-danger");
-  } else {
-    btn.disabled = true;
-    btn.textContent = "Continue";
-    hint.textContent = `Fix the following to continue: ${failing.map((name) => CHECK_LABELS[name]).join(", ")}`;
-    hint.classList.add("text-danger");
+// What to do for a step: the sentence, the command, and where to read more.
+function showHelp(box: HTMLElement, fix: string, help: Help | null): void {
+  const link = document.createElement("a");
+  if (help?.link) {
+    link.href = LINKS[help.link].address;
+    link.textContent = linkText(help);
   }
+  const more = help?.link ? [link] : [];
+  const todo = paragraph(...sentence(fix));
+  todo.classList.add("check-todo");
+  box.replaceChildren(todo);
+  if (!help?.command && !help?.note) {
+    todo.append(" ", ...more);
+    return;
+  }
+  if (help.command) box.append(commandLine(help.command));
+  if (help.note || help.link) box.append(paragraph(help.note ?? "", " ", ...more));
+}
+
+function showStep(name: CheckName, step: Step, checks: SetupView): void {
+  const el = getCheckElement(name);
+  // app.css draws the mark and the colours of the row from this attribute.
+  el.dataset.state = step.state;
+  el.querySelector(".check-status")!.textContent = step.status;
+  const open = step.state === "failing";
+  const box = el.querySelector<HTMLElement>(".check-help")!;
+  box.hidden = !open;
+  if (open) showHelp(box, fixHint(checks[name]) ?? "", checks.help?.[name] ?? null);
+  else box.replaceChildren();
+
+  const action = el.querySelector<HTMLButtonElement>(".check-action");
+  if (!action) return;
+  const canAct = {
+    container_runtime: false,
+    hivectl: checks.hivectl_download,
+    github_signin: checks.github_browser_signin,
+    claude_signin: checks.claude_browser_signin,
+  }[name];
+  const renew = name === "github_signin" && step.state === "ready";
+  action.hidden = !canAct || !(open || renew);
+  if (name === "github_signin") {
+    action.textContent = renew ? "Renew GitHub sign-in" : "Sign in to GitHub";
+  }
+  // The way to do a step is large and filled; Renew is small.
+  action.classList.toggle("btn-large", open);
+  action.classList.toggle("btn-primary", open);
+}
+
+// The rows, Continue and the line beside it, for the tool that is chosen.
+function showSteps(checks: SetupView): void {
+  const tool = toolOf(toolState);
+  const from = JSON.stringify([checks, tool]);
+  if (from === drawn) return;
+  drawn = from;
+  for (const [name, step] of Object.entries(setupSteps(checks, tool))) {
+    showStep(name as CheckName, step, checks);
+  }
+  continueButton.disabled = failingChecks(checks, tool).length > 0;
+  continueButton.textContent = "Continue";
+  note(continueNote(checks, checks.help ?? {}, tool));
+}
+
+function note(text: string, failed = false): void {
+  const hint = document.getElementById("continue-hint")!;
+  hint.textContent = text;
+  hint.classList.toggle("text-danger", failed);
+}
+
+// Whether no control that can be used has the focus: the one that had it is
+// gone or off. WebKit keeps such a control as the active element.
+function focusIsLost(): boolean {
+  const active = document.activeElement;
+  return (
+    active === null ||
+    active === document.body ||
+    active.matches(":disabled") ||
+    active.getClientRects().length === 0
+  );
+}
+
+// Put the focus where the contributor goes on, when the button that had it is
+// gone or was off for a while: the open step, or else Continue.
+function goOn(): void {
+  if (!focusIsLost()) return;
+  const next = [
+    ...document.querySelectorAll<HTMLButtonElement>('.check[data-state="failing"] button'),
+    continueButton,
+    document.querySelector<HTMLButtonElement>("#btn-recheck")!,
+  ].find((button) => !button.disabled && button.getClientRects().length > 0);
+  next?.focus();
 }
 
 // The AI tool list, and the sign-in row of the tool in it. The list waits for
@@ -94,7 +190,7 @@ function renderTool(): void {
   const agy = toolOf(toolState) === "agy";
   document.querySelector<HTMLElement>("#check-claude-code")!.hidden = agy;
   document.querySelector<HTMLElement>("#check-agy")!.hidden = !agy;
-  if (lastChecks !== null && !signingIn) updateContinueButton(lastChecks);
+  if (lastChecks !== null && !signingIn) showSteps(lastChecks);
 }
 
 async function saveTool(tool: string): Promise<void> {
@@ -110,7 +206,9 @@ async function saveTool(tool: string): Promise<void> {
 
 async function runChecks(): Promise<void> {
   lastChecks = null;
-  (document.getElementById("btn-continue") as HTMLButtonElement).disabled = true;
+  drawn = "";
+  continueButton.disabled = true;
+  note("Checking your setup…");
   for (const name of CHECK_ORDER) {
     const el = getCheckElement(name);
     const status = el.querySelector(".check-status") as HTMLElement;
@@ -119,30 +217,47 @@ async function runChecks(): Promise<void> {
   }
 
   try {
-    const checks = await invoke<SetupView>("run_setup_checks_cmd");
-    for (const name of CHECK_ORDER) {
-      const canAct =
-        (name === "hivectl" && checks.hivectl_download) ||
-        (name === "github_signin" && checks.github_browser_signin) ||
-        (name === "claude_signin" && checks.claude_browser_signin);
-      updateCheckDisplay(name, checks[name], canAct);
-    }
-    lastChecks = checks;
-    updateContinueButton(checks);
+    lastChecks = await invoke<SetupView>("run_setup_checks_cmd");
+    showSteps(lastChecks);
   } catch (err) {
     console.error("Failed to run setup checks:", err);
-    const hint = document.getElementById("continue-hint") as HTMLElement;
-    hint.textContent = `Could not complete setup checks: ${err}`;
-    hint.classList.add("text-danger");
+    note(`Could not complete setup checks: ${err}`, true);
   }
 }
 
+const continueButton = document.querySelector<HTMLButtonElement>("#btn-continue")!;
 const signInStatus = document.querySelector<HTMLElement>("#signin-progress")!;
+const githubDevice = document.querySelector<HTMLElement>("#github-device")!;
+const githubInstructions = document.querySelector<HTMLElement>("#github-device-instructions")!;
+const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
+const copyCodeButton = document.querySelector<HTMLButtonElement>("#btn-copy-code")!;
 const claudeDialog = document.querySelector<HTMLDialogElement>("#claude-code-dialog")!;
 const claudeInput = document.querySelector<HTMLInputElement>("#claude-code-input")!;
 const cancelGitHubButton = document.querySelector<HTMLButtonElement>("#btn-cancel-github")!;
 let githubAttemptId: number | undefined;
 let claudePromptId: number | undefined;
+
+// The part of the GitHub row that shows during a sign-in. Without a code there
+// is only Cancel in it.
+function showGitHubSignIn(shown: boolean, code = ""): void {
+  githubDevice.hidden = !shown;
+  githubInstructions.textContent = code
+    ? "Your browser has opened a GitHub page. Type this code there and approve the request:"
+    : "";
+  deviceCode.textContent = code;
+  for (const el of [deviceCode, copyCodeButton, document.querySelector("#link-github-device")!]) {
+    el.toggleAttribute("hidden", code === "");
+  }
+  // What the contributor does now takes the place of the sentence, and the code
+  // that of the button.
+  if (shown) getCheckElement("github_signin").querySelector(".check-todo")?.remove();
+  if (code) {
+    document.querySelector<HTMLElement>("#btn-github-signin")!.hidden = true;
+    if (focusIsLost()) copyCodeButton.focus();
+  }
+}
+
+copyCodeButton.addEventListener("click", () => void copy(deviceCode));
 
 cancelGitHubButton.addEventListener("click", async () => {
   const attemptId = githubAttemptId;
@@ -180,10 +295,8 @@ document.querySelector("#btn-cancel-claude")?.addEventListener("click", () => cl
 async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   if (signingIn) return;
   signingIn = true;
-  const continueButton = document.querySelector<HTMLButtonElement>("#btn-continue")!;
   const continueWasDisabled = continueButton.disabled;
   continueButton.disabled = true;
-  const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
   const buttons = document.querySelectorAll<HTMLButtonElement>(".check-action, #btn-recheck");
   for (const button of buttons) button.disabled = true;
   renderTool();
@@ -193,16 +306,18 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
     const progress = channel<SignInEvent>((message) => {
       if (message.event === "github_started") {
         githubAttemptId = message.attempt_id;
-        cancelGitHubButton.hidden = false;
+        showGitHubSignIn(true);
       } else if (message.event === "github_saving") {
         githubAttemptId = undefined;
-        cancelGitHubButton.hidden = true;
-        document.querySelector("#github-device-instructions")?.setAttribute("hidden", "");
+        showGitHubSignIn(false);
         signInStatus.textContent = "Saving GitHub sign-in…";
       } else if (message.event === "device_code") {
-        deviceCode.textContent = message.code;
-        document.querySelector("#github-device-instructions")?.removeAttribute("hidden");
-        signInStatus.textContent = "Enter the code in your browser to complete GitHub sign-in.";
+        showGitHubSignIn(true, message.code);
+        signInStatus.textContent = "";
+        if (lastChecks !== null && lastChecks.github_signin !== "Ok") {
+          const doing = "waiting for you to approve in the browser";
+          note(continueNote(lastChecks, {}, toolOf(toolState), doing));
+        }
       } else {
         claudePromptId = message.prompt_id;
         claudeDialog.showModal();
@@ -225,17 +340,17 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
     signInStatus.textContent = typeof error === "string" ? error : "Sign-in failed. Try again.";
   } finally {
     githubAttemptId = undefined;
-    cancelGitHubButton.hidden = true;
+    showGitHubSignIn(false);
     cancelGitHubButton.disabled = false;
     claudePromptId = undefined;
     claudeInput.value = "";
     claudeDialog.close();
-    document.querySelector("#github-device-instructions")?.setAttribute("hidden", "");
-    deviceCode.textContent = "";
     for (const button of buttons) button.disabled = false;
     signingIn = false;
-    // Continue is for the tool that is chosen now.
+    // The rows as they are without a sign-in, for the tool that is chosen now.
+    drawn = "";
     renderTool();
+    goOn();
   }
 }
 
@@ -258,6 +373,7 @@ async function handleInstallHivectl(): Promise<void> {
     for (const button of buttons) button.disabled = false;
     signingIn = false;
     renderTool();
+    goOn();
   }
 }
 
@@ -338,6 +454,7 @@ document.addEventListener("DOMContentLoaded", () => {
       await runChecks();
     } finally {
       button.disabled = signingIn;
+      if (!signingIn && focusIsLost()) button.focus();
     }
   });
   const tool = document.querySelector<HTMLSelectElement>("#tool")!;

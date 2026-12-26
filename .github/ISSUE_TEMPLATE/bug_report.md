@@ -35,7 +35,8 @@ labels: bug
        `flatpak info io.github.hivecommons.Forager` and report the Version
        line. With the unbundled binary built from a checkout, report the
        `version` under [workspace.package] in Cargo.toml plus the commit you
-       built from (`git rev-parse HEAD` in the checkout). -->
+       built from (`git rev-parse HEAD` in the checkout). With a test build,
+       paste what `forager-test info` prints. -->
 - Linux distribution and version:
 - Desktop environment / display server:
 - Log file for the day of the bug, attached (see

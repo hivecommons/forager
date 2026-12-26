@@ -1049,6 +1049,17 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
+    /// Whether the relay a start was for is supervised: the one saved as
+    /// `name` when it is a named relay, else the hive's own, which a poll
+    /// may have out of the machine.
+    pub(super) fn supervises_started(&self, name: &str, named: bool) -> bool {
+        if named {
+            self.named.iter().any(|entry| entry.name == name)
+        } else {
+            self.relay.is_some() || self.relay_backup.is_some()
+        }
+    }
+
     /// The contributor cancelled the slow start of the hive's own relay with
     /// a named quit, and that start was all there was to stop: when nothing
     /// else is supervised, Forager is not lending, and a later service must
@@ -2053,6 +2064,41 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
+        self.quit_own_relay(finish_first, forager).await;
+        // The named relays are stopped too, whatever the hive's own relay
+        // does: a quit must not leave them running unsupervised. A quit that
+        // finishes first lets each of their tasks finish, as it does the
+        // hive's own; the poll stops each once its task is done.
+        if let Some(client) = self.hive_client.clone() {
+            for position in (0..self.named.len()).rev() {
+                let busy = matches!(
+                    self.named[position].view.mode,
+                    Mode::Working | Mode::Paused | Mode::Draining
+                );
+                if finish_first && busy {
+                    let entry = &mut self.named[position];
+                    if !entry.quitting {
+                        log_stop_asked(Some(&entry.name), forager, FINISHES_FIRST);
+                    }
+                    entry.quitting = true;
+                    entry.before_no_new_tasks = None;
+                    entry.view.mode = Mode::Draining;
+                    entry.view.reason = Some(Reason::no_work());
+                    self.resume_named(position).await;
+                    self.hold_named(position).await;
+                } else {
+                    log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
+                    self.finish_named_quit(position, &client).await;
+                }
+            }
+        }
+        self.broadcast_state().await;
+        Ok(())
+    }
+
+    /// The part of [`Self::handle_quit`] for the joined hive's own relay,
+    /// which a named quit of it runs alone.
+    async fn quit_own_relay(&mut self, finish_first: bool, forager: Option<&str>) {
         // A supervised relay is stopped whatever mode the window last
         // showed for it: a ready relay with no task in flight rests in
         // Idle but still takes work until it is stopped, so a quit that
@@ -2090,35 +2136,6 @@ impl ServiceStateMachine {
                 }
             }
         }
-        // The named relays are stopped too, whatever the hive's own relay
-        // does: a quit must not leave them running unsupervised. A quit that
-        // finishes first lets each of their tasks finish, as it does the
-        // hive's own; the poll stops each once its task is done.
-        if let Some(client) = self.hive_client.clone() {
-            for position in (0..self.named.len()).rev() {
-                let busy = matches!(
-                    self.named[position].view.mode,
-                    Mode::Working | Mode::Paused | Mode::Draining
-                );
-                if finish_first && busy {
-                    let entry = &mut self.named[position];
-                    if !entry.quitting {
-                        log_stop_asked(Some(&entry.name), forager, FINISHES_FIRST);
-                    }
-                    entry.quitting = true;
-                    entry.before_no_new_tasks = None;
-                    entry.view.mode = Mode::Draining;
-                    entry.view.reason = Some(Reason::no_work());
-                    self.resume_named(position).await;
-                    self.hold_named(position).await;
-                } else {
-                    log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
-                    self.finish_named_quit(position, &client).await;
-                }
-            }
-        }
-        self.broadcast_state().await;
-        Ok(())
     }
 
     /// Quit Forager: stop every relay, as [`Self::handle_quit`] does, and
@@ -2566,6 +2583,13 @@ impl ServiceStateMachine {
     async fn handle_quit_named(&mut self, name: &str, finish_first: bool) -> Result<()> {
         if let Some(error) = self.start_in_progress() {
             self.outbox.push(error);
+            return Ok(());
+        }
+        // The hive's own relay goes by its name too: the card of a slow
+        // start cancels with it, also when the start has just finished.
+        if self.relay.as_ref().is_some_and(|relay| relay.profile() == name) {
+            self.quit_own_relay(finish_first, None).await;
+            self.broadcast_state().await;
             return Ok(());
         }
         let Some(position) = self.named.iter().position(|entry| entry.name == name) else {

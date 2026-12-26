@@ -1,6 +1,9 @@
 # Forager on Flathub
 
-Flathub is Forager's permanent install source. The spike
+**Forager is not on Flathub, and nothing has been submitted.** It is not ready
+for general use. This page is for maintainers, for when it is.
+
+Flathub is planned as Forager's permanent install source. The spike
 ([docs/spikes/flatpak-host-access.md](spikes/flatpak-host-access.md)) chose it
 over a hivecommons-hosted Flatpak repository, and the owner confirmed that
 choice on issue #137 on 2026-12-21. If Flathub rejects the submission, the

@@ -289,6 +289,21 @@ async fn cancelling_a_resumed_download_does_not_ask_to_resume_again() {
 }
 
 #[tokio::test]
+async fn a_shutdown_during_a_download_is_still_lending() {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
+        "consent_records":{"bees/claude":true},"lending_for":"bees"}"#;
+    let (service, hive, answers) = ready_service_saved(dir.path(), false, saved).await;
+    let _start = downloading_start(&service, &answers).await;
+
+    send_during_the_download(&service, &answers, ServiceCommand::StopForShutdown).await;
+    assert_eq!(*hive.stopped.lock().unwrap(), ["bees"]);
+    let settings = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(settings["lending_for"], json!("bees"));
+}
+
+#[tokio::test]
 async fn quitting_forager_during_a_download_stops_the_relay_and_ends_the_service() {
     let dir = tempfile::tempdir().unwrap();
     let (service, hive, answers) = ready_service(dir.path(), false).await;

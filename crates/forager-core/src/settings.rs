@@ -49,6 +49,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_check_last_ok: Option<u64>,
 
+    /// The hive the contributor chose last, by its hivectl profile. A service
+    /// started later goes back to it. hivectl's own active profile stays as it
+    /// is: Forager does not change it when another hive is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_hive: Option<String>,
+
     /// The hive a relay was started for and not stopped by the contributor
     /// since. A service that ends with the relay, at a logout or a crash,
     /// leaves it here, so the next one says that lending was interrupted.

@@ -773,6 +773,17 @@ impl ServiceStateMachine {
         }
     }
 
+    /// Save which hive the contributor chose, for a service started later.
+    fn record_chosen_hive(&mut self, hive: &str) {
+        if self.settings.chosen_hive.as_deref() == Some(hive) {
+            return;
+        }
+        self.settings.chosen_hive = Some(hive.to_string());
+        if let Err(e) = self.save_settings() {
+            warn!("Cannot save which hive is chosen: {}", e);
+        }
+    }
+
     async fn handle_start(&mut self) -> Result<()> {
         let plan = self.begin_start().await;
         self.run_start_plan(plan).await;
@@ -3390,6 +3401,7 @@ impl ServiceStateMachine {
         self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
         // And its own model and effort.
         self.state.relay_model = self.settings.relay_model(&joined.hive_name).cloned();
+        self.record_chosen_hive(&joined.hive_name);
         self.state.hive = Some(joined);
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
@@ -3401,9 +3413,10 @@ impl ServiceStateMachine {
     /// — begins from `initial_state()` and reports a healthy Idle while the
     /// contributor's setup lends nothing.
     ///
-    /// The active profile (the hive the relay asks for work first, and
-    /// failing that the first profile hivectl lists) becomes the joined
-    /// hive, with its consent read from the persisted settings. With
+    /// The hive the contributor chose last becomes the joined hive (without
+    /// one, or when hivectl no longer has it, the active profile, which the
+    /// relay asks for work first, and failing that the first one listed),
+    /// with its consent read from the persisted settings. With
     /// consent recorded — the setup was lending before — the service asks
     /// for attention with one action that resumes it, rather than silently
     /// auto-starting work; without consent the window's consent flow
@@ -3433,7 +3446,13 @@ impl ServiceStateMachine {
                 return std::mem::take(&mut self.outbox);
             }
         };
-        let Some(profile) = joined.iter().find(|j| j.active).or_else(|| joined.first()) else {
+        let chosen = self.settings.chosen_hive.as_deref();
+        let Some(profile) = joined
+            .iter()
+            .find(|j| chosen.is_some_and(|chosen| j.name.eq_ignore_ascii_case(chosen)))
+            .or_else(|| joined.iter().find(|j| j.active))
+            .or_else(|| joined.first())
+        else {
             return std::mem::take(&mut self.outbox);
         };
         let consent = self.consent_for(&profile.name);

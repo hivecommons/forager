@@ -1,15 +1,16 @@
-//! Watching a relay's live session: what the AI tool shows in the tmux
-//! session `contributor` inside the relay's container.
+//! Watching a relay's live session, and taking control of it: what the AI
+//! tool shows in the tmux session `contributor` inside the relay's container.
 //!
-//! Nothing here attaches to that session. tmux gives snapshots of the
+//! [`Watch`] does not attach to that session. tmux gives snapshots of the
 //! screen, so the relay never sees a person who is not there, the pane keeps
-//! its size, and no key can reach the AI.
+//! its size, and no key can reach the AI. [`Control`] attaches, so the relay
+//! knows that a person is there, and types.
 
 use crate::{host, join::validate_hive_name};
 use serde::Serialize;
 use std::io;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
@@ -63,6 +64,29 @@ impl Session {
         command.args(["exec", "-i", &self.container, "sh", "-c", SNAPSHOTS]);
         command
     }
+
+    /// The command that attaches to the session without a terminal and takes
+    /// tmux commands, one a line.
+    pub fn control_command(&self) -> Command {
+        let mut command = host::command(self.runtime);
+        command.args(["exec", "-i", &self.container, "tmux", "-C", "attach-session"]);
+        command.args(["-f", "no-output,ignore-size", "-t", "contributor"]);
+        command
+    }
+}
+
+/// Run `command` with pipes to and from it. It is killed when it is dropped.
+fn piped(command: Command) -> io::Result<(ChildStdin, BufReader<ChildStdout>, Child)> {
+    let mut child = tokio::process::Command::from(command)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let gone = || io::Error::other("no pipe");
+    let input = child.stdin.take().ok_or_else(gone)?;
+    let output = BufReader::new(child.stdout.take().ok_or_else(gone)?);
+    Ok((input, output, child))
 }
 
 /// The screen of a session at one moment.
@@ -89,17 +113,11 @@ pub struct Watch {
 impl Watch {
     /// Run `command`. Needs a Tokio runtime.
     pub fn start(command: Command) -> io::Result<Watch> {
-        let mut child = tokio::process::Command::from(command)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()?;
-        let gone = || io::Error::other("no pipe");
+        let (input, output, _child) = piped(command)?;
         Ok(Watch {
-            input: child.stdin.take().ok_or_else(gone)?,
-            output: BufReader::new(child.stdout.take().ok_or_else(gone)?),
-            _child: child,
+            input,
+            output,
+            _child,
         })
     }
 
@@ -142,32 +160,118 @@ fn parse(answer: &str) -> Option<Snapshot> {
     })
 }
 
+/// The relay takes a terminal for a person at work until five minutes after its
+/// last activity (hive's `HUMAN_PRESENCE_IDLE_MS`). For tmux attaching is
+/// activity, but the keys sent here are not. So somebody who types for longer
+/// than this is attached again.
 pub const RENEW: Duration = Duration::from_secs(4 * 60);
+
+/// The most bytes of keys in one command for tmux.
+const KEYS_IN_A_COMMAND: usize = 256;
+
+/// The most bytes of keys at once: a large paste.
 pub const MOST_KEYS: usize = 64 * 1024;
 
-/// Does nothing yet.
-pub struct Control;
+/// The command for tmux that types `keys`. Only their numbers are in it, so no
+/// key can be read as a command.
+fn type_keys(keys: &[u8]) -> String {
+    let numbers: Vec<String> = keys.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("send-keys -t contributor: -H {}\n", numbers.join(" "))
+}
 
-impl Session {
-    pub fn control_command(&self) -> Command {
-        Command::new("true")
-    }
+/// Control of a session: an attached tmux client without a terminal, in tmux's
+/// control mode. It never changes the size of the screen, and it ends with its
+/// input, so none can be left behind. Dropping it ends control.
+pub struct Control {
+    line: Line,
+    since: Instant,
+    command: Box<dyn Fn() -> Command + Send + Sync>,
+    renew: Duration,
 }
 
 impl Control {
+    /// Attach with `command`, which gives [`Session::control_command`], and
+    /// again after `renew`. `None` when that does not work. Needs a Tokio
+    /// runtime.
     pub async fn start(
         command: impl Fn() -> Command + Send + Sync + 'static,
-        _renew: Duration,
+        renew: Duration,
     ) -> Option<Control> {
-        let _ = command().stdin(Stdio::null()).stdout(Stdio::null()).status();
-        Some(Control)
+        Some(Control {
+            line: Line::attach(command()).await?,
+            since: Instant::now(),
+            command: Box::new(command),
+            renew,
+        })
     }
 
-    pub async fn keys(&mut self, _keys: &[u8]) -> bool {
+    /// Type `keys`, in order, and wait until tmux has them all. After `false`
+    /// the control is lost.
+    pub async fn keys(&mut self, keys: &[u8]) -> bool {
+        if self.since.elapsed() >= self.renew {
+            // The new client is there before the old one goes, so the relay
+            // never sees nobody.
+            if let Some(line) = Line::attach((self.command)()).await {
+                self.line = line;
+                self.since = Instant::now();
+            }
+        }
+        for some in keys.chunks(KEYS_IN_A_COMMAND) {
+            if self.line.run(&type_keys(some)).await.is_none() {
+                return false;
+            }
+        }
         true
     }
 
+    /// Whether the session has ended it: the container stopped, or somebody
+    /// detached it.
     pub fn ended(&mut self) -> bool {
-        false
+        !matches!(self.line.child.try_wait(), Ok(None))
+    }
+}
+
+/// One attached client: commands go in, one a line, and tmux answers each.
+struct Line {
+    // Dropped first: the client ends with its input.
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    child: Child,
+}
+
+impl Line {
+    async fn attach(command: Command) -> Option<Line> {
+        let (input, output, child) = piped(command).ok()?;
+        let mut line = Line {
+            input,
+            output,
+            child,
+        };
+        line.wait_for(&["%session-changed "]).await?;
+        Some(line)
+    }
+
+    async fn run(&mut self, command: &str) -> Option<()> {
+        self.input.write_all(command.as_bytes()).await.ok()?;
+        self.input.flush().await.ok()?;
+        (self.wait_for(&["%end ", "%error "]).await? == 0).then_some(())
+    }
+
+    /// Read until a line starts with one of `words`, and say which.
+    async fn wait_for(&mut self, words: &[&str]) -> Option<usize> {
+        tokio::time::timeout(PATIENCE, async {
+            loop {
+                let mut line = Vec::new();
+                let mut output = (&mut self.output).take(MAX_SNAPSHOT);
+                if output.read_until(b'\n', &mut line).await.ok()? == 0 {
+                    return None;
+                }
+                if let Some(i) = words.iter().position(|word| line.starts_with(word.as_bytes())) {
+                    return Some(i);
+                }
+            }
+        })
+        .await
+        .ok()?
     }
 }

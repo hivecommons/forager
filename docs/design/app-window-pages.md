@@ -29,9 +29,9 @@ Check both again before you start a step.
 
 | Page        | Prototype                                           | Window                | Scrolls at 800 x 600 |
 | ----------- | --------------------------------------------------- | --------------------- | -------------------- |
-| Status      | `app-status.html`: waiting for work                 | app window, sidebar   | no                   |
-| Status      | `app-status-working.html`: working on a task        | app window, sidebar   | no                   |
-| Status      | `app-status-paused.html`: paused, Details open      | app window, sidebar   | no                   |
+| Status      | `app-status.html`: waiting for work                 | app window, sidebar   | yes, in main         |
+| Status      | `app-status-working.html`: working on a task        | app window, sidebar   | yes, in main         |
+| Status      | `app-status-paused.html`: paused, Details open      | app window, sidebar   | yes, in main         |
 | Activity    | no prototype: the fifth section of the mock-up      | app window, sidebar   | yes, in main         |
 | Hives       | `app-hives.html`                                    | app window, sidebar   | yes, in main         |
 | Preferences | `app-preferences.html`                              | app window, sidebar   | yes, in main         |
@@ -41,6 +41,11 @@ Check both again before you start a step.
 | Permissions | `app-permissions.html`                              | 700 x 600, no sidebar | yes, in the body     |
 
 All prototypes are in `ui/prototype/`.
+
+The last column is about the app's page. The Status prototypes themselves fit
+the window: they do not draw "Recent work", which the app's page has below the
+fold on purpose. Down to "Stop contributing" the page fits 800 x 600, unless
+something extra, such as the list of other relays, pushes that button down.
 
 ### Status
 
@@ -63,6 +68,10 @@ What Forager is doing now. From the top:
    running, then take no more." It is disabled while paused, as the
    checkbox is today.
 5. Details, closed until asked for: Relay, Isolation, Role, Logs.
+
+The app's page also has "Recent work", which the prototypes do not draw: the
+last three finished tasks, with "See all" leading to Activity. It is between
+the rows with the switch and "Stop contributing" and Details.
 
 ### Hives
 
@@ -132,7 +141,7 @@ building them from that file.
 | `permissions.html` | Permissions                       | Done (#394). The same cards from `permissions.ts`, with the card, chip and disclosure classes. Close moves into the action bar, which is sticky while the document scrolls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | none               | Preferences                       | New page. It takes the place of `settings.html`, which the `show_settings` command opens in a 600 x 500 window of its own but which was never written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `relays.html`      | Your relays, with the sidebar     | Done (#399, for #391). No prototype: the page came after the mock-up (#363). It belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| none               | Activity, with the sidebar        | Done (#509, for #487). No prototype: the mock-up's fifth sidebar section, which the prototypes left out because the service kept no history of tasks. The hive keeps the history and the page asks for it (the `finished_tasks` command): the finished tasks of the last 24 hours, 7 days or 30 days, by day, with how each ended and a link to its pull request. It sits under Status in the sidebar. |                                                                                                                                                                                                                                                   
+| none               | Activity, with the sidebar        | Done (#509, for #487). No prototype: the mock-up's fifth sidebar section, which the prototypes left out because the service kept no history of tasks. The hive keeps the history and the page asks for it (the `finished_tasks` command): the finished tasks of the last 24 hours, 7 days or 30 days, by day, with how each ended and a link to its pull request. It sits under Status in the sidebar. The page asks when it opens, on "Try again" and when Period changes. Status asks the same for "Recent work", and again when a task ends. |
 | the Help window    | Help                              | New page. The help pages are built into the app and open in a window of their own (`open_help`); the new page shows them inside the app window.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Things on today's pages that the mock-up does not draw, and where they go:

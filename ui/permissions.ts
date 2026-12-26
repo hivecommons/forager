@@ -19,6 +19,7 @@ const PERMISSIONS: Permission[] = [
       "Runs podman version / docker version during setup to verify a runtime is installed — inside the Flatpak, on the host through the Flatpak portal",
       "Checks the isolation runtime each relay reports is one of podman, docker or krun, and stops a relay that reports none (a relay outside a container must not run)",
       'Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see "hivectl execution")',
+      "While a session window is open, runs one docker exec or podman exec in that relay's container, inside the Flatpak through its portal. It reads the screen of the relay's tmux session about once a second to show it, sends nothing to the AI, and ends with the window. What it reads is not saved or logged",
       "The Flatpak manifests request read-only access to the runtime sockets at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them — they remain from the socket-detection design in docs/spikes/flatpak-host-access.md, which the version probe replaced",
     ],
   },

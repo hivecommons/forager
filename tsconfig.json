@@ -14,6 +14,7 @@
     "ui/permissions.ts",
     "ui/choose-hive.ts",
     "ui/consent.ts",
+    "ui/session.ts",
     "ui/simple-view.ts",
     "ui/relays.ts",
     "ui/preferences.ts",

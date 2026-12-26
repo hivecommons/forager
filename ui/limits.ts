@@ -42,18 +42,36 @@ export function memoryRoomText(computer: Computer | null): string {
   return free === null ? "" : `This computer has room for ${free} GB.`;
 }
 
-/// What to say once a limit is saved, for `hive` or as a default. hivectl does
+/// What to say once `what` is saved, for `hive` or as a default. hivectl does
 /// not change a relay that is already up.
-export function limitsSavedText(hive: string | null, relayRunning: boolean): string {
+export function limitsSavedText(
+  hive: string | null,
+  relayRunning: boolean,
+  what = "limits",
+): string {
   const saved = `Saved ${hive === null ? "as the default" : `for ${hive}`}. Used from the next start.`;
   return relayRunning
-    ? `${saved} The relay running now keeps its limits until it is stopped and started again.`
+    ? `${saved} The relay running now keeps its ${what} until it is stopped and started again.`
     : saved;
 }
 
+/// Fill `select` with `entries`, each a value and its text, and keep what is
+/// picked. An unchanged list is left alone, so it does not close while the
+/// contributor has it open.
+export function fillList(select: HTMLSelectElement, entries: [string, string][]): void {
+  const now = Array.from(select.options, (option) => `${option.value}=${option.text}`);
+  if (entries.map((entry) => entry.join("=")).join("\n") === now.join("\n")) return;
+  const picked = select.value;
+  select.replaceChildren(
+    ...entries.map(([value, text]) =>
+      Object.assign(document.createElement("option"), { value, text }),
+    ),
+  );
+  select.value = picked;
+}
+
 /// Fill `select` and choose the value in use. With `fallback`, the default, its
-/// first entry follows that default. An unchanged list is left alone, so it does
-/// not close while the contributor has it open.
+/// first entry follows that default.
 export function showLimit(
   select: HTMLSelectElement,
   limit: Limit,
@@ -62,15 +80,12 @@ export function showLimit(
   fallback?: number,
 ): void {
   const kept = chosen === undefined ? [] : [chosen];
-  const entries = limitOptions(limit, computer, kept).map((n) => [String(n), limitText(limit, n)]);
+  const entries = limitOptions(limit, computer, kept).map((n): [string, string] => [
+    String(n),
+    limitText(limit, n),
+  ]);
   if (fallback !== undefined) entries.unshift(["", `Default (${limitText(limit, fallback)})`]);
-  const now = Array.from(select.options, (option) => `${option.value}=${option.text}`);
-  if (entries.map((entry) => entry.join("=")).join("\n") !== now.join("\n"))
-    select.replaceChildren(
-      ...entries.map(([value, text]) =>
-        Object.assign(document.createElement("option"), { value, text }),
-      ),
-    );
+  fillList(select, entries);
   select.value = chosen === undefined ? "" : String(chosen);
 }
 

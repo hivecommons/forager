@@ -10,7 +10,7 @@
 // to keep and Start. The parts import nothing of the screen but this
 // module: what one part needs from another is routed through it.
 
-import { ANOTHER_MODEL, EFFORT_LEVELS } from "./hive-choice.js";
+import { EFFORT_LEVELS } from "./hive-choice.js";
 import type { CheckResult, RulesCheck } from "./hive-choice.js";
 import type { RelayState } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
@@ -21,14 +21,16 @@ import {
   askModelsAgain,
   checkAgain,
   checkRules,
-  chosenModel,
+  dropAnswer,
   loadOffer,
+  nameMissing,
   newTool,
   renderSetup,
   showSavedChoice,
 } from "./choose-hive-setup.js";
-import { renderLimits, watchLimits } from "./choose-hive-limits.js";
+import { renderLimits, watchDefaults } from "./choose-hive-limits.js";
 import type { RelayLimits } from "./limits.js";
+import type { ModelEffort } from "./default-model.js";
 import {
   renderRelay,
   renderReserve,
@@ -43,12 +45,15 @@ import {
 
 // The parts of the screen reach each other's renders and checks through this
 // module, so that no part imports another part.
+export { renderLimits } from "./choose-hive-limits.js";
 export { renderChosen } from "./choose-hive-list.js";
 export {
   checkRules,
+  dropAnswer,
   loadOffer,
   newTool,
   renderSetup,
+  saveChoice,
   showSavedChoice,
 } from "./choose-hive-setup.js";
 export { renderModelKept, renderRelay, renderSidebar } from "./choose-hive-start.js";
@@ -61,6 +66,11 @@ export interface ForagerState extends RelayState {
   // The share of the usage kept for the contributor, in percent. The service
   // sends it whether or not a relay runs.
   quota_reserve_percent?: number;
+  // The model and effort of every hive without its own, and the chosen hive's
+  // own; an empty one is not chosen. A service from before there were defaults
+  // sends neither: the choice is then the hive's, saved by Start.
+  default_model?: ModelEffort;
+  hive_model?: ModelEffort;
   // The limits of a relay for every hive, and the chosen hive's own.
   default_limits?: RelayLimits;
   hive_limits?: RelayLimits;
@@ -86,9 +96,14 @@ export const page = {
   // The chosen hive's answer to a check with no model: what it accepts. Shown
   // while there is no answer for a typed model.
   accepts: null as RulesCheck | null,
-  // The hive, model and effort the answer in `rules` is for: what Start saves
-  // for the hive's relay.
+  // The hive, model and effort the answer in `rules` is for: what the hive's
+  // relay is started with.
   checked: null as { hive: string; model: string; effort: string } | null,
+  // What is saved for that: the hive's own model and effort, either empty when
+  // it follows the default.
+  choice: null as { hive: string; model: string; effort: string } | null,
+  // The last save of it. The next one waits for it.
+  choiceSaved: Promise.resolve() as Promise<unknown>,
   // Whether a model was picked or typed or an effort picked in this visit.
   // From then on a saved choice no longer replaces what is shown.
   choiceEdited: false,
@@ -151,18 +166,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-check-again").addEventListener("click", checkAgain);
   byId("btn-models-again").addEventListener("click", askModelsAgain);
   byId("tool").addEventListener("change", () => void saveTool());
-  // The last answer is not about the model being typed: Start waits for one
-  // that is.
-  const dropAnswer = () => {
-    page.rulesRequest++;
-    page.rules = null;
-    renderSetup();
-  };
   byId("model").addEventListener("change", () => {
     // "Another model…" with nothing typed yet is no question for a hive that
     // has already said what it accepts.
-    const typing = byId<HTMLSelectElement>("model").value === ANOTHER_MODEL;
-    if (typing && chosenModel() === "" && page.accepts !== null) dropAnswer();
+    if (nameMissing() && page.accepts !== null) dropAnswer();
     else void checkRules();
   });
   byId("model-name").addEventListener("change", checkRules);
@@ -177,7 +184,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("model-name").addEventListener("input", edited);
   effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
-  watchLimits();
+  watchDefaults();
   byId("reserve").addEventListener("change", () => {
     page.reserveSaved = saveReserve();
   });
@@ -205,6 +212,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   void listen<ForagerState>("forager://state", (next) => {
     const before = toolOf(page.state);
     const wasStarting = Boolean(page.state?.starting);
+    const defaults = JSON.stringify(page.state?.default_model);
     page.state = next;
     // Before the card goes, so that Start can take the focus Cancel had.
     if (wasStarting !== Boolean(page.state.starting)) renderSetup();
@@ -216,7 +224,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Chosen on another page or in another window.
     if (toolOf(page.state) !== before) return newTool();
     void loadOffer();
-    if (showSavedChoice()) void checkRules();
+    // The hive follows a default that changed on another page.
+    const followed = defaults !== JSON.stringify(page.state.default_model);
+    if (showSavedChoice() || followed) void checkRules();
   });
   void listen<null>("forager://disconnected", () =>
     showInSidebar("disconnected", "Not connected", ""),

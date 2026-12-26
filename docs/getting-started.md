@@ -91,27 +91,33 @@ After you join, the **Before you start** section asks for these choices:
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those.
 - **Memory limit** and **CPU limit**: how much of this computer the relay may
-  use for this hive. They follow the defaults on the **Preferences** page until
-  you choose others here, and are saved as soon as you change them.
+  use for this hive. They are saved as soon as you change them.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20%, is the same
   for every hive, and is saved as soon as you change it. With 0%, Forager
   takes tasks until none of your usage is left, then waits for it to reset.
 
+**Default** in these lists follows the defaults in [Preferences](#preferences),
+also when you change them later. Another choice is this hive's own and is marked
+"own". **Use the defaults** gives up all that the hive has of its own.
+
 Forager checks your choice against the hive's rules as soon as you make it
 and shows what the hive accepts, such as its models and its minimum effort.
 If the hive does not accept your choice, the screen says why, and **Start**
-stays unavailable until you pick a model and effort it accepts.
+stays unavailable until you pick a model and effort it accepts. A hive that
+does not accept your default model says so, and needs one of its own: Forager
+never picks another for you.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,
 **Try again** beside the **Model** note refreshes the list.
 
-**Start** saves that model and effort for the hive. The next time this
-screen opens for that hive they are filled in again, and you can change them
-before you start. A relay that is already running keeps the model and effort
-it was started with until it is stopped and started again: the screen says so
-when your choice is another one, and **Start** then only saves it.
+A model and effort of the hive's own are saved as soon as the hive accepts
+them. The next time this screen opens for that hive they are filled in again,
+and you can change them before you start. A relay that is already running keeps
+the model and effort it was started with until it is stopped and started again:
+the screen says so when your choice is another one, and **Start** then only
+saves it.
 
 **Start** also stays unavailable until you have agreed to the consent
 statement for that hive. Once you start, Forager opens the Status page,
@@ -261,8 +267,8 @@ says why and shows the saved value again.
 - **Memory limit** and **CPU limit**: how much of this computer each relay may
   use, for every hive without limits of its own. A task that needs more memory
   is stopped. To give one hive other limits, choose them on the **Choose a
-  hive** screen. They are marked "own" there, and **Use the default limits**
-  goes back to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
+  hive** screen. They are marked "own" there, and **Use the defaults** goes back
+  to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.

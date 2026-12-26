@@ -16,7 +16,7 @@ import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
 import { showTool, showToolNote, toolLock } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
-import { byId, newTool, page, renderSetup, showNewsAfter } from "./choose-hive.js";
+import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
 
 // How many saves of the share to keep are on their way.
@@ -212,7 +212,7 @@ export async function start(): Promise<void> {
   byId("status").scrollIntoView({ block: "nearest" });
   // What the hive's rules were checked for when Start was clicked, whatever
   // is typed into the boxes while the start is on its way.
-  const choice = page.checked;
+  const choice = page.choice;
   // A role typed but not yet saved is saved first; a role that cannot be
   // saved stops the start, and the line under the box says why.
   if (!(await saveRole())) {
@@ -223,12 +223,12 @@ export async function start(): Promise<void> {
     byId("role-status").scrollIntoView({ block: "nearest" });
     return;
   }
-  // The checked model and effort are saved for the hive's relay, so the
-  // start below gives them to it. A choice that cannot be saved stops the
+  // What the hive has of its own is saved, so the start below gives its relay
+  // the model and effort that were checked. A choice that cannot be saved stops the
   // start, and the status line says why.
   if (choice) {
     try {
-      await invoke<ForagerState>("set_relay_model", choice);
+      await saveChoice(choice);
     } catch (err) {
       const text = failureText(err, page.state);
       startFailed(text === null ? "" : `Could not save the model and effort: ${text}`, focused);

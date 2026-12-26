@@ -276,6 +276,24 @@ fn what_a_relay_is_doing_and_the_system_facts_are_taken_out() {
     );
 }
 
+/// Debian's name for its system, "Debian GNU/Linux", is shaped like a
+/// repository with an owner: it stays, and neither word of it is taken for a
+/// name that replaces its later uses.
+#[test]
+fn debians_system_name_is_not_a_repository() {
+    let mut facts = facts(&log(&[
+        "Forager started",
+        "the relay lent to globex/engine runs on Linux",
+    ]));
+    facts.system.push("Debian GNU/Linux 12".into());
+    let report = report(&draft(Kind::Problem), Some(facts));
+    assert!(report.contains("- Debian GNU/Linux 12\n"), "{report}");
+    assert!(
+        report.contains("the relay lent to repository 2 runs on Linux\n"),
+        "{report}"
+    );
+}
+
 #[test]
 fn a_name_has_the_same_number_everywhere() {
     let log = log(&[

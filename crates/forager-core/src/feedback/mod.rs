@@ -3,6 +3,7 @@
 //! or GitHub has the text.
 
 pub mod facts;
+pub mod github;
 pub mod remove;
 #[cfg(test)]
 mod fix_tests;

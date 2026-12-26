@@ -127,6 +127,22 @@ fn gh_user_command() -> std::process::Command {
     gh
 }
 
+/// How a request Forager makes itself is signed in: the sign-in that
+/// [`github_login`] names. It has no `Debug`, so that no log line can have it.
+pub(crate) enum Credential {
+    /// The token hivectl keeps.
+    Token(String),
+    /// The GitHub CLI's own sign-in: `gh` makes the request, and Forager never
+    /// has the token.
+    Gh,
+}
+
+pub(crate) async fn credential_in(
+    _config_dir: Option<&Path>,
+) -> (Option<Credential>, Option<String>) {
+    (None, None)
+}
+
 /// Mirror hivectl's contributor login until it exposes a read-only status
 /// command. A stored credential takes precedence even when it is unusable.
 pub async fn github_status() -> GitHubStatus {

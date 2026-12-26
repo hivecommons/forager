@@ -323,7 +323,20 @@ pub async fn handle_client(
                     Ok(Command::Hello { .. }) => {
                         error_event("unexpected_hello", "The connection is already authenticated")
                     }
-                    Ok(cmd) => service.handle(cmd.into()).await,
+                    Ok(cmd) => {
+                        let cmd = cmd.into();
+                        // A window that goes away while its command waits for
+                        // the startup work takes the command with it.
+                        let turn = tokio::select! {
+                            biased;
+                            () = gone(&mut lines), if service.waits_for_startup(&cmd) => break,
+                            turn = service.turn_after_startup(&cmd) => turn,
+                        };
+                        match turn {
+                            Ok(turn) => service.handle_in_turn(cmd, turn).await,
+                            Err(refusal) => refusal,
+                        }
+                    }
                     Err(e) => error_event("parse_error", &format!("Failed to parse command: {e}")),
                 };
                 send(&mut wr, &reply).await?;
@@ -349,6 +362,14 @@ pub async fn handle_client(
     }
 
     Ok(())
+}
+
+/// Wait until the client closes its side. A further line it sends stays in the
+/// buffer.
+async fn gone(lines: &mut tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>) {
+    if let Ok([_, ..]) = lines.get_mut().fill_buf().await {
+        std::future::pending().await
+    }
 }
 
 /// How long the listener waits after a failed accept before trying again,

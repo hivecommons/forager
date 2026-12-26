@@ -228,6 +228,8 @@ enum StartKind {
     Own,
     /// A relay saved under another name.
     Named,
+    /// None: the service looks for one that is already running.
+    Adoption,
 }
 
 /// What Start must still do once its checks have run.
@@ -1197,10 +1199,10 @@ impl ServiceStateMachine {
     /// Take what adopting a relay hivectl already runs needs. The adoption
     /// runs hivectl outside the state lock, the way a relay start does, and
     /// is guarded the same way: commands that would change what the relay
-    /// does wait for it, so a quit or "no new tasks" is not overridden by
-    /// the adopted relay. A Start waits for it in the service runtime, so
-    /// it sees the adopted relay instead of starting a second one beside
-    /// it. Returns the client, the quota reserve and the AI tool, which
+    /// does are refused here meanwhile, so a quit or "no new tasks" is not
+    /// overridden by the adopted relay. The service runtime lets them, and a
+    /// Start, wait for the adoption first, so they act on the adopted relay.
+    /// Returns the client, the quota reserve and the AI tool, which
     /// cannot change meanwhile. Nothing is taken when a relay is supervised
     /// already.
     pub fn begin_adopt(&mut self) -> Option<(Arc<dyn Hive>, u8, String)> {
@@ -1208,7 +1210,7 @@ impl ServiceStateMachine {
             return None;
         }
         let client = self.hive_client.clone()?;
-        self.starting = Some(StartKind::Own);
+        self.starting = Some(StartKind::Adoption);
         let tool = self.settings.tool().to_string();
         Some((client, self.settings.quota_reserve_percent, tool))
     }
@@ -2102,6 +2104,13 @@ impl ServiceStateMachine {
     /// unless the contributor quits `anyway`: then the stop is tried once
     /// more, and the relay is left behind if that fails too.
     async fn handle_exit(&mut self, finish_first: bool, anyway: bool) -> Result<()> {
+        if self.starting == Some(StartKind::Adoption) && (anyway || !finish_first) {
+            // Nothing is supervised yet, and `finish_adopt` stops a relay it
+            // finds while the service is leaving.
+            self.leaving = true;
+            self.broadcast_state().await;
+            return Ok(());
+        }
         if let Some(error) = self.start_in_progress() {
             self.outbox.push(error);
             return Ok(());
@@ -3263,10 +3272,22 @@ impl ServiceStateMachine {
     /// The error for a command that must wait for a relay start running
     /// outside the state lock, if one is running.
     fn start_in_progress(&self) -> Option<Event> {
+        if self.starting == Some(StartKind::Adoption) {
+            return Some(Self::still_starting_up());
+        }
         self.starting.is_some().then(|| Event::Error {
             code: "START_IN_PROGRESS".to_string(),
             text: "Forager is still starting the relay. Try again in a moment.".to_string(),
         })
+    }
+
+    /// The error for a command that needs to know whether a relay already
+    /// runs, while the service still looks for one.
+    pub(super) fn still_starting_up() -> Event {
+        Event::Error {
+            code: "START_IN_PROGRESS".to_string(),
+            text: "Forager is still starting up. Try again in a moment.".to_string(),
+        }
     }
 
     /// The way to hivectl, for running a join outside the state lock.

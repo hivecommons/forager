@@ -128,6 +128,14 @@ pub struct StartingRelay {
     pub since: u64,
 }
 
+/// How much of a container image is downloaded, in bytes. What the computer
+/// already had counts as downloaded.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImagePull {
+    pub done: u64,
+    pub total: u64,
+}
+
 /// What Forager does once the task it finishes is done.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]

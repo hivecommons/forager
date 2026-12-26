@@ -132,3 +132,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("the window itself never scrolls: only the part beside the sidebar does", async ({ page }) => {
+  for (const size of [WINDOW, SMALLEST]) {
+    await page.setViewportSize(size);
+    await open(page, "/simple-view", list(tasks));
+    await expect(rows(page)).toHaveCount(3);
+    const shifted = await page.evaluate(() => {
+      // What dragging a selection past the end of the window does.
+      window.scrollTo(0, 10_000);
+      return window.scrollY;
+    });
+    expect(shifted, `${size.width} x ${size.height}`).toBe(0);
+    await expect(page.locator(".sidebar-brand")).toBeInViewport({ ratio: 1 });
+  }
+});

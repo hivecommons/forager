@@ -177,18 +177,26 @@ by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
 The relays beside the hive's own run Claude Code, so choose Claude Code as the
-AI tool to use them. All your relays use the same Claude Code account, and each stops taking
-tasks at the same quota reserve.
+AI tool to use them. Relays with the same AI tool share one account, and each
+stops taking tasks at your quota reserve.
 
 ## Watching the AI at work
 
 **Open session** on the **Status** page opens a window that shows what the AI
 of the hive's own relay shows on its screen, a new picture about every second.
 Each running relay you added has its own **Open session** on the **Your
-relays** screen. You can only look: keys you press there do nothing, and the
-relay works on as if nobody looked. The window says when the relay stops, and
-shows its session again when it runs again. Nothing of the session is saved or
-logged.
+relays** screen. Until you take control, keys you press there do nothing, and
+the relay works on as if nobody looked. The window says when the relay stops,
+and shows its session again when it runs again. Nothing of the session is saved
+or logged.
+
+**Take control** in that window lets you type to the AI, for example to answer
+a question. Do not press Ctrl+C or type `exit`: that can interrupt the AI or
+end it. While you are in control, the relay does not answer the AI's questions
+for you, and it does not hand back a task that waits for a sign-in, so choose
+**Back to watching**, or close the window, when you are done. After ten minutes
+without a key Forager goes back to watching by itself. F6 moves the keyboard
+from the session to **Back to watching**. Ctrl+V pastes text.
 
 The AI's screen is wide. Make the window wider to see all of it, or scroll.
 
@@ -221,7 +229,9 @@ says why and shows the saved value again.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
 - **Permissions**: **View** lists what Forager can access and why.
-- **About**: the version of Forager you are running.
+- **About**: the version of Forager you are running, and the commit it was
+  built from with the commit's date in your time zone. Two test builds can have
+  the same version; the commit tells them apart.
 
 A relay that is already running keeps its model, effort and role until it is
 stopped and started again. Relays you added on the **Your relays** screen

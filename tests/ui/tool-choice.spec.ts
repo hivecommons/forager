@@ -73,6 +73,8 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
             return [];
           case "joined_hives":
             return [{ name: "bees", hub: "https://bees.example", active: true, disabled: false }];
+          case "build_commit":
+            return null;
           case "plugin:app|version":
             return "1.2.3";
           default:

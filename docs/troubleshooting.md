@@ -158,7 +158,7 @@ for that once, for every hive and AI tool, and again only when what the
 statement says changes.
 
 *What to do:* choose **Review consent** on the Status page, tick the box and
-choose **Continue**.
+choose **Agree**.
 
 ### `SETUP_INCOMPLETE` — "Setup incomplete; see checklist"
 

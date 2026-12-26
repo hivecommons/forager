@@ -1,7 +1,7 @@
 # Getting started: what Forager asks of you
 
 Forager lends your AI tool to a hive: a project that takes help from
-contributors' AI tools. The tool is Claude Code, or agy (Google's Antigravity
+contributors' AI tools. The tool is Claude Code, Codex, or agy (Google's Antigravity
 CLI) if you choose it. This page describes what you see the first time you
 start Forager, and what you agree to before any work runs, so you can decide
 before you install it.
@@ -17,12 +17,13 @@ The first launch has three steps:
 
 ## 1. Setup checks
 
-Choose the **AI tool** you want to lend at the top of the screen: Claude Code
-or agy. You can change it later, in **Preferences** or on the **Choose a hive**
+Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
+agy or Codex. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
-steps: four of them, or three when you lend agy. Only the first step that
+steps: four of them, or three when you lend another tool
+than Claude Code. Only the first step that
 fails is open and says what to do; the steps after it say what they wait for,
 and a step that passed stays passed, also below one that fails. The line
 beside **Continue** names the step to do, such as "Step 1 of 4: install a
@@ -49,8 +50,11 @@ container runtime."
   plan that includes Claude Code; the free plan does not. If Claude Code is not
   installed on your computer, the step shows the command that installs it.
   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
-  the code Claude shows you back into Forager. This step is not there when you
-  lend agy, which you [sign in to after the first Start](#signing-in-to-agy).
+  the code Claude shows you back into Forager. When you lend another tool, this step
+  says how to sign in to that one: agy
+  [after the first Start](#signing-in-to-agy), Codex by running
+  `codex login --device-auth` in a terminal before it. Forager does not check
+  those sign-ins.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. You do not have to restart Forager. A
@@ -60,8 +64,8 @@ in the app, the step shows the command-line steps instead. **View Permissions** 
 what Forager can access and why (also in
 [Permissions](permissions.md)).
 
-**Continue** becomes available once every step has passed. The agy sign-in
-never holds it back.
+**Continue** becomes available once every step has passed. The sign-in
+of another tool than Claude Code never holds it back.
 
 ## 2. Choosing a hive
 
@@ -78,7 +82,7 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code or agy. Each keeps its own model and effort, and
+- **AI tool**: Claude Code, agy or Codex. Each keeps its own model and effort, and
   each needs your agreement for the hive.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose

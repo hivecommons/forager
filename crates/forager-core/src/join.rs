@@ -12,51 +12,9 @@
 use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
 use crate::settings::Settings;
 use crate::state::HiveRef;
+use crate::tools::models_for;
+pub use crate::tools::{AGY_TOOL, DEFAULT_TOOL};
 use serde::{Deserialize, Serialize};
-
-/// The AI tool Forager lends when the contributor has chosen none: Claude
-/// Code, by the name hivectl has for it.
-pub const DEFAULT_TOOL: &str = "claude";
-
-/// Google's Antigravity CLI, by the name hivectl has for it.
-pub const AGY_TOOL: &str = "agy";
-
-/// The AI tools Forager can lend, by the names hivectl has for them.
-pub const TOOLS: [&str; 2] = [DEFAULT_TOOL, AGY_TOOL];
-
-/// The Claude models Forager offers, newest first: Claude Code takes each of
-/// these names as it is. This is the only list; a hive is asked which of them
-/// it accepts ([`offered_models`]). A model that is not here can be typed.
-pub const CLAUDE_MODELS: [&str; 6] = [
-    "claude-opus-5-6",
-    "claude-sonnet-5-6",
-    "claude-fable-5-2",
-    "claude-haiku-5-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-];
-
-/// The models Forager offers for agy. An agy model's name ends in the effort
-/// it runs at. A model that is not here can be typed.
-pub const AGY_MODELS: [&str; 8] = [
-    "gemini-helium-high",
-    "gemini-helium-medium",
-    "gemini-4-neon-high",
-    "gemini-4-neon-medium",
-    "gemini-4-hydrogen-high",
-    "claude-opus-5-5-high",
-    "claude-opus-5-5-medium",
-    "claude-sonnet-5-5-high",
-];
-
-/// The models Forager offers for `tool`.
-pub fn models_for(tool: &str) -> &'static [&'static str] {
-    if tool == AGY_TOOL {
-        &AGY_MODELS
-    } else {
-        &CLAUDE_MODELS
-    }
-}
 
 /// The statement a contributor confirms, by an explicit action, before the
 /// first task for a hive runs. Each paragraph is one point of the spec's
@@ -214,7 +172,7 @@ pub struct ModelOffer {
     pub all_answered: bool,
 }
 
-/// Ask the hive which of [`CLAUDE_MODELS`] it accepts.
+/// Ask the hive which of Claude Code's models it accepts.
 pub fn offered_models(client: &dyn Hive, hive: &str) -> Result<ModelOffer, HiveError> {
     offered_models_for(client, hive, DEFAULT_TOOL)
 }

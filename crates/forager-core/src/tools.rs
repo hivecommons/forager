@@ -1,0 +1,123 @@
+//! The AI tools Forager can lend. A tool has one entry here and one in
+//! `ui/ai-tool.ts`, which has what the window says about it;
+//! `ui/tool-list.test.ts` holds the two lists together.
+
+/// The AI tool Forager lends when the contributor has chosen none: Claude
+/// Code, by the name hivectl has for it.
+pub const DEFAULT_TOOL: &str = "claude";
+
+/// Google's Antigravity CLI, by the name hivectl has for it.
+pub const AGY_TOOL: &str = "agy";
+
+/// One AI tool Forager can lend.
+#[derive(Debug)]
+pub struct Tool {
+    /// Forager's name for it, in the settings and between the service and
+    /// the window. It never changes once a release has it.
+    pub name: &'static str,
+    /// hivectl's name for what runs it (`AGENT_BACKEND`).
+    pub backend: &'static str,
+    /// Where the contributor signs in to it.
+    pub sign_in: SignIn,
+    /// The models Forager offers, newest first, by the names the tool takes.
+    /// This is the only list; a hive is asked which of them it accepts
+    /// ([`crate::join::offered_models_for`]). A model that is not here can be
+    /// typed.
+    pub models: &'static [&'static str],
+}
+
+/// Where the contributor signs in to an AI tool.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignIn {
+    /// In Forager, which checks it before a start.
+    Forager,
+    /// Inside the relay's container, after the start. A relay without a usage
+    /// reading is kept, held, until there is one.
+    Container,
+    /// In the tool's own program on this computer, before the start. hivectl
+    /// hands the sign-in on to the relay's container.
+    Computer {
+        /// What to run in a terminal.
+        command: &'static str,
+        /// Why a relay that did start gives no usage reading.
+        no_reading: &'static str,
+    },
+}
+
+/// Claude Code first, then by the label the window has for them.
+pub const TOOLS: &[Tool] = &[
+    Tool {
+        name: DEFAULT_TOOL,
+        backend: "claude",
+        sign_in: SignIn::Forager,
+        models: &[
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+            "claude-fable-5-2",
+            "claude-haiku-5-5",
+            "claude-opus-5-5",
+            "claude-sonnet-5-5",
+        ],
+    },
+    // The name of an agy model ends in the effort it runs at.
+    Tool {
+        name: AGY_TOOL,
+        backend: "agy",
+        sign_in: SignIn::Container,
+        models: &[
+            "gemini-helium-high",
+            "gemini-helium-medium",
+            "gemini-4-neon-high",
+            "gemini-4-neon-medium",
+            "gemini-4-hydrogen-high",
+            "claude-opus-5-5-high",
+            "claude-opus-5-5-medium",
+            "claude-sonnet-5-5-high",
+        ],
+    },
+    // The models are those Codex itself lists, as hive has them in
+    // codexStaticModels (src/pkg/dashboard/cli_models.go).
+    Tool {
+        name: "codex",
+        backend: "codex",
+        sign_in: SignIn::Computer {
+            command: "codex login --device-auth",
+            no_reading: "Codex says how much is left only for a ChatGPT sign-in, not for an API key",
+        },
+        models: &[
+            "gpt-6.3-astra",
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-terra",
+            "gpt-6.1-sol",
+            "gpt-6-luna",
+            "gpt-5.5",
+        ],
+    },
+];
+
+/// The tool called `name`, if Forager can lend it.
+pub fn find(name: &str) -> Option<&'static Tool> {
+    TOOLS.iter().find(|tool| tool.name == name)
+}
+
+/// The models Forager offers for the tool called `name`.
+pub fn models_for(name: &str) -> &'static [&'static str] {
+    find(name).map_or(&[], |tool| tool.models)
+}
+
+/// hivectl's name for what runs the tool called `name`.
+pub fn backend_of(name: &str) -> &str {
+    find(name).map_or(name, |tool| tool.backend)
+}
+
+/// Whether the tool called `name` is signed in to inside its relay's
+/// container.
+pub fn signs_in_in_container(name: &str) -> bool {
+    find(name).is_some_and(|tool| tool.sign_in == SignIn::Container)
+}
+
+/// Every tool's name, for a message.
+pub fn names() -> String {
+    TOOLS.iter().map(|tool| tool.name).collect::<Vec<_>>().join(", ")
+}

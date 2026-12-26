@@ -125,18 +125,15 @@
             <p class="check-status" aria-live="polite"></p>
           </li>
 
-          <!-- In place of the row above while agy is the tool. There is nothing
-               to check yet: agy is signed in inside the relay's container. -->
-          <li class="check" id="check-agy" hidden>
+          <!-- In place of the row above while another tool is chosen. Forager
+               does not check that sign-in: it is made in a terminal. -->
+          <li class="check" id="check-tool" hidden>
             <span class="check-icon" aria-hidden="true"></span>
             <div class="check-content">
-              <h2 class="check-title">4. agy sign-in</h2>
-              <p class="check-desc">
-                You sign in to Google once, in a terminal. After your first Start, the Status page
-                shows the command. You do not need agy or Claude Code on this computer.
-              </p>
+              <h2 class="check-title" id="check-tool-title"></h2>
+              <div class="tool-note" id="tool-sign-in" hidden></div>
             </div>
-            <p class="check-status">After Start</p>
+            <p class="check-status" id="check-tool-status"></p>
           </li>
         </ul>
 

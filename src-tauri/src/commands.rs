@@ -6,6 +6,7 @@ use crate::core::{
     protocol::Command,
     settings::hivectl_path,
     state::ForagerState,
+    tools::models_for,
 };
 use crate::service::{ensure_service_running, get_service_state, leave, send_command};
 use crate::setup::{self, SetupView};
@@ -822,10 +823,10 @@ pub async fn set_default_model(model: String, effort: String) -> Result<ForagerS
 /// The models Forager offers for `tool`, whatever a hive accepts.
 #[tauri::command]
 pub fn tool_models(tool: String) -> Vec<&'static str> {
-    join::models_for(&tool).to_vec()
+    models_for(&tool).to_vec()
 }
 
-/// Choose the AI tool Forager lends, `claude` or `agy`. Refused while a relay
+/// Choose the AI tool Forager lends, one of `forager_core::tools::TOOLS`. Refused while a relay
 /// runs. The joined hive's consent is per tool, so it may be asked for again.
 #[tauri::command]
 pub async fn set_tool(tool: String) -> Result<ForagerState, String> {

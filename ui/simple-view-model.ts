@@ -2,6 +2,7 @@
 // tests. The words for each mode match forager-core's `status` module, which
 // sets the window title and the tray icon from the same state.
 
+import { toolInfo } from "./ai-tool.ts";
 import { afterTaskText, relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
 import type { QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
@@ -206,8 +207,11 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
     {
       key: "tool",
       label: "AI tool",
-      // agy waits for its sign-in without a reading.
-      value: state.quota?.tool ?? (state.tool === "agy" ? "agy" : "—"),
+      // Another tool than Claude Code is named without a reading too, which it
+      // may not give before it is signed in to.
+      value:
+        state.quota?.tool ??
+        (state.tool && state.tool !== "claude" ? toolInfo(state.tool).short : "—"),
     },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
     { key: "quota", label: "Quota", value: quotaText(state.quota) },

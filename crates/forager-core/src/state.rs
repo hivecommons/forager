@@ -36,7 +36,7 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
-    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. It cannot
+    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. It cannot
     /// change while a relay runs, so it is also the running relay's.
     #[serde(default = "default_tool")]
     pub tool: String,

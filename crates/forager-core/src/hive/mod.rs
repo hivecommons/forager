@@ -240,7 +240,7 @@ pub trait Hive: Send + Sync {
     }
 
     /// [`Hive::relay_start`] for the AI tool `tool`, one of
-    /// [`crate::join::TOOLS`]. The default can start only Claude Code.
+    /// [`crate::tools::TOOLS`]. The default can start only Claude Code.
     fn relay_start_with_tool(
         &self,
         profile: &str,

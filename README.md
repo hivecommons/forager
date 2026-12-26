@@ -79,10 +79,11 @@ walks through that screen, joining a hive and the consent statement.
 
 - **Claude Code**, installed on the host, to sign in to Claude Code; see
   [Browser sign-in](#browser-sign-in). Only needed when Claude Code is the AI
-  tool you lend. agy, the other one, is not installed on the host: it runs in
+  tool you lend. agy is not installed on the host: it runs in
   the relay's container, where you
   [sign in to it](docs/getting-started.md#signing-in-to-agy) after the first
-  Start.
+  Start. Codex has to be installed on the host and signed in to there, with
+  `codex login --device-auth`.
 
 Inside the Flatpak, Forager spawns hivectl, `gh`, `claude` and the
 container runtime on the host through the Flatpak portal, so all of the

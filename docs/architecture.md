@@ -383,6 +383,7 @@ suggested action:
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
+| `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
 | `HIVE_TOO_OLD` | Hive version below the minimum. |

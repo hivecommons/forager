@@ -13,7 +13,7 @@ pub struct Settings {
     /// Percentage of AI quota to reserve for the user (0-100).
     pub quota_reserve_percent: u8,
 
-    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. Not written
+    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. Not written
     /// while it is the default, so the file stays as it was before there was
     /// a choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,7 +200,7 @@ impl Settings {
     pub fn tool(&self) -> &str {
         self.tool
             .as_deref()
-            .filter(|tool| crate::join::TOOLS.contains(tool))
+            .filter(|tool| crate::tools::find(tool).is_some())
             .unwrap_or(crate::join::DEFAULT_TOOL)
     }
 

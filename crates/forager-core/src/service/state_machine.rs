@@ -10,7 +10,8 @@ use crate::{
     },
 };
 use crate::hive::{Hive, HiveError};
-use crate::join::{self, DEFAULT_TOOL, TOOLS};
+use crate::join::{self, DEFAULT_TOOL};
+use crate::tools;
 use crate::service::notify::{self, LoginExpiryNotifier};
 use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay, StartWatch};
 use crate::settings::Settings;
@@ -3255,10 +3256,10 @@ impl ServiceStateMachine {
     /// for the new tool. Refused while a relay runs, which would go on with
     /// the old tool.
     async fn handle_set_tool(&mut self, tool: String) -> Result<()> {
-        if !TOOLS.contains(&tool.as_str()) {
+        if tools::find(&tool).is_none() {
             self.outbox.push(Event::Error {
                 code: "UNKNOWN_TOOL".to_string(),
-                text: format!("Forager cannot lend {tool:?}. It can lend {}", TOOLS.join(" and ")),
+                text: format!("Forager cannot lend {tool:?}. It can lend {}", tools::names()),
             });
             return Ok(());
         }

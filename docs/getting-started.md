@@ -1,7 +1,7 @@
 # Getting started: what Forager asks of you
 
 Forager lends your AI tool to a hive: a project that takes help from
-contributors' AI tools. The tool is Claude Code, or agy (Google's Antigravity
+contributors' AI tools. The tool is Claude Code, Codex, or agy (Google's Antigravity
 CLI) if you choose it. This page describes what you see the first time you
 start Forager, and what you agree to before any work runs, so you can decide
 before you install it.
@@ -17,12 +17,13 @@ The first launch has three steps:
 
 ## 1. Setup checks
 
-Choose the **AI tool** you want to lend at the top of the screen: Claude Code
-or agy. You can change it later, in **Preferences** or on the **Choose a hive**
+Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
+agy or Codex. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
-steps: four of them, or three when you lend agy. Only the first step that
+steps: four of them, or three when you lend another tool
+than Claude Code. Only the first step that
 fails is open and says what to do; the steps after it say what they wait for,
 and a step that passed stays passed, also below one that fails. The line
 beside **Continue** names the step to do, such as "Step 1 of 4: install a
@@ -49,8 +50,11 @@ container runtime."
   plan that includes Claude Code; the free plan does not. If Claude Code is not
   installed on your computer, the step shows the command that installs it.
   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
-  the code Claude shows you back into Forager. This step is not there when you
-  lend agy, which you [sign in to after the first Start](#signing-in-to-agy).
+  the code Claude shows you back into Forager. When you lend another tool, this step
+  says how to sign in to that one: agy
+  [after the first Start](#signing-in-to-agy), Codex by running
+  `codex login --device-auth` in a terminal before it. Forager does not check
+  those sign-ins.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. You do not have to restart Forager. A
@@ -60,8 +64,8 @@ in the app, the step shows the command-line steps instead. **View Permissions** 
 what Forager can access and why (also in
 [Permissions](permissions.md)).
 
-**Continue** becomes available once every step has passed. The agy sign-in
-never holds it back.
+**Continue** becomes available once every step has passed. The sign-in
+of another tool than Claude Code never holds it back.
 
 ## 2. Choosing a hive
 
@@ -78,7 +82,7 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code or agy. Each keeps its own model and effort, and
+- **AI tool**: Claude Code, agy or Codex. Each keeps its own model and effort, and
   each needs your agreement for the hive.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
@@ -244,6 +248,9 @@ The **Preferences** page, in the sidebar, shows the settings Forager keeps.
 Each one is saved as soon as you change it. If it cannot be saved, its row
 says why and shows the saved value again.
 
+- **AI tool**: the AI tool Forager lends, the same for every hive. For another
+  tool than Claude Code, the text below it says how to sign in. You cannot
+  change it while a relay runs, and each hive needs your agreement for each tool.
 - **Keep for myself**: the share of your usage Forager leaves for you, the
   same for every hive.
 - **Model** and **Effort**: what the hive's own relay is started with. They
@@ -341,6 +348,38 @@ The hive keeps this list, not Forager, so it also has what was done while the
 window was closed and by relays you run outside Forager. Forager finds it by
 your GitHub account, so you have to be signed in. A hive keeps a limited
 history: a busy one may not go back 30 days.
+
+## Sending feedback
+
+The **Feedback** page, in the sidebar, sends a problem or an idea to
+Forager's public issue list on GitHub, with the GitHub account Forager is
+signed in with. Choose **Something is wrong** or **I have an idea** and
+answer the questions. While you write the title, the page shows open issues
+like it. It compares them on your computer.
+
+Nothing is sent before you press **Send**. **Review** first shows the exact
+title and text. You can change or remove any of it.
+
+- **Is this about how Forager looks or is laid out?** An idea of this kind is
+  a design request. A maintainer looks at the design before anyone builds it.
+  When it is sent, open the issue and drag in a sketch or a screenshot.
+- **Include diagnostics** adds the versions of Forager, hivectl and the
+  container program, your system, what each relay is doing and why, and the
+  last 200 lines of Forager's log. Forager takes out sign-ins and tokens, your
+  user, computer and account names, folders, e-mail addresses and the
+  addresses of hives. It never adds settings files or anything from the AI's
+  session. No list of rules finds everything, so read the text in **Review**.
+- **Include hive and relay names** is off: they appear as "hive 1" and
+  "relay 1", and repositories as "repository 1".
+
+If the report cannot be sent, your text stays. Try again, copy it, or finish
+in the browser. If GitHub's answer never came, the report may have arrived:
+Forager looks for it before it offers to send it again. What you write is
+kept while you visit other pages, until you send it or Forager's window
+process ends. It is never written to disk.
+
+Report a security problem privately instead, as
+[SECURITY.md](../SECURITY.md) describes.
 
 ## After you start
 

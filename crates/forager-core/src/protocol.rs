@@ -141,7 +141,7 @@ pub enum Command {
     /// Save the model and effort, for the chosen AI tool, of every hive that
     /// has none of its own. An empty one is not chosen.
     SetDefaultModel { model: String, effort: String },
-    /// Choose the AI tool Forager lends, one of [`crate::join::TOOLS`].
+    /// Choose the AI tool Forager lends, one of [`crate::tools::TOOLS`].
     /// Refused while a relay runs. Each hive needs consent for each tool.
     SetTool { tool: String },
     /// Set how much of this computer the container of a relay for `hive` may

@@ -69,6 +69,15 @@
               <span class="sidebar-text">Help</span>
             </a>
           </li>
+          <li>
+            <a class="nav-item" href="feedback.html" title="Feedback">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 3h12v8H8l-3.2 2.7V11H2z" />
+                <path d="M5 6h6M5 8.4h4" />
+              </svg>
+              <span class="sidebar-text">Feedback</span>
+            </a>
+          </li>
         </ul>
       </nav>
       <!-- Not a section, so not in the list above. The question is on the Status page. -->
@@ -122,8 +131,9 @@
           same AI tool share one account, and each stops taking tasks at your quota reserve.
         </p>
         <p id="tool-note" class="page-news" hidden>
-          Your AI tool is agy, and other relays can only run Claude Code for now. To add or start
-          one, choose Claude Code as the AI tool in <a href="preferences.html">Preferences</a>.
+          Your AI tool is <span id="tool-note-tool"></span>, and other relays can only run Claude
+          Code for now. To add or start one, choose Claude Code as the AI tool in
+          <a href="preferences.html">Preferences</a>.
         </p>
         <p id="status" class="page-news" role="status" aria-live="polite"></p>
         <p id="error" class="page-news text-danger" role="alert"></p>

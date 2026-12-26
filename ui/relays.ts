@@ -15,7 +15,7 @@ import type { RelayAction, RelaysPageState } from "./relays-model.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { startCancelled, startFailure } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
-import { toolOf } from "./ai-tool.js";
+import { toolInfo, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -158,15 +158,17 @@ function render(): void {
   byId("no-hive").hidden = state === null || hive !== null;
   byId("list-section").hidden = hive === null;
   // Another AI tool than Claude Code cannot run a relay beside the hive's own.
-  const agy = toolOf(state) !== "claude";
-  byId("tool-note").hidden = !agy;
-  byId("add-section").hidden = hive === null || agy;
+  const tool = toolInfo(toolOf(state));
+  const otherTool = tool.name !== "claude";
+  byId("tool-note").hidden = !otherTool;
+  byId("tool-note-tool").textContent = tool.short;
+  byId("add-section").hidden = hive === null || otherTool;
   renderSidebar();
   showSlowStart(state);
   // The card says that a relay starts; "Starting docs…" would say it again.
   if (state?.starting && byId("status").textContent?.startsWith("Starting ")) say("");
   renderList();
-  if (hive !== null && !agy && hive !== rulesFor) void showRules(hive);
+  if (hive !== null && !otherTool && hive !== rulesFor) void showRules(hive);
 }
 
 async function refreshJoined(): Promise<void> {

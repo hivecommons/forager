@@ -66,7 +66,8 @@ in the same line (see [diagnostics](#diagnostics)).
 
 *What to do:* use an AI tool with measurable quota, or check your
 subscription — a lapsed or changed subscription can make the quota
-unreadable. Run `hivectl capabilities` to see what your hivectl and hive
+unreadable. Codex says how much is left only for a ChatGPT sign-in, not for
+an API key: sign in again with `codex login --device-auth`. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
@@ -83,6 +84,14 @@ not report a reading that comes while it is held. Your hivectl's version does
 not matter for this. hivectl gets the newest image at each start, so stop
 contributing and start again while you are online. If you set
 `HIVE_SKIP_PULL` or `HIVE_CONTRIBUTOR_IMAGE` yourself, unset it first.
+
+### `TOOL_SIGN_IN_NEEDED` — "The AI tool is not signed in"
+
+The AI tool you lend uses the sign-in its own program has on this computer,
+and there is none, or it has ended. The reason names the command to run.
+
+*What to do:* run that command in a terminal, finish the sign-in, then start
+again. For Codex it is `codex login --device-auth`.
 
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 
@@ -387,7 +396,10 @@ the relay, and a start Forager refuses at once has one line with the code. The
 first line of a stop says whether the task is finished first or handed back. A
 stop Forager makes by itself says `by Forager`.
 
-To attach diagnostics to a bug report:
+The **Feedback** page, in the sidebar, writes a report with the last 200 of
+these lines and takes private things out of them first (see
+[Sending feedback](getting-started.md#sending-feedback)). To write one
+yourself, attach:
 
 - the **state and reason** the app was showing (the words in the window,
   and the reason code from the sections above — for example

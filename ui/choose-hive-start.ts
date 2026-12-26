@@ -14,7 +14,7 @@ import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
-import { showTool, toolLock, toolOf } from "./ai-tool.js";
+import { showTool, showToolNote, toolLock } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
 import { byId, newTool, page, renderSetup, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
@@ -68,9 +68,8 @@ export function renderModelKept(): void {
 export function renderTool(): void {
   const lock = toolLock(page.state);
   showTool(byId<HTMLSelectElement>("tool"), page.state, lock !== null);
-  const signIn =
-    "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how.";
-  byId("tool-note").textContent = lock ?? (toolOf(page.state) === "agy" ? signIn : "");
+  byId("tool-note").textContent = lock ?? "";
+  showToolNote(byId("tool-sign-in"), page.state);
 }
 
 // Save the AI tool picked. The service answers with the consent, the model and

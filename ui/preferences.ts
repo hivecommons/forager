@@ -23,7 +23,7 @@ import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
 import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
-import { effortInName, showTool, toolLock, toolOf } from "./ai-tool.js";
+import { effortInName, showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState {
@@ -102,6 +102,8 @@ function renderTool(): void {
   showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
   if (lock !== null) say("tool-status", lock);
   else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
+  showToolNote(byId("tool-sign-in"), state);
+  byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
   const consent = state?.setup?.consent ?? "Ok";
   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
 }
@@ -110,11 +112,7 @@ async function saveTool(): Promise<void> {
   const tool = byId<HTMLSelectElement>("tool").value;
   try {
     state = await invoke<PreferencesState>("set_tool", { tool });
-    const signIn = "agy needs a Google sign-in, once, in a terminal.";
-    say(
-      "tool-status",
-      tool === "agy" ? `Saved. ${signIn} After Start, the Status page shows how.` : "Saved.",
-    );
+    say("tool-status", "Saved.");
   } catch (err) {
     say("tool-status", `Could not change the AI tool: ${err}`, true);
   }
@@ -186,7 +184,7 @@ function showModel(model: string): void {
   byId("model-note").textContent = modelsNote(offer, [accepts], toolOf(state));
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns) : "";
+  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, toolOf(state)) : "";
   renderEffort(model);
 }
 

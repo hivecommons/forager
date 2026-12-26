@@ -17,6 +17,7 @@ interface Answers {
   // is one the test gives with `answer`.
   send: (object | "wait")[];
   look: object[];
+  issues: object[] | "fails";
   whole: boolean;
   clipboard: boolean;
 }
@@ -31,6 +32,7 @@ const answers: Answers = {
   account: signedIn,
   send: [{ state: "sent", number: 123, held: false }],
   look: [],
+  issues: [{ number: 57, title: "Model list stays empty when the hive was down" }],
   whole: true,
   clipboard: true,
 };
@@ -71,6 +73,9 @@ const open = async (page: Page, given: Partial<Answers> = {}) => {
           case "keep_feedback":
             if (!args.page) keep("outcome", null);
             return keep("page", args.page);
+          case "open_issues":
+            if (answers.issues === "fails") throw "no";
+            return answers.issues;
           case "feedback_account":
             return answers.account;
           case "feedback_report":
@@ -149,6 +154,31 @@ const toReview = async (page: Page) => {
   await expect(page.getByLabel("Report", { exact: true })).toBeVisible();
 };
 
+test("Feedback is in the sidebar of every page, just under Help", async ({ page }) => {
+  await open(page);
+  for (const name of [
+    "simple-view",
+    "activity",
+    "choose-hive",
+    "relays",
+    "preferences",
+    "help",
+    "feedback",
+  ]) {
+    await page.goto(`/${name}`);
+    const entries = await page
+      .locator('nav[aria-label="Sections"] .nav-item')
+      .evaluateAll((links) =>
+        links.map((link) => [link.textContent?.trim(), link.getAttribute("href")]),
+      );
+    expect(entries.slice(-2), name).toEqual([
+      ["Help", "help.html"],
+      ["Feedback", "feedback.html"],
+    ]);
+  }
+  await expect(page.locator('.nav-item[aria-current="page"]')).toHaveText("Feedback");
+});
+
 test("a problem and an idea have their own questions and answers", async ({ page }) => {
   await open(page);
   await expect(role(page, "Something is wrong")).toHaveAttribute("aria-pressed", "true");
@@ -177,6 +207,7 @@ test("a design idea asks for the page and what is hard there", async ({ page }) 
   expect(options).toEqual([
     "Choose a page",
     "Status",
+    "Activity",
     "Hives",
     "Preferences",
     "Help",
@@ -254,6 +285,26 @@ test("diagnostics are on for a problem, off for an idea, and names are off", asy
   await role(page, "Review").click();
   const [asked] = await calls(page, "feedback_report");
   expect(asked.draft).toMatchObject({ diagnostics: false, names: true });
+});
+
+test("similar reports appear under the title and the title is not sent", async ({ page }) => {
+  const outside = await open(page);
+  await expect(page.locator("#similar li")).toHaveCount(0);
+  await title(page).fill("The model list is empty");
+  const link = page.getByRole("link", { name: "Model list stays empty when the hive was down" });
+  await expect(link).toHaveAttribute("href", `${ISSUES}/57`);
+  await expect(page.getByText("Is it one of these? Then add to it instead.")).toBeVisible();
+  await expect(page.locator("#similar-hint")).toHaveAttribute("role", "status");
+  await title(page).fill("Something else");
+  await expect(link).toHaveCount(0);
+  expect(await calls(page, "open_issues")).toEqual([{}]);
+  expect(outside).toEqual([]);
+});
+
+test("without the list of issues the page goes on", async ({ page }) => {
+  await open(page, { issues: "fails" });
+  await toReview(page);
+  await expect(page.locator("#similar li")).toHaveCount(0);
 });
 
 test("what is missing is said under its field, which gets the focus", async ({ page }) => {
@@ -480,12 +531,14 @@ const SIZES = [
   { width: 800, height: 600 },
   { width: 600, height: 500 },
 ];
+const LONG = "a-long-word-without-a-space-".repeat(8);
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`every step fits and is accessible, ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await open(page, {
       send: [{ state: "not_sent", why: "GitHub could not be reached." }, ...answers.send],
+      issues: [{ number: 57, title: `The model list is empty ${LONG}` }],
       account: { state: "signed_in", login: "a".repeat(39) },
     });
     const check = async (step: string) => {

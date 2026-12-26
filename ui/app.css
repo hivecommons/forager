@@ -1,7 +1,7 @@
 /*
  * The look of the redesigned Forager windows: one app window with a sidebar
- * (Status, Hives, Preferences, Help), the first-run Welcome window and the
- * Permissions window. docs/design/app-window.md describes every token and
+ * (Status, Hives, Preferences, Help, Feedback), the first-run Welcome window
+ * and the Permissions window. docs/design/app-window.md describes every token and
  * component here; the static pages in ui/prototype/app-*.html show them.
  *
  * Only pages built for this design load this file. It sets element styles
@@ -650,6 +650,35 @@ summary:focus-visible {
   color: var(--text-muted);
   font-size: 0.78125rem;
   white-space: nowrap;
+}
+
+/* ---------- A command to run in a terminal, with Copy ---------- */
+
+.command {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-block-start: 0.375rem;
+}
+
+.command code {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--page);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.command .btn {
+  flex: none;
+}
+
+/* What the chosen AI tool needs. */
+.tool-note > * + * {
+  margin-block-start: 0.375rem;
 }
 
 /* A row list of finished tasks: a mark, how the task ended, and when. */

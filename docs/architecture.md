@@ -385,6 +385,7 @@ suggested action:
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
+| `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
 | `HIVE_TOO_OLD` | Hive version below the minimum. |
@@ -613,7 +614,7 @@ back); everything else the window shows comes from the state snapshot.
 | `crates/forager-core/src/service/state_machine.rs` | Command handling and state transitions. |
 | `crates/forager-core/src/service/relay.rs` | Relay start and supervision, hand-back timing. |
 | `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
-| `crates/forager-core/src/service/notify.rs` | Login-expiry and hand-back notices. |
+| `crates/forager-core/src/service/notify.rs` | Login-expiry, AI-tool sign-in and hand-back notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
 | `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session, and typing in it. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |

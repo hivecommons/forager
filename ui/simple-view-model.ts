@@ -21,6 +21,8 @@ export interface TaskView {
 export interface SimpleState extends RelaysState {
   task: TaskView | null;
   quota: QuotaView | null;
+  /// Consent is for the hive and the AI tool that are chosen now.
+  setup?: { consent: "Ok" | { Missing: { fix: string } } };
 }
 
 export interface Field {
@@ -212,9 +214,16 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
   ];
 }
 
+/// Whether the contributor has yet to agree to work for the chosen hive with
+/// the chosen AI tool. The service refuses a start until then.
+function consentMissing(state: SimpleState): boolean {
+  return state.hive !== null && state.setup !== undefined && state.setup.consent !== "Ok";
+}
+
 /// The plain-language line under the details: why nothing is running, or
 /// what Forager needs, when that is the case.
 export function whyLine(state: SimpleState): string {
+  const start = consentMissing(state) ? "Review consent" : "Start contributing";
   const after = afterTaskText(state);
   if (after !== null) return `${after} To go on instead, choose Keep contributing.`;
   // The service gives every Draining state the NoWork reason. That is not
@@ -225,7 +234,7 @@ export function whyLine(state: SimpleState): string {
   // waiting for work.
   const stopped = stoppedText(state);
   if (stopped !== null) {
-    const next = state.hive ? "choose Start contributing" : "choose a hive";
+    const next = state.hive ? `choose ${start}` : "choose a hive";
     return `${stopped}. To contribute again, ${next}.`;
   }
   if (state.reason && !placeholder) return reasonText(state.reason);
@@ -234,8 +243,8 @@ export function whyLine(state: SimpleState): string {
       // Nothing was started since the service came up, so nothing waits.
       if (!state.hive) return "Not contributing. To contribute, choose a hive.";
       if (!state.relay && state.relays?.length)
-        return "The hive's own relay is not running. To start it, choose Start contributing.";
-      if (!state.relay) return "Not contributing. To contribute, choose Start contributing.";
+        return `The hive's own relay is not running. To start it, choose ${start}.`;
+      if (!state.relay) return `Not contributing. To contribute, choose ${start}.`;
       return "Waiting for a task from the hive.";
     case "Draining":
       return "Taking no new tasks; the current one will finish.";
@@ -297,13 +306,14 @@ const HAS_ACTION = [
 ];
 
 /// What the banner offers in Pause's place while the hive's own relay does not
-/// run: to start it, or to choose a hive first. Null while the relay runs, and
+/// run: to start it, or to choose a hive or give consent first. Null while the relay runs, and
 /// when another action comes first. A start needs no saved model: without one
 /// the service gives the relay none.
-export function startOffer(state: SimpleState): "start" | "choose" | null {
+export function startOffer(state: SimpleState): "start" | "choose" | "consent" | null {
   const reason = state.mode === "NeedsAttention" ? Object.keys(state.reason ?? {})[0] : undefined;
   if (relayRunning(state) || state.after_task || HAS_ACTION.includes(reason ?? "")) return null;
-  return state.hive ? "start" : "choose";
+  if (!state.hive) return "choose";
+  return consentMissing(state) ? "consent" : "start";
 }
 
 /// Whether the Pause control resumes, and whether it can be used at all. The

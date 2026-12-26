@@ -81,7 +81,7 @@ const PAGES = [
     url: "/choose-hive",
     answers: { get_state: idle, default_hub: hub, list_hub_hives: [], joined_hives: [] },
     ready: { at: "#status", text: "0 hives on this hub." },
-    opens: { page: "getting-started", section: "2-choosing-a-hive" },
+    opens: { page: "getting-started", section: "3-choosing-a-hive" },
     // The seven entries of the sidebar, from Status to Feedback and Quit Forager.
     before: 7,
   },
@@ -100,8 +100,8 @@ const PAGES = [
         statement: 1,
       },
     },
-    ready: { at: "#for-hive", text: "Read this before any task runs." },
-    opens: { page: "getting-started", section: "3-consent-what-forager-will-do" },
+    ready: { at: "#when", text: "Read this once, before any task runs." },
+    opens: { page: "getting-started", section: "2-consent-what-forager-will-do" },
   },
   {
     name: "the Permissions window",

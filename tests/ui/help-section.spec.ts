@@ -61,7 +61,7 @@ const expectAtTop = async (page: Page, id: string) => {
 test("the Help window opens at a section with nothing of the one before it", async ({ page }) => {
   await page.setViewportSize(HELP_WINDOW);
   // What "Help with this page" asks for on Welcome and on the consent page.
-  for (const section of ["1-setup-checks", "3-consent-what-forager-will-do"]) {
+  for (const section of ["1-setup-checks", "2-consent-what-forager-will-do"]) {
     await page.goto(`/help/getting-started#${section}`);
     await expectAtTop(page, section);
   }
@@ -84,8 +84,8 @@ test("every section of the Help page opened from the sidebar is at the top", asy
     expect(await wrongPlaces(page), topic).toEqual([]);
   }
   // Opened at the section, not moved to it.
-  await page.goto("/help#2-choosing-a-hive");
-  await expectAtTop(page, "2-choosing-a-hive");
+  await page.goto("/help#3-choosing-a-hive");
+  await expectAtTop(page, "3-choosing-a-hive");
 });
 
 // Go to the section `id` and stop its mark at `part` of its time, from 0 to 1.
@@ -118,15 +118,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
     for (const url of ["/help/getting-started", "/help"]) {
       await page.goto(url);
-      const other = page.locator("[id='3-consent-what-forager-will-do']");
-      const start = await markAt(page, "2-choosing-a-hive", 0);
+      const other = page.locator("[id='2-consent-what-forager-will-do']");
+      const start = await markAt(page, "3-choosing-a-hive", 0);
       expect(start.backgroundColor).toBe(MARK[colorScheme]);
       // Forced colours take the background away and keep the outline.
       expect(start.outlineStyle).toBe("solid");
       await expect(other).toHaveCSS("background-color", NONE);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
-      const end = await markAt(page, "2-choosing-a-hive", 1);
+      const end = await markAt(page, "3-choosing-a-hive", 1);
       expect(end).toEqual({ backgroundColor: NONE, outlineStyle: "none", boxes: start.boxes });
     }
   });
@@ -139,7 +139,7 @@ test("the mark does not fade when reduced motion is asked for", async ({ page })
     ["reduce", false],
   ] as const) {
     await page.emulateMedia({ colorScheme: "light", reducedMotion });
-    const late = await markAt(page, "2-choosing-a-hive", 0.9);
+    const late = await markAt(page, "3-choosing-a-hive", 0.9);
     expect(late.backgroundColor !== MARK.light, reducedMotion).toBe(fades);
     expect(late.backgroundColor).not.toBe(NONE);
   }

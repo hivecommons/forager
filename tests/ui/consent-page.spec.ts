@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 // The consent page, ui/consent.html, in ui/app.css: the points of the
 // statement in one card, the box to tick under it, and an action bar with
-// Not now and Agree, in both colour schemes.
+// Back and Continue, in both colour schemes. It comes once, after Welcome.
 
 // The main window as src-tauri/tauri.conf.json opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };
@@ -32,7 +32,7 @@ const COLOURS = {
 
 // The statement in the app's own words: docs/getting-started.md quotes it, and
 // a test in crates/forager-core/src/join.rs keeps the two the same.
-const [, SECTION] = readFileSync("docs/getting-started.md", "utf8").split(/^## 3\. .+$/m);
+const [, SECTION] = readFileSync("docs/getting-started.md", "utf8").split(/^## \d\. Consent: .+$/m);
 const POINTS = [...SECTION.split(/^## /m)[0].matchAll(/^\d\. (.+)$/gm)].map((match) => match[1]);
 const CONFIRMATION = SECTION.match(/^\*"(.+)"\*$/m)![1];
 const STATEMENT = { points: POINTS, confirmation: CONFIRMATION, statement: 7 };
@@ -47,8 +47,8 @@ const state = (hive: string | null, consent: unknown) => ({
   setup: { consent },
 });
 const MISSING = { Missing: { fix: "Agree to the statement." } };
-const NOT_AGREED = state("Alpha", MISSING);
-const AGREED = state("Alpha", "Ok");
+const NOT_AGREED = state(null, MISSING);
+const AGREED = state(null, "Ok");
 
 test.use({ viewport: WINDOW });
 
@@ -59,6 +59,7 @@ const open = async (
   page: Page,
   answers: Record<string, unknown> = {},
   refusals: Record<string, string> = {},
+  address = "/consent?from=welcome",
 ) => {
   await page.addInitScript(
     ({ answers, refusals }) => {
@@ -80,7 +81,7 @@ const open = async (
     },
     { answers: { consent_statement: STATEMENT, get_state: NOT_AGREED, ...answers }, refusals },
   );
-  await page.goto("/consent");
+  await page.goto(address);
 };
 
 // What the page asked the service to record.
@@ -93,8 +94,8 @@ const recorded = (page: Page) =>
 
 const card = (page: Page) => page.locator(".window-body .card");
 const bar = (page: Page) => page.locator(".action-bar");
-const agree = (page: Page) => bar(page).getByRole("button", { name: "Agree", exact: true });
-const notNow = (page: Page) => bar(page).getByRole("button", { name: "Not now", exact: true });
+const goOn = (page: Page) => bar(page).getByRole("button", { name: "Continue", exact: true });
+const back = (page: Page) => bar(page).getByRole("button", { name: "Back", exact: true });
 const box = (page: Page) => page.getByRole("checkbox", { name: CONFIRMATION, exact: true });
 const news = (page: Page) => bar(page).getByRole("status");
 
@@ -118,7 +119,7 @@ test("the points are a numbered list in one card, and the box to tick is under i
 }) => {
   await open(page);
   await expect(page).toHaveTitle("Forager — What Forager will do");
-  await expect(page.getByText("Read this before any task runs.")).toBeVisible();
+  await expect(page.getByText("Read this once, before you choose a hive.")).toBeVisible();
   await expect(card(page)).toHaveCSS("border-top-left-radius", "10px");
   expect(POINTS.length).toBeGreaterThan(1);
   await expect(card(page).getByRole("listitem")).toHaveText(POINTS);
@@ -130,48 +131,56 @@ test("the points are a numbered list in one card, and the box to tick is under i
   expect(tick!.y).toBeGreaterThan(points!.y + points!.height);
 });
 
-test("Agree waits for the tick, records the agreement once and goes to Choose a hive", async ({
+test("Continue waits for the tick, records the agreement once and goes to Choose a hive", async ({
   page,
 }) => {
   await open(page, { give_consent: AGREED });
   await expect(box(page)).toBeVisible();
-  await expect(agree(page)).toBeDisabled();
+  await expect(goOn(page)).toBeDisabled();
+  await expect(news(page)).toHaveText("Tick the box to continue.");
 
   // The words are part of the box: pressing them ticks it.
   await page.getByText(CONFIRMATION).click();
-  await expect(agree(page)).toBeEnabled();
+  await expect(goOn(page)).toBeEnabled();
+  await expect(news(page)).toHaveText("");
   await page.getByText(CONFIRMATION).click();
-  await expect(agree(page)).toBeDisabled();
+  await expect(goOn(page)).toBeDisabled();
   expect(await recorded(page)).toEqual([]);
 
   // Read the calls before the page that comes next replaces them.
   await box(page).check();
   await page.route("**/choose-hive*", (route) => route.abort());
-  await agree(page).click();
+  await goOn(page).click();
   await expect.poll(() => recorded(page)).toEqual([{ statement: 7 }]);
   await page.unroute("**/choose-hive*");
 
   await open(page, { give_consent: AGREED });
   await box(page).check();
-  await agree(page).click();
+  await goOn(page).click();
   await expect(page).toHaveURL(/\/choose-hive(\.html)?$/);
 });
 
-test("Not now goes back to Choose a hive without agreeing", async ({ page }) => {
-  await open(page);
-  await expect(notNow(page)).toBeVisible();
-  await page.route("**/choose-hive*", (route) => route.abort());
-  await notNow(page).click();
-  expect(await recorded(page)).toEqual([]);
-  await page.unroute("**/choose-hive*");
+// Where the page came from, and where Back leads without agreeing.
+for (const [address, target] of [
+  ["/consent?from=welcome", /\/first-run(\.html)?$/],
+  ["/consent", /\/choose-hive(\.html)?$/],
+] as const) {
+  test(`Back leads from ${address} to the page before it, without agreeing`, async ({ page }) => {
+    await open(page, {}, {}, address);
+    await expect(goOn(page)).toBeVisible();
+    await page.route(target, (route) => route.abort());
+    await back(page).click();
+    expect(await recorded(page)).toEqual([]);
+    await page.unroute(target);
 
-  await notNow(page).click();
-  await expect(page).toHaveURL(/\/choose-hive(\.html)?$/);
-});
+    await back(page).click();
+    await expect(page).toHaveURL(target);
+  });
+}
 
-test("the keyboard reaches Help, the box, Not now and Agree, in that order", async ({ page }) => {
+test("the keyboard reaches Help, the box, Back and Continue, in that order", async ({ page }) => {
   await open(page, {}, { give_consent: "The service did not answer." });
-  await expect(notNow(page)).toBeVisible();
+  await expect(back(page)).toBeVisible();
 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Help with this page" })).toBeFocused();
@@ -180,29 +189,37 @@ test("the keyboard reaches Help, the box, Not now and Agree, in that order", asy
   await page.keyboard.press("Space");
   await expect(box(page)).toBeChecked();
   await page.keyboard.press("Tab");
-  await expect(notNow(page)).toBeFocused();
+  await expect(back(page)).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(agree(page)).toBeFocused();
-  await expect(agree(page)).toHaveCSS("outline-width", "2px");
+  await expect(goOn(page)).toBeFocused();
+  await expect(goOn(page)).toHaveCSS("outline-width", "2px");
   await page.keyboard.press("Enter");
   await expect(news(page)).toHaveText(
     "Could not record your agreement: The service did not answer.",
   );
 });
 
-test("an agreement given before is said beside Agree", async ({ page }) => {
+test("a statement already agreed to has no box, and Continue only leads on", async ({ page }) => {
   await open(page, { get_state: AGREED });
   await expect(news(page)).toHaveText("You have already agreed.");
-  await expect(news(page)).toBeInViewport({ ratio: 1 });
-  await expect(agree(page)).toBeDisabled();
+  await expect(card(page).getByRole("listitem")).toHaveText(POINTS);
+  await expect(page.locator("#agree")).toBeHidden();
+  await page.route("**/choose-hive*", (route) => route.abort());
+  await goOn(page).click();
+  expect(await recorded(page)).toEqual([]);
+  await page.unroute("**/choose-hive*");
+
+  await goOn(page).click();
+  await expect(page).toHaveURL(/\/choose-hive(\.html)?$/);
 });
 
-test("without a joined hive the box cannot be ticked", async ({ page }) => {
-  await open(page, { get_state: state(null, MISSING) });
-  await expect(news(page)).toHaveText("Join a hive first.");
-  await expect(card(page).getByRole("listitem")).toHaveText(POINTS);
-  await expect(box(page)).toBeDisabled();
-  await expect(agree(page)).toBeDisabled();
+test("with a hive already chosen, the page does not say that the choice comes next", async ({
+  page,
+}) => {
+  await open(page, { get_state: state("Alpha", MISSING) }, {}, "/consent");
+  await expect(page.getByText("Read this once, before any task runs.")).toBeVisible();
+  await box(page).check();
+  await expect(goOn(page)).toBeEnabled();
 });
 
 test("a statement that does not load leaves no empty card and no box without words", async ({
@@ -212,14 +229,13 @@ test("a statement that does not load leaves no empty card and no box without wor
   await expect(news(page)).toHaveText("Could not load the statement: The service did not answer.");
   await expect(card(page)).toBeHidden();
   await expect(page.locator("#agree")).toBeHidden();
-  await expect(agree(page)).toBeDisabled();
-  await expect(notNow(page)).toBeEnabled();
+  await expect(goOn(page)).toBeDisabled();
+  await expect(back(page)).toBeEnabled();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// An error as long as the ones hivectl gives.
-const LONG_ERROR =
-  "Join Alpha before agreeing to work for it: hivectl hives list --output json ended with exit status 1 and said that the profile in the hive folder could not be read";
+// An error as long as the ones hivectl gives, with a word without a space.
+const LONG_ERROR = `Forager could not write its settings: ${"a-folder-with-a-long-name/".repeat(6)}settings.json could not be saved because the disk is full`;
 
 for (const colorScheme of ["light", "dark"] as const) {
   for (const size of [WINDOW, SMALLEST]) {
@@ -228,8 +244,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     }) => {
       const inOrder = async () => {
         expect(await tooWide(page)).toEqual([]);
-        await expect(notNow(page)).toBeInViewport({ ratio: 1 });
-        await expect(agree(page)).toBeInViewport({ ratio: 1 });
+        await expect(back(page)).toBeInViewport({ ratio: 1 });
+        await expect(goOn(page)).toBeInViewport({ ratio: 1 });
         // The app's content security policy refuses inline styles.
         await expect(page.locator("style, [style]")).toHaveCount(0);
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -252,7 +268,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await inOrder();
 
       // An error is beside the button that failed.
-      await agree(page).click();
+      await goOn(page).click();
       await expect(news(page)).toHaveText(`Could not record your agreement: ${LONG_ERROR}`);
       await expect(news(page)).toHaveCSS("color", colours.error);
       await expect(news(page)).toBeInViewport({ ratio: 1 });

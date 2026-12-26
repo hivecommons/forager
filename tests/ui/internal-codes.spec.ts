@@ -126,7 +126,7 @@ test("the consent page says why the agreement was not recorded, without a code",
     { give_consent: "Open the statement again and read it (CONSENT_CHANGED)" },
   );
   await page.getByLabel("I agree.").check();
-  await page.getByRole("button", { name: "Agree" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.getByRole("status")).toHaveText(
     "Could not record your agreement: Open the statement again and read it",

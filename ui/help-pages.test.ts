@@ -86,7 +86,7 @@ test("help pages: each kind of Markdown the documents use becomes HTML", () => {
 test("help pages: a heading gets the id GitHub gives it", () => {
   // Each id is the one github.com shows for that heading of the documents.
   const headings = [
-    ["## 3. Consent: what Forager will do", "3-consent-what-forager-will-do"],
+    ["## 2. Consent: what Forager will do", "2-consent-what-forager-will-do"],
     [
       '### `FEATURE_MISSING` — "This hivectl cannot …" / "Hive cannot …"',
       "feature_missing--this-hivectl-cannot---hive-cannot-",

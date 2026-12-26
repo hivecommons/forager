@@ -352,7 +352,10 @@ pub fn found_hive(
                 let mut names = profiles.iter().flat_map(|p| p.relays.iter().chain([&p.name]));
                 names.any(|taken| taken.eq_ignore_ascii_case(name))
             };
-            let numbered = (2..).map(|n| format!("{wanted}-{n}"));
+            // Bounded, so that a search that never succeeds cannot run for
+            // ever: no contributor has a thousand relays called home-2,
+            // home-3, ...
+            let numbered = (2..1000).map(|n| format!("{wanted}-{n}"));
             let mut names = std::iter::once(wanted.clone()).chain(numbered);
             names.find(|name| !taken(name)).unwrap_or_else(|| wanted.clone())
         }

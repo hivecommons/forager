@@ -1,0 +1,14 @@
+# Read by `cargo mutants`, which the advisory mutation job in CI runs over a
+# pull request's diff.
+
+# Every mutant is built from scratch, so build without debug information:
+# the test binaries link faster. Nothing but cargo-mutants uses the profile,
+# which the workspace Cargo.toml defines.
+profile = "mutants"
+
+# nextest runs a mutant's tests in parallel and stops at the first failure,
+# so a mutant that a test catches costs that one test, not a whole suite
+# run: without it a diff of a hundred mutants does not fit the job's time
+# budget. CI's container (ci/Containerfile) installs nextest; run
+# `cargo install --locked cargo-nextest` to use this file locally.
+test_tool = "nextest"

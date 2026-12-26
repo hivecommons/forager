@@ -86,7 +86,7 @@ h3:focus-visible {
   text-overflow: ellipsis;
 }
 
-/* Beside the name of a limit that the hive has of its own. */
+/* Beside the name of a choice that the hive has of its own. */
 .own {
   color: var(--info);
 }

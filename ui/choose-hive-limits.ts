@@ -1,17 +1,37 @@
-// The memory and CPU limits on the choose-hive screen: the chosen hive's own,
-// or the defaults it follows.
+// What the chosen hive has of its own on the choose-hive screen, and what
+// follows the defaults: the memory and CPU limits, and going back to the
+// defaults for these, the model and the effort.
 
 import { HIVECTL_LIMITS, limitsSavedText, readComputer } from "./limits.js";
 import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
 import { relayStopped } from "./relay-status.js";
-import { byId, page } from "./choose-hive.js";
+import { USES_DEFAULTS } from "./default-model.js";
+import { byId, checkRules, dropAnswer, page, saveChoice, showSavedChoice } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
 
 const LISTS: Record<Limit, string> = { memory_gb: "memory-limit", cpus: "cpu-limit" };
 let computer: Computer | null = null;
 // The hive the line under the limits is about.
 let saidFor: string | null = null;
+
+const ownLimits = (): boolean =>
+  Object.values(page.state?.hive_limits ?? {}).some((value) => value !== undefined);
+const ownModel = (): boolean =>
+  Boolean(page.state?.hive_model?.model || page.state?.hive_model?.effort);
+
+// Say that the hive follows every default, once it has accepted them, while
+// there is nothing else to say.
+function renderUsesDefaults(): void {
+  const line = byId("limits-status");
+  const uses =
+    Boolean(page.state?.default_model?.model) &&
+    !ownLimits() &&
+    !ownModel() &&
+    page.rules?.can_start === true;
+  if (uses && line.textContent === "") line.textContent = USES_DEFAULTS;
+  else if (!uses && line.textContent === USES_DEFAULTS) line.textContent = "";
+}
 
 export function renderLimits(): void {
   const hive = page.state?.hive?.hive_name ?? null;
@@ -26,10 +46,11 @@ export function renderLimits(): void {
     showLimit(list, limit, own[limit], computer, defaults?.[limit] ?? HIVECTL_LIMITS[limit]);
     byId(`${id}-own`).hidden = own[limit] === undefined;
   }
-  const reset = byId("btn-default-limits");
+  const reset = byId("btn-defaults");
   const focused = document.activeElement === reset;
-  reset.hidden = Object.values(own).every((value) => value === undefined);
+  reset.hidden = !ownLimits() && !ownModel();
   if (focused && reset.hidden) byId("memory-limit").focus();
+  renderUsesDefaults();
 }
 
 // Save a change to the chosen hive's own limits. Says whether it is saved: if
@@ -53,16 +74,37 @@ async function save(change: RelayLimits): Promise<boolean> {
   return saved;
 }
 
-export function watchLimits(): void {
+// Go back to the defaults for all that the hive has of its own.
+async function useDefaults(): Promise<void> {
+  const hive = page.state?.hive?.hive_name;
+  if (!hive) return;
+  const model = ownModel();
+  // Start waits for the hive's answer about the default model.
+  if (model) dropAnswer();
+  if (ownLimits()) page.limitsSaved = save({ memory_gb: undefined, cpus: undefined });
+  const line = byId("limits-status");
+  if ((await page.limitsSaved) && page.state?.default_model) line.textContent = "";
+  if (model) {
+    try {
+      await saveChoice({ hive, model: "", effort: "" });
+    } catch (err) {
+      line.textContent = `Could not save the model and effort: ${err}`;
+    }
+    page.choiceEdited = false;
+    showSavedChoice();
+    void checkRules();
+  }
+  renderLimits();
+}
+
+export function watchDefaults(): void {
   for (const [limit, id] of Object.entries(LISTS) as [Limit, string][]) {
     const list = byId<HTMLSelectElement>(id);
     list.addEventListener("change", () => {
       page.limitsSaved = save({ [limit]: list.value === "" ? undefined : Number(list.value) });
     });
   }
-  byId("btn-default-limits").addEventListener("click", () => {
-    page.limitsSaved = save({ memory_gb: undefined, cpus: undefined });
-  });
+  byId("btn-defaults").addEventListener("click", () => void useDefaults());
   void readComputer().then((answer) => {
     computer = answer;
     renderLimits();

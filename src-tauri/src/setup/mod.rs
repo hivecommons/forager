@@ -197,6 +197,9 @@ async fn check_claude_code_signin(hivectl_path: Option<&str>) -> bool {
 }
 
 #[cfg(test)]
+mod help_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::future::ready;

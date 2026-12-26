@@ -55,7 +55,7 @@ const PAGES = [
     url: "/simple-view",
     answers: { get_state: idle },
     ready: { at: "#state-label", text: "Idle" },
-    opens: { page: "getting-started", section: "after-you-start" },
+    opens: { page: "getting-started", section: "the-status-page" },
     // The seven entries of the sidebar, from Status to Feedback and Quit Forager.
     before: 7,
   },

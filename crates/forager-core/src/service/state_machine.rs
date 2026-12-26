@@ -1038,6 +1038,18 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
+    /// The contributor cancelled the slow start of the hive's own relay with
+    /// a named quit, and that start was all there was to stop: when nothing
+    /// else is supervised, Forager is not lending, and a later service must
+    /// not ask to resume. A shutdown cancels starts too, but the contributor
+    /// did not stop the relay, so it keeps `lending_for` — which is why this
+    /// is not part of [`Self::finish_cancelled_start`].
+    pub(super) fn quit_cancelled_own_start(&mut self) {
+        if !self.supervises() {
+            self.record_lending(false);
+        }
+    }
+
     /// Record the outcome of the relay start [`Self::begin_start`] asked
     /// for. A refusal (hive too old, no container, unreadable quota) leaves
     /// no relay running and says why. Returns the events to publish.

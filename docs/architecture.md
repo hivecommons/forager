@@ -442,7 +442,8 @@ auto-starting work: the
 tray asks for attention and one Start resumes lending. Otherwise it is `Idle`
 without a relay, and the page says that Forager is not contributing. A logout
 or a newer window stops the relay with `StopForShutdown`, which keeps
-`lending_for`. A drain an adopted
+`lending_for`. Cancelling the slow start of the hive's own relay is a stop
+the contributor chose, so it clears `lending_for` as well. A drain an adopted
 relay reports is kept as the contributor's "no new tasks" when the quota
 allows a task, and as Forager's own quota hold when it does not, so the
 poll releases it once the quota allows a task again rather than waiting

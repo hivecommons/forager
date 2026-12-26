@@ -248,8 +248,16 @@ impl Shared {
         }
         // The start was all there was to stop. The hive's own relay is named
         // here too: `Quit` without a name would stop the other relays as well.
-        if matches!(cmd, ServiceCommand::QuitNamed { .. }) {
-            return Some(Event::Reply(self.current_state().await));
+        if let ServiceCommand::QuitNamed { .. } = cmd {
+            let mut sm = self.state_machine.lock().await;
+            // A named quit of the hive's own relay cancelled the start, and
+            // nothing else runs: the contributor is no longer lending, and a
+            // later service must not ask to resume. A shutdown, which cancels
+            // starts as well, keeps `lending_for`.
+            if !slow.named {
+                sm.quit_cancelled_own_start();
+            }
+            return Some(Event::Reply(sm.current_state().clone()));
         }
         None
     }
@@ -1388,6 +1396,107 @@ pub(super) mod tests {
         }
     }
 
+    /// A hive whose relay start answers, the way hivectl does while the
+    /// relay's container image is downloaded, that its supervisor is still
+    /// starting it: the start that takes longer than usual, and that the
+    /// contributor can cancel from its card. Every other answer is the
+    /// wrapped fake's.
+    struct StillStarting {
+        inner: crate::hive::fake::FakeHiveClient,
+    }
+
+    impl StillStarting {
+        /// What hivectl prints while the relay's container image downloads:
+        /// `still_starting` reads the last line to tell a download from
+        /// another slow step.
+        const STILL_STARTING: &str =
+            "Error: its supervisor is still starting it\nPulling the relay's container image";
+    }
+
+    impl crate::hive::Hive for StillStarting {
+        fn capabilities(&self) -> Result<crate::state::Capabilities, crate::hive::HiveError> {
+            self.inner.capabilities()
+        }
+        fn hubs_hives(
+            &self,
+            hub: &str,
+        ) -> Result<Vec<crate::hive::HiveListing>, crate::hive::HiveError> {
+            self.inner.hubs_hives(hub)
+        }
+        fn check_model(
+            &self,
+            hive: &str,
+            tool: &str,
+            model: &str,
+            effort: &str,
+        ) -> Result<crate::hive::Admission, crate::hive::HiveError> {
+            self.inner.check_model(hive, tool, model, effort)
+        }
+        fn join(
+            &self,
+            hub: &str,
+            hive: &str,
+        ) -> Result<crate::state::HiveRef, crate::hive::HiveError> {
+            self.inner.join(hub, hive)
+        }
+        fn joined_hives(&self) -> Result<Vec<crate::hive::JoinedHive>, crate::hive::HiveError> {
+            self.inner.joined_hives()
+        }
+        fn hive_version(&self, hive: &str) -> Result<Option<String>, crate::hive::HiveError> {
+            self.inner.hive_version(hive)
+        }
+        fn relay_start(
+            &self,
+            profile: &str,
+            reserve: u8,
+            role: Option<&str>,
+            model: Option<crate::hive::RelayModel<'_>>,
+        ) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_start(profile, reserve, role, model)
+        }
+        fn relay_start_step(
+            &self,
+            _profile: &str,
+            _reserve_percent: u8,
+            _role: Option<&str>,
+            _tool: &str,
+            _model: Option<crate::hive::RelayModel<'_>>,
+        ) -> Result<(), crate::hive::HiveError> {
+            // hivectl waits for the relay between its answers; the fake does
+            // too, so the start stays slow until the contributor cancels it.
+            std::thread::sleep(Duration::from_millis(20));
+            Err(crate::hive::HiveError::HivectlFailed {
+                command: "relay start".to_string(),
+                code: 1,
+                stderr: Self::STILL_STARTING.to_string(),
+            })
+        }
+        fn relay_status(
+            &self,
+            name: &str,
+        ) -> Result<crate::hive::RelayStatus, crate::hive::HiveError> {
+            self.inner.relay_status(name)
+        }
+        fn relay_pause(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_pause(name)
+        }
+        fn relay_resume(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_resume(name)
+        }
+        fn relay_drain(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_drain(name)
+        }
+        fn relay_hand_back(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_hand_back(name)
+        }
+        fn relay_stop(&self, name: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.relay_stop(name)
+        }
+        fn github_sign_in(&self, token: &str) -> Result<(), crate::hive::HiveError> {
+            self.inner.github_sign_in(token)
+        }
+    }
+
     #[tokio::test]
     async fn a_slow_relay_start_succeeds_and_does_not_block_other_windows() {
         let dir = tempdir().unwrap();
@@ -1627,6 +1736,105 @@ pub(super) mod tests {
                 .join_refusal("test-hive")
                 .is_none()
         );
+        service.shutdown().await.unwrap();
+    }
+
+    /// A named quit that cancels the slow start of the hive's own relay is a
+    /// stop of it, chosen by the contributor: the lending the restart asked
+    /// to resume ends there, and a later service must not ask again.
+    #[tokio::test]
+    async fn cancelling_a_slow_start_records_that_forager_stopped_lending() {
+        let dir = tempdir().unwrap();
+        // Forager was lending when its service ended, as after a restart:
+        // the next one asks to resume, and the contributor's Start is slow.
+        let settings_file = dir.path().join("settings.json");
+        std::fs::write(
+            &settings_file,
+            serde_json::json!({
+                "start_at_login": false,
+                "quota_reserve_percent": 20,
+                "lending_for": "test-hive",
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let hive = StillStarting {
+            inner: crate::hive::fake::FakeHiveClient::new(),
+        };
+        let service = ForagerService::start_with(
+            SocketConfig::in_dir(dir.path(), AuthToken::new()),
+            ServiceOptions {
+                hive: Some(Arc::new(hive)),
+                settings_file: Some(settings_file.clone()),
+            },
+        )
+        .await
+        .unwrap();
+        settle_startup_adoption(&service).await;
+        client::send_command_in(
+            dir.path(),
+            Command::UpdateSetup {
+                checks: passed_checks(),
+            },
+        )
+        .await
+        .unwrap();
+        service
+            .shared
+            .handle(ServiceCommand::JoinHive {
+                hub: "https://hub.example.com".into(),
+                address: None,
+                hive: "test-hive".into(),
+            })
+            .await;
+        service
+            .shared
+            .handle(ServiceCommand::GiveConsent {
+                hive: "test-hive".into(),
+                tool: "claude".into(),
+            })
+            .await;
+        let saved: crate::settings::Settings =
+            serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
+        assert_eq!(saved.lending_for, Some("test-hive".into()));
+
+        let shared = service.shared.clone();
+        let starting = tokio::spawn(async move { shared.handle(ServiceCommand::Start).await });
+        timeout(Duration::from_secs(5), async {
+            while service.shared.slow_start().is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the relay start did not become slow");
+
+        // Cancel it the way the slow-start card does: a quit of the relay
+        // the start was for.
+        let reply = service
+            .shared
+            .handle(ServiceCommand::QuitNamed {
+                name: "test-hive".into(),
+                finish_first: false,
+            })
+            .await;
+        assert!(
+            matches!(reply, Event::Reply(_)),
+            "unexpected reply to the cancel: {reply:?}"
+        );
+        let reply = starting.await.unwrap();
+        assert!(
+            matches!(&reply, Event::Error { code, .. } if code == "START_CANCELLED"),
+            "unexpected reply to the start: {reply:?}"
+        );
+        let state = service.get_state().await;
+        assert_eq!(state.mode, Mode::Idle);
+        assert!(state.starting.is_none());
+
+        // Nothing runs and the contributor stopped it: a later service does
+        // not ask to resume lending.
+        let saved: crate::settings::Settings =
+            serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
+        assert_eq!(saved.lending_for, None);
         service.shutdown().await.unwrap();
     }
 

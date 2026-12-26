@@ -82,6 +82,15 @@ pub fn effort_rank(effort: &str) -> Option<usize> {
         .position(|level| level.eq_ignore_ascii_case(effort.trim()))
 }
 
+/// The effort an agy model runs at, which is the end of its name: "high" for
+/// "gemini-helium-high". `None` when the name does not say it, and for every
+/// other tool. The window has the same rule (`effortInName` in
+/// `ui/ai-tool.ts`).
+pub fn effort_in_name(tool: &str, model: &str) -> Option<&'static str> {
+    let ends = |level: &&str| model.strip_suffix(level).is_some_and(|start| start.ends_with('-'));
+    EFFORT_LEVELS.into_iter().find(|level| tool == AGY_TOOL && ends(level))
+}
+
 /// The tool, model and effort a contributor chose to lend.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModelChoice {

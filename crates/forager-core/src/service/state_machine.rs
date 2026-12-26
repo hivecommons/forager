@@ -527,6 +527,7 @@ impl ServiceStateMachine {
         // long this run has been up.
         self.state.update_check_last_ok = self.settings.update_check_last_ok;
         self.state.relay_roles = self.settings.relay_roles.clone();
+        self.state.default_model = self.settings.default_model();
         self.state.default_limits = self.settings.default_limits;
         self.state.tool = self.settings.tool().to_string();
         // The window shows the saved reserve before a relay runs.
@@ -567,6 +568,8 @@ impl ServiceStateMachine {
             update_check_last_ok: None,
             relays: Vec::new(),
             relay_roles: Default::default(),
+            default_model: Default::default(),
+            hive_model: Default::default(),
             default_limits: Default::default(),
             hive_limits: Default::default(),
             after_task: None,
@@ -651,6 +654,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::SetModel { hive, model, effort } => {
                 self.handle_set_model(hive, model, effort).await?;
+            }
+            ServiceCommand::SetDefaultModel { model, effort } => {
+                self.handle_set_default_model(model, effort).await?;
             }
             ServiceCommand::SetTool { tool } => {
                 self.handle_set_tool(tool).await?;
@@ -874,9 +880,9 @@ impl ServiceStateMachine {
             // The relay is saved under the hive's profile name, and so is
             // the role the contributor chose for it.
             let role = self.settings.relay_role(&profile).map(str::to_string);
-            // The model and effort saved for it go with it. With none
-            // saved the relay is given none, as before they could be saved.
-            let model = self.settings.relay_model(&profile).cloned();
+            // Its model and effort go with it: the hive's own, or else the
+            // defaults. Without a model the relay is given neither.
+            let model = self.settings.model_for(&profile);
             return StartPlan::Relay {
                 client: self.with_limits(client),
                 profile,
@@ -1383,7 +1389,7 @@ impl ServiceStateMachine {
                 // for, so the relay itself carries none.
                 self.state.relay_role =
                     self.settings.relay_role(&hive.hive_name).map(str::to_string);
-                self.state.relay_model = self.settings.relay_model(&hive.hive_name).cloned();
+                self.state.relay_model = self.settings.model_for(&hive.hive_name);
                 self.state.hive = Some(hive);
             }
             self.install_relay(relay, observation).await;
@@ -2834,7 +2840,7 @@ impl ServiceStateMachine {
         };
         let model = match crate::settings::checked_model(&model, &effort) {
             Ok(Some(model)) => model,
-            Ok(None) => match self.settings.relay_model(&hive).cloned() {
+            Ok(None) => match self.settings.model_for(&hive) {
                 Some(model) => model,
                 None => {
                     self.outbox.push(Event::Error {
@@ -3136,8 +3142,8 @@ impl ServiceStateMachine {
     /// time it starts. `hive` must be the joined hive: the window checked
     /// the choice against that hive's rules, so it is never saved for
     /// another. The choice is kept per relay, under the name the relay is
-    /// saved as, beside its role and apart from it. An empty model with an
-    /// empty effort forgets the choice. A relay that is running keeps what
+    /// saved as, beside its role and apart from it. An empty model or effort
+    /// follows the default. A relay that is running keeps what
     /// it started with; the new choice applies the next time it starts.
     async fn handle_set_model(
         &mut self,
@@ -3153,7 +3159,7 @@ impl ServiceStateMachine {
             });
             return Ok(());
         }
-        let choice = match crate::settings::checked_model(&model, &effort) {
+        let choice = match crate::settings::checked_choice(&model, &effort) {
             Ok(choice) => choice,
             Err(text) => {
                 self.outbox.push(Event::Error {
@@ -3163,9 +3169,35 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         };
-        self.settings.set_relay_model(&hive, choice.clone());
+        let own = Some(choice).filter(|c| *c != Default::default());
+        self.settings.set_relay_model(&hive, own);
         self.save_settings()?;
-        self.state.relay_model = choice;
+        self.state.relay_model = self.settings.model_for(&hive);
+        self.broadcast_state().await;
+        Ok(())
+    }
+
+    /// Save the default model and effort for the chosen AI tool. A hive with
+    /// none of its own follows them from its next start; a relay that is
+    /// running keeps what it started with.
+    async fn handle_set_default_model(&mut self, model: String, effort: String) -> Result<()> {
+        let choice = match crate::settings::checked_choice(&model, &effort) {
+            Ok(choice) => choice,
+            Err(text) => {
+                self.outbox.push(Event::Error { code: "INVALID_MODEL".to_string(), text });
+                return Ok(());
+            }
+        };
+        // Saved first: a default that cannot be saved is not used.
+        let before = self.settings.default_model();
+        self.settings.set_default_model(choice);
+        if let Err(e) = self.save_settings() {
+            self.settings.set_default_model(before);
+            return Err(e);
+        }
+        if let Some(hive) = &self.state.hive {
+            self.state.relay_model = self.settings.model_for(&hive.hive_name);
+        }
         self.broadcast_state().await;
         Ok(())
     }
@@ -3255,7 +3287,7 @@ impl ServiceStateMachine {
         self.state.tool = tool;
         if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
             self.state.setup.consent = self.consent_for(&hive);
-            self.state.relay_model = self.settings.relay_model(&hive).cloned();
+            self.state.relay_model = self.settings.model_for(&hive);
         }
         // What stopped the other tool's relay says nothing about this one.
         if self.state.mode == Mode::NeedsAttention {
@@ -3472,7 +3504,7 @@ impl ServiceStateMachine {
         // Each hive's relay keeps its own role.
         self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
         // And its own model and effort.
-        self.state.relay_model = self.settings.relay_model(&joined.hive_name).cloned();
+        self.state.relay_model = self.settings.model_for(&joined.hive_name);
         self.record_chosen_hive(&joined.hive_name);
         self.state.hive = Some(joined);
         self.broadcast_state().await;
@@ -3543,7 +3575,7 @@ impl ServiceStateMachine {
         // The model and effort saved for this hive's relay come back with
         // the hive, as they do on a join: the window shows what Start will
         // give the relay.
-        self.state.relay_model = self.settings.relay_model(&profile.name).cloned();
+        self.state.relay_model = self.settings.model_for(&profile.name);
         if interrupted {
             // Forager was lending when the last service ended, and the
             // contributor had not stopped it: say so instead of looking
@@ -3647,9 +3679,12 @@ impl ServiceStateMachine {
         self.state.after_task = self.after_task();
         self.state.relay_roles = self.settings.relay_roles.clone();
         self.state.default_limits = self.settings.default_limits;
+        self.state.default_model = self.settings.default_model();
         let hive = self.state.hive.as_ref();
         self.state.hive_limits =
             hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
+        let own = hive.and_then(|h| self.settings.relay_model(&h.hive_name));
+        self.state.hive_model = own.cloned().unwrap_or_default();
     }
 }
 

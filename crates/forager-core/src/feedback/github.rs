@@ -3,6 +3,8 @@
 //! are constants here: a page can choose neither.
 
 #[cfg(test)]
+mod fix_tests;
+#[cfg(test)]
 mod tests;
 
 use super::{Kind, MOST_CHARACTERS};
@@ -420,7 +422,9 @@ impl Outbox {
         if let Some((earlier, Outcome::Uncertain { .. })) = &*last {
             let outcome = match github.find(earlier).await {
                 Ok(None) => None,
-                Ok(Some(found)) => Some(found),
+                // The issue found answers only the same report: another one
+                // is sent, as the earlier one is on GitHub.
+                Ok(Some(found)) => (*earlier == message).then_some(found),
                 Err(()) => Some(Outcome::Uncertain { looked: false }),
             };
             if let Some(outcome) = outcome {

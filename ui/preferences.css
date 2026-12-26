@@ -23,6 +23,10 @@
   color: var(--danger-text);
 }
 
+.defaults-hint {
+  margin: 0 0 0.5rem 0.125rem;
+}
+
 /* A list or a box takes at most half of its row, and a list's arrow stays
    inside it. */
 .row > .select,

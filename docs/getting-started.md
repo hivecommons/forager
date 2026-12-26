@@ -230,6 +230,11 @@ says why and shows the saved value again.
   accepts them. The **Choose a hive** screen then shows them too.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
+- **Memory limit** and **CPU limit**: how much of this computer each relay may
+  use, for every hive without limits of its own. A task that needs more memory
+  is stopped. To give one hive other limits, choose them on the **Choose a
+  hive** screen. They are marked "own" there, and **Use the default limits**
+  goes back to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
@@ -238,8 +243,8 @@ says why and shows the saved value again.
   built from with the commit's date in your time zone. Two test builds can have
   the same version; the commit tells them apart.
 
-A relay that is already running keeps its model, effort and role until it is
-stopped and started again. Relays you added on the **Your relays** screen
+A relay that is already running keeps its model, effort, role and limits until
+it is stopped and started again. Relays you added on the **Your relays** screen
 have a role, model and effort of their own.
 
 ## Seeing what you have done

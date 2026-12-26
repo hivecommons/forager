@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOOLS, effortInName, toolOf } from "./ai-tool.ts";
-import { EFFORT_LEVELS, modelOptions, modelsNote } from "./hive-choice.ts";
+import { EFFORT_LEVELS, modelOptions, modelsNote, rulesSummary } from "./hive-choice.ts";
 import { checksFor, failingChecks } from "./setup-checks.ts";
 
 test("Claude Code is the tool of a state that names none", () => {
@@ -10,7 +10,7 @@ test("Claude Code is the tool of a state that names none", () => {
   assert.equal(toolOf({ tool: "agy" }), "agy");
   assert.deepEqual(
     TOOLS.map((tool) => tool.name),
-    ["claude", "agy"],
+    ["claude", "agy", "codex"],
   );
 });
 
@@ -50,4 +50,13 @@ test("the Model list takes the names the hive lists for the chosen tool", () => 
   ]);
   assert.deepEqual(modelOptions(none, [lists], []), ["claude-opus-5-5", "claude-opus-5-5-high"]);
   assert.equal(modelsNote(null, [], "agy"), "Asking the hive which agy models it accepts…");
+  assert.deepEqual(modelOptions(none, [lists], [], "codex"), ["gpt-6"]);
+  assert.equal(modelsNote(null, [], "codex"), "Asking the hive which Codex models it accepts…");
+  assert.equal(rulesSummary(lists, true, "codex"), "This hive accepts: gpt-6.");
+  // A name to read is nobody's in particular, and other tools' names are
+  // better than none.
+  const others = { ...lists, accepted_models: ["Claude Opus 5", "gpt-6"] };
+  assert.equal(rulesSummary(others, true, "claude"), "This hive accepts: Claude Opus 5.");
+  const gemini = { ...lists, accepted_models: ["gemini-helium-high"] };
+  assert.equal(rulesSummary(gemini, true, "codex"), "This hive accepts: gemini-helium-high.");
 });

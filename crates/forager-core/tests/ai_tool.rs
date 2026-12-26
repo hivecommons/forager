@@ -2,7 +2,7 @@
 //! talk to the service the way the window does, in the protocol's JSON.
 
 use forager_core::hive::fake::FakeHiveClient;
-use forager_core::hive::Hive;
+use forager_core::hive::{Hive, HiveError};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::service::ServiceCommand;
@@ -88,7 +88,7 @@ async fn the_chosen_tool_is_saved() {
     assert_eq!((&state["tool"], refused), (&json!("agy"), None));
 
     let mut again = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
-    let (state, refused) = send(&mut again, set_tool("codex")).await;
+    let (state, refused) = send(&mut again, set_tool("no-such-tool")).await;
     assert_eq!(
         (&state["tool"], refused.as_deref()),
         (&json!("agy"), Some("UNKNOWN_TOOL"))
@@ -215,4 +215,74 @@ async fn an_agy_relay_waits_for_its_sign_in() {
         "draining",
         "it takes no task meanwhile"
     );
+}
+
+/// A service that works for the hive `bees` with Codex, agreed to. Claude Code
+/// is not signed in, which Codex does not need.
+async fn with_codex(fake: &Arc<FakeHiveClient>, dir: &Path) -> ServiceStateMachine {
+    let mut sm = service(fake.clone(), dir, false).await;
+    join(&mut sm, "bees").await;
+    let (state, refused) = send(&mut sm, set_tool("codex")).await;
+    assert_eq!((&state["tool"], refused), (&json!("codex"), None));
+    send(&mut sm, consent("codex")).await;
+    sm
+}
+
+/// Codex is lent with the sign-in it has on this computer.
+#[tokio::test]
+async fn codex_starts_without_a_claude_code_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    let mut sm = with_codex(&fake, dir.path()).await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, state["reason"].get("ToolSignInNeeded")), (None, None));
+    assert!(fake.is_relay_started());
+}
+
+/// hive's container ends at once when Codex is not signed in, and hivectl
+/// prints the end of its log. The reason says what to do, not what it printed.
+#[tokio::test]
+async fn a_codex_relay_that_is_not_signed_in_says_how_to_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    fake.set_fail(
+        "relay_start",
+        HiveError::HivectlFailed {
+            command: "hivectl relay start".into(),
+            code: 1,
+            stderr: "Error: relay did not start: the relay supervisor exited before the relay \
+                     wrote its first status\nERROR: codex CLI is installed but not authenticated.\n\
+                     Run: CODEX_HOME=${CODEX_HOME:-$HOME/.codex} codex login --device-auth\n\
+                     Error: the contributor container exited during startup (exit code 1)\n"
+                .into(),
+        },
+    );
+    let mut sm = with_codex(&fake, dir.path()).await;
+    let (state, _) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(
+        state["reason"]["ToolSignInNeeded"]["action"],
+        "Run codex login --device-auth in a terminal, then start again",
+        "{}",
+        state["reason"]
+    );
+}
+
+/// Codex signed in with an API key runs, but says nothing about what is left.
+#[tokio::test]
+async fn a_codex_relay_without_a_reading_is_stopped_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    fake.set_late_reading(
+        std::time::Duration::from_secs(3600),
+        serde_json::from_value(json!({"source": "automatic", "left_percent": 80})).unwrap(),
+    );
+    let mut sm = with_codex(&fake, dir.path()).await;
+    let (state, _) = send(&mut sm, json!({"type": "Start"})).await;
+    let action = state["reason"]["QuotaUnmeasurable"]["action"].as_str();
+    assert!(
+        action.is_some_and(|text| text.contains("only for a ChatGPT sign-in, not for an API key")),
+        "{}",
+        state["reason"]
+    );
+    assert_eq!(fake.get_relay_status().status, "stopped");
 }

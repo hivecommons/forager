@@ -5,7 +5,7 @@ use forager_core::hive::hivectl::HivectlClient;
 use forager_core::hive::{Admission, Hive, HiveError, HiveListing};
 use forager_core::join::{
     self, check_hive_rules, hub_hives, join_hive, may_take_task, offered_models, ModelChoice,
-    CLAUDE_MODELS, DEFAULT_TOOL, EFFORT_LEVELS,
+    DEFAULT_TOOL, EFFORT_LEVELS,
 };
 use forager_core::Settings;
 use std::path::{Path, PathBuf};
@@ -46,9 +46,9 @@ fn no_task_is_taken_before_consent() {
     let mut settings = Settings::new();
 
     let err = may_take_task(&settings, &client, "test-hive", &choice("opus", "high")).unwrap_err();
-    assert!(matches!(err, HiveError::ConsentRequired { .. }), "got {err:?}");
+    assert!(matches!(err, HiveError::ConsentRequired), "got {err:?}");
 
-    settings.set_consent("test-hive", DEFAULT_TOOL, true);
+    settings.give_consent(1_798_000_000);
     may_take_task(&settings, &client, "test-hive", &choice("opus", "high")).unwrap();
 }
 
@@ -58,25 +58,15 @@ fn consent_is_checked_before_the_hive_is_asked() {
     client.set_fail("check_model", HiveError::HttpFailed("hive unreachable".into()));
 
     let err = may_take_task(&Settings::new(), &client, "test-hive", &choice("opus", "high")).unwrap_err();
-    assert!(matches!(err, HiveError::ConsentRequired { .. }), "got {err:?}");
-}
-
-#[test]
-fn consent_for_one_hive_does_not_cover_another() {
-    let client = FakeHiveClient::new();
-    let mut settings = Settings::new();
-    settings.set_consent("other-hive", DEFAULT_TOOL, true);
-
-    let err = may_take_task(&settings, &client, "test-hive", &choice("opus", "high")).unwrap_err();
-    assert!(matches!(err, HiveError::ConsentRequired { .. }));
+    assert!(matches!(err, HiveError::ConsentRequired), "got {err:?}");
 }
 
 #[test]
 fn consent_survives_saving_and_loading_settings() {
     let mut settings = Settings::new();
-    settings.set_consent("test-hive", DEFAULT_TOOL, true);
+    settings.give_consent(1_798_000_000);
     let reloaded: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-    assert!(join::require_consent(&reloaded, "test-hive", DEFAULT_TOOL).is_ok());
+    assert!(join::require_consent(&reloaded).is_ok());
 }
 
 // ── The hive's rules ───────────────────────────────────────────────────────
@@ -93,7 +83,7 @@ fn refused_model_shows_why_and_cannot_start() {
     assert_eq!(check.min_effort.as_deref(), Some("high"));
 
     let mut settings = Settings::new();
-    settings.set_consent("test-hive", DEFAULT_TOOL, true);
+    settings.give_consent(1_798_000_000);
     let err = may_take_task(&settings, &client, "test-hive", &choice("haiku", "high")).unwrap_err();
     assert!(matches!(err, HiveError::ModelNotAccepted { .. }), "got {err:?}");
 }
@@ -114,7 +104,7 @@ fn a_hive_is_offered_only_the_claude_models_it_accepts_whatever_the_effort() {
     let client = FakeHiveClient::new();
     // The hive needs effort "max" and refuses every Haiku. Any other effort
     // is answered with a refusal, as a hive does below its minimum.
-    for model in CLAUDE_MODELS {
+    for model in forager_core::tools::models_for("claude") {
         for effort in EFFORT_LEVELS {
             let allowed = effort == "max" && !model.contains("haiku");
             opus_only(&client, model, effort, allowed);

@@ -2,7 +2,7 @@
 //! talk to the service the way the window does, in the protocol's JSON.
 
 use forager_core::hive::fake::FakeHiveClient;
-use forager_core::hive::Hive;
+use forager_core::hive::{Hive, HiveError};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::service::ServiceCommand;
@@ -57,8 +57,8 @@ fn set_tool(tool: &str) -> Value {
     json!({"type": "SetTool", "tool": tool})
 }
 
-fn consent(tool: &str) -> Value {
-    json!({"type": "GiveConsent", "hive": "bees", "tool": tool})
+fn consent() -> Value {
+    json!({"type": "GiveConsent", "statement": 1})
 }
 
 fn set_model(model: &str) -> Value {
@@ -72,7 +72,7 @@ async fn claude_code_stays_the_tool_until_another_is_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
     join(&mut sm, "bees").await;
-    let (state, _) = send(&mut sm, consent("claude")).await;
+    let (state, _) = send(&mut sm, consent()).await;
     assert_eq!(state["tool"], "claude");
     let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!written.contains("\"tool\""), "{written}");
@@ -88,32 +88,26 @@ async fn the_chosen_tool_is_saved() {
     assert_eq!((&state["tool"], refused), (&json!("agy"), None));
 
     let mut again = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
-    let (state, refused) = send(&mut again, set_tool("codex")).await;
+    let (state, refused) = send(&mut again, set_tool("no-such-tool")).await;
     assert_eq!(
         (&state["tool"], refused.as_deref()),
         (&json!("agy"), Some("UNKNOWN_TOOL"))
     );
 }
 
-/// Consent is for a hive and a tool: another tool asks for it again, and going
-/// back finds the first answer.
+/// Consent is given once: another tool does not ask for it again.
 #[tokio::test]
-async fn another_tool_needs_its_own_consent() {
+async fn another_tool_needs_no_new_consent() {
     let dir = tempfile::tempdir().unwrap();
     let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
     join(&mut sm, "bees").await;
-    let (state, _) = send(&mut sm, consent("claude")).await;
+    let (state, _) = send(&mut sm, consent()).await;
     assert_eq!(state["setup"]["consent"], "Ok");
 
     let (state, _) = send(&mut sm, set_tool("agy")).await;
-    assert_ne!(state["setup"]["consent"], "Ok");
+    assert_eq!(state["setup"]["consent"], "Ok");
     let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
-    assert_eq!(refused.as_deref(), Some("CONSENT_NEEDED"));
-
-    let (state, _) = send(&mut sm, consent("agy")).await;
-    assert_eq!(state["setup"]["consent"], "Ok");
-    let (state, _) = send(&mut sm, set_tool("claude")).await;
-    assert_eq!(state["setup"]["consent"], "Ok");
+    assert_eq!(refused, None);
 }
 
 /// Each tool keeps the model and effort chosen for it, and Claude Code's stay
@@ -143,12 +137,12 @@ async fn agy_starts_without_a_claude_code_sign_in() {
     let fake = Arc::new(FakeHiveClient::new());
     let mut sm = service(fake.clone(), dir.path(), false).await;
     join(&mut sm, "bees").await;
-    send(&mut sm, consent("claude")).await;
+    send(&mut sm, consent()).await;
     let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
     assert_eq!(refused.as_deref(), Some("SETUP_INCOMPLETE"));
 
     send(&mut sm, set_tool("agy")).await;
-    send(&mut sm, consent("agy")).await;
+    send(&mut sm, consent()).await;
     let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
     assert_eq!(refused, None);
     assert!(fake.is_relay_started());
@@ -160,7 +154,7 @@ async fn the_tool_cannot_change_while_a_relay_runs() {
     let dir = tempfile::tempdir().unwrap();
     let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
     join(&mut sm, "bees").await;
-    send(&mut sm, consent("claude")).await;
+    send(&mut sm, consent()).await;
     send(&mut sm, json!({"type": "Start"})).await;
     let (state, refused) = send(&mut sm, set_tool("agy")).await;
     assert_eq!(refused.as_deref(), Some("TOOL_WHILE_RUNNING"));
@@ -178,7 +172,7 @@ async fn named_relays_need_claude_code() {
     let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
     join(&mut sm, "bees").await;
     send(&mut sm, set_tool("agy")).await;
-    send(&mut sm, consent("agy")).await;
+    send(&mut sm, consent()).await;
     let add =
         json!({"type": "AddRelay", "name": "second", "model": "claude-opus-5-5", "effort": "high"});
     for command in [add, json!({"type": "Start", "relay": "second"})] {
@@ -201,7 +195,7 @@ async fn an_agy_relay_waits_for_its_sign_in() {
     let mut sm = service(fake.clone(), dir.path(), true).await;
     join(&mut sm, "bees").await;
     send(&mut sm, set_tool("agy")).await;
-    send(&mut sm, consent("agy")).await;
+    send(&mut sm, consent()).await;
     let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
     assert_eq!(refused, None);
     assert_eq!(state["mode"], "NeedsAttention");
@@ -215,4 +209,74 @@ async fn an_agy_relay_waits_for_its_sign_in() {
         "draining",
         "it takes no task meanwhile"
     );
+}
+
+/// A service that works for the hive `bees` with Codex, agreed to. Claude Code
+/// is not signed in, which Codex does not need.
+async fn with_codex(fake: &Arc<FakeHiveClient>, dir: &Path) -> ServiceStateMachine {
+    let mut sm = service(fake.clone(), dir, false).await;
+    join(&mut sm, "bees").await;
+    let (state, refused) = send(&mut sm, set_tool("codex")).await;
+    assert_eq!((&state["tool"], refused), (&json!("codex"), None));
+    send(&mut sm, consent()).await;
+    sm
+}
+
+/// Codex is lent with the sign-in it has on this computer.
+#[tokio::test]
+async fn codex_starts_without_a_claude_code_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    let mut sm = with_codex(&fake, dir.path()).await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, state["reason"].get("ToolSignInNeeded")), (None, None));
+    assert!(fake.is_relay_started());
+}
+
+/// hive's container ends at once when Codex is not signed in, and hivectl
+/// prints the end of its log. The reason says what to do, not what it printed.
+#[tokio::test]
+async fn a_codex_relay_that_is_not_signed_in_says_how_to_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    fake.set_fail(
+        "relay_start",
+        HiveError::HivectlFailed {
+            command: "hivectl relay start".into(),
+            code: 1,
+            stderr: "Error: relay did not start: the relay supervisor exited before the relay \
+                     wrote its first status\nERROR: codex CLI is installed but not authenticated.\n\
+                     Run: CODEX_HOME=${CODEX_HOME:-$HOME/.codex} codex login --device-auth\n\
+                     Error: the contributor container exited during startup (exit code 1)\n"
+                .into(),
+        },
+    );
+    let mut sm = with_codex(&fake, dir.path()).await;
+    let (state, _) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(
+        state["reason"]["ToolSignInNeeded"]["action"],
+        "Run codex login --device-auth in a terminal, then start again",
+        "{}",
+        state["reason"]
+    );
+}
+
+/// Codex signed in with an API key runs, but says nothing about what is left.
+#[tokio::test]
+async fn a_codex_relay_without_a_reading_is_stopped_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    fake.set_late_reading(
+        std::time::Duration::from_secs(3600),
+        serde_json::from_value(json!({"source": "automatic", "left_percent": 80})).unwrap(),
+    );
+    let mut sm = with_codex(&fake, dir.path()).await;
+    let (state, _) = send(&mut sm, json!({"type": "Start"})).await;
+    let action = state["reason"]["QuotaUnmeasurable"]["action"].as_str();
+    assert!(
+        action.is_some_and(|text| text.contains("only for a ChatGPT sign-in, not for an API key")),
+        "{}",
+        state["reason"]
+    );
+    assert_eq!(fake.get_relay_status().status, "stopped");
 }

@@ -1,7 +1,7 @@
 # Getting started: what Forager asks of you
 
 Forager lends your AI tool to a hive: a project that takes help from
-contributors' AI tools. The tool is Claude Code, or agy (Google's Antigravity
+contributors' AI tools. The tool is Claude Code, Codex, or agy (Google's Antigravity
 CLI) if you choose it. This page describes what you see the first time you
 start Forager, and what you agree to before any work runs, so you can decide
 before you install it.
@@ -17,12 +17,13 @@ The first launch has three steps:
 
 ## 1. Setup checks
 
-Choose the **AI tool** you want to lend at the top of the screen: Claude Code
-or agy. You can change it later, in **Preferences** or on the **Choose a hive**
+Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
+agy or Codex. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
-steps: four of them, or three when you lend agy. Only the first step that
+steps: four of them, or three when you lend another tool
+than Claude Code. Only the first step that
 fails is open and says what to do; the steps after it say what they wait for,
 and a step that passed stays passed, also below one that fails. The line
 beside **Continue** names the step to do, such as "Step 1 of 4: install a
@@ -49,8 +50,11 @@ container runtime."
   plan that includes Claude Code; the free plan does not. If Claude Code is not
   installed on your computer, the step shows the command that installs it.
   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
-  the code Claude shows you back into Forager. This step is not there when you
-  lend agy, which you [sign in to after the first Start](#signing-in-to-agy).
+  the code Claude shows you back into Forager. When you lend another tool, this step
+  says how to sign in to that one: agy
+  [after the first Start](#signing-in-to-agy), Codex by running
+  `codex login --device-auth` in a terminal before it. Forager does not check
+  those sign-ins.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. You do not have to restart Forager. A
@@ -60,8 +64,8 @@ in the app, the step shows the command-line steps instead. **View Permissions** 
 what Forager can access and why (also in
 [Permissions](permissions.md)).
 
-**Continue** becomes available once every step has passed. The agy sign-in
-never holds it back.
+**Continue** becomes available once every step has passed. The sign-in
+of another tool than Claude Code never holds it back.
 
 ## 2. Choosing a hive
 
@@ -78,8 +82,7 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code or agy. Each keeps its own model and effort, and
-  each needs your agreement for the hive.
+- **AI tool**: Claude Code, agy or Codex. Each keeps its own model and effort.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`.
@@ -87,33 +90,44 @@ After you join, the **Before you start** section asks for these choices:
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those.
 - **Memory limit** and **CPU limit**: how much of this computer the relay may
-  use for this hive. They follow the defaults on the **Preferences** page until
-  you choose others here, and are saved as soon as you change them.
+  use for this hive. They are saved as soon as you change them.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20%, is the same
   for every hive, and is saved as soon as you change it. With 0%, Forager
   takes tasks until none of your usage is left, then waits for it to reset.
 
+**Default** in these lists follows the defaults in [Preferences](#preferences),
+also when you change them later. Another choice is this hive's own and is marked
+"own". **Use the defaults** gives up all that the hive has of its own.
+
 Forager checks your choice against the hive's rules as soon as you make it
 and shows what the hive accepts, such as its models and its minimum effort.
 If the hive does not accept your choice, the screen says why, and **Start**
-stays unavailable until you pick a model and effort it accepts.
+stays unavailable until you pick a model and effort it accepts. A hive that
+does not accept your default model says so, and needs one of its own: Forager
+never picks another for you.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,
 **Try again** beside the **Model** note refreshes the list.
 
-**Start** saves that model and effort for the hive. The next time this
-screen opens for that hive they are filled in again, and you can change them
-before you start. A relay that is already running keeps the model and effort
-it was started with until it is stopped and started again: the screen says so
-when your choice is another one, and **Start** then only saves it.
+A model and effort of the hive's own are saved as soon as the hive accepts
+them. The next time this screen opens for that hive they are filled in again,
+and you can change them before you start. A relay that is already running keeps
+the model and effort it was started with until it is stopped and started again:
+the screen says so when your choice is another one, and **Start** then only
+saves it.
 
 **Start** also stays unavailable until you have agreed to the consent
-statement for that hive. Once you start, Forager opens the Status page,
+statement. Once you start, Forager opens the Status page,
 which shows what it is working on (see
 [Seeing what Forager is doing](using-forager.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
+
+The first start on this computer downloads the relay's container image, about
+2 GB. A bar shows how much of it is there. With an older hivectl there is no
+bar, only how long it has taken. You can close the window meanwhile, or choose
+**Cancel** to stop the start.
 
 After **Stop contributing**, choose **Start contributing** on the Status page
 to go on with the same choices. To change them first, use **Start** on this
@@ -141,14 +155,16 @@ In plain terms:
   any time.
 
 To agree, you tick the box that says
-*"I understand, and I agree to let an AI agent work for this hive on this computer."*
+*"I understand, and I agree to let an AI agent work for the hives I choose on this computer."*
 and choose **Agree**. The box is never ticked for you. **Not now** goes back
 without agreeing, and no task runs.
 
-Your agreement is recorded for that hive and that AI tool only. Joining
-another hive, or lending a different AI tool, asks again. You can read the
-statement again at any time from **Before you start** on the Choose a hive
-screen.
+Your agreement is recorded once, for every hive you choose and every AI tool.
+Forager asks again only when what the statement says changes. You can read it
+again at any time from **Before you start** on the **Choose a hive** screen.
+
+Versions of Forager before this one recorded an agreement for each hive. Those
+do not count for every hive, so you are asked once more.
 
 ## Signing in to agy
 
@@ -239,6 +255,9 @@ The **Preferences** page, in the sidebar, shows the settings Forager keeps.
 Each one is saved as soon as you change it. If it cannot be saved, its row
 says why and shows the saved value again.
 
+- **AI tool**: the AI tool Forager lends, the same for every hive. For another
+  tool than Claude Code, the text below it says how to sign in. You cannot
+  change it while a relay runs.
 - **Keep for myself**: the share of your usage Forager leaves for you, the
   same for every hive.
 - **Model** and **Effort**: what the hive's own relay is started with. They
@@ -249,8 +268,8 @@ says why and shows the saved value again.
 - **Memory limit** and **CPU limit**: how much of this computer each relay may
   use, for every hive without limits of its own. A task that needs more memory
   is stopped. To give one hive other limits, choose them on the **Choose a
-  hive** screen. They are marked "own" there, and **Use the default limits**
-  goes back to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
+  hive** screen. They are marked "own" there, and **Use the defaults** goes back
+  to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
@@ -262,6 +281,58 @@ says why and shows the saved value again.
 A relay that is already running keeps its model, effort, role and limits until
 it is stopped and started again. Relays you added on the **Your relays** screen
 have a role, model and effort of their own.
+
+## The Status page
+
+The **Status** page shows what Forager is doing now. It opens after **Start**,
+and **Status** in the sidebar leads back to it.
+
+The card at the top has one of these states, and a line that says why:
+
+- **Working**: the AI works on a task. The link goes to the issue or pull
+  request on GitHub, and below it is how long the task has run.
+- **Idle**: nothing runs right now. The line says whether Forager waits for a
+  task from the hive or is not contributing.
+- **Paused**: you paused the relay. **Resume** goes on.
+- **Finishing the current task**: no new task is taken after this one.
+- **Needs attention**: Forager needs you. The line says what for, and often
+  there is a button for it. [Troubleshooting](troubleshooting.md) has each
+  message and what to do.
+
+If the card says that Forager is not connected, choose **Restart service**.
+
+What you can do here:
+
+- **Start contributing** starts the relay with the choices you saved. Without
+  a hive the button is **Choose a hive**. **Review consent** means that you
+  have to agree to what Forager will do first.
+- **Pause** holds the relay where it is until you choose **Resume**.
+- **No new tasks** finishes the current task and then waits, with the relay
+  still running, until you turn it off again.
+- **Stop contributing** stops the relay. With a task running, you choose
+  between finishing it first and handing it back to the hive now. **Keep
+  contributing** takes back a stop that waits for its task.
+- **Open session** shows the AI at work: see
+  [Watching the AI at work](#watching-the-ai-at-work).
+- **Quit Forager**, in the sidebar, stops every relay and closes Forager.
+  Closing the window does not: the relay goes on without it.
+
+What else is on the page:
+
+- **Downloading what the relay needs**: the first start downloads about 2 GB.
+  The card says how long it has taken and, with a recent hivectl, how much is
+  done. Later starts only download what changed.
+- **Usage**: how much of your AI subscription is left, for an AI tool that says
+  so. The mark on the bar is the share you keep for yourself.
+- **Sign in to agy, once**: only while agy waits for its sign-in. See
+  [Signing in to agy](#signing-in-to-agy).
+- **Hive** and **AI tool**: what the relay works for, and the model and effort
+  it was started with. "From the next start" is a choice you saved since then.
+- **Other relays**: the relays you added yourself. See
+  [Running more than one relay](#running-more-than-one-relay).
+- **Recent work**: your last three tasks on this hive. **See all** opens
+  [Activity](#seeing-what-you-have-done).
+- **Details**: the role, the container and the quota in words.
 
 ## Seeing what you have done
 
@@ -284,6 +355,38 @@ The hive keeps this list, not Forager, so it also has what was done while the
 window was closed and by relays you run outside Forager. Forager finds it by
 your GitHub account, so you have to be signed in. A hive keeps a limited
 history: a busy one may not go back 30 days.
+
+## Sending feedback
+
+The **Feedback** page, in the sidebar, sends a problem or an idea to
+Forager's public issue list on GitHub, with the GitHub account Forager is
+signed in with. Choose **Something is wrong** or **I have an idea** and
+answer the questions. While you write the title, the page shows open issues
+like it. It compares them on your computer.
+
+Nothing is sent before you press **Send**. **Review** first shows the exact
+title and text. You can change or remove any of it.
+
+- **Is this about how Forager looks or is laid out?** An idea of this kind is
+  a design request. A maintainer looks at the design before anyone builds it.
+  When it is sent, open the issue and drag in a sketch or a screenshot.
+- **Include diagnostics** adds the versions of Forager, hivectl and the
+  container program, your system, what each relay is doing and why, and the
+  last 200 lines of Forager's log. Forager takes out sign-ins and tokens, your
+  user, computer and account names, folders, e-mail addresses and the
+  addresses of hives. It never adds settings files or anything from the AI's
+  session. No list of rules finds everything, so read the text in **Review**.
+- **Include hive and relay names** is off: they appear as "hive 1" and
+  "relay 1", and repositories as "repository 1".
+
+If the report cannot be sent, your text stays. Try again, copy it, or finish
+in the browser. If GitHub's answer never came, the report may have arrived:
+Forager looks for it before it offers to send it again. What you write is
+kept while you visit other pages, until you send it or Forager's window
+process ends. It is never written to disk.
+
+Report a security problem privately instead, as
+[SECURITY.md](../SECURITY.md) describes.
 
 ## After you start
 

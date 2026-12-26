@@ -70,10 +70,11 @@ walks through that screen, joining a hive and the consent statement.
 
 - **Claude Code**, installed on the host, to sign in to Claude Code; see
   [Browser sign-in](#browser-sign-in). Only needed when Claude Code is the AI
-  tool you lend. agy, the other one, is not installed on the host: it runs in
+  tool you lend. agy is not installed on the host: it runs in
   the relay's container, where you
   [sign in to it](getting-started.md#signing-in-to-agy) after the first
-  Start.
+  Start. Codex has to be installed on the host and signed in to there, with
+  `codex login --device-auth`.
 
 Inside the Flatpak, Forager spawns hivectl, `gh`, `claude` and the
 container runtime on the host through the Flatpak portal, so all of the
@@ -384,12 +385,14 @@ the Flatpak runs both processes in its sandbox, where the state dir is the
 app's own,
 `~/.var/app/io.github.hivecommons.Forager/.local/state/forager`. About a
 week of daily files is kept; older ones are removed. Nothing leaves the
-machine.
+machine, except the last 200 lines when you send them with a report from the
+**Feedback** page, which shows them first.
 
 The background service runs with its stderr discarded, so these files are the
 only readable record of service-side failures — service startup errors, socket
 accept errors, the lost-connection warnings behind a tray or title that says
 "Not connected", and update-check failures. If the directory cannot be
-written, say on a read-only home, logs go to stderr instead. When reporting a
-bug, attach the log file for the day it happened; the bug report template asks
-for it.
+written, say on a read-only home, logs go to stderr instead. The
+**Feedback** page puts the newest lines in a report. When you write one
+yourself, attach the log file for the day it happened; the bug report template
+asks for it.

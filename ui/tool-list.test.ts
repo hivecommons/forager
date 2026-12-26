@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { TOOLS, toolInfo } from "./ai-tool.ts";
+
+// The service's own list of tools: the name of each entry, and the command
+// that signs in to it.
+const source = readFileSync(
+  new URL("../crates/forager-core/src/tools.rs", import.meta.url),
+  "utf8",
+);
+const constant = (name: string) => source.match(new RegExp(`const ${name}: &str = "(.*?)"`))?.[1];
+const entries = source
+  .slice(source.indexOf("pub const TOOLS"), source.indexOf("/// The tool called"))
+  .split("    Tool {")
+  .slice(1)
+  .map((entry) => {
+    const [, text, name] = entry.match(/name: (?:"(.*?)"|(\w+)),/) ?? [];
+    return {
+      name: text ?? constant(name),
+      signIn: entry.match(/command: "(.*?)"/)?.[1] ?? null,
+      models: [...(entry.split("models: &[")[1] ?? "").matchAll(/"(.*?)"/g)].map((m) => m[1]),
+    };
+  });
+
+test("the window and the service have the same AI tools, in the same order", () => {
+  assert.deepEqual(
+    TOOLS.map(({ name, signIn }) => ({ name, signIn })),
+    entries.map(({ name, signIn }) => ({ name, signIn })),
+  );
+});
+
+test("each model the service offers is one the Model list takes for its tool", () => {
+  for (const { name, models } of entries) {
+    assert.ok(models.length > 0, `no models found for ${name}`);
+    for (const model of models) assert.match(model, toolInfo(name ?? "").modelName);
+  }
+});
+
+test("Claude Code is first, and the other tools are in the order of their labels", () => {
+  const labels = TOOLS.slice(1).map((tool) => tool.label);
+  assert.equal(TOOLS[0].name, "claude");
+  assert.deepEqual(
+    labels,
+    [...labels].sort((a, b) => a.localeCompare(b, "en")),
+  );
+});

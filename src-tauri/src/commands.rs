@@ -6,6 +6,7 @@ use crate::core::{
     protocol::Command,
     settings::hivectl_path,
     state::ForagerState,
+    tools::models_for,
 };
 use crate::service::{ensure_service_running, get_service_state, leave, send_command};
 use crate::setup::{self, SetupView};
@@ -822,11 +823,11 @@ pub async fn set_default_model(model: String, effort: String) -> Result<ForagerS
 /// The models Forager offers for `tool`, whatever a hive accepts.
 #[tauri::command]
 pub fn tool_models(tool: String) -> Vec<&'static str> {
-    join::models_for(&tool).to_vec()
+    models_for(&tool).to_vec()
 }
 
-/// Choose the AI tool Forager lends, `claude` or `agy`. Refused while a relay
-/// runs. The joined hive's consent is per tool, so it may be asked for again.
+/// Choose the AI tool Forager lends, one of `forager_core::tools::TOOLS`. Refused while a relay
+/// runs.
 #[tauri::command]
 pub async fn set_tool(tool: String) -> Result<ForagerState, String> {
     send_command(Command::SetTool { tool }).await
@@ -866,10 +867,10 @@ pub async fn accept_http(hive: String, address: String) -> Result<ForagerState, 
     send_command(Command::AcceptHttp { hive, address }).await
 }
 
-/// Give consent for a hive/tool combination.
+/// Agree to the consent statement with the number `statement`.
 #[tauri::command]
-pub async fn give_consent(hive: String, tool: String) -> Result<ForagerState, String> {
-    send_command(Command::GiveConsent { hive, tool }).await
+pub async fn give_consent(statement: u32) -> Result<ForagerState, String> {
+    send_command(Command::GiveConsent { statement }).await
 }
 
 /// Show settings screen.
@@ -1017,14 +1018,13 @@ pub async fn offered_models(hive: String) -> Result<ModelOffer, String> {
     with_hivectl(move |client| join::offered_models_for(client, &hive, &tool)).await
 }
 
-/// The consent statement, the words of its confirmation and the AI tool it is
-/// for.
+/// The consent statement, the words of its confirmation and its number.
 #[tauri::command]
 pub async fn consent_statement() -> Result<ConsentStatement, String> {
     Ok(ConsentStatement {
         points: join::CONSENT_STATEMENT.iter().map(|p| p.to_string()).collect(),
         confirmation: join::CONSENT_CONFIRMATION.to_string(),
-        tool: get_service_state().await?.tool,
+        statement: join::CONSENT_STATEMENT_NUMBER,
     })
 }
 
@@ -1032,5 +1032,5 @@ pub async fn consent_statement() -> Result<ConsentStatement, String> {
 pub struct ConsentStatement {
     points: Vec<String>,
     confirmation: String,
-    tool: String,
+    statement: u32,
 }

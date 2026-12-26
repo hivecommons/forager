@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-// Choosing agy in place of Claude Code: the AI tool list on the Welcome, Hives
+// Choosing another AI tool than Claude Code: the AI tool list on the Welcome, Hives
 // and Preferences pages, and the note on "Your relays".
 
 const WINDOW = { width: 800, height: 600 };
@@ -20,34 +20,41 @@ const claude = {
   quota_reserve_percent: 20,
   tool: "claude",
   relay_model: opus,
+  hive_model: opus,
+  default_model: { model: "", effort: "" },
   relay_role: null,
   setup: { consent: "Ok" },
 };
 const relay = { hive_name: "bees", status: "draining", isolation: "podman", version: "6.0.0" };
-const agy = { ...claude, tool: "agy", relay_model: helium };
+const agy = { ...claude, tool: "agy", relay_model: helium, hive_model: helium };
+const sol = { model: "gpt-6.2-sol", effort: "high" };
+const codex = { ...claude, tool: "codex", relay_model: sol, hive_model: sol };
 
 // A page with a scripted service that has `state`. Claude Code is not signed
-// in. Choosing a tool answers with the model saved for it and, for agy, no
-// consent. Every call is kept in `window.calls`.
+// in. Choosing a tool answers with the model saved for it. Every call is kept
+// in `window.calls`.
 const open = async (page: Page, url: string, state: object, size = WINDOW) => {
   await page.setViewportSize(size);
   await page.addInitScript(
-    ({ state, claude, agy }) => {
+    ({ state, tools }) => {
       let now: Record<string, unknown> = { ...state };
       const calls: [string, unknown][] = [];
       const handlers: Record<string, (event: { payload: unknown }) => void> = {};
-      const accepted = { claude: ["claude-opus-5-5"], agy: ["gemini-helium-high"] };
+      const accepted: Record<string, string[]> = {
+        claude: ["claude-opus-5-5"],
+        agy: ["gemini-helium-high"],
+        codex: ["gpt-6.3-astra", "gpt-5.5"],
+      };
       const run = (command: string, args: Record<string, string>) => {
         switch (command) {
           case "get_state":
             return now;
           case "set_tool":
-            if (args.tool === "agy")
-              now = { ...agy, setup: { consent: { Missing: { fix: "Review it" } } } };
-            else now = claude;
+            now = tools[args.tool];
             return now;
           case "set_relay_model":
-            now = { ...now, relay_model: { model: args.model, effort: args.effort } };
+            now = { ...now, hive_model: { model: args.model, effort: args.effort } };
+            now.relay_model = now.hive_model;
             return now;
           case "run_setup_checks_cmd":
             return {
@@ -59,7 +66,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
               claude_browser_signin: true,
             };
           case "offered_models":
-            return { models: accepted[now.tool as "claude" | "agy"], all_answered: true };
+            return { models: accepted[now.tool as string], all_answered: true };
           case "check_hive_rules":
             return {
               can_start: args.model !== "",
@@ -101,13 +108,13 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
         },
       });
     },
-    { state, claude, agy },
+    { state, tools: { claude, agy, codex } as Record<string, Record<string, unknown>> },
   );
   await page.goto(url);
 };
 
 const tool = (page: Page) => page.getByLabel("AI tool", { exact: true });
-const model = (page: Page) => page.getByLabel("Model", { exact: true });
+const model = (page: Page) => page.locator("#model");
 const effort = (page: Page) => page.getByLabel("Effort");
 const asked = (page: Page, command: string) =>
   page.evaluate(
@@ -135,7 +142,9 @@ test("Welcome does not ask for Claude Code when agy is the tool", async ({ page 
   await expect(go).toBeDisabled();
 });
 
-test("Hives shows the models, the effort and the consent of the tool", async ({ page }) => {
+test("Hives shows the models and the effort of the tool, without asking for consent again", async ({
+  page,
+}) => {
   await open(page, "/choose-hive", claude);
   await expect(model(page)).toHaveValue("claude-opus-5-5");
   await expect(effort(page)).toBeEnabled();
@@ -155,10 +164,9 @@ test("Hives shows the models, the effort and the consent of the tool", async ({ 
   await expect(effort(page)).toBeDisabled();
   await model(page).selectOption("gemini-helium-high");
   await expect(effort(page)).toHaveValue("high");
-  await expect(page.locator("#tool-note")).toContainText("agy needs a Google sign-in, once");
-  // agy needs its own consent.
-  await expect(start).toBeDisabled();
-  await expect(page.locator("#start-why")).toContainText("Read and agree");
+  await expect(page.locator("#tool-sign-in")).toContainText("agy needs a Google sign-in, once");
+  // The agreement covers every AI tool.
+  await expect(start).toBeEnabled();
 
   await tool(page).selectOption("claude");
   await expect(model(page)).toHaveValue("claude-opus-5-5");
@@ -166,13 +174,22 @@ test("Hives shows the models, the effort and the consent of the tool", async ({ 
   await expect(start).toBeEnabled();
 });
 
+test("Preferences leads to the statement while it is not agreed to", async ({ page }) => {
+  const consent = { Missing: { fix: "Agree to the statement." } };
+  await open(page, "/preferences", { ...claude, setup: { consent } });
+  await expect(page.locator("#tool-consent")).toBeVisible();
+  await expect(page.locator("#tool-consent a")).toHaveAttribute("href", "consent.html");
+});
+
 test("Preferences saves the tool, and a model with the effort in its name", async ({ page }) => {
   await open(page, "/preferences", claude);
   await expect(tool(page)).toHaveValue("claude");
   await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code sign-in.");
   await tool(page).selectOption("agy");
-  await expect(page.locator("#tool-status")).toContainText("Saved. agy needs a Google sign-in");
-  await expect(page.locator("#tool-consent")).toBeVisible();
+  await expect(page.locator("#tool-status")).toHaveText("Saved.");
+  await expect(page.locator("#tool-sign-in")).toContainText("agy needs a Google sign-in, once");
+  await expect(page.locator("#tool-consent")).toBeHidden();
+  await expect(page.locator("#tool-desc")).not.toContainText("agreement");
   await expect(page.locator("#checks-desc")).toHaveText("All three are ready.");
   await model(page).selectOption("gemini-helium-high");
   await expect(page.locator("#model-status")).toContainText("Saved: the next start uses");
@@ -188,26 +205,90 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
     await expect(tool(page)).toBeDisabled();
   });
 
-test("Your relays says why none can be added for agy", async ({ page }) => {
-  await open(page, "/relays", agy);
-  await expect(page.locator("#tool-note")).toContainText("other relays can only run Claude Code");
-  await expect(page.getByRole("heading", { name: "Add a relay" })).toBeHidden();
+for (const [label, state] of [
+  ["agy", agy],
+  ["Codex", codex],
+] as const)
+  test(`Your relays names the tool it says none can be added for: ${label}`, async ({ page }) => {
+    await open(page, "/relays", state);
+    await expect(page.locator("#tool-note")).toContainText(
+      `Your AI tool is ${label}, and other relays can only run Claude Code`,
+    );
+    await expect(page.getByRole("heading", { name: "Add a relay" })).toBeHidden();
+  });
+
+const COMMAND = "codex login --device-auth";
+
+for (const url of ["/first-run", "/choose-hive", "/preferences"])
+  test(`${url} has every AI tool in one list and says how to sign in`, async ({ page }) => {
+    await open(page, url, claude);
+    await expect(tool(page)).toBeEnabled();
+    await expect(tool(page).locator("option")).toHaveText([
+      "Claude Code",
+      "agy (Google Antigravity)",
+      "Codex (OpenAI)",
+    ]);
+    await expect(tool(page).locator("optgroup")).toHaveCount(0);
+    const box = page.locator("#tool-sign-in");
+    await expect(box).toBeHidden();
+
+    await tool(page).selectOption("Codex (OpenAI)");
+    await expect(box).toContainText("Codex uses your ChatGPT sign-in on this computer.");
+    await expect(box.locator("code")).toHaveText(COMMAND);
+    await page.evaluate(() => {
+      const writeText = async (text: string) => void Object.assign(window, { copied: text });
+      Object.defineProperty(navigator, "clipboard", { value: { writeText } });
+    });
+    await box.getByRole("button", { name: "Copy" }).click();
+    await expect(box.getByRole("status")).toHaveText("Copied.");
+    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
+      COMMAND,
+    );
+    // A new state from the service does not take the answer away.
+    await push(page, codex);
+    await expect(box.getByRole("status")).toHaveText("Copied.");
+
+    await tool(page).selectOption("Claude Code");
+    await expect(box).toBeHidden();
+  });
+
+test("Welcome shows Codex's own sign-in in place of Claude Code's", async ({ page }) => {
+  await open(page, "/first-run", codex);
+  await expect(page.getByRole("heading", { name: "4. Codex sign-in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Claude Code sign-in" })).toBeHidden();
+  await expect(page.locator("#check-tool-status")).toHaveText("In a terminal");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
+for (const url of ["/choose-hive", "/preferences"])
+  test(`${url} has Codex's models when Codex is the tool`, async ({ page }) => {
+    await open(page, url, codex);
+    await expect(model(page).locator("option", { hasText: "gpt" })).toHaveText([
+      "gpt-6.3-astra",
+      "gpt-5.5",
+      "gpt-6.2-sol",
+    ]);
+    await expect(model(page).locator("option", { hasText: "claude" })).toHaveCount(0);
+    await expect(effort(page)).toBeEnabled();
+  });
+
 const views = [
-  ["welcome", "/first-run", agy],
-  ["hives", "/choose-hive", agy],
-  ["preferences", "/preferences", agy],
-  ["relays", "/relays", agy],
+  ["welcome with Codex", "/first-run", codex],
+  ["hives with Codex", "/choose-hive", codex],
+  ["preferences with Codex", "/preferences", codex],
+  ["welcome with agy", "/first-run", agy],
+  ["hives with agy", "/choose-hive", agy],
+  ["preferences with agy", "/preferences", agy],
+  ["relays with agy", "/relays", agy],
 ] as const;
 
 for (const [name, url, state] of views)
   for (const colorScheme of ["light", "dark"] as const)
-    test(`${name} with agy fits the window and is accessible, ${colorScheme}`, async ({ page }) => {
+    test(`${name} fits the window and is accessible, ${colorScheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       for (const size of [WINDOW, SMALLEST]) {
         await open(page, url, state, size);
-        await expect(page.getByText(/agy/).first()).toBeAttached();
+        await expect(page.getByText(/agy|Codex/).first()).toBeAttached();
         const sideways = await page.evaluate(() =>
           [document.documentElement, ...document.querySelectorAll("main, .window-body")]
             .filter((el) => el.scrollWidth > el.clientWidth)

@@ -14,6 +14,8 @@ export interface SlowStart {
   downloading: boolean;
   // When the start began, as seconds since the Unix epoch.
   since: number;
+  // How much of that image is downloaded, in bytes, when hivectl says so.
+  pull?: { done: number; total: number } | null;
 }
 
 export interface RelayState {
@@ -78,6 +80,7 @@ const REASON_TEXT: Record<string, string> = {
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",
   AgySignInNeeded: "Waiting for agy: its sign-in, or its first usage reading",
+  ToolSignInNeeded: "The AI tool is not signed in",
   ModelNotAccepted: "Chosen model not accepted by this hive",
   HiveTooOld: "Hive version too old for Forager",
   FeatureMissing: "Hive is missing an optional feature",

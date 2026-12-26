@@ -55,9 +55,9 @@ const PAGES = [
     url: "/simple-view",
     answers: { get_state: idle },
     ready: { at: "#state-label", text: "Idle" },
-    opens: { page: "getting-started", section: "after-you-start" },
-    // The six entries of the sidebar: Status, Activity, Hives, Preferences, Help and Quit Forager.
-    before: 6,
+    opens: { page: "getting-started", section: "the-status-page" },
+    // The seven entries of the sidebar, from Status to Feedback and Quit Forager.
+    before: 7,
   },
   {
     name: "the Welcome page",
@@ -82,8 +82,8 @@ const PAGES = [
     answers: { get_state: idle, default_hub: hub, list_hub_hives: [], joined_hives: [] },
     ready: { at: "#status", text: "0 hives on this hub." },
     opens: { page: "getting-started", section: "2-choosing-a-hive" },
-    // The six entries of the sidebar: Status, Activity, Hives, Preferences, Help and Quit Forager.
-    before: 6,
+    // The seven entries of the sidebar, from Status to Feedback and Quit Forager.
+    before: 7,
   },
   {
     name: "the consent page",
@@ -97,10 +97,10 @@ const PAGES = [
       consent_statement: {
         points: ["An AI agent will run commands on this computer."],
         confirmation: "I understand, and I agree.",
-        tool: "claude",
+        statement: 1,
       },
     },
-    ready: { at: "#for-hive", text: "Read this before any task for Alpha runs." },
+    ready: { at: "#for-hive", text: "Read this before any task runs." },
     opens: { page: "getting-started", section: "3-consent-what-forager-will-do" },
   },
   {

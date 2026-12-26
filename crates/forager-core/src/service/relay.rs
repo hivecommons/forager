@@ -4,7 +4,10 @@
 use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
-use crate::state::{self, Capabilities, HiveRef, Mode, QuotaView, RelayView, TaskView};
+use crate::state::{
+    self, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
+};
+use crate::tools::{self, SignIn};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -86,7 +89,7 @@ pub struct Relay {
     profile: String,
     /// The agent role the relay asked its hive for when it started, if any.
     role: Option<String>,
-    /// The AI tool the relay runs, one of [`crate::join::TOOLS`].
+    /// The AI tool the relay runs, one of [`crate::tools::TOOLS`].
     tool: String,
     /// The model and effort the relay was started with, if it was given any
     /// and Forager started it itself.
@@ -170,7 +173,7 @@ impl Relay {
         if !self.quota_is_readable(&status) {
             if !adopted {
                 status = self.first_reading(hive, status)?;
-            } else if self.tool != crate::join::AGY_TOOL {
+            } else if !tools::signs_in_in_container(&self.tool) {
                 return Err(self.stop_reason(
                     hive,
                     Reason::quota_unmeasurable(),
@@ -294,7 +297,7 @@ impl Relay {
                     watch.stop_failed.store(true, Ordering::Relaxed);
                 }
             }
-            return Err(start_failure(&e, role));
+            return Err(start_failure(&e, role, tool));
         }
         let mut relay = Relay::new(capabilities, profile, reserve_percent, role, tool);
         relay.model = model.map(|given| crate::settings::SavedModel {
@@ -307,7 +310,7 @@ impl Relay {
             if !relay.stop(hive) {
                 watch.stop_failed.store(true, Ordering::Relaxed);
             }
-            return Err(start_failure(&HiveError::Other("cancelled".into()), role));
+            return Err(start_failure(&HiveError::Other("cancelled".into()), role, tool));
         }
         Ok((relay, observation))
     }
@@ -428,7 +431,7 @@ impl Relay {
                 return Ok(status);
             }
         }
-        if self.tool == crate::join::AGY_TOOL {
+        if tools::signs_in_in_container(&self.tool) {
             // Held since the first look: the poll releases it once there is a
             // reading, which needs the contributor's sign-in.
             return Ok(status);
@@ -498,7 +501,7 @@ impl Relay {
         }
         // For agy a missing reading and an expired login come down to the
         // same thing to do: sign in inside the container.
-        if self.tool == crate::join::AGY_TOOL
+        if tools::signs_in_in_container(&self.tool)
             && matches!(
                 observation.reason,
                 Some(
@@ -512,6 +515,7 @@ impl Relay {
         {
             observation.reason = Some(Reason::agy_sign_in_needed());
         }
+        observation.reason = observation.reason.map(|reason| for_tool(reason, &self.tool));
         observation
     }
 
@@ -743,6 +747,7 @@ impl Relay {
     /// as stopped. Writes one line to the log with the reason and the quota
     /// reading, `quota`, that was judged.
     fn stop_for(&mut self, hive: &dyn Hive, reason: Reason, quota: Option<&RelayQuota>) -> Poll {
+        let reason = for_tool(reason, &self.tool);
         log_warning(&format!(
             "stopping the relay {}: {} ({})",
             self.profile,
@@ -812,12 +817,12 @@ pub struct StartWatch {
     /// stopped.
     stop_failed: Arc<AtomicBool>,
     /// Told, each time hivectl answers that the relay is still being started,
-    /// whether its container image is being downloaded.
-    progress: UnboundedSender<bool>,
+    /// whether its container image is being downloaded, and how much of it is.
+    progress: UnboundedSender<(bool, Option<ImagePull>)>,
 }
 
 impl StartWatch {
-    pub fn new(progress: UnboundedSender<bool>) -> Self {
+    pub fn new(progress: UnboundedSender<(bool, Option<ImagePull>)>) -> Self {
         StartWatch {
             cancelled: Arc::default(),
             stop_failed: Arc::default(),
@@ -853,7 +858,7 @@ fn wait_for_start(
         let answer = ask();
         if answer.is_ok() && downloading + otherwise > 0 {
             // The download is over; the relay's first quota reading is next.
-            let _ = watch.progress.send(false);
+            let _ = watch.progress.send((false, None));
             // Asked again in the moment between the relay's start and its
             // first status, hivectl does not wait for that status.
             for _ in 0..20 {
@@ -889,7 +894,40 @@ fn wait_for_start(
         if otherwise >= START_LIMIT_SECONDS {
             return failed(format!("the relay did not start within {START_LIMIT_SECONDS} seconds"));
         }
-        let _ = watch.progress.send(download);
+        let pull = if download { hive.image_pull(profile) } else { None };
+        let _ = watch.progress.send((download, pull));
+    }
+}
+
+/// What hive's container says before it ends because its AI tool is not signed
+/// in (bin/contributor-agent.sh in hivecommons/hive).
+const NOT_SIGNED_IN: &str = "is installed but not authenticated";
+
+/// The command that signs in to `tool` on this computer, for a tool that is
+/// signed in to that way.
+fn sign_in_command(tool: &str) -> Option<&'static str> {
+    match tools::find(tool)?.sign_in {
+        SignIn::Computer { command, .. } => Some(command),
+        _ => None,
+    }
+}
+
+/// `reason` in the words that fit `tool`: a tool that is signed in to on this
+/// computer has its own command to do so, and its own cause for a missing
+/// usage reading.
+fn for_tool(reason: Reason, tool: &str) -> Reason {
+    let Some(SignIn::Computer { command, no_reading }) = tools::find(tool).map(|t| &t.sign_in)
+    else {
+        return reason;
+    };
+    match reason {
+        Reason::LoginExpired { which: LoginType::Claude, .. } => {
+            Reason::tool_sign_in_needed(command)
+        }
+        Reason::QuotaUnmeasurable { .. } => Reason::QuotaUnmeasurable {
+            action: format!("{no_reading}. Run {command} in a terminal, then start again"),
+        },
+        other => other,
     }
 }
 
@@ -905,7 +943,7 @@ fn wait_for_start(
 /// hive's owner for. `role` is the role the relay asked for; when the hive
 /// names another one, the owner's assignment replaced the request, and the
 /// reason says that instead.
-fn start_failure(error: &HiveError, role: Option<&str>) -> Reason {
+fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
     let HiveError::HivectlFailed { stderr, .. } = error else {
         return error.to_reason();
     };
@@ -922,6 +960,9 @@ fn start_failure(error: &HiveError, role: Option<&str>) -> Reason {
             (_, Some(asked)) => return Reason::role_refused(asked, why),
             _ => {}
         }
+    }
+    if let (true, Some(command)) = (stderr.contains(NOT_SIGNED_IN), sign_in_command(tool)) {
+        return Reason::tool_sign_in_needed(command);
     }
     Reason::relay_start_failed(stderr)
 }
@@ -1934,6 +1975,28 @@ mod tests {
         relay.poll(&hive).unwrap();
         assert!(!relay.held_for_quota);
         assert_eq!(hive.get_relay_status().status, "working");
+    }
+
+    /// The sign-in that ended is the lent tool's, not Claude Code's.
+    #[test]
+    fn a_codex_relay_whose_sign_in_ended_says_how_to_sign_in() {
+        let hive = FakeHiveClient::new();
+        hive.join("https://hub.example.com", "test-hive").unwrap();
+        hive.start_relay_externally("test-hive");
+        let mut status = hive.get_relay_status();
+        status.idle_reason = Some("login_expired".into());
+        hive.set_relay_status(status);
+        let caps = hive.capabilities().unwrap();
+        let reason = |tool| {
+            let (_relay, observation) = Relay::adopt(&hive, &caps, "test-hive", 20, tool)
+                .unwrap()
+                .expect("the running relay is adopted");
+            assert_eq!(observation.mode, Mode::NeedsAttention);
+            observation.reason
+        };
+        let codex = Reason::tool_sign_in_needed("codex login --device-auth");
+        assert_eq!(reason("codex"), Some(codex));
+        assert_eq!(reason(DEFAULT_TOOL), Some(Reason::login_expired(LoginType::Claude)));
     }
 
     /// The service may restart while an agy relay still waits for its Google

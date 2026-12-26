@@ -125,14 +125,10 @@ fn command_set_reserve_serialization() {
 
 #[test]
 fn command_give_consent_serialization() {
-    let cmd = Command::GiveConsent {
-        hive: "my-hive".to_string(),
-        tool: "claude".to_string(),
-    };
+    let cmd = Command::GiveConsent { statement: 1 };
     let line = cmd.to_line().unwrap();
     assert!(line.contains("\"type\":\"GiveConsent\""));
-    assert!(line.contains("my-hive"));
-    assert!(line.contains("claude"));
+    assert!(line.contains("\"statement\":1"));
 }
 
 #[test]
@@ -263,7 +259,7 @@ fn roundtrip_all_commands() {
         Command::Quit { finish_first: false, relay: None },
         Command::JoinHive { hub: "https://h".to_string(), address: None, hive: "h".to_string() },
         Command::SetReserve { percent: 10 },
-        Command::GiveConsent { hive: "h".to_string(), tool: "t".to_string() },
+        Command::GiveConsent { statement: 1 },
         Command::StartSignIn { which: forager_core::protocol::SignInType::Github },
         Command::StartSignIn { which: forager_core::protocol::SignInType::Claude },
     ];

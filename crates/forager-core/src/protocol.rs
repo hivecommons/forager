@@ -148,8 +148,8 @@ pub enum Command {
     /// Save the model and effort, for the chosen AI tool, of every hive that
     /// has none of its own. An empty one is not chosen.
     SetDefaultModel { model: String, effort: String },
-    /// Choose the AI tool Forager lends, one of [`crate::join::TOOLS`].
-    /// Refused while a relay runs. Each hive needs consent for each tool.
+    /// Choose the AI tool Forager lends, one of [`crate::tools::TOOLS`].
+    /// Refused while a relay runs.
     SetTool { tool: String },
     /// Set how much of this computer the container of a relay for `hive` may
     /// use, from its next start; without a `hive`, for every hive that has no
@@ -160,8 +160,9 @@ pub enum Command {
         hive: Option<String>,
         limits: crate::settings::RelayLimits,
     },
-    /// Give consent for a hive and tool.
-    GiveConsent { hive: String, tool: String },
+    /// Agree to the consent statement with this number, for every hive and AI
+    /// tool. Refused when the service has another statement.
+    GiveConsent { statement: u32 },
     /// Report the latest host and sign-in checks. Consent is recorded separately.
     UpdateSetup { checks: SetupPrerequisites },
     /// Start sign-in flow for GitHub or AI tool.

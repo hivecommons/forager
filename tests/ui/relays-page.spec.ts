@@ -155,6 +155,7 @@ test("the sidebar marks Status as the section, and its links and Help work", asy
     "Hives",
     "Preferences",
     "Help",
+    "Feedback",
   ]);
   const hives = nav.getByRole("link", { name: "Hives", exact: true });
   await expect(hives).toHaveAttribute("href", "choose-hive.html");

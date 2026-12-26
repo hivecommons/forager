@@ -2,6 +2,7 @@
 // tests. The words for each mode match forager-core's `status` module, which
 // sets the window title and the tray icon from the same state.
 
+import { toolInfo } from "./ai-tool.ts";
 import { afterTaskText, relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
 import type { QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
@@ -21,7 +22,7 @@ export interface TaskView {
 export interface SimpleState extends RelaysState {
   task: TaskView | null;
   quota: QuotaView | null;
-  /// Consent is for the hive and the AI tool that are chosen now.
+  /// Consent is given once, for every hive and AI tool.
   setup?: { consent: "Ok" | { Missing: { fix: string } } };
 }
 
@@ -206,8 +207,11 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
     {
       key: "tool",
       label: "AI tool",
-      // agy waits for its sign-in without a reading.
-      value: state.quota?.tool ?? (state.tool === "agy" ? "agy" : "—"),
+      // Another tool than Claude Code is named without a reading too, which it
+      // may not give before it is signed in to.
+      value:
+        state.quota?.tool ??
+        (state.tool && state.tool !== "claude" ? toolInfo(state.tool).short : "—"),
     },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
     { key: "quota", label: "Quota", value: quotaText(state.quota) },
@@ -257,12 +261,14 @@ export function whyLine(state: SimpleState): string {
   }
 }
 
-/// `state` with the AI tool named as contributors know it. The service names
-/// it as hivectl does: "claude" is Claude Code.
+/// `state` with the AI tool named as contributors know it: the name the AI
+/// tool list has for it. The service names it as hivectl does: "claude" is
+/// Claude Code.
 export function withToolName(state: SimpleState): SimpleState {
   const { quota } = state;
-  if (quota?.tool !== "claude") return state;
-  return { ...state, quota: { ...quota, tool: "Claude Code" } };
+  if (quota === null) return state;
+  const label = toolInfo(quota.tool).label;
+  return label === quota.tool ? state : { ...state, quota: { ...quota, tool: label } };
 }
 
 /// What to say to a screen reader when the state changes: nothing for a

@@ -36,7 +36,7 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
-    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. It cannot
+    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. It cannot
     /// change while a relay runs, so it is also the running relay's.
     #[serde(default = "default_tool")]
     pub tool: String,
@@ -133,6 +133,17 @@ pub struct StartingRelay {
     pub downloading: bool,
     /// When the start began, in seconds since the Unix epoch.
     pub since: u64,
+    /// How much of that image is downloaded, when hivectl says so.
+    #[serde(default)]
+    pub pull: Option<ImagePull>,
+}
+
+/// How much of a container image is downloaded, in bytes. What the computer
+/// already had counts as downloaded.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImagePull {
+    pub done: u64,
+    pub total: u64,
 }
 
 /// What Forager does once the task it finishes is done.

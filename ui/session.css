@@ -151,25 +151,7 @@
 }
 
 .command {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
   margin-block: 0.375rem;
-}
-
-.command code {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  padding: 0.375rem 0.625rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background-color: var(--page);
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.command .btn {
-  flex: none;
 }
 
 .take-what {

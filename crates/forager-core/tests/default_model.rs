@@ -107,7 +107,7 @@ async fn a_start_uses_the_defaults_and_a_running_relay_keeps_its_own() {
     let hive = Arc::new(FakeHiveClient::new());
     let mut sm = service(&hive, dir.path()).await;
     join(&mut sm, "bees").await;
-    send(&mut sm, json!({"type": "GiveConsent", "hive": "bees", "tool": "claude", "statement": 1})).await;
+    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
     send(&mut sm, default("claude-opus-5-5", "max")).await;
     assert_eq!(send(&mut sm, json!({"type": "Start"})).await, None);
     assert_eq!(started(&hive), "claude-opus-5-5/max");
@@ -129,7 +129,7 @@ async fn a_named_relay_keeps_the_model_it_was_added_with() {
     let hive = Arc::new(FakeHiveClient::new());
     let mut sm = service(&hive, dir.path()).await;
     join(&mut sm, "bees").await;
-    send(&mut sm, json!({"type": "GiveConsent", "hive": "bees", "tool": "claude", "statement": 1})).await;
+    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
     send(&mut sm, default("claude-opus-5-5", "max")).await;
     let add = json!({"type": "AddRelay", "name": "second", "model": "", "effort": ""});
     assert_eq!(send(&mut sm, add).await, None);

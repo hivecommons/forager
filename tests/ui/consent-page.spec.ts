@@ -35,7 +35,7 @@ const COLOURS = {
 const [, SECTION] = readFileSync("docs/getting-started.md", "utf8").split(/^## 3\. .+$/m);
 const POINTS = [...SECTION.split(/^## /m)[0].matchAll(/^\d\. (.+)$/gm)].map((match) => match[1]);
 const CONFIRMATION = SECTION.match(/^\*"(.+)"\*$/m)![1];
-const STATEMENT = { points: POINTS, confirmation: CONFIRMATION, tool: "claude" };
+const STATEMENT = { points: POINTS, confirmation: CONFIRMATION, statement: 7 };
 
 const state = (hive: string | null, consent: unknown) => ({
   mode: "Idle",
@@ -118,7 +118,7 @@ test("the points are a numbered list in one card, and the box to tick is under i
 }) => {
   await open(page);
   await expect(page).toHaveTitle("Forager — What Forager will do");
-  await expect(page.getByText("Read this before any task for Alpha runs.")).toBeVisible();
+  await expect(page.getByText("Read this before any task runs.")).toBeVisible();
   await expect(card(page)).toHaveCSS("border-top-left-radius", "10px");
   expect(POINTS.length).toBeGreaterThan(1);
   await expect(card(page).getByRole("listitem")).toHaveText(POINTS);
@@ -148,7 +148,7 @@ test("Agree waits for the tick, records the agreement once and goes to Choose a 
   await box(page).check();
   await page.route("**/choose-hive*", (route) => route.abort());
   await agree(page).click();
-  await expect.poll(() => recorded(page)).toEqual([{ hive: "Alpha", tool: "claude" }]);
+  await expect.poll(() => recorded(page)).toEqual([{ statement: 7 }]);
   await page.unroute("**/choose-hive*");
 
   await open(page, { give_consent: AGREED });
@@ -190,9 +190,9 @@ test("the keyboard reaches Help, the box, Not now and Agree, in that order", asy
   );
 });
 
-test("a hive already agreed to is named beside Agree", async ({ page }) => {
+test("an agreement given before is said beside Agree", async ({ page }) => {
   await open(page, { get_state: AGREED });
-  await expect(news(page)).toHaveText("You have already agreed for Alpha.");
+  await expect(news(page)).toHaveText("You have already agreed.");
   await expect(news(page)).toBeInViewport({ ratio: 1 });
   await expect(agree(page)).toBeDisabled();
 });
@@ -217,10 +217,9 @@ test("a statement that does not load leaves no empty card and no box without wor
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-// An error as long as the ones hivectl gives, and a hive's name without a space.
+// An error as long as the ones hivectl gives.
 const LONG_ERROR =
   "Join Alpha before agreeing to work for it: hivectl hives list --output json ended with exit status 1 and said that the profile in the hive folder could not be read";
-const LONG_HIVE = "a-hive-with-a-very-long-name-and-not-one-space-in-it".repeat(3);
 
 for (const colorScheme of ["light", "dark"] as const) {
   for (const size of [WINDOW, SMALLEST]) {
@@ -259,8 +258,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(news(page)).toBeInViewport({ ratio: 1 });
       await inOrder();
 
-      await open(page, { get_state: state(LONG_HIVE, "Ok") });
-      await expect(news(page)).toHaveText(`You have already agreed for ${LONG_HIVE}.`);
+      await open(page, { get_state: AGREED });
+      await expect(news(page)).toHaveText("You have already agreed.");
       await inOrder();
     });
   }

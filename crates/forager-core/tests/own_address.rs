@@ -47,7 +47,7 @@ fn accept(address: &str) -> Value {
 }
 
 fn agree() -> Value {
-    json!({"type": "GiveConsent", "hive": "home", "tool": "claude"})
+    json!({"type": "GiveConsent", "statement": 1})
 }
 
 fn code(refused: &Option<(String, String)>) -> Option<&str> {

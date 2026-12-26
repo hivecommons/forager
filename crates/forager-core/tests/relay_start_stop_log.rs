@@ -46,7 +46,7 @@ async fn joined_machine(hive: &Arc<FakeHiveClient>) -> ServiceStateMachine {
         hive: "bees".into(),
     };
     send(&mut machine, join).await;
-    let consent = ServiceCommand::GiveConsent { hive: "bees".into(), tool: "claude".into() };
+    let consent = ServiceCommand::GiveConsent { statement: 1 };
     send(&mut machine, consent).await;
     machine
 }

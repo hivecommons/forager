@@ -1,6 +1,6 @@
 // First-run screen logic
 
-import { showTool, toolLock, toolOf } from "./ai-tool.js";
+import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
 import { CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
@@ -187,9 +187,14 @@ function renderTool(): void {
   const why = document.querySelector<HTMLElement>("#tool-lock")!;
   why.hidden = lock === null;
   why.textContent = lock;
-  const agy = toolOf(toolState) === "agy";
-  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = agy;
-  document.querySelector<HTMLElement>("#check-agy")!.hidden = !agy;
+  const tool = toolInfo(toolOf(toolState));
+  const claude = tool.name === "claude";
+  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude;
+  document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
+  document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} sign-in`;
+  document.querySelector("#check-tool-status")!.textContent =
+    tool.signIn === null ? "After Start" : "In a terminal";
+  showToolNote(document.querySelector<HTMLElement>("#tool-sign-in")!, toolState);
   if (lastChecks !== null && !signingIn) showSteps(lastChecks);
 }
 

@@ -13,13 +13,20 @@ pub struct Settings {
     /// Percentage of AI quota to reserve for the user (0-100).
     pub quota_reserve_percent: u8,
 
-    /// The AI tool Forager lends, one of [`crate::join::TOOLS`]. Not written
+    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. Not written
     /// while it is the default, so the file stays as it was before there was
     /// a choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
 
-    /// Consent records: "hive/tool" -> given.
+    /// The contributor's agreement to the consent statement, once for every
+    /// hive and AI tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent: Option<Consent>,
+
+    /// Agreements earlier versions recorded, "hive/tool" -> given. Kept for
+    /// going back to one of them. They were for one hive, so they do not
+    /// count as the agreement above.
     #[serde(default)]
     pub consent_records: HashMap<String, bool>,
 
@@ -90,6 +97,15 @@ pub struct Settings {
     /// Window geometry/state preferences.
     #[serde(default)]
     pub window: WindowSettings,
+}
+
+/// The contributor's agreement to a consent statement.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Consent {
+    /// The [`crate::join::CONSENT_STATEMENT_NUMBER`] agreed to.
+    pub statement: u32,
+    /// When, as seconds since the Unix epoch.
+    pub given_at: u64,
 }
 
 /// The longest role name Forager passes on. Hive's own role names are far
@@ -206,7 +222,7 @@ impl Settings {
     pub fn tool(&self) -> &str {
         self.tool
             .as_deref()
-            .filter(|tool| crate::join::TOOLS.contains(tool))
+            .filter(|tool| crate::tools::find(tool).is_some())
             .unwrap_or(crate::join::DEFAULT_TOOL)
     }
 
@@ -224,14 +240,20 @@ impl Settings {
         }
     }
 
-    /// Check if consent was given for a hive and tool.
-    pub fn has_consent(&self, hive: &str, tool: &str) -> bool {
-        self.consent_records.get(&format!("{}/{}", hive, tool)).copied().unwrap_or(false)
+    /// Whether the contributor agreed to the consent statement of this version.
+    pub fn has_consent(&self) -> bool {
+        self.consent
+            .as_ref()
+            .is_some_and(|given| given.statement == crate::join::CONSENT_STATEMENT_NUMBER)
     }
 
-    /// Record consent for a hive and tool.
-    pub fn set_consent(&mut self, hive: &str, tool: &str, given: bool) {
-        self.consent_records.insert(format!("{}/{}", hive, tool), given);
+    /// Record that the contributor agreed to the consent statement at
+    /// `given_at`, in seconds since the Unix epoch.
+    pub fn give_consent(&mut self, given_at: u64) {
+        self.consent = Some(Consent {
+            statement: crate::join::CONSENT_STATEMENT_NUMBER,
+            given_at,
+        });
     }
 
     /// Whether `hive` may be connected to at `address`: it is encrypted, or the
@@ -447,12 +469,12 @@ mod tests {
     #[test]
     fn consent_roundtrip() {
         let mut s = Settings::new();
-        assert!(!s.has_consent("my-hive", "claude-code"));
-        s.set_consent("my-hive", "claude-code", true);
-        assert!(s.has_consent("my-hive", "claude-code"));
-        assert!(!s.has_consent("other-hive", "claude-code"));
-        s.set_consent("my-hive", "claude-code", false);
-        assert!(!s.has_consent("my-hive", "claude-code"));
+        assert!(!s.has_consent());
+        s.give_consent(1_798_000_000);
+        let text = serde_json::to_string(&s).unwrap();
+        let read: Settings = serde_json::from_str(&text).unwrap();
+        assert!(read.has_consent());
+        assert_eq!(read.consent, s.consent);
     }
 
     #[test]

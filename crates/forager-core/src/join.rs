@@ -5,64 +5,22 @@
 //! shows in `hivectl hives list`, and one added or removed there shows here
 //! the next time Forager reads the list.
 //!
-//! No task may be taken for a hive until the contributor has confirmed
-//! [`CONSENT_STATEMENT`] for that hive and AI tool, and the tool, model and
-//! effort they chose meet the hive's rules.
+//! No task may be taken until the contributor has confirmed
+//! [`CONSENT_STATEMENT`], once for every hive and AI tool, and the tool,
+//! model and effort they chose meet the hive's rules.
 
 use crate::hive::address::HiveAddress;
 use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
 use crate::settings::Settings;
 use crate::state::HiveRef;
+use crate::tools::models_for;
+pub use crate::tools::{AGY_TOOL, DEFAULT_TOOL};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// The AI tool Forager lends when the contributor has chosen none: Claude
-/// Code, by the name hivectl has for it.
-pub const DEFAULT_TOOL: &str = "claude";
-
-/// Google's Antigravity CLI, by the name hivectl has for it.
-pub const AGY_TOOL: &str = "agy";
-
-/// The AI tools Forager can lend, by the names hivectl has for them.
-pub const TOOLS: [&str; 2] = [DEFAULT_TOOL, AGY_TOOL];
-
-/// The Claude models Forager offers, newest first: Claude Code takes each of
-/// these names as it is. This is the only list; a hive is asked which of them
-/// it accepts ([`offered_models`]). A model that is not here can be typed.
-pub const CLAUDE_MODELS: [&str; 6] = [
-    "claude-opus-5-6",
-    "claude-sonnet-5-6",
-    "claude-fable-5-2",
-    "claude-haiku-5-5",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-];
-
-/// The models Forager offers for agy. An agy model's name ends in the effort
-/// it runs at. A model that is not here can be typed.
-pub const AGY_MODELS: [&str; 8] = [
-    "gemini-helium-high",
-    "gemini-helium-medium",
-    "gemini-4-neon-high",
-    "gemini-4-neon-medium",
-    "gemini-4-hydrogen-high",
-    "claude-opus-5-5-high",
-    "claude-opus-5-5-medium",
-    "claude-sonnet-5-5-high",
-];
-
-/// The models Forager offers for `tool`.
-pub fn models_for(tool: &str) -> &'static [&'static str] {
-    if tool == AGY_TOOL {
-        &AGY_MODELS
-    } else {
-        &CLAUDE_MODELS
-    }
-}
-
 /// The statement a contributor confirms, by an explicit action, before the
-/// first task for a hive runs. Each paragraph is one point of the spec's
-/// "Consent before work starts" requirement.
+/// first task runs. It covers every hive and AI tool. Each paragraph is one
+/// point of the spec's "Consent before work starts" requirement.
 pub const CONSENT_STATEMENT: [&str; 4] = [
     "An AI agent will run commands on this computer, inside a container that Forager starts for each task. It can read and change only what is in that container.",
     "It opens public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.",
@@ -70,9 +28,13 @@ pub const CONSENT_STATEMENT: [&str; 4] = [
     "You can stop at any time: Pause holds the current task, \"No new tasks\" finishes it and takes nothing more, and Quit lets you finish it or hand it back now.",
 ];
 
+/// Which statement this is. Raise it when what the statement says changes,
+/// and everyone is asked again; new words for the same points keep it.
+pub const CONSENT_STATEMENT_NUMBER: u32 = 1;
+
 /// The confirmation the contributor gives, worded as the action they take.
 pub const CONSENT_CONFIRMATION: &str =
-    "I understand, and I agree to let an AI agent work for this hive on this computer.";
+    "I understand, and I agree to let an AI agent work for the hives I choose on this computer.";
 
 /// Reasoning-effort levels, lowest first.
 pub const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -84,13 +46,18 @@ pub fn effort_rank(effort: &str) -> Option<usize> {
         .position(|level| level.eq_ignore_ascii_case(effort.trim()))
 }
 
-/// The effort an agy model runs at, which is the end of its name: "high" for
-/// "gemini-helium-high". `None` when the name does not say it, and for every
-/// other tool. The window has the same rule (`effortInName` in
-/// `ui/ai-tool.ts`).
+/// The effort a model of a tool whose model names end in their effort runs
+/// at: "high" for agy's "gemini-helium-high". `None` when the name does not
+/// say it, and for every tool whose model names never do. Which tools those
+/// are is the registry's to say ([`crate::tools::Tool::effort_in_name`]);
+/// the window has the same rule (`effortInName` in `ui/ai-tool.ts`).
 pub fn effort_in_name(tool: &str, model: &str) -> Option<&'static str> {
+    let names_effort = crate::tools::find(tool).is_some_and(|tool| tool.effort_in_name);
+    if !names_effort {
+        return None;
+    }
     let ends = |level: &&str| model.strip_suffix(level).is_some_and(|start| start.ends_with('-'));
-    EFFORT_LEVELS.into_iter().find(|level| tool == AGY_TOOL && ends(level))
+    EFFORT_LEVELS.into_iter().find(|level| ends(level))
 }
 
 /// The tool, model and effort a contributor chose to lend.
@@ -216,7 +183,7 @@ pub struct ModelOffer {
     pub all_answered: bool,
 }
 
-/// Ask the hive which of [`CLAUDE_MODELS`] it accepts.
+/// Ask the hive which of Claude Code's models it accepts.
 pub fn offered_models(client: &dyn Hive, hive: &str) -> Result<ModelOffer, HiveError> {
     offered_models_for(client, hive, DEFAULT_TOOL)
 }
@@ -244,15 +211,12 @@ pub fn offered_models_for(
 }
 
 /// Fails with [`HiveError::ConsentRequired`] until the contributor has
-/// confirmed the consent statement for this hive and tool.
-pub fn require_consent(settings: &Settings, hive: &str, tool: &str) -> Result<(), HiveError> {
-    if settings.has_consent(hive, tool) {
+/// confirmed the consent statement.
+pub fn require_consent(settings: &Settings) -> Result<(), HiveError> {
+    if settings.has_consent() {
         Ok(())
     } else {
-        Err(HiveError::ConsentRequired {
-            hive: hive.to_string(),
-            tool: tool.to_string(),
-        })
+        Err(HiveError::ConsentRequired)
     }
 }
 
@@ -265,7 +229,7 @@ pub fn may_take_task(
     hive: &str,
     choice: &ModelChoice,
 ) -> Result<(), HiveError> {
-    require_consent(settings, hive, &choice.tool)?;
+    require_consent(settings)?;
     let check = check_hive_rules(client, hive, choice)?;
     if check.can_start {
         Ok(())
@@ -666,16 +630,13 @@ mod tests {
     }
 
     #[test]
-    fn consent_is_required_per_hive_and_tool() {
+    fn consent_to_another_statement_does_not_count() {
         let mut settings = Settings::new();
-        assert!(matches!(
-            require_consent(&settings, "bees", DEFAULT_TOOL),
-            Err(HiveError::ConsentRequired { .. })
-        ));
-        settings.set_consent("bees", DEFAULT_TOOL, true);
-        assert!(require_consent(&settings, "bees", DEFAULT_TOOL).is_ok());
-        assert!(require_consent(&settings, "wasps", DEFAULT_TOOL).is_err());
-        assert!(require_consent(&settings, "bees", "other-tool").is_err());
+        assert!(matches!(require_consent(&settings), Err(HiveError::ConsentRequired)));
+        settings.give_consent(1_798_000_000);
+        assert!(require_consent(&settings).is_ok());
+        settings.consent.as_mut().unwrap().statement += 1;
+        assert!(require_consent(&settings).is_err());
     }
 
     #[test]

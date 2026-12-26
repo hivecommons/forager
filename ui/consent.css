@@ -75,8 +75,7 @@
   line-height: 1.25rem;
 }
 
-/* A hive's name can be long and without a space. */
-.page-subtitle,
+/* An error can have a long word, such as an address. */
 .action-bar-note {
   overflow-wrap: anywhere;
 }

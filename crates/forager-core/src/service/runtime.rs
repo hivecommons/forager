@@ -361,7 +361,7 @@ impl Shared {
                 let started = loop {
                     tokio::select! {
                         started = &mut start => break started,
-                        Some(downloading) = slow.recv() => {
+                        Some((downloading, pull)) = slow.recv() => {
                             *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(SlowStart {
                                 relay: relay.clone(),
                                 named: named.is_some(),
@@ -371,7 +371,7 @@ impl Shared {
                             let mut sm = self.state_machine.lock().await;
                             let relay = relay.clone();
                             let events = sm
-                                .show_slow_start(StartingRelay { relay, downloading, since })
+                                .show_slow_start(StartingRelay { relay, downloading, since, pull })
                                 .await;
                             if !events.is_empty() {
                                 self.publish(&sm, events);
@@ -1559,8 +1559,7 @@ pub(super) mod tests {
         service
             .shared
             .handle(ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             })
             .await;
 
@@ -1616,8 +1615,7 @@ pub(super) mod tests {
                 hive: "test-hive".into(),
             },
             ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
             ServiceCommand::Start,
         ] {
@@ -1739,8 +1737,7 @@ pub(super) mod tests {
         service
             .shared
             .handle(ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             })
             .await;
 
@@ -1835,8 +1832,7 @@ pub(super) mod tests {
         service
             .shared
             .handle(ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             })
             .await;
         let saved: crate::settings::Settings =
@@ -1919,8 +1915,7 @@ pub(super) mod tests {
                 hive: "test-hive".into(),
             },
             ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
         ] {
             service.shared.handle(cmd).await;
@@ -2028,8 +2023,7 @@ pub(super) mod tests {
                 hive: "test-hive".into(),
             },
             ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
             ServiceCommand::Start,
         ] {
@@ -2114,8 +2108,7 @@ pub(super) mod tests {
         client::send_command_in(
             dir.path(),
             Command::GiveConsent {
-                hive: "test-hive".into(),
-                tool: crate::join::DEFAULT_TOOL.into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
         )
         .await
@@ -2178,8 +2171,7 @@ pub(super) mod tests {
                 checks: passed_checks(),
             },
             Command::GiveConsent {
-                hive: "test-hive".into(),
-                tool: crate::join::DEFAULT_TOOL.into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
             Command::SetModel {
                 hive: "test-hive".into(),
@@ -2228,8 +2220,7 @@ pub(super) mod tests {
         client::send_command_in(
             dir.path(),
             Command::GiveConsent {
-                hive: "test-hive".into(),
-                tool: crate::join::DEFAULT_TOOL.into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
         )
         .await
@@ -2449,8 +2440,7 @@ pub(super) mod tests {
             service
                 .shared
                 .handle(ServiceCommand::GiveConsent {
-                    hive: "test-hive".into(),
-                    tool: crate::join::DEFAULT_TOOL.into(),
+                    statement: crate::join::CONSENT_STATEMENT_NUMBER,
                 })
                 .await;
             service.shared.handle(ServiceCommand::Start).await;
@@ -2553,8 +2543,7 @@ pub(super) mod tests {
         service
             .shared
             .handle(ServiceCommand::GiveConsent {
-                hive: "test-hive".into(),
-                tool: "claude".into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             })
             .await;
         service.shared.handle(ServiceCommand::Start).await;
@@ -2704,8 +2693,7 @@ pub(super) mod tests {
                 checks: passed_checks(),
             },
             Command::GiveConsent {
-                hive: "test-hive".into(),
-                tool: crate::join::DEFAULT_TOOL.into(),
+                statement: crate::join::CONSENT_STATEMENT_NUMBER,
             },
             Command::Start { relay: None },
         ] {
@@ -2858,8 +2846,7 @@ pub(super) mod tests {
                     hive: "test-hive".into(),
                 },
                 ServiceCommand::GiveConsent {
-                    hive: "test-hive".into(),
-                    tool: crate::join::DEFAULT_TOOL.into(),
+                    statement: crate::join::CONSENT_STATEMENT_NUMBER,
                 },
                 ServiceCommand::Start,
                 ServiceCommand::AddRelay {

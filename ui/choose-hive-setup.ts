@@ -1,9 +1,10 @@
 // The choose-hive screen's setup card: the models the chosen hive accepts
 // for the AI tool, the rules the model and effort are checked against, and
-// what Start saves for the hive's relay.
+// what is saved as the hive's own.
 
 import {
   ANOTHER_MODEL,
+  EFFORT_LEVELS,
   modelOptions,
   modelsNote,
   rulesSummary,
@@ -12,8 +13,18 @@ import {
 import type { ModelOffer } from "./hive-choice.js";
 import { effortInName, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
-import { byId, page, renderChosen, renderModelKept, renderRelay } from "./choose-hive.js";
-import type { Answer } from "./choose-hive.js";
+import { defaultRefusedText, FIRST_EFFORT, startsWith } from "./default-model.js";
+import type { ModelEffort } from "./default-model.js";
+import { fillList, limitsSavedText } from "./limits.js";
+import {
+  byId,
+  page,
+  renderChosen,
+  renderLimits,
+  renderModelKept,
+  renderRelay,
+} from "./choose-hive.js";
+import type { Answer, ForagerState } from "./choose-hive.js";
 
 // Which of the models Forager offers for the chosen AI tool the hive accepts;
 // null while it is being asked. `offerFor` is that hive and tool.
@@ -23,43 +34,80 @@ let offerFor: string | null = null;
 let offerAgain = false;
 // Counts those questions, so the answer to an earlier one is dropped.
 let offerRequest = 0;
+// The hive the lists were last filled in for.
+let choiceFor: string | null = null;
+const NONE: ModelEffort = { model: "", effort: "" };
 
 // The model picked in the Model list, or the one typed in the Model name box
-// when the list is on "Another model…". "" when there is none yet.
-export function chosenModel(): string {
+// when the list is on "Another model…". "" when there is none yet, and when the
+// hive follows the default.
+function chosenModel(): string {
   const picked = byId<HTMLSelectElement>("model").value;
   return picked === ANOTHER_MODEL ? byId<HTMLInputElement>("model-name").value.trim() : picked;
 }
 
+// Whether "Another model…" is picked and its name is still to be typed.
+export function nameMissing(): boolean {
+  return byId<HTMLSelectElement>("model").value === ANOTHER_MODEL && chosenModel() === "";
+}
+
+// What the service has saved as the hive's own model and effort.
+function savedChoice(): ModelEffort {
+  const state = page.state;
+  return (state?.default_model ? state.hive_model : state?.relay_model) ?? NONE;
+}
+
+// The hive's own model and effort, as the lists have them.
+function shownChoice(): ModelEffort {
+  const effort = byId<HTMLSelectElement>("effort");
+  const model = chosenModel();
+  const saved = savedChoice();
+  // An effort that the model's name says is not one of the hive's own.
+  const named = saved.model === model ? saved.effort : "";
+  return { model, effort: effort.disabled && page.state?.default_model ? named : effort.value };
+}
+
+// The text of the default model when the hive refuses it, or null.
+function refusedDefault(): string | null {
+  const model = page.state?.default_model?.model ?? "";
+  if (chosenModel() !== "" || nameMissing()) return null;
+  return defaultRefusedText(model, page.checked?.effort ?? "", page.rules, offer);
+}
+
 // Fill the Model list and show the Model name box when it is asked for. What
-// is picked stays picked. An unchanged list is left alone, so it does not
-// close while the contributor has it open.
+// is picked stays picked.
 function renderModels(): void {
   const select = byId<HTMLSelectElement>("model");
   const picked = select.value;
-  const kept = [page.state?.relay_model?.model ?? "", picked === ANOTHER_MODEL ? "" : picked];
+  const kept = [savedChoice().model, picked === ANOTHER_MODEL ? "" : picked];
   const models = modelOptions(offer, [page.accepts, page.rules], kept, toolOf(page.state));
-  const values = ["", ...models, ANOTHER_MODEL];
-  if (values.join("\n") !== Array.from(select.options, (option) => option.value).join("\n")) {
-    const text = (value: string) =>
-      value === "" ? "Choose a model" : value === ANOTHER_MODEL ? "Another model…" : value;
-    select.replaceChildren(
-      ...values.map((value) =>
-        Object.assign(document.createElement("option"), { value, text: text(value) }),
-      ),
-    );
-    select.value = picked;
-  }
+  const usual = page.state?.default_model?.model;
+  const first = usual && refusedDefault() === null ? `Default (${usual})` : "Choose a model";
+  fillList(select, [
+    ["", first],
+    ...models.map((model): [string, string] => [model, model]),
+    [ANOTHER_MODEL, "Another model…"],
+  ]);
   const typed = picked === ANOTHER_MODEL;
   byId("model-name-field").hidden = !typed;
   renderEffort();
+  const own = page.state?.default_model ? savedChoice() : NONE;
+  byId("model-own").textContent = own.model === "" ? "" : " · own";
+  const ownEffort = own.effort !== "" && !byId<HTMLSelectElement>("effort").disabled;
+  byId("effort-own").textContent = ownEffort ? " · own" : "";
 }
 
 // The name of an agy model says its effort, so there is none to pick beside it.
 function renderEffort(): void {
   const effort = byId<HTMLSelectElement>("effort");
-  const named = effortInName(toolOf(page.state), chosenModel());
+  const defaults = page.state?.default_model;
+  const levels = EFFORT_LEVELS.map((level): [string, string] => [level, level]);
+  if (defaults) levels.unshift(["", `Default (${defaults.effort || FIRST_EFFORT})`]);
+  fillList(effort, levels);
+  const model = chosenModel() || (nameMissing() ? "" : (defaults?.model ?? ""));
+  const named = effortInName(toolOf(page.state), model);
   if (named !== null) effort.value = named;
+  else if (effort.disabled && defaults) effort.value = savedChoice().effort;
   effort.disabled = named !== null;
 }
 
@@ -92,8 +140,8 @@ export function renderSetup(): void {
   const consent = page.state?.setup.consent ?? { Missing: { fix: "" } };
   byId("consent-status").textContent =
     consent === "Ok"
-      ? `You have agreed to let an AI agent work for ${hive} on this computer.`
-      : `Before any task for ${hive} runs, read and agree to what Forager will do.`;
+      ? "You have agreed to let an AI agent work for the hives you choose on this computer."
+      : "Before any task runs, read and agree to what Forager will do.";
   byId("btn-consent").textContent =
     consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
   // Until the contributor has agreed, reading it is the one thing to do.
@@ -108,30 +156,78 @@ export function renderSetup(): void {
   const shown = page.rules ?? page.accepts;
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns) : "";
+  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
 
   // While a start is on its way, Start is unavailable and needs no reason.
   const busy = page.starting || Boolean(page.state?.starting);
-  const why = busy ? "" : startBlockedReason(hive, consent, page.rules);
+  const blocked = startBlockedReason(hive, consent, page.rules);
+  const refused = consent === "Ok" ? refusedDefault() : null;
+  const why = busy ? "" : (refused ?? blocked);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   renderModelKept();
   renderTryAgain();
+  renderLimits();
 }
 
 // Put the model and effort saved for the chosen hive's relay in the Model and
 // Effort lists, unless the contributor has typed or picked one in this
 // visit. Says whether a list changed, so the caller checks the rules again.
 export function showSavedChoice(): boolean {
-  const saved = page.state?.relay_model;
-  if (!saved || page.choiceEdited) return false;
+  const hive = page.state?.hive?.hive_name ?? null;
+  // What was picked for another hive is not this one's own.
+  if (page.state?.default_model && hive !== choiceFor) page.choiceEdited = false;
+  choiceFor = hive;
+  const saved = savedChoice();
+  if ((saved.model === "" && !page.state?.default_model) || page.choiceEdited) return false;
   const effort = byId<HTMLSelectElement>("effort");
-  if (chosenModel() === saved.model && effort.value === saved.effort) return false;
+  const shown = shownChoice();
+  if (!nameMissing() && shown.model === saved.model && shown.effort === saved.effort) return false;
   // Puts the saved model in the list, whether or not the hive accepts it.
   renderModels();
   byId<HTMLSelectElement>("model").value = saved.model;
   effort.value = saved.effort;
   return true;
+}
+
+// Save the hive's own model and effort, after a save that is still on its way.
+export async function saveChoice(choice: ModelEffort & { hive: string }): Promise<void> {
+  const save = page.choiceSaved.then(() => invoke<ForagerState>("set_relay_model", { ...choice }));
+  page.choiceSaved = save.catch(() => {});
+  const answer = await save;
+  if (!page.state?.default_model) return;
+  page.state = answer;
+  const shown = shownChoice();
+  // What is shown is what is saved: a change made elsewhere can replace it.
+  if (shown.model === choice.model && shown.effort === choice.effort) page.choiceEdited = false;
+}
+
+// Save a choice that the hive accepted. A service from before there were
+// defaults gets it from Start.
+async function keepChoice(): Promise<void> {
+  const { choice, rulesRequest } = page;
+  // Compared with what is saved once an earlier save is made.
+  await page.choiceSaved;
+  if (!choice || rulesRequest !== page.rulesRequest) return;
+  if (!page.state?.default_model || !page.rules?.can_start) return;
+  const saved = savedChoice();
+  if (choice.model === saved.model && choice.effort === saved.effort) return;
+  let text = limitsSavedText(choice.hive, false);
+  try {
+    await saveChoice(choice);
+  } catch (err) {
+    text = `Could not save the model and effort: ${err}`;
+  }
+  if (page.state?.hive?.hive_name !== choice.hive) return;
+  renderSetup();
+  byId("limits-status").textContent = text;
+}
+
+// The last answer is not about what is chosen now: Start waits for one that is.
+export function dropAnswer(): void {
+  page.rulesRequest++;
+  page.rules = null;
+  renderSetup();
 }
 
 // Ask the chosen hive which of the models Forager offers for the chosen AI tool
@@ -163,9 +259,11 @@ export async function loadOffer(again = false): Promise<void> {
 
 export async function checkRules(): Promise<void> {
   const hive = page.state?.hive?.hive_name;
-  const model = chosenModel();
   renderEffort();
-  const effort = byId<HTMLSelectElement>("effort").value;
+  const own = shownChoice();
+  // Without a name typed there is no model, not the default one.
+  const defaults = nameMissing() ? NONE : (page.state?.default_model ?? NONE);
+  const { model, effort } = startsWith(toolOf(page.state), own, defaults);
   // The last answer was for another model or effort: Start waits for this one.
   const request = ++page.rulesRequest;
   if (page.rules?.again !== "asking") page.rules = null;
@@ -188,8 +286,10 @@ export async function checkRules(): Promise<void> {
   if (request !== page.rulesRequest) return;
   page.rules = answer;
   page.checked = { hive, model, effort };
+  page.choice = page.state?.default_model ? { hive, ...own } : page.checked;
   if (model === "") page.accepts = answer;
   renderSetup();
+  void keepChoice();
 }
 
 // Ask the hive again about the models it did not answer for, if there are any.
@@ -213,8 +313,10 @@ export function newTool(): void {
   page.rules = null;
   page.accepts = null;
   page.checked = null;
+  page.choice = null;
   page.choiceEdited = false;
   byId<HTMLSelectElement>("model").value = "";
+  if (page.state?.default_model) byId<HTMLSelectElement>("effort").value = "";
   byId<HTMLInputElement>("model-name").value = "";
   void loadOffer();
   showSavedChoice();

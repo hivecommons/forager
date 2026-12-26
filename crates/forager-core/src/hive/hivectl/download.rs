@@ -67,6 +67,8 @@ command -v hivectl >/dev/null 2>&1 || exit 4
 "#;
 const ALREADY_THERE: i32 = 3;
 const NOT_ON_PATH: i32 = 4;
+/// The error for [`NOT_ON_PATH`]: hivectl is in place all the same.
+const INSTALLED_NOT_ON_PATH: &str = "hivectl was verified and installed to ~/.local/bin, but your session does not look for programs there yet. Log out and back in, then open Forager again. If hivectl is still missing, add ~/.local/bin to your PATH.";
 
 /// The three assets of one release for one architecture.
 #[derive(Debug, PartialEq, Eq)]
@@ -91,6 +93,21 @@ pub async fn is_offered() -> bool {
 /// `~/.local/bin/hivectl` on the host. The error is a sentence for the
 /// contributor.
 pub async fn install() -> Result<(), String> {
+    logged(download_and_install().await)
+}
+
+/// Write how an install ended to the log. The window shows the error once, and
+/// a feedback report sends the log, not what was on the screen.
+fn logged(result: Result<(), String>) -> Result<(), String> {
+    match &result {
+        Ok(()) => tracing::info!("hivectl was installed to ~/.local/bin"),
+        Err(e) if e == INSTALLED_NOT_ON_PATH => tracing::warn!("{e}"),
+        Err(e) => tracing::warn!("hivectl was not installed: {e}"),
+    }
+    result
+}
+
+async fn download_and_install() -> Result<(), String> {
     let assets = latest_assets()
         .await?
         .ok_or("hive's latest release has no signed hivectl for this computer.")?;
@@ -264,13 +281,17 @@ async fn install_with(
     match output.status.code() {
         Some(0) => Ok(()),
         Some(ALREADY_THERE) => Err("There is already a hivectl on your PATH or in ~/.local/bin, so Forager did not install another. If Forager does not find it, log out and back in, or add ~/.local/bin to your PATH.".into()),
-        Some(NOT_ON_PATH) => Err("hivectl was verified and installed to ~/.local/bin, but your session does not look for programs there yet. Log out and back in, then open Forager again. If hivectl is still missing, add ~/.local/bin to your PATH.".into()),
+        Some(NOT_ON_PATH) => Err(INSTALLED_NOT_ON_PATH.into()),
         _ => Err(format!(
             "Could not install hivectl: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/captured_log/mod.rs"]
+mod captured_log;
 
 #[cfg(test)]
 mod tests {
@@ -310,6 +331,26 @@ mod tests {
         "hivectl-linux-amd64.sha256",
         "hivectl-linux-amd64.sigstore.json",
     ];
+
+    #[test]
+    fn how_an_install_ended_is_logged() {
+        super::captured_log::start();
+
+        let refused = "The hivectl download does not match its checksum. Nothing was installed.";
+        assert_eq!(logged(Err(refused.into())), Err(refused.to_string()));
+        assert_eq!(logged(Ok(())), Ok(()));
+        let unseen = INSTALLED_NOT_ON_PATH.to_string();
+        assert_eq!(logged(Err(unseen.clone())), Err(unseen));
+
+        assert_eq!(
+            super::captured_log::take(&["hivectl"]),
+            [
+                format!("WARN hivectl was not installed: {refused}"),
+                "INFO hivectl was installed to ~/.local/bin".to_string(),
+                format!("WARN {INSTALLED_NOT_ON_PATH}"),
+            ]
+        );
+    }
 
     #[test]
     fn a_release_with_all_three_assets_for_this_computer_is_offered() {

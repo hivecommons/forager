@@ -12,3 +12,14 @@ profile = "mutants"
 # budget. CI's container (ci/Containerfile) installs nextest; run
 # `cargo install --locked cargo-nextest` to use this file locally.
 test_tool = "nextest"
+
+# The advisory mutation job runs on a runner with four vCPUs, and nextest
+# defaults to that many tests at once. forager-core's tests are not
+# compute-bound: they start processes, poll sockets and sleep for tens of
+# milliseconds, so four workers leave the runner idle while they wait. Run
+# twice as many tests at once to overlap that waiting. The same tests run
+# against the same mutants; only the wall clock of each suite run shrinks,
+# which is what keeps a hundred-odd mutants inside the job's time budget
+# (the runs at 8dcffafe and before finished at 43 minutes or were cancelled
+# at the 45-minute timeout, with no margin for a slower runner).
+additional_cargo_test_args = ["--test-threads=8"]

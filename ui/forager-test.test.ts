@@ -19,10 +19,15 @@ after(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force:
 
 // A computer with nothing installed. `run` calls the script and gives what it
 // printed; `has` says whether a file is there; `put` writes one.
-function computer({ signedIn = true, arch = "x86_64" } = {}) {
+function computer({
+  signedIn = true,
+  arch = "x86_64",
+  osRelease,
+}: { signedIn?: boolean; arch?: string; osRelease?: string } = {}) {
   const home = mkdtempSync(join(tmpdir(), "forager-test-"));
   folders.push(home);
   const put = (name: string, text = "") => writeFileSync(join(home, name), text);
+  if (osRelease !== undefined) put("os-release", osRelease);
   const program = (name: string, script: string) => {
     put(name, `#!/bin/bash\ncd "${home}"\n${script}\n`);
     chmodSync(join(home, name), 0o755);
@@ -66,7 +71,11 @@ esac`,
     has: (name: string) => existsSync(join(home, name)),
     calls: () => (existsSync(join(home, "calls")) ? readFileSync(join(home, "calls"), "utf8") : ""),
     run(...args: string[]) {
-      const env = { PATH: `${home}:${process.env.PATH}`, HOME: home };
+      const env = {
+        PATH: `${home}:${process.env.PATH}`,
+        HOME: home,
+        ...(osRelease === undefined ? {} : { OS_RELEASE: join(home, "os-release") }),
+      };
       const { status, stdout, stderr } = spawnSync(SCRIPT, args, { env, encoding: "utf8" });
       return { status, text: stdout + stderr };
     },
@@ -118,6 +127,20 @@ test("forager-test: Forager is not stopped while a relay runs", () => {
 test("forager-test: it says what is missing", () => {
   assert.match(computer({ signedIn: false }).run("update").text, /Run: gh auth login/);
   assert.match(computer({ arch: "aarch64" }).run("update").text, /x86_64 computers only/);
+});
+
+test("forager-test: info names the OS when os-release has no VERSION", () => {
+  const pc = computer({ osRelease: 'NAME="Stub Linux"\nBUILD_ID=7\n' });
+  const { status, text } = pc.run("info");
+  assert.equal(status, 0);
+  assert.match(text, /^OS: Stub Linux,/m);
+});
+
+test("forager-test: info prefers PRETTY_NAME over NAME and VERSION", () => {
+  const pc = computer({
+    osRelease: 'NAME="Stub Linux"\nVERSION="9"\nPRETTY_NAME="Stub Linux 9 rolling"\n',
+  });
+  assert.match(pc.run("info").text, /^OS: Stub Linux 9 rolling,/m);
 });
 
 test("forager-test: the guide for testers has every command and gets the script from main", () => {

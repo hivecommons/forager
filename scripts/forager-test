@@ -140,7 +140,10 @@ cmd_info() {
   local have; have=$(installed_commit)
   echo "Forager: commit ${have:-unknown} (Flatpak bundle from https://github.com/$REPO/actions/runs/$(cat "$STATE/run" 2>/dev/null || echo unknown))"
   # shellcheck disable=SC1091,SC2153 # The file is on the tester's computer.
-  echo "OS: $(. /etc/os-release && echo "$NAME $VERSION"), ${XDG_CURRENT_DESKTOP:-unknown desktop}, ${XDG_SESSION_TYPE:-unknown session}, $ARCH"
+  # VERSION and PRETTY_NAME are optional in os-release (rolling distributions
+  # such as Arch have no VERSION), and this script runs with set -u.
+  # OS_RELEASE can point the source at another file, for the tests.
+  echo "OS: $(. "${OS_RELEASE:-/etc/os-release}" && echo "${PRETTY_NAME:-${NAME:-Linux}${VERSION:+ $VERSION}}"), ${XDG_CURRENT_DESKTOP:-unknown desktop}, ${XDG_SESSION_TYPE:-unknown session}, $ARCH"
   echo "hivectl: $(hivectl version 2>/dev/null | head -1 || echo not found)"
   echo "Runtimes: $(podman --version 2>/dev/null || echo 'no podman'); $(docker --version 2>/dev/null || echo 'no docker')"
   echo "Flatpak: $(flatpak --version)"

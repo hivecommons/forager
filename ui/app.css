@@ -341,7 +341,11 @@ summary:focus-visible {
   color: var(--danger);
 }
 
+/* Positioned, so what is out of sight for screen readers (.visually-hidden)
+   scrolls with it. Otherwise that hangs out of the window, and the window
+   itself can scroll. */
 .main {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;

@@ -231,6 +231,45 @@
         </div>
       </section>
 
+      <section aria-labelledby="defaults-heading">
+        <h2 class="section-title" id="defaults-heading">Defaults for every hive</h2>
+        <p class="hint defaults-hint">
+          A hive uses these unless you give it its own on the Hives page. Used from the next start.
+        </p>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="memory-limit">Memory limit</label>
+              <p class="row-desc" id="memory-limit-desc">
+                For each relay. A task that needs more is stopped. <span id="memory-room"></span>
+              </p>
+              <p class="row-desc" id="memory-limit-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select
+                id="memory-limit"
+                aria-describedby="memory-limit-desc memory-limit-status"
+                disabled
+              ></select>
+            </span>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="cpu-limit">CPU limit</label>
+              <p class="row-desc" id="cpu-limit-desc">For each relay.</p>
+              <p class="row-desc" id="cpu-limit-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select
+                id="cpu-limit"
+                aria-describedby="cpu-limit-desc cpu-limit-status"
+                disabled
+              ></select>
+            </span>
+          </div>
+        </div>
+      </section>
+
       <section aria-labelledby="setup-heading">
         <h2 class="section-title" id="setup-heading">Setup and privacy</h2>
         <div class="row-list">

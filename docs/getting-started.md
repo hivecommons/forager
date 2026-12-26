@@ -35,7 +35,7 @@ container runtime."
   A Podman that is installed but cannot run containers has its own text here.
 - **2. hivectl.** The hive command-line tool that Forager uses to join hives
   and run work. If it is missing or too old, install it yourself (see
-  [What Forager needs on the host](../README.md#what-forager-needs-on-the-host)),
+  [What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host)),
   or choose **Download and install hivectl** when the step offers it: hive's
   latest release then has a signed one for your computer, and Forager
   verifies the file before it installs it.
@@ -86,6 +86,9 @@ After you join, the **Before you start** section asks for these choices:
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those.
+- **Memory limit** and **CPU limit**: how much of this computer the relay may
+  use for this hive. They follow the defaults on the **Preferences** page until
+  you choose others here, and are saved as soon as you change them.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20%, is the same
   for every hive, and is saved as soon as you change it. With 0%, Forager
@@ -109,7 +112,7 @@ when your choice is another one, and **Start** then only saves it.
 **Start** also stays unavailable until you have agreed to the consent
 statement for that hive. Once you start, Forager opens the Status page,
 which shows what it is working on (see
-[Seeing what Forager is doing](../README.md#seeing-what-forager-is-doing)).
+[Seeing what Forager is doing](using-forager.md#seeing-what-forager-is-doing)).
 If the relay does not start, the line under **Start** says why.
 
 After **Stop contributing**, choose **Start contributing** on the Status page
@@ -152,16 +155,22 @@ screen.
 agy runs inside the relay's container, and you sign in to Google there, once.
 Forager cannot do it for you yet.
 
-1. Choose **Start**. After a moment the **Status** page says "Waiting for agy
-   to be signed in" and shows a command. It takes no task while it waits.
+1. Choose **Start**. After a moment the **Status** page says "Waiting for agy"
+   and shows a command. It takes no task while it waits.
 2. Run that command in a terminal, for example
    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
-   hive named `bees`. It opens agy in the relay's container.
+   hive named `bees`. It opens agy in the relay's container. A sign-in
+   to agy on the computer itself does not count.
 3. Choose the Google sign-in and follow what agy shows: open its address in
    your browser, and paste back the code if it asks for one.
-4. When agy shows its prompt, press Ctrl+B, then D, to leave it running.
+4. When agy shows its prompt, leave it running: hold Ctrl and press B, let go
+   of both, then press the d key alone, without Shift. If a list opens instead,
+   press q and try again.
 
-Work starts within about five minutes. hivectl saves the sign-in on this
+Then wait: Forager needs agy's first usage reading, which can take about six
+minutes. Until then the Status page looks the same as before the sign-in.
+
+hivectl saves the sign-in on this
 computer, in its folder for that hive, each time the relay stops normally, and
 gives it to the next one. You sign in again when you work for another hive,
 when Google ends the sign-in, or when the computer or the container stopped
@@ -218,7 +227,8 @@ open the same session in a terminal, with **Copy** beside each:
 - **To take control**: what you type goes to the AI. Do not press Ctrl+C or
   type `exit`: that can interrupt the AI or end it.
 
-To leave a terminal, press Ctrl+B, then D. Do not just close it: with Docker it
+To leave a terminal, hold Ctrl and press B, let go of both, then press the d
+key alone, without Shift. If a list opens instead, press q and try again. Do not just close it: with Docker it
 then stays connected until the relay stops. While a terminal is connected, also
 one that only watches, the relay does not answer the AI's questions for you, and
 it does not hand back a task that waits for a sign-in.
@@ -236,6 +246,11 @@ says why and shows the saved value again.
   accepts them. The **Choose a hive** screen then shows them too.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
+- **Memory limit** and **CPU limit**: how much of this computer each relay may
+  use, for every hive without limits of its own. A task that needs more memory
+  is stopped. To give one hive other limits, choose them on the **Choose a
+  hive** screen. They are marked "own" there, and **Use the default limits**
+  goes back to the defaults. Without a choice a relay gets 4 GB and 2 CPUs.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
@@ -244,8 +259,8 @@ says why and shows the saved value again.
   built from with the commit's date in your time zone. Two test builds can have
   the same version; the commit tells them apart.
 
-A relay that is already running keeps its model, effort and role until it is
-stopped and started again. Relays you added on the **Your relays** screen
+A relay that is already running keeps its model, effort, role and limits until
+it is stopped and started again. Relays you added on the **Your relays** screen
 have a role, model and effort of their own.
 
 ## Seeing what you have done
@@ -304,8 +319,8 @@ Report a security problem privately instead, as
 
 ## After you start
 
-- [The quota reserve](../README.md#the-quota-reserve): how much of your AI
+- [The quota reserve](using-forager.md#the-quota-reserve): how much of your AI
   subscription Forager keeps for you.
-- [When Forager refuses to start work](../README.md#when-forager-refuses-to-start-work):
+- [When Forager refuses to start work](using-forager.md#when-forager-refuses-to-start-work):
   what each reason means and how to fix it.
-- [Logs](../README.md#logs): where to look when something goes wrong.
+- [Logs](using-forager.md#logs): where to look when something goes wrong.

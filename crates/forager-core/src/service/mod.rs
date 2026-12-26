@@ -60,6 +60,10 @@ pub enum ServiceCommand {
         model: String,
         effort: String,
     },
+    SetDefaultModel {
+        model: String,
+        effort: String,
+    },
     SetTool {
         tool: String,
     },
@@ -189,6 +193,9 @@ impl From<Command> for ServiceCommand {
             Command::SetRole { role, relay: None } => ServiceCommand::SetRole { role },
             Command::SetModel { hive, model, effort } => {
                 ServiceCommand::SetModel { hive, model, effort }
+            }
+            Command::SetDefaultModel { model, effort } => {
+                ServiceCommand::SetDefaultModel { model, effort }
             }
             Command::SetTool { tool } => ServiceCommand::SetTool { tool },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },

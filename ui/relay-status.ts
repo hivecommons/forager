@@ -77,7 +77,7 @@ const REASON_TEXT: Record<string, string> = {
   HandedBack: "Paused too long; the task was handed back to the hive",
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",
-  AgySignInNeeded: "Waiting for agy to be signed in",
+  AgySignInNeeded: "Waiting for agy: its sign-in, or its first usage reading",
   ModelNotAccepted: "Chosen model not accepted by this hive",
   HiveTooOld: "Hive version too old for Forager",
   FeatureMissing: "Hive is missing an optional feature",

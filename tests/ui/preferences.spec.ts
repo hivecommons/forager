@@ -192,6 +192,7 @@ test("each row shows the saved value", async ({ page }) => {
   // The sections in their order; a section with no row is not there.
   await expect(page.locator(".section-title:visible")).toHaveText([
     "Contributing",
+    "Defaults for every hive",
     "Setup and privacy",
     "About",
   ]);
@@ -476,7 +477,7 @@ test("the page says when the background service does not answer", async ({ page 
   await expect(foot).toHaveText(/^\s*Not connected\s*$/);
   await expect(reserve(page)).toBeDisabled();
   // Without a version there is no About section.
-  await expect(page.locator(".section-title:visible")).toHaveCount(2);
+  await expect(page.locator(".section-title:visible")).toHaveCount(3);
 
   await send(page, "forager://state", working);
   await expect(page.getByRole("alert")).toHaveText("");

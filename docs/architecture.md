@@ -238,10 +238,11 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub. |
-| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort saved for the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
-| `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
+| `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
+| `SetDefaultModel` | Save the model and effort, for the chosen AI tool, of every hive without its own; an empty one is not chosen. |
 | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
@@ -521,13 +522,23 @@ name (`relay_models`), the two together. `SetModel` saves them for the
 joined hive's relay; it names the hive and is refused (`MODEL_NOT_JOINED`)
 for any other. A value a relay start would refuse, or an effort Forager does
 not offer, is refused when it is saved (`INVALID_MODEL`). The snapshot
-carries the joined hive's saved choice as `relay_model`, left out when there
-is none. Start passes it to `hivectl relay start` beside the role; with
-nothing saved it passes none. The model and effort Forager started the
+carries what the next start uses as `relay_model`, left out when there is no
+model. Start passes it to `hivectl relay start` beside the role; without a
+model it passes neither. The model and effort Forager started the
 running relay with are on its relay view (`relay.model`), left out when it
 was given none and for an adopted relay, so the two differ after a change
 until the next start. A profile that saves its own model or effort
 in hivectl keeps it.
+
+`default_models` in the settings has the model and effort, by AI tool, of every
+hive without its own; `SetDefaultModel` saves the chosen tool's. An empty value
+in `relay_models` is not chosen: the hive's own relay then takes the default
+(`Settings::model_for`), and effort `high` when there is none. The effort in
+the name of an agy model wins over both. The snapshot carries the two as
+`default_model` and `hive_model`, for the window to show which value is the
+hive's own. A named relay does not follow the defaults: hivectl keeps the model
+it was added with. Whether the hive accepts the default is for the window to
+ask before a start, as for any other choice.
 
 **Limits.** How much memory and how many CPUs the container of a relay may use
 is in the settings twice: `default_limits` for every hive, and `hive_limits`,

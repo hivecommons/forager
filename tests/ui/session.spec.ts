@@ -242,7 +242,9 @@ test("text that tries to be more than text stays text", async ({ page }) => {
 test("the commands for a terminal are there to copy", async ({ page }) => {
   await open(page, live("working"));
   await terminal(page).locator("summary").click();
-  await expect(terminal(page)).toContainText("press Ctrl+B, then D");
+  await expect(terminal(page)).toContainText(
+    "hold Ctrl and press B, let go of both, then press the d key alone, without Shift",
+  );
   await expect(terminal(page)).toContainText("Do not just close the terminal");
   await expect(terminal(page)).toContainText("does not answer the AI's questions for you");
   const [watch, control] = await terminal(page).locator("code").allTextContents();

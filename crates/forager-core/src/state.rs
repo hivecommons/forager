@@ -41,10 +41,18 @@ pub struct ForagerState {
     #[serde(default = "default_tool")]
     pub tool: String,
     /// The model and effort the joined hive's relay is given the next time
-    /// it starts, if a choice is saved for this hive. A running relay keeps
-    /// what it started with.
+    /// it starts: its own, or else the defaults. Missing when there is no
+    /// model. A running relay keeps what it started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_model: Option<crate::settings::SavedModel>,
+    /// The model and effort, for the chosen AI tool, of every hive without its
+    /// own. An empty value is not chosen.
+    #[serde(default)]
+    pub default_model: crate::settings::SavedModel,
+    /// The model and effort the joined hive has of its own. An empty value
+    /// follows the default.
+    #[serde(default)]
+    pub hive_model: crate::settings::SavedModel,
     /// The limits of a relay's container for every hive without its own.
     #[serde(default)]
     pub default_limits: crate::settings::RelayLimits,

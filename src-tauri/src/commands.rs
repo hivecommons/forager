@@ -206,7 +206,7 @@ mod tests {
             assert_eq!(link(address), HelpLink::Show, "{address}");
         }
         for address in [
-            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#logs",
             "https://example.com/",
         ] {
             assert_eq!(link(address), HelpLink::Browser, "{address}");
@@ -241,7 +241,7 @@ mod tests {
         }
         for address in [
             "https://github.com/hivecommons/forager/issues/new/choose",
-            "https://github.com/hivecommons/forager/blob/main/README.md#logs",
+            "https://github.com/hivecommons/forager/blob/main/docs/using-forager.md#logs",
         ] {
             assert_eq!(link(address), HelpLink::Browser, "{address}");
         }
@@ -801,8 +801,8 @@ pub async fn set_relay_role(
 }
 
 /// Save the model and effort the relay of `hive` is given the next time it
-/// starts. `hive` must be the joined hive. An empty model with an empty
-/// effort forgets the saved choice.
+/// starts. `hive` must be the joined hive. An empty model or effort is not
+/// chosen: the default then applies.
 #[tauri::command]
 pub async fn set_relay_model(
     hive: String,
@@ -810,6 +810,19 @@ pub async fn set_relay_model(
     effort: String,
 ) -> Result<ForagerState, String> {
     send_command(Command::SetModel { hive, model, effort }).await
+}
+
+/// Save the model and effort, for the chosen AI tool, of every hive that has
+/// none of its own. An empty one is not chosen.
+#[tauri::command]
+pub async fn set_default_model(model: String, effort: String) -> Result<ForagerState, String> {
+    send_command(Command::SetDefaultModel { model, effort }).await
+}
+
+/// The models Forager offers for `tool`, whatever a hive accepts.
+#[tauri::command]
+pub fn tool_models(tool: String) -> Vec<&'static str> {
+    join::models_for(&tool).to_vec()
 }
 
 /// Choose the AI tool Forager lends, `claude` or `agy`. Refused while a relay

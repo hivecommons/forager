@@ -27,6 +27,8 @@ import {
   renderSetup,
   showSavedChoice,
 } from "./choose-hive-setup.js";
+import { renderLimits, watchLimits } from "./choose-hive-limits.js";
+import type { RelayLimits } from "./limits.js";
 import {
   renderRelay,
   renderReserve,
@@ -59,6 +61,9 @@ export interface ForagerState extends RelayState {
   // The share of the usage kept for the contributor, in percent. The service
   // sends it whether or not a relay runs.
   quota_reserve_percent?: number;
+  // The limits of a relay for every hive, and the chosen hive's own.
+  default_limits?: RelayLimits;
+  hive_limits?: RelayLimits;
 }
 
 export const byId = <T extends HTMLElement>(id: string): T => {
@@ -94,6 +99,8 @@ export const page = {
   starting: false,
   // The last save of the share to keep: whether it was made.
   reserveSaved: Promise.resolve(true),
+  // The same for the last change of the limits.
+  limitsSaved: Promise.resolve(true),
 };
 
 // Say something in the status line. What Start did stays there until another
@@ -118,6 +125,7 @@ export function render(): void {
   renderJoined();
   renderSetup();
   renderReserve();
+  renderLimits();
   renderRole();
   renderTool();
 }
@@ -169,6 +177,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("model-name").addEventListener("input", edited);
   effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
+  watchLimits();
   byId("reserve").addEventListener("change", () => {
     page.reserveSaved = saveReserve();
   });
@@ -185,6 +194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   renderRelay();
   renderReserve();
+  renderLimits();
   renderRole();
   renderTool();
   // A choice saved for a hive chosen earlier is shown and checked. Without
@@ -200,6 +210,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (wasStarting !== Boolean(page.state.starting)) renderSetup();
     renderRelay();
     renderReserve();
+    renderLimits();
     renderRole();
     renderTool();
     // Chosen on another page or in another window.

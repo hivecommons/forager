@@ -1,0 +1,109 @@
+/* Feedback: only what ui/app.css, the look of every page, has no rule for.
+   Loaded after app.css. */
+
+/* app.css gives buttons and rows a `display`, which would win over the
+   `hidden` attribute. */
+[hidden] {
+  display: none !important;
+}
+
+/* A title, a hive's name and an address can be long and without a space. */
+.main,
+.sidebar-status {
+  overflow-wrap: anywhere;
+}
+
+/* The three steps of the page: the questions, Review and Sent. */
+.view,
+.questions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* These have the focus when a step opens, to be read out. */
+.page-title:focus,
+.status-banner-title:focus {
+  outline: none;
+}
+
+.kinds,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kinds .btn[aria-pressed="true"] {
+  border-color: var(--accent-fill);
+  background-color: var(--nav-current);
+  color: var(--nav-current-text);
+  font-weight: 600;
+}
+
+.question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+/* An error belongs to the field above it. */
+.questions > .text-danger {
+  margin-block-start: -0.5rem;
+  font-size: 0.8125rem;
+}
+
+.field[aria-invalid="true"],
+.select select[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+textarea.field {
+  min-block-size: 3.75rem;
+  font-family: inherit;
+  resize: vertical;
+}
+
+textarea.field:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+textarea.report {
+  min-block-size: 12rem;
+  font-family: ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  font-size: 0.75rem;
+}
+
+.note {
+  padding: 0.375rem 0.75rem;
+  border-inline-start: 3px solid var(--warning);
+  border-radius: 0 6px 6px 0;
+  background-color: var(--warning-surface);
+  color: var(--warning);
+  font-size: 0.8125rem;
+}
+
+/* Two actions and a long text need a line each in a narrow window. */
+#outcome {
+  flex-wrap: wrap;
+}
+
+#outcome .status-banner-text {
+  flex-basis: 14rem;
+}
+
+/* A button that is at work keeps the focus, so it is not disabled. */
+.btn[aria-disabled="true"] {
+  border-color: transparent;
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+  cursor: default;
+}
+
+/* As wide as its longest page, with the arrow inside it. */
+.labelled > .select {
+  align-self: flex-start;
+}

@@ -268,6 +268,58 @@ A relay that is already running keeps its model, effort, role and limits until
 it is stopped and started again. Relays you added on the **Your relays** screen
 have a role, model and effort of their own.
 
+## The Status page
+
+The **Status** page shows what Forager is doing now. It opens after **Start**,
+and **Status** in the sidebar leads back to it.
+
+The card at the top has one of these states, and a line that says why:
+
+- **Working**: the AI works on a task. The link goes to the issue or pull
+  request on GitHub, and below it is how long the task has run.
+- **Idle**: nothing runs right now. The line says whether Forager waits for a
+  task from the hive or is not contributing.
+- **Paused**: you paused the relay. **Resume** goes on.
+- **Finishing the current task**: no new task is taken after this one.
+- **Needs attention**: Forager needs you. The line says what for, and often
+  there is a button for it. [Troubleshooting](troubleshooting.md) has each
+  message and what to do.
+
+If the card says that Forager is not connected, choose **Restart service**.
+
+What you can do here:
+
+- **Start contributing** starts the relay with the choices you saved. Without
+  a hive the button is **Choose a hive**. **Review consent** means that you
+  have to agree to what Forager will do first.
+- **Pause** holds the relay where it is until you choose **Resume**.
+- **No new tasks** finishes the current task and then waits, with the relay
+  still running, until you turn it off again.
+- **Stop contributing** stops the relay. With a task running, you choose
+  between finishing it first and handing it back to the hive now. **Keep
+  contributing** takes back a stop that waits for its task.
+- **Open session** shows the AI at work: see
+  [Watching the AI at work](#watching-the-ai-at-work).
+- **Quit Forager**, in the sidebar, stops every relay and closes Forager.
+  Closing the window does not: the relay goes on without it.
+
+What else is on the page:
+
+- **Downloading what the relay needs**: the first start downloads about 2 GB.
+  The card says how long it has taken and, with a recent hivectl, how much is
+  done. Later starts only download what changed.
+- **Usage**: how much of your AI subscription is left, for an AI tool that says
+  so. The mark on the bar is the share you keep for yourself.
+- **Sign in to agy, once**: only while agy waits for its sign-in. See
+  [Signing in to agy](#signing-in-to-agy).
+- **Hive** and **AI tool**: what the relay works for, and the model and effort
+  it was started with. "From the next start" is a choice you saved since then.
+- **Other relays**: the relays you added yourself. See
+  [Running more than one relay](#running-more-than-one-relay).
+- **Recent work**: your last three tasks on this hive. **See all** opens
+  [Activity](#seeing-what-you-have-done).
+- **Details**: the role, the container and the quota in words.
+
 ## Seeing what you have done
 
 The **Activity** page, in the sidebar, lists the tasks you finished on the

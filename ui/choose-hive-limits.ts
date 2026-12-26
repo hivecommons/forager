@@ -17,7 +17,7 @@ export function renderLimits(): void {
   const hive = page.state?.hive?.hive_name ?? null;
   if (hive !== saidFor) byId("limits-status").textContent = "";
   saidFor = hive;
-  if (savingLimits()) return;
+  if (savingLimits(hive)) return;
   const defaults = page.state?.default_limits;
   const own = page.state?.hive_limits ?? {};
   for (const [limit, id] of Object.entries(LISTS) as [Limit, string][]) {

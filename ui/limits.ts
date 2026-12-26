@@ -79,12 +79,14 @@ export function readComputer(): Promise<Computer | null> {
   return invoke<Computer>("computer").catch(() => null);
 }
 
-// The limits last asked for, while a save is on its way.
-let wanted: RelayLimits | null = null;
-let saves = 0;
+// The limits last asked for and the saves on their way, for each hive (null for
+// the defaults) that has one. Another hive can be chosen before a save is done.
+const saving = new Map<string | null, { wanted: RelayLimits; saves: number }>();
 
-/// Whether a save is on its way. The lists are left alone meanwhile.
-export const savingLimits = (): boolean => saves > 0;
+/// Whether a save is on its way: for `hive`, or null for the defaults, or for
+/// any of them without it. The lists are left alone meanwhile.
+export const savingLimits = (hive?: string | null): boolean =>
+  hive === undefined ? saving.size > 0 : saving.has(hive);
 
 /// Save `change` to the limits `saved` of `hive`, or to the defaults without
 /// one. A limit that is undefined is no longer chosen. A second change made
@@ -94,11 +96,13 @@ export async function saveLimits<State>(
   saved: RelayLimits,
   change: RelayLimits,
 ): Promise<State> {
-  wanted = { ...(wanted ?? saved), ...change };
-  saves++;
+  const own = saving.get(hive) ?? { wanted: saved, saves: 0 };
+  saving.set(hive, own);
+  own.wanted = { ...own.wanted, ...change };
+  own.saves++;
   try {
-    return await invoke<State>("set_limits", { hive, limits: wanted });
+    return await invoke<State>("set_limits", { hive, limits: own.wanted });
   } finally {
-    if (--saves === 0) wanted = null;
+    if (--own.saves === 0) saving.delete(hive);
   }
 }

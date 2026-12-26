@@ -80,6 +80,9 @@ After you join, the **Before you start** section asks for these choices:
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those.
+- **Memory limit** and **CPU limit**: how much of this computer the relay may
+  use for this hive. They follow the defaults on the **Preferences** page until
+  you choose others here, and are saved as soon as you change them.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20%, is the same
   for every hive, and is saved as soon as you change it. With 0%, Forager

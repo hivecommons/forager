@@ -1,7 +1,7 @@
 //! Watching a relay's session: the command that runs, and what comes back
 //! from a stand-in for tmux.
 
-use forager_core::session::{PATIENCE, Session, Snapshot, Watch};
+use forager_core::session::{Control, MOST_KEYS, PATIENCE, RENEW, Session, Snapshot, Watch};
 use pretty_assertions::assert_eq;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -138,16 +138,156 @@ async fn the_command_ends_when_forager_stops_watching() {
     let mut watch = Watch::start(with_tmux(&folder, script)).unwrap();
     assert!(watch.snapshot(PATIENCE).await.is_some());
     let pid = fs::read_to_string(folder.path().join("loop")).unwrap();
-    let stat = format!("/proc/{}/stat", pid.trim());
-    // Gone, or a zombie nobody has waited for yet.
-    let runs = || fs::read_to_string(&stat).is_ok_and(|stat| !stat.contains(") Z "));
-    assert!(runs());
+    assert!(runs(&pid));
     drop(watch);
+    assert!(ends(&pid).await, "the command still runs");
+}
+
+/// Whether the process `pid` runs: not gone, and not a zombie nobody has
+/// waited for yet.
+fn runs(pid: &str) -> bool {
+    fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+        .is_ok_and(|stat| !stat.contains(") Z "))
+}
+
+/// Whether the process `pid` ends within a few seconds.
+async fn ends(pid: &str) -> bool {
     for _ in 0..100 {
-        if !runs() {
+        if !runs(pid) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+#[test]
+fn control_attaches_to_the_session_and_leaves_its_size() {
+    let session = Session::of("Bees", "podman").expect("this relay has a session");
+    assert_eq!(
+        argv(&session.control_command()),
+        [
+            "podman", "exec", "-i", "hive-contributor-bees", "tmux", "-C", "attach-session",
+            "-f", "no-output,ignore-size", "-t", "contributor",
+        ]
+    );
+}
+
+/// A stand-in for tmux in control mode: it answers each command and keeps what
+/// it was asked in `asked`. `log` says whether the one before it still ran when
+/// it started.
+const CONTROL_MODE: &str = r#"
+if [ -f "$FOLDER/pid" ] && kill -0 "$(cat "$FOLDER/pid")"; then echo beside; else echo alone; fi >> "$FOLDER/log"
+echo $$ > "$FOLDER/pid"
+printf '%%begin 1 1 0\n%%end 1 1 0\n%%session-changed $0 contributor\n'
+while read -r line; do
+  printf '%s\n' "$line" >> "$FOLDER/asked"
+  printf '%%begin 1 2 1\n%%end 1 2 1\n%%window-renamed @0 x\n'
+done"#;
+
+fn control_mode(folder: &tempfile::TempDir, script: &str) -> Command {
+    let mut command = Command::new("sh");
+    command.args(["-c", script]).env("FOLDER", folder.path());
+    command
+}
+
+fn lines(folder: &tempfile::TempDir, file: &str) -> Vec<String> {
+    let text = fs::read_to_string(folder.path().join(file)).unwrap_or_default();
+    text.lines().map(str::to_string).collect()
+}
+
+/// The keys in what tmux was asked. Panics on anything but numbers of keys.
+fn typed(folder: &tempfile::TempDir) -> Vec<u8> {
+    let mut keys = Vec::new();
+    for line in lines(folder, "asked") {
+        let numbers = line.strip_prefix("send-keys -t contributor: -H ").expect(&line);
+        assert!(line.len() < 1000, "{} characters", line.len());
+        for number in numbers.split(' ') {
+            assert_eq!(number.len(), 2, "{line}");
+            keys.push(u8::from_str_radix(number, 16).expect(&line));
+        }
+    }
+    keys
+}
+
+#[tokio::test]
+async fn keys_reach_tmux_as_numbers_only() {
+    let folder = tempfile::tempdir().unwrap();
+    let command = control_mode(&folder, CONTROL_MODE);
+    let command = std::sync::Mutex::new(Some(command));
+    let mut control = Control::start(move || command.lock().unwrap().take().unwrap(), RENEW)
+        .await
+        .expect("control of the session");
+    let hostile = "\n; kill-server ;\r\n'\"$(touch /tmp/x)`x`\\ #{pane_id} {} \0\u{1b}[A é 🐝";
+    assert!(control.keys(hostile.as_bytes()).await);
+    let paste = "a line of text; with 'quotes'\n".repeat(MOST_KEYS / 30);
+    assert!(control.keys(paste.as_bytes()).await);
+    assert!(control.keys(b"").await);
+    assert_eq!(typed(&folder), [hostile.as_bytes(), paste.as_bytes()].concat());
+    assert!(!control.ended());
+}
+
+#[tokio::test]
+async fn control_is_renewed_while_keys_come_and_no_key_is_lost_or_doubled() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().to_path_buf();
+    let start = move || {
+        let mut command = Command::new("sh");
+        command.args(["-c", CONTROL_MODE]).env("FOLDER", &path);
+        command
+    };
+    let mut control = Control::start(start, Duration::ZERO).await.expect("control");
+    for key in ["a", "b", "c"] {
+        assert!(control.keys(key.as_bytes()).await);
+    }
+    assert_eq!(typed(&folder), b"abc");
+    // Each new one is there before the old one ends.
+    assert_eq!(lines(&folder, "log"), ["alone", "beside", "beside", "beside"]);
+}
+
+#[tokio::test]
+async fn control_that_cannot_be_had_or_is_lost_is_said() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().to_path_buf();
+    let with = move |script: &'static str| {
+        let path = path.clone();
+        move || {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]).env("FOLDER", &path);
+            command
+        }
+    };
+    let none = Control::start(with("echo 'no sessions'; exit 1"), RENEW).await;
+    assert!(none.is_none());
+
+    let refuses = "echo '%session-changed $0 x'; read -r _; echo '%error 1 2 1'; sleep 5";
+    let mut control = Control::start(with(refuses), RENEW).await.expect("control");
+    assert!(!control.ended());
+    assert!(!control.keys(b"a").await);
+
+    let mut control = Control::start(with("echo '%session-changed $0 x'"), RENEW)
+        .await
+        .expect("control");
+    assert!(!control.keys(b"a").await);
+    // The system says a moment later that the process is gone.
+    for _ in 0..100 {
+        if control.ended() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("the command still runs");
+    panic!("the control has not ended");
+}
+
+#[tokio::test]
+async fn giving_up_control_ends_the_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let command = std::sync::Mutex::new(Some(control_mode(&folder, CONTROL_MODE)));
+    let control = Control::start(move || command.lock().unwrap().take().unwrap(), RENEW)
+        .await
+        .expect("control");
+    let pid = fs::read_to_string(folder.path().join("pid")).unwrap();
+    assert!(runs(&pid));
+    drop(control);
+    assert!(ends(&pid).await, "the client still runs");
 }

@@ -141,3 +141,33 @@ fn parse(answer: &str) -> Option<Snapshot> {
         lines: lines.take(rows.into()).map(str::to_string).collect(),
     })
 }
+
+pub const RENEW: Duration = Duration::from_secs(4 * 60);
+pub const MOST_KEYS: usize = 64 * 1024;
+
+/// Does nothing yet.
+pub struct Control;
+
+impl Session {
+    pub fn control_command(&self) -> Command {
+        Command::new("true")
+    }
+}
+
+impl Control {
+    pub async fn start(
+        command: impl Fn() -> Command + Send + Sync + 'static,
+        _renew: Duration,
+    ) -> Option<Control> {
+        let _ = command().stdin(Stdio::null()).stdout(Stdio::null()).status();
+        Some(Control)
+    }
+
+    pub async fn keys(&mut self, _keys: &[u8]) -> bool {
+        true
+    }
+
+    pub fn ended(&mut self) -> bool {
+        false
+    }
+}

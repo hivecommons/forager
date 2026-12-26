@@ -2,8 +2,8 @@
 // then what became of it. What is written is kept by the app while another
 // page is open. Nothing typed leaves the computer before Send.
 
-import { blank, draftOf, kindOf, QUESTIONS } from "./feedback-model.js";
-import type { Written } from "./feedback-model.js";
+import { blank, draftOf, kindOf, QUESTIONS, similar } from "./feedback-model.js";
+import type { OpenIssue, Written } from "./feedback-model.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { Mode } from "./simple-view-model.js";
 import type { SlowStart } from "./relay-status.js";
@@ -45,6 +45,7 @@ const area = (id: string) => byId<HTMLTextAreaElement>(id);
 const button = (id: string) => byId<HTMLButtonElement>(id);
 
 let written: Written = blank();
+let issues: OpenIssue[] = [];
 let account: Account | null = null;
 let outcome: Outcome | null = null;
 // A press that the app is still answering. Every button waits for it.
@@ -58,6 +59,23 @@ function renderSidebar(state: AppState | null): void {
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
   byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
+}
+
+function renderSimilar(): void {
+  const found = similar(written.title, issues);
+  const hint = found.length ? "Is it one of these? Then add to it instead." : "";
+  // Set only when it changes: it is read out each time.
+  if (byId("similar-hint").textContent !== hint) byId("similar-hint").textContent = hint;
+  byId("similar-list").replaceChildren(
+    ...found.map((issue) => {
+      const link = document.createElement("a");
+      link.href = `${ISSUES}/${issue.number}`;
+      link.textContent = issue.title;
+      const item = document.createElement("li");
+      item.append(link, " · open");
+      return item;
+    }),
+  );
 }
 
 function renderForm(): void {
@@ -77,6 +95,7 @@ function renderForm(): void {
   input("diagnostics").checked = written.diagnostics[written.kind];
   byId("names-row").hidden = !written.diagnostics[written.kind];
   input("names").checked = written.names;
+  renderSimilar();
 }
 
 interface Banner {
@@ -378,7 +397,10 @@ function connect(): void {
       renderForm();
     });
   }
-  onChange("report-title", (field) => (written.title = field.value));
+  onChange("report-title", (field) => {
+    written.title = field.value;
+    renderSimilar();
+  });
   onChange("review-title", (field) => (written.title = field.value));
   onChange("design", (field) => (written.design = field.checked), true);
   onChange("page", (field) => (written.page = field.value));
@@ -447,4 +469,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       return "";
     });
   }
+
+  // Compared with the title here. Nothing typed is sent for it.
+  issues = await invoke<OpenIssue[]>("open_issues").catch(() => []);
+  renderSimilar();
 });

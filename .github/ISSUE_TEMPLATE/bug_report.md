@@ -8,6 +8,9 @@ labels: bug
 > privately as described in
 > [SECURITY.md](https://github.com/hivecommons/forager/blob/main/SECURITY.md).
 
+<!-- Easier: the Feedback page in Forager's sidebar fills in the versions, your
+     system and the log for you, and takes private details out first. -->
+
 ## Description
 
 <!-- A clear description of the bug. -->

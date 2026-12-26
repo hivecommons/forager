@@ -122,8 +122,8 @@ idea has one more question, the page it is about. No prototype.
 ### Welcome
 
 The first-run setup checklist, alone in the window. The header, the check
-list with the four checks (Container Runtime, hivectl, GitHub Sign-In,
-Claude Code Sign-In), and the action bar: "Recheck setup" and "View
+list with the four checks (Container runtime, hivectl, GitHub sign-in,
+Claude Code sign-in), and the action bar: "Recheck setup" and "View
 Permissions" on the left; on the right a note ("All checks passed" or "Fix
 1 item to continue") and **Continue**, disabled until every check is ready.
 

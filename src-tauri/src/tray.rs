@@ -304,6 +304,10 @@ fn open_window_at(app: &AppHandle, page: Option<&str>) {
 }
 
 #[cfg(test)]
+#[path = "tray_icon_tests.rs"]
+mod icon_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

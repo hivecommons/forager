@@ -45,6 +45,13 @@ pub struct ForagerState {
     /// what it started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_model: Option<crate::settings::SavedModel>,
+    /// The limits of a relay's container for every hive without its own.
+    #[serde(default)]
+    pub default_limits: crate::settings::RelayLimits,
+    /// The limits the joined hive has of its own. A running relay keeps the
+    /// limits it was started with.
+    #[serde(default)]
+    pub hive_limits: crate::settings::RelayLimits,
     /// The share of the AI quota kept for the contributor, in percent, as
     /// it is saved. Here also while no relay runs, so the window can show
     /// it before a start; `quota` has the reserve a running relay is held

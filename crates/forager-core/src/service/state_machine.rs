@@ -528,6 +528,7 @@ impl ServiceStateMachine {
         // long this run has been up.
         self.state.update_check_last_ok = self.settings.update_check_last_ok;
         self.state.relay_roles = self.settings.relay_roles.clone();
+        self.state.default_limits = self.settings.default_limits;
         self.state.tool = self.settings.tool().to_string();
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
@@ -569,6 +570,8 @@ impl ServiceStateMachine {
             relay_roles: Default::default(),
             http_unaccepted: false,
             http_accepted: Default::default(),
+            default_limits: Default::default(),
+            hive_limits: Default::default(),
             after_task: None,
             starting: None,
             hold_deadline: None,
@@ -654,6 +657,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::SetTool { tool } => {
                 self.handle_set_tool(tool).await?;
+            }
+            ServiceCommand::SetLimits { hive, limits } => {
+                self.handle_set_limits(hive, limits).await?;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
@@ -931,7 +937,7 @@ impl ServiceStateMachine {
             // saved the relay is given none, as before they could be saved.
             let model = self.settings.relay_model(&profile).cloned();
             return StartPlan::Relay {
-                client,
+                client: self.with_limits(client),
                 profile,
                 reserve: self.settings.quota_reserve_percent,
                 role,
@@ -1059,13 +1065,20 @@ impl ServiceStateMachine {
         // own relay's do.
         let model = self.settings.relay_model(name).cloned();
         StartPlan::Relay {
-            client,
+            client: self.with_limits(client),
             profile: name.to_string(),
             reserve: self.settings.quota_reserve_percent,
             role,
             tool: DEFAULT_TOOL.to_string(),
             model,
         }
+    }
+
+    /// `client`, which starts a relay for the joined hive with the limits that
+    /// hive has. They are the hive's, so its named relays get them too.
+    fn with_limits(&self, client: Arc<dyn Hive>) -> Arc<dyn Hive> {
+        let hive = self.state.hive.as_ref().map_or("", |h| h.hive_name.as_str());
+        client.with_limits(self.settings.limits_for(hive)).unwrap_or(client)
     }
 
     /// Why no named relay can be added or started, if none can: they run
@@ -1106,6 +1119,17 @@ impl ServiceStateMachine {
             text: "The start was cancelled.".to_string(),
         });
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Whether the relay a start was for is supervised: the one saved as
+    /// `name` when it is a named relay, else the hive's own, which a poll
+    /// may have out of the machine.
+    pub(super) fn supervises_started(&self, name: &str, named: bool) -> bool {
+        if named {
+            self.named.iter().any(|entry| entry.name == name)
+        } else {
+            self.relay.is_some() || self.relay_backup.is_some()
+        }
     }
 
     /// The contributor cancelled the slow start of the hive's own relay with
@@ -2112,6 +2136,41 @@ impl ServiceStateMachine {
             return Ok(());
         }
 
+        self.quit_own_relay(finish_first, forager).await;
+        // The named relays are stopped too, whatever the hive's own relay
+        // does: a quit must not leave them running unsupervised. A quit that
+        // finishes first lets each of their tasks finish, as it does the
+        // hive's own; the poll stops each once its task is done.
+        if let Some(client) = self.hive_client.clone() {
+            for position in (0..self.named.len()).rev() {
+                let busy = matches!(
+                    self.named[position].view.mode,
+                    Mode::Working | Mode::Paused | Mode::Draining
+                );
+                if finish_first && busy {
+                    let entry = &mut self.named[position];
+                    if !entry.quitting {
+                        log_stop_asked(Some(&entry.name), forager, FINISHES_FIRST);
+                    }
+                    entry.quitting = true;
+                    entry.before_no_new_tasks = None;
+                    entry.view.mode = Mode::Draining;
+                    entry.view.reason = Some(Reason::no_work());
+                    self.resume_named(position).await;
+                    self.hold_named(position).await;
+                } else {
+                    log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
+                    self.finish_named_quit(position, &client).await;
+                }
+            }
+        }
+        self.broadcast_state().await;
+        Ok(())
+    }
+
+    /// The part of [`Self::handle_quit`] for the joined hive's own relay,
+    /// which a named quit of it runs alone.
+    async fn quit_own_relay(&mut self, finish_first: bool, forager: Option<&str>) {
         // A supervised relay is stopped whatever mode the window last
         // showed for it: a ready relay with no task in flight rests in
         // Idle but still takes work until it is stopped, so a quit that
@@ -2149,35 +2208,6 @@ impl ServiceStateMachine {
                 }
             }
         }
-        // The named relays are stopped too, whatever the hive's own relay
-        // does: a quit must not leave them running unsupervised. A quit that
-        // finishes first lets each of their tasks finish, as it does the
-        // hive's own; the poll stops each once its task is done.
-        if let Some(client) = self.hive_client.clone() {
-            for position in (0..self.named.len()).rev() {
-                let busy = matches!(
-                    self.named[position].view.mode,
-                    Mode::Working | Mode::Paused | Mode::Draining
-                );
-                if finish_first && busy {
-                    let entry = &mut self.named[position];
-                    if !entry.quitting {
-                        log_stop_asked(Some(&entry.name), forager, FINISHES_FIRST);
-                    }
-                    entry.quitting = true;
-                    entry.before_no_new_tasks = None;
-                    entry.view.mode = Mode::Draining;
-                    entry.view.reason = Some(Reason::no_work());
-                    self.resume_named(position).await;
-                    self.hold_named(position).await;
-                } else {
-                    log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
-                    self.finish_named_quit(position, &client).await;
-                }
-            }
-        }
-        self.broadcast_state().await;
-        Ok(())
     }
 
     /// Quit Forager: stop every relay, as [`Self::handle_quit`] does, and
@@ -2625,6 +2655,13 @@ impl ServiceStateMachine {
     async fn handle_quit_named(&mut self, name: &str, finish_first: bool) -> Result<()> {
         if let Some(error) = self.start_in_progress() {
             self.outbox.push(error);
+            return Ok(());
+        }
+        // The hive's own relay goes by its name too: the card of a slow
+        // start cancels with it, also when the start has just finished.
+        if self.relay.as_ref().is_some_and(|relay| relay.profile() == name) {
+            self.quit_own_relay(finish_first, None).await;
+            self.broadcast_state().await;
             return Ok(());
         }
         let Some(position) = self.named.iter().position(|entry| entry.name == name) else {
@@ -3224,6 +3261,41 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// Set the limits of the relays of `hive`, or the defaults without one. A
+    /// relay that is running keeps the limits it was started with.
+    async fn handle_set_limits(
+        &mut self,
+        hive: Option<String>,
+        limits: crate::settings::RelayLimits,
+    ) -> Result<()> {
+        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        let refusal = match hive.as_deref() {
+            Some(name) if joined != Some(name) => {
+                Some(("LIMITS_NOT_JOINED", format!("Join {name} before setting limits for it")))
+            }
+            _ if !limits.is_valid() => {
+                Some(("INVALID_LIMITS", "A limit has to be at least 1".to_string()))
+            }
+            _ => None,
+        };
+        if let Some((code, text)) = refusal {
+            self.outbox.push(Event::Error { code: code.to_string(), text });
+            return Ok(());
+        }
+        // Saved first: limits that cannot be saved are not used.
+        let before = match hive.as_deref() {
+            Some(name) => self.settings.own_limits(name),
+            None => self.settings.default_limits,
+        };
+        self.settings.set_limits(hive.as_deref(), limits);
+        if let Err(e) = self.save_settings() {
+            self.settings.set_limits(hive.as_deref(), before);
+            return Err(e);
+        }
+        self.broadcast_state().await;
+        Ok(())
+    }
+
     /// Whether the contributor agreed to work for `hive` with the chosen AI
     /// tool.
     fn consent_for(&self, hive: &str) -> CheckResult {
@@ -3693,6 +3765,10 @@ impl ServiceStateMachine {
         self.state.relays = rows;
         self.state.after_task = self.after_task();
         self.state.relay_roles = self.settings.relay_roles.clone();
+        self.state.default_limits = self.settings.default_limits;
+        let hive = self.state.hive.as_ref();
+        self.state.hive_limits =
+            hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
     }
 }
 
@@ -5375,6 +5451,30 @@ mod tests {
         };
         let started = start_relay(client, profile, reserve, role, tool, model).await;
         sm.finish_start(started).await;
+    }
+
+    /// A start gets the hive's own limits, and the defaults for what the hive
+    /// has none for. With none at all the start is left alone.
+    #[tokio::test]
+    async fn a_start_gets_the_limits_of_its_hive() {
+        let limits = |memory_gb, cpus| crate::settings::RelayLimits { memory_gb, cpus };
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        let hive = sm.joined_hive_name();
+        let steps = [
+            (None, limits(None, None)),
+            (None, limits(Some(6), Some(3))),
+            (hive.clone(), limits(Some(8), None)),
+            (Some("another".to_string()), limits(Some(12), Some(12))),
+        ];
+        for (hive, limits) in steps {
+            sm.handle_command(ServiceCommand::SetLimits { hive, limits }).await.unwrap();
+            sm.handle_command(ServiceCommand::Start).await.unwrap();
+            sm.handle_command(ServiceCommand::Quit { finish_first: false }).await.unwrap();
+        }
+        let own = limits(Some(8), Some(3));
+        let given = [limits(None, None), limits(Some(6), Some(3)), own, own];
+        assert_eq!(fake.relay_start_limits(), given);
     }
 
     #[tokio::test]

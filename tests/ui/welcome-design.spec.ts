@@ -41,9 +41,7 @@ const allFailing = {
   container_runtime: missing(
     "Podman cannot run containers for your user: it has no subordinate user and group IDs. Add them to /etc/subuid and /etc/subgid (see https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md), run podman system migrate, then recheck.",
   ),
-  hivectl: missing(
-    "Install hivectl (see https://github.com/hivecommons/forager/blob/main/README.md#what-forager-needs-on-the-host), then restart Forager.",
-  ),
+  hivectl: missing("Install hivectl. Then press Recheck setup."),
   github_signin: missing(
     "Could not verify the saved GitHub sign-in. Sign in again in your browser.",
   ),
@@ -196,10 +194,10 @@ for (const scheme of SCHEMES) {
 
       expect(await overflow(page)).toEqual(NOTHING);
       expect(await rows(page)).toEqual([
-        "Container Runtime: ready: Ready",
-        "hivectl: ready: Ready",
-        "GitHub Sign-In: ready: Signed in",
-        "Claude Code Sign-In: ready: Signed in",
+        "1. Container runtime: ready: Ready",
+        "2. hivectl: ready: Ready",
+        "3. GitHub sign-in: ready: Signed in",
+        "4. Claude Code sign-in: ready: Signed in",
       ]);
       expect(await buttons(page)).toEqual([
         "Help with this page",
@@ -212,22 +210,25 @@ for (const scheme of SCHEMES) {
       await looksRight(page, scheme);
     });
 
-    for (const [check, checks, button] of [
-      ["GitHub Sign-In", githubSignedOut, "Sign in to GitHub"],
-      ["Claude Code Sign-In", claudeSignedOut, "Sign in to Claude Code"],
+    for (const [check, checks, button, note] of [
+      ["3. GitHub sign-in", githubSignedOut, "Sign in to GitHub", "One step left: GitHub sign-in."],
+      [
+        "4. Claude Code sign-in",
+        claudeSignedOut,
+        "Sign in to Claude Code",
+        "Step 4 of 4: Claude Code sign-in.",
+      ],
     ] as const) {
       test(`fits the window without scrolling when ${check} fails`, async ({ page }) => {
         await open(page, scheme, checks);
-        await expect(page.locator("#continue-hint")).toHaveText(
-          `Fix the following to continue: ${check}`,
-        );
+        await expect(page.locator("#continue-hint")).toHaveText(note);
 
         expect(await overflow(page)).toEqual(NOTHING);
-        expect(await rows(page)).toContain(`${check}: failing: Signed out`);
+        expect(await rows(page)).toContain(`${check}: failing: Do this now`);
         await expect(page.getByRole("button", { name: button })).toBeVisible();
         const next = page.getByRole("button", { name: "Continue" });
         await expect(next).toBeDisabled();
-        await expect(next).toHaveAccessibleDescription(`Fix the following to continue: ${check}`);
+        await expect(next).toHaveAccessibleDescription(note);
         await looksRight(page, scheme);
       });
     }
@@ -236,10 +237,10 @@ for (const scheme of SCHEMES) {
       await open(page, scheme, "running");
 
       expect(await rows(page)).toEqual([
-        "Container Runtime: checking: Checking…",
-        "hivectl: checking: Checking…",
-        "GitHub Sign-In: checking: Checking…",
-        "Claude Code Sign-In: checking: Checking…",
+        "1. Container runtime: checking: Checking…",
+        "2. hivectl: checking: Checking…",
+        "3. GitHub sign-in: checking: Checking…",
+        "4. Claude Code sign-in: checking: Checking…",
       ]);
       expect(await buttons(page)).toEqual([
         "Help with this page",
@@ -255,7 +256,7 @@ for (const scheme of SCHEMES) {
     }) => {
       for (const checks of [passed, githubSignedOut, allFailing]) {
         await open(page, scheme, checks, { size: SMALLEST, relay: {} });
-        await expect(page.locator("#continue-hint")).not.toHaveText(/items above/);
+        await expect(page.locator("#continue-hint")).not.toHaveText(/Checking/);
         await expect(page.getByRole("link", { name: "See what Forager is doing" })).toBeVisible();
 
         expect((await overflow(page)).wide).toEqual([]);
@@ -274,12 +275,12 @@ for (const scheme of SCHEMES) {
       await send(page, { event: "github_started", attempt_id: 7 });
       await send(page, { event: "device_code", code: "WXYZ-1234" });
 
-      await expect(row.getByText("Enter this code at github.com/login/device:")).toBeVisible();
+      await expect(row.getByText("Type this code there and approve the request:")).toBeVisible();
       await expect(row.getByText("WXYZ-1234")).toBeVisible();
-      await expect(page.getByRole("status")).toHaveText(
-        "Enter the code in your browser to complete GitHub sign-in.",
+      await expect(page.locator("#continue-hint")).toHaveText(
+        "Step 3 of 4: waiting for you to approve in the browser.",
       );
-      await expect(signIn).toBeDisabled();
+      await expect(signIn).toBeHidden();
       await expect(page.getByRole("button", { name: "Recheck setup" })).toBeDisabled();
       expect(await overflow(page)).toEqual(NOTHING);
       await looksRight(page, scheme);
@@ -298,7 +299,7 @@ for (const scheme of SCHEMES) {
       await expect(page.getByRole("button", { name: "Renew GitHub sign-in" })).toBeEnabled();
       await expect(page.getByRole("button", { name: "Cancel GitHub sign-in" })).toBeHidden();
       await expect(page.locator("#github-device-instructions")).toBeHidden();
-      expect(await rows(page)).toContain("GitHub Sign-In: ready: Signed in");
+      expect(await rows(page)).toContain("3. GitHub sign-in: ready: Signed in");
       await looksRight(page, scheme);
     });
 

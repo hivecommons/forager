@@ -420,3 +420,37 @@ for (const colorScheme of ["light", "dark"] as const) {
     await fits();
   });
 }
+
+// Consent is given for a hive and an AI tool, so it is missing after a join and
+// after a change of the tool in Preferences.
+for (const [name, state, sentence] of [
+  ["after a join", neverStarted, "Not contributing. To contribute, choose Review consent."],
+  [
+    "after a change of the AI tool",
+    stopped,
+    "Not contributing; the relay is stopped. To contribute again, choose Review consent.",
+  ],
+  [
+    "beside a named relay",
+    { ...neverStarted, relays: [docs] },
+    "The hive's own relay is not running. To start it, choose Review consent.",
+  ],
+] as const) {
+  test(`without consent, ${name}, the banner leads to the consent page`, async ({ page }) => {
+    const missing = { consent: { Missing: { fix: "Review and confirm the consent statement" } } };
+    await open(page, { ...state, setup: missing });
+    await says(page, "Idle");
+    await expect(why(page)).toHaveText(sentence);
+    await expect(page.locator(".btn-primary:visible")).toHaveText(["Review consent"]);
+    await expect(pause(page)).toBeHidden();
+    await expect(start(page)).toBeHidden();
+
+    // Consent given meanwhile brings Start contributing.
+    await sendState(page, state);
+    await expect(page.locator(".btn-primary:visible")).toHaveText(["Start contributing"]);
+    await sendState(page, { ...state, setup: missing });
+
+    await page.getByRole("link", { name: "Review consent" }).click();
+    await expect(page).toHaveURL(/\/consent(\.html)?$/);
+  });
+}

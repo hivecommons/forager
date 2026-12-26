@@ -4,43 +4,13 @@ A Linux desktop application for Hive contributors.
 
 ## Install
 
-Forager is **not yet released**: the repository has no published GitHub
-release, so today there is no release to download — [build from
-source](#build-on-linux) to run it, or install a
-[test build of `main`](docs/testing.md). Flathub is the chosen permanent install
-source, and the first submission is being prepared
-([#137](https://github.com/hivecommons/forager/issues/137)); once Flathub
-accepts it, install Forager from your software store (GNOME Software,
-Discover) or with:
+**Forager is not ready for general use yet.** It has no releases, and it is not
+in any software store or on Flathub. Until the first release there are two ways
+to get it:
 
-```sh
-flatpak install flathub io.github.hivecommons.Forager
-```
-
-Until Flathub accepts the submission, GitHub releases are the install
-source: each carries Flatpak bundles for x86_64 and ARM64
-(`Forager-x86_64.flatpak`, `Forager-aarch64.flatpak`) plus a matching
-`.sha256` checksum. Once the first release is published, download the pair
-for the architecture `uname -m` reports from the [releases
-page](https://github.com/hivecommons/forager/releases), then verify and
-install it (example for x86_64):
-
-```sh
-sha256sum --check Forager-x86_64.flatpak.sha256
-flatpak install --user ./Forager-x86_64.flatpak
-flatpak run io.github.hivecommons.Forager
-```
-
-The bundle uses the GNOME runtime from Flathub, so the install fetches that
-runtime too; add the Flathub remote first if your distribution has not
-configured it:
-
-```sh
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-[Releasing Forager](docs/releasing.md) documents how the bundles are built,
-tested and published.
+- **Help test it.** Follow [Testing Forager](docs/testing.md). It installs the
+  newest test build and says how to report what you find.
+- **Build it yourself.** Follow [Build on Linux](#build-on-linux).
 
 ## What Forager needs on the host
 
@@ -79,8 +49,9 @@ walks through that screen, joining a hive and the consent statement.
     podman rm hivectl-extract
     ```
 
-    Replace `podman` with `docker` to do the same with Docker, and make
-    sure `~/.local/bin` is on your `PATH`. On a host installed with hive's
+    Replace `podman` with `docker` to do the same with Docker. Forager finds
+    hivectl in `~/.local/bin` also when that folder is not on your `PATH`;
+    a terminal does not. On a host installed with hive's
     `bin/hive-podman-setup.sh` this is already done: the installer keeps a
     hivectl at `~/.local/bin/hivectl` (rootless) or
     `/usr/local/bin/hivectl` (rootful) and refreshes it on every re-run.
@@ -522,8 +493,8 @@ for it.
   report.
 - [Releasing Forager](docs/releasing.md): build and verify the Flatpak bundles
   and publish tagged releases.
-- [Forager on Flathub](docs/flathub.md): the from-source Flathub manifest,
-  the CI check that builds it, and the submission steps.
+- [Forager on Flathub](docs/flathub.md): a plan for later, for maintainers.
+  Nothing has been submitted.
 - [Permissions](docs/permissions.md): what Forager requests beyond the
   standard app sandbox, and why.
 - [Security policy](SECURITY.md): how to report vulnerabilities privately

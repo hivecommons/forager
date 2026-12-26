@@ -4,6 +4,7 @@ use crate::hive::{
     Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
     RelayQuota, RelayStatus,
 };
+use crate::settings::RelayLimits;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -60,6 +61,8 @@ struct FakeState {
     relay_start_models: Vec<Option<(String, String)>>,
     /// The AI tool of every relay start, in order.
     relay_start_tools: Vec<String>,
+    /// The limits of every relay start, in order.
+    relay_start_limits: Vec<RelayLimits>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -197,6 +200,7 @@ impl Default for FakeState {
             relay_starts: Vec::new(),
             relay_start_models: Vec::new(),
             relay_start_tools: Vec::new(),
+            relay_start_limits: Vec::new(),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -488,6 +492,11 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_start_tools.clone()
     }
 
+    /// The limits every relay start so far was given (for test assertions).
+    pub fn relay_start_limits(&self) -> Vec<RelayLimits> {
+        self.inner.lock().unwrap().relay_start_limits.clone()
+    }
+
     /// Check if relay was started.
     pub fn is_relay_started(&self) -> bool {
         self.inner.lock().unwrap().relay_started
@@ -611,6 +620,11 @@ impl Hive for FakeHiveClient {
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
         self.relay_start_with_tool(profile, reserve_percent, role, "claude", model)
+    }
+
+    fn with_limits(&self, limits: RelayLimits) -> Option<Arc<dyn Hive>> {
+        self.inner.lock().unwrap().relay_start_limits.push(limits);
+        None
     }
 
     fn relay_start_with_tool(

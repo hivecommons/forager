@@ -819,6 +819,22 @@ pub async fn set_tool(tool: String) -> Result<ForagerState, String> {
     send_command(Command::SetTool { tool }).await
 }
 
+/// Set the limits of the relays of `hive`, which must be the joined hive, from
+/// their next start; without a `hive`, of every hive without its own.
+#[tauri::command]
+pub async fn set_limits(
+    hive: Option<String>,
+    limits: forager_core::settings::RelayLimits,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetLimits { hive, limits }).await
+}
+
+/// The memory and processors of this computer.
+#[tauri::command]
+pub fn computer() -> forager_core::computer::Computer {
+    forager_core::computer::read()
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]

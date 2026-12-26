@@ -18,7 +18,7 @@ pub enum StatusKind {
 }
 
 impl StatusKind {
-    /// Every kind, for exhaustive tests and icon generation.
+    /// Every kind, for exhaustive tests.
     pub const ALL: [StatusKind; 5] = [
         StatusKind::Working,
         StatusKind::Paused,
@@ -31,9 +31,9 @@ impl StatusKind {
     /// Draining still runs a task, so it shows as working while one does;
     /// its label says it takes no new task. The state machine also enters
     /// Draining from Idle or Paused, where nothing runs and nothing new
-    /// will, so without a task it shows the idle ring. Working keeps the
-    /// working disc without a task too: the relay is live and takes the
-    /// next task between two.
+    /// will, so without a task it shows as idle. Working stays working
+    /// without a task too: the relay is live and takes the next task
+    /// between two.
     pub fn of(mode: Mode, task_running: bool) -> Self {
         match (mode, task_running) {
             (Mode::Working, _) | (Mode::Draining, true) => StatusKind::Working,
@@ -203,79 +203,4 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
         title: "Forager needs attention".to_string(),
         body,
     })
-}
-
-/// Width and height of the generated tray icons, in pixels.
-pub const ICON_SIZE: u32 = 32;
-
-/// The tray icon for a kind, as `ICON_SIZE`² RGBA pixels. Each kind has its
-/// own shape as well as its own colour, so the five can be told apart
-/// without colour vision: a filled disc (working), a disc with two bars
-/// (paused), a ring (idle), a disc with an exclamation mark (needs
-/// attention) and a disc with a cross (disconnected).
-pub fn icon_rgba(kind: StatusKind) -> Vec<u8> {
-    const CLEAR: [u8; 4] = [0, 0, 0, 0];
-    const MARK: [u8; 4] = [255, 255, 255, 255];
-    let fill: [u8; 4] = match kind {
-        StatusKind::Working => [0x2e, 0x7d, 0x32, 0xff],
-        StatusKind::Paused => [0x15, 0x65, 0xc0, 0xff],
-        StatusKind::Idle => [0x75, 0x75, 0x75, 0xff],
-        StatusKind::NeedsAttention => [0xc6, 0x28, 0x28, 0xff],
-        StatusKind::Disconnected => [0x42, 0x42, 0x42, 0xff],
-    };
-    let size = ICON_SIZE as usize;
-    let centre = ICON_SIZE as f32 / 2.0;
-    let mut pixels = Vec::with_capacity(size * size * 4);
-    for y in 0..size {
-        for x in 0..size {
-            let (fx, fy) = (x as f32 + 0.5 - centre, y as f32 + 0.5 - centre);
-            let distance = (fx * fx + fy * fy).sqrt();
-            let in_disc = distance <= 14.0;
-            let pixel = match kind {
-                StatusKind::Idle => {
-                    if in_disc && distance >= 10.0 {
-                        fill
-                    } else {
-                        CLEAR
-                    }
-                }
-                StatusKind::Working => {
-                    if in_disc {
-                        fill
-                    } else {
-                        CLEAR
-                    }
-                }
-                StatusKind::Paused => {
-                    let bar =
-                        (9..23).contains(&y) && ((10..14).contains(&x) || (18..22).contains(&x));
-                    match (in_disc, bar) {
-                        (true, true) => MARK,
-                        (true, false) => fill,
-                        _ => CLEAR,
-                    }
-                }
-                StatusKind::NeedsAttention => {
-                    let column = (14..18).contains(&x);
-                    let mark = column && ((6..19).contains(&y) || (21..25).contains(&y));
-                    match (in_disc, mark) {
-                        (true, true) => MARK,
-                        (true, false) => fill,
-                        _ => CLEAR,
-                    }
-                }
-                StatusKind::Disconnected => {
-                    // A cross: the disc's two diagonals.
-                    let cross = (fx - fy).abs() <= 1.75 || (fx + fy).abs() <= 1.75;
-                    match (in_disc, cross) {
-                        (true, true) => MARK,
-                        (true, false) => fill,
-                        _ => CLEAR,
-                    }
-                }
-            };
-            pixels.extend_from_slice(&pixel);
-        }
-    }
-    pixels
 }

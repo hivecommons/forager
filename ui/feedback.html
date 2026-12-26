@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forager — Feedback</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./feedback.css" />
+  </head>
+  <body class="app">
+    <header class="sidebar">
+      <p class="sidebar-brand">
+        <svg
+          class="sidebar-brand-mark"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+        >
+          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+        </svg>
+        <span class="sidebar-text">Forager</span>
+      </p>
+      <nav aria-label="Sections">
+        <ul class="nav-list" role="list">
+          <li>
+            <a class="nav-item" href="simple-view.html" title="Status">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.5 8h3l2-4.5 3 9 2-4.5h3" />
+              </svg>
+              <span class="sidebar-text">Status</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="choose-hive.html" title="Hives">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 1.5l5.6 3.25v6.5L8 14.5l-5.6-3.25v-6.5z" />
+              </svg>
+              <span class="sidebar-text">Hives</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="preferences.html" title="Preferences">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />
+                <circle cx="10" cy="5" r="1.8" />
+                <circle cx="6" cy="11" r="1.8" />
+              </svg>
+              <span class="sidebar-text">Preferences</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="help.html" title="Help">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.3" />
+                <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+                <path d="M8 11.6v.1" />
+              </svg>
+              <span class="sidebar-text">Help</span>
+            </a>
+          </li>
+          <li>
+            <a class="nav-item" href="feedback.html" title="Feedback" aria-current="page">
+              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2 3h12v8H8l-3.2 2.7V11H2z" />
+                <path d="M5 6h6M5 8.4h4" />
+              </svg>
+              <span class="sidebar-text">Feedback</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+      <!-- Not a section, so not in the list above. The question is on the Status page. -->
+      <a class="nav-item" id="link-quit" href="simple-view.html#quit" title="Quit Forager">
+        <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 1.8v5.7" />
+          <path d="M4.6 3.9a5.6 5.6 0 1 0 6.8 0" />
+        </svg>
+        <span class="sidebar-text">Quit Forager</span>
+      </a>
+      <p class="sidebar-status" id="sidebar-status">
+        <svg
+          class="sidebar-status-mark"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+        >
+          <path id="sidebar-mark" d="M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" />
+        </svg>
+        <span class="sidebar-text">
+          <span id="sidebar-state">Connecting…</span><br /><span id="sidebar-hive"></span>
+        </span>
+      </p>
+    </header>
+
+    <main class="main">
+      <header class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title" id="title" tabindex="-1">Feedback</h1>
+          <p class="page-subtitle" id="subtitle"></p>
+        </div>
+        <div class="page-tools">
+          <button class="btn" type="button" data-help-page="getting-started">
+            <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.3" />
+              <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.7-.8 1.3" />
+              <path d="M8 11.6v.1" />
+            </svg>
+            Help with this page
+          </button>
+        </div>
+      </header>
+
+      <!-- What became of the report, or that it cannot be sent. -->
+      <section class="card status-banner" id="outcome" aria-labelledby="outcome-title" hidden>
+        <span class="status-banner-icon" id="outcome-icon">
+          <svg class="icon" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+          </svg>
+        </span>
+        <div class="status-banner-text">
+          <h2 class="status-banner-title" id="outcome-title" tabindex="-1"></h2>
+          <p class="status-banner-detail" id="outcome-detail"></p>
+          <p class="status-banner-note" id="outcome-note"></p>
+        </div>
+        <div class="status-banner-actions">
+          <a class="btn btn-medium" id="outcome-link"></a>
+          <button class="btn btn-medium" id="btn-browser" type="button">
+            Finish in the browser
+          </button>
+        </div>
+      </section>
+
+      <div class="view" id="form">
+        <div class="kinds" role="group" aria-label="Kind">
+          <button class="btn" type="button" data-kind="problem">Something is wrong</button>
+          <button class="btn" type="button" data-kind="idea">I have an idea</button>
+        </div>
+
+        <section class="card questions" aria-label="Your report">
+          <div class="labelled">
+            <label for="report-title">Title</label>
+            <input class="field" id="report-title" type="text" maxlength="200" autocomplete="off" />
+          </div>
+          <p class="text-danger" id="title-error" hidden>Give it a title.</p>
+          <div class="question" id="design-row">
+            <label for="design">Is this about how Forager looks or is laid out?</label>
+            <input class="switch" id="design" type="checkbox" role="switch" />
+          </div>
+          <div class="labelled" id="page-row">
+            <label for="page">Which page is it about?</label>
+            <span class="select"><select id="page"></select></span>
+          </div>
+          <p class="text-danger" id="page-error" hidden>Choose a page.</p>
+          <div class="labelled">
+            <label for="first" id="first-label"></label>
+            <textarea class="field" id="first" rows="3" maxlength="10000"></textarea>
+          </div>
+          <p class="text-danger" id="first-error" hidden>Write an answer here.</p>
+          <div class="labelled">
+            <label for="second" id="second-label"></label>
+            <textarea class="field" id="second" rows="3" maxlength="10000"></textarea>
+          </div>
+        </section>
+
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="diagnostics">Include diagnostics</label>
+              <p class="row-desc" id="diagnostics-desc">
+                Versions, your system, what each relay is doing, and the last 200 lines of Forager's
+                log. Never sign-ins or the AI's session.
+              </p>
+            </div>
+            <input
+              class="switch"
+              id="diagnostics"
+              type="checkbox"
+              role="switch"
+              aria-describedby="diagnostics-desc"
+            />
+          </div>
+          <div class="row" id="names-row">
+            <div class="row-text">
+              <label class="row-label" for="names">Include hive and relay names</label>
+              <p class="row-desc" id="names-desc">
+                Off: they appear as "hive 1" and "relay 1", and repositories as "repository 1".
+              </p>
+            </div>
+            <input
+              class="switch"
+              id="names"
+              type="checkbox"
+              role="switch"
+              aria-describedby="names-desc"
+            />
+          </div>
+        </div>
+
+        <p class="hint">
+          Found a security problem?
+          <a href="https://github.com/hivecommons/forager/blob/main/SECURITY.md"
+            >Report it privately</a
+          >
+          instead.
+        </p>
+        <div class="actions">
+          <button class="btn btn-medium btn-primary" id="btn-review" type="button">Review</button>
+          <p class="hint" id="form-status" role="status">
+            Nothing is sent yet. You see all of it first.
+          </p>
+        </div>
+      </div>
+
+      <div class="view" id="review" hidden>
+        <p class="note" id="public-note">
+          This will be public, under your GitHub account <strong id="account"></strong>.
+          <span id="design-note">A maintainer looks at the design before anyone builds it.</span>
+        </p>
+        <section class="card questions" aria-label="The report">
+          <div class="labelled">
+            <label for="review-title">Title</label>
+            <input class="field" id="review-title" type="text" maxlength="200" autocomplete="off" />
+          </div>
+          <div class="labelled">
+            <label for="text">Report</label>
+            <textarea
+              class="field report"
+              id="text"
+              rows="14"
+              maxlength="65536"
+              spellcheck="false"
+            ></textarea>
+          </div>
+        </section>
+        <div class="actions">
+          <button class="btn btn-medium btn-primary" id="btn-send" type="button">Send</button>
+          <button class="btn btn-medium" id="btn-back" type="button">Back</button>
+          <button class="btn btn-medium" id="btn-copy" type="button">Copy</button>
+          <p class="hint" id="review-status" role="status"></p>
+        </div>
+      </div>
+
+      <div class="actions" id="sent" hidden>
+        <button class="btn" id="btn-another" type="button">Send another</button>
+      </div>
+    </main>
+    <script type="module" src="./help-link.js"></script>
+    <script type="module" src="./feedback.js"></script>
+  </body>
+</html>

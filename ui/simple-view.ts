@@ -337,7 +337,7 @@ function render(): void {
   // The other attention reasons navigate; the resume action runs a command,
   // so any handler a previous state left must not stay.
   action.onclick = null;
-  if (reason?.ConsentNeeded) {
+  if (reason?.ConsentNeeded || offer === "consent") {
     action.href = "consent.html";
     action.textContent = "Review consent";
     action.hidden = false;

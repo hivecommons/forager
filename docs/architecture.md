@@ -243,6 +243,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model with an empty effort forgets the saved choice. |
+| `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record consent for a hive and tool. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
 | `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
@@ -528,6 +529,16 @@ running relay with are on its relay view (`relay.model`), left out when it
 was given none and for an adopted relay, so the two differ after a change
 until the next start. A profile that saves its own model or effort
 in hivectl keeps it.
+
+**Limits.** How much memory and how many CPUs the container of a relay may use
+is in the settings twice: `default_limits` for every hive, and `hive_limits`,
+by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
+A start takes the hive's own value for each limit, or else the default, and
+passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
+`HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
+applies. The hive's named relays get the same limits. The snapshot carries
+`default_limits` and the joined hive's `hive_limits`. The window reads what this
+computer has with the `computer` command, to offer only limits it can give.
 
 **Timers.** The relay poll runs every 15 s; the update check
 (`update_check.rs`) runs at start, then 24 h after a check that got an

@@ -7,8 +7,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use forager_core::ForagerState;
-use forager_core::status::{self, ICON_SIZE, StatusKind};
+use forager_core::status::{self, StatusKind};
 use tauri::image::Image;
+use tauri::include_image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl, Wry};
@@ -199,8 +200,18 @@ async fn status_notifier_present() -> anyhow::Result<bool> {
     Ok(bus.name_has_owner(name).await?)
 }
 
+/// The tray icon for a kind: Forager's own icon, with a badge in the lower
+/// left corner that has its own shape as well as its own colour, so the five
+/// can be told apart without colour vision. Idle has none. The SVG beside each
+/// picture is what it was made from.
 fn icon(kind: StatusKind) -> Image<'static> {
-    Image::new_owned(status::icon_rgba(kind), ICON_SIZE, ICON_SIZE)
+    match kind {
+        StatusKind::Working => include_image!("icons/tray/working.png"),
+        StatusKind::Paused => include_image!("icons/tray/paused.png"),
+        StatusKind::Idle => include_image!("icons/tray/idle.png"),
+        StatusKind::NeedsAttention => include_image!("icons/tray/needs-attention.png"),
+        StatusKind::Disconnected => include_image!("icons/tray/disconnected.png"),
+    }
 }
 
 /// The tray menu from top to bottom: each item's id, its words, and whether
@@ -302,6 +313,10 @@ fn open_window_at(app: &AppHandle, page: Option<&str>) {
         Err(e) => warn!("Could not open the Forager window: {}", e),
     }
 }
+
+#[cfg(test)]
+#[path = "tray_icon_tests.rs"]
+mod icon_tests;
 
 #[cfg(test)]
 mod tests {

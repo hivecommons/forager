@@ -12,8 +12,8 @@ All nine pages of the running app use the design: Welcome
 Permissions (`ui/permissions.html`, #394), Hives (`ui/choose-hive.html`,
 #398), Your relays (`ui/relays.html`, #399), Preferences
 (`ui/preferences.html`, #401), Help (`ui/help.html`, #404), Consent
-(`ui/consent.html`, #405) and Activity (`ui/activity.html`, #509). The
-prototypes are static pages in
+(`ui/consent.html`, #405), Activity (`ui/activity.html`, #509) and Feedback
+(`ui/feedback.html`). The prototypes are static pages in
 `ui/prototype/`, with no script and no data; every value on them is a
 sample.
 
@@ -109,6 +109,15 @@ Permissions, How Forager works), a note that the pages work offline, and
 "Report a problem". On the right the chosen topic. The header's button is
 "Open in a separate window". "Help with this page" on the other pages opens
 that window at once, so that it can be read beside the page.
+
+### Feedback
+
+Sends a problem or an idea to Forager's issue list, in three steps on one
+page. The questions: two buttons for the kind, a card with the questions, and
+a row list with the two diagnostics switches. Review: a note that the report
+will be public and under which account, and a card with its exact title and
+text, editable. Then a status banner: sent, not sent, or not known. A design
+idea has one more question, the page it is about. No prototype.
 
 ### Welcome
 

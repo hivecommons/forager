@@ -1918,6 +1918,7 @@ pub(super) mod tests {
         })
         .await
         .expect("the relay start did not finish");
+        assert!(hive.inner.is_relay_started(), "the relay did not start");
 
         let shared = service.shared.clone();
         let cancelling = tokio::spawn(async move {
@@ -1947,7 +1948,11 @@ pub(super) mod tests {
             matches!(reply, Event::Reply(_)),
             "unexpected reply to the cancel: {reply:?}"
         );
-        assert!(!hive.inner.is_relay_started(), "the relay still runs");
+        assert_eq!(
+            hive.inner.get_relay_status().status,
+            "stopped",
+            "the relay still runs"
+        );
         assert_eq!(service.get_state().await.mode, Mode::Idle);
         let saved: crate::settings::Settings =
             serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();

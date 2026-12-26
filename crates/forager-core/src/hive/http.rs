@@ -214,25 +214,34 @@ impl HttpClient {
     /// Needs no login.
     pub async fn hive_status(&self) -> Result<HiveStatus, HiveError> {
         let not_a_hive = || HiveError::Address("What answers at that address is not a hive.".into());
-        let data = match self.get_json("/api/contribute/status").await {
-            Ok(Some(data)) => data,
-            Ok(None) | Err(HiveError::JsonParseFailed(_)) => return Err(not_a_hive()),
-            Err(HiveError::RedirectRefused { .. }) => {
-                return Err(HiveError::Address(
-                    "That address sends Forager on to another one, which it does not follow. Ask the hive's owner for the address to use.".into(),
-                ));
-            }
-            Err(HiveError::HttpFailed(text)) if !text.contains("HTTP") => {
+        // The request is made here rather than through `get_json`, which was
+        // written for a hub: a connection failure is told apart from an HTTP
+        // refusal where the request fails, not by reading the rendered
+        // message back, and a refusal is worded for a hive from the start.
+        let response = match self
+            .request(reqwest::Method::GET, "/api/contribute/status")
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(_) => {
                 return Err(HiveError::Address(
                     "Forager could not connect to that address. Check that it is right, that the hive is running and, for https://, that its certificate is valid.".into(),
                 ));
             }
-            // `get_json` was written for a hub.
-            Err(HiveError::HttpFailed(text)) => {
-                return Err(HiveError::Address(text.replace("the hub", "the hive")));
-            }
-            Err(e) => return Err(e),
         };
+        if self.check_redirect(&response).is_err() {
+            return Err(HiveError::Address(
+                "That address sends Forager on to another one, which it does not follow. Ask the hive's owner for the address to use.".into(),
+            ));
+        }
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Err(not_a_hive());
+        }
+        if !response.status().is_success() {
+            return Err(refused("hive", response).await);
+        }
+        let data: serde_json::Value = response.json().await.map_err(|_| not_a_hive())?;
         if !data.get("api_version").is_some_and(|version| version.is_string()) {
             return Err(not_a_hive());
         }
@@ -1126,6 +1135,7 @@ mod tests {
             reply(200, "<html></html>"),
             reply(404, ""),
             reply(503, "<html></html>"),
+            reply(403, "not a\nmember\n"),
             Reply { status: 302, headers: "location: https://elsewhere.example/\r\n", body: String::new() },
         ])
         .await;
@@ -1139,6 +1149,7 @@ mod tests {
             "What answers at that address is not a hive.",
             "What answers at that address is not a hive.",
             "the hive has a problem right now (HTTP 503); try again in a few minutes.",
+            "HTTP 403 Forbidden: not a member",
             "That address sends Forager on to another one, which it does not follow. Ask the hive's owner for the address to use.",
         ] {
             assert_eq!(client.hive_status().await.unwrap_err().to_string(), said);

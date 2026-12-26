@@ -430,8 +430,10 @@ The **mode** is one of:
 the relay reports (`Working`, `Paused`, `Draining`, `Idle` or
 `NeedsAttention`), and no Start is needed — the service begins from an
 idle state, but at startup it reads hivectl's profiles
-(`restore_joined_hive` in `runtime.rs`) and restores the active profile —
-the hive the relay asks for work first — as the joined hive, with its
+(`restore_joined_hive` in `runtime.rs`) and restores the hive the
+contributor chose last (`chosen_hive` in the settings), or, when hivectl has
+no such profile, the active profile (the hive the relay asks for work
+first) as the joined hive, with its
 consent and the role saved for its relay read from the persisted
 settings, so the window shows the role Start will ask the hive for. When
 the last service ended while a relay was lending to that hive (`lending_for`

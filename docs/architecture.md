@@ -121,10 +121,14 @@ relay the search then finds is stopped the same way; one that finishes
 the task first waits for the search and drains the relay it finds, so
 that one stays supervised until its task is done.
 
-A command whose effect depends on that relay (joining a hive, a pause, "no
-new tasks", a stop, changing the AI tool, adding or removing a relay, an
-`Exit` that finishes the task first) waits for this startup work, for 3 s at
-most, and then acts on the relay that was found. The commands that wait, and
+A command whose effect depends on that relay (joining a hive, a pause, a
+resume, "no new tasks", a stop, "keep contributing", changing the AI tool,
+adding or removing a relay, an `Exit` that finishes the task first) waits
+for this startup work, for 3 s at most, and then acts on the relay that was
+found. "No new tasks" or a stop aimed at a named relay waits as well, and
+is then told no relay of that name is running unless a `Start` of it came
+first; a pause or resume aimed at a named relay is answered at once, for
+the search never looks for one. The commands that wait, and
 a `Start`, run in the order they came. If the work takes longer, the command
 is refused with `START_IN_PROGRESS` and "Forager is still starting up. Try
 again in a moment." If its window goes away meanwhile, the command is

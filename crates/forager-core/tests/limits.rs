@@ -94,3 +94,34 @@ async fn limits_that_cannot_be_used_are_refused() {
     let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!written.contains("limits"), "{written}");
 }
+
+#[tokio::test]
+async fn limits_that_cannot_be_saved_are_not_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = service(&hive, dir.path()).await;
+    let defaults = json!({"memory_gb": 6});
+    let own = json!({"cpus": 3});
+    send(&mut sm, set(None, defaults.clone())).await;
+    send(&mut sm, join("bees")).await;
+    send(&mut sm, set(Some("bees"), own.clone())).await;
+
+    // Settings are written through this name, so a directory there stops it.
+    let blocker = dir.path().join("settings.json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    for target in [None, Some("bees")] {
+        let command: Command =
+            serde_json::from_value(set(target, json!({"memory_gb": 9}))).unwrap();
+        let answer = sm.handle_command(ServiceCommand::from(command)).await;
+        assert!(answer.is_err(), "{target:?}");
+    }
+    std::fs::remove_dir(&blocker).unwrap();
+
+    // The next change that is saved carries the earlier limits, not those.
+    let now = send(&mut sm, join("wasps")).await;
+    assert_eq!(now, (defaults.clone(), json!({}), None));
+    let now = send(&mut sm, join("bees")).await;
+    assert_eq!(now, (defaults.clone(), own.clone(), None));
+    let again = service(&hive, dir.path()).await;
+    assert_eq!(shown(&again), (defaults, own));
+}

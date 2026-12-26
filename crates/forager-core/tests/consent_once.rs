@@ -106,3 +106,25 @@ async fn lending_that_an_update_interrupted_asks_for_the_agreement_and_then_to_r
     let paused = Reason::lending_paused_after_restart();
     assert_eq!(sm.current_state().reason, Some(paused));
 }
+
+#[tokio::test]
+async fn an_agreement_that_cannot_be_saved_is_not_written_by_a_later_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(dir.path()).await;
+    // Settings are written through this name, so a directory there stops it.
+    let blocker = dir.path().join("settings.json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+
+    let give = serde_json::from_value::<Command>(json!({"type": "GiveConsent", "statement": 1}));
+    let given = sm.handle_command(ServiceCommand::from(give.unwrap())).await;
+    assert!(given.is_err());
+    assert_ne!(serde_json::to_value(sm.current_state()).unwrap()["setup"]["consent"], "Ok");
+
+    // Something else is saved once the file can be written again.
+    std::fs::remove_dir(&blocker).unwrap();
+    send(&mut sm, json!({"type": "SetTool", "tool": "agy"})).await;
+
+    let mut next = service(dir.path()).await;
+    let (consent, _) = send(&mut next, json!({"type": "SetTool", "tool": "claude"})).await;
+    assert_ne!(consent, "Ok");
+}

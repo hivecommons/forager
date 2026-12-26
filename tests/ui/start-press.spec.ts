@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 
 // Opens "Choose a hive" on a scripted service: the hive Alpha is chosen and a
 // model and effort are saved for it, so Start can be pressed. A save of the
-// role or of the share to keep, and the hive's answer about another effort,
+// role or of a limit, and the hive's answer about another effort,
 // wait until the test calls `answer` or `refuse`. As the real service does,
 // it sends its state to the window after a save, and answers then.
 async function open(page: Page): Promise<void> {
@@ -15,6 +15,8 @@ async function open(page: Page): Promise<void> {
       relay: null,
       quota: null,
       quota_reserve_percent: 20,
+      default_limits: { memory_gb: 6 },
+      hive_limits: {},
       relay_model: { model: "claude-opus-5-5", effort: "high" },
       setup: { consent: "Ok" },
       hive: { hub_url: hub, hive_name: "Alpha" },
@@ -58,7 +60,7 @@ async function open(page: Page): Promise<void> {
         core: {
           async invoke(
             command: string,
-            args: { effort: string; role: string | null; quotaReservePercent: number },
+            args: { effort: string; role: string | null; limits: { memory_gb?: number } },
           ) {
             switch (command) {
               case "get_state":
@@ -77,9 +79,9 @@ async function open(page: Page): Promise<void> {
               case "set_relay_role":
                 calls.push(`role ${args.role}`);
                 return saved({ relay_role: args.role });
-              case "update_settings":
-                calls.push(`keep ${args.quotaReservePercent}`);
-                return saved({ quota_reserve_percent: args.quotaReservePercent });
+              case "set_limits":
+                calls.push(`memory ${args.limits.memory_gb}`);
+                return saved({ hive_limits: args.limits });
               case "set_relay_model":
                 calls.push(`effort ${args.effort}`);
                 return state;
@@ -180,40 +182,38 @@ test("a click on Start tries a role again that could not be saved during it", as
   expect(await calls(page)).not.toContain("start");
 });
 
-test("a click on Start counts when the share to keep is saved during it", async ({ page }) => {
+test("a click on Start counts when a limit is saved during it", async ({ page }) => {
   await page.setViewportSize(sizes[0]);
   await open(page);
-  await page.getByLabel("Keep for myself").selectOption("40%");
+  await page.getByLabel("Memory limit").selectOption("8 GB");
   const pressed = await pressStart(page);
   await answer(page);
-  await expect(page.locator("#reserve-status")).toContainText("40%");
+  await expect(page.locator("#limits-status")).toContainText("Saved for Alpha");
   await page.mouse.up();
 
-  await expect.poll(() => calls(page)).toEqual(["keep 40", "effort high", "start"]);
+  await expect.poll(() => calls(page)).toEqual(["memory 8", "effort high", "start"]);
   expect(Math.abs((await place(page)).y - pressed.y)).toBeLessThanOrEqual(1);
 });
 
-test("Start waits for the share to keep, and does not go on when it is not saved", async ({
-  page,
-}) => {
+test("Start waits for a limit, and does not go on when it is not saved", async ({ page }) => {
   await page.setViewportSize(sizes[1]);
   await open(page);
-  await page.getByLabel("Keep for myself").selectOption("40%");
+  await page.getByLabel("Memory limit").selectOption("8 GB");
   await startButton(page).click();
   await expect(startButton(page)).toBeDisabled();
-  expect(await calls(page)).toEqual(["keep 40"]);
+  expect(await calls(page)).toEqual(["memory 8"]);
   await refuse(page);
 
-  const why = page.locator("#reserve-status");
-  await expect(why).toHaveText("Could not save what to keep for yourself: the disk is full");
+  const why = page.locator("#limits-status");
+  await expect(why).toHaveText("Could not save the limits: the disk is full");
   await expect(why).toBeInViewport({ ratio: 0.9 });
   await expect(startButton(page)).toBeEnabled();
-  expect(await calls(page)).toEqual(["keep 40"]);
+  expect(await calls(page)).toEqual(["memory 8"]);
 
-  // The box shows the saved share again, and Start goes on with that.
-  await expect(page.getByLabel("Keep for myself")).toHaveValue("20");
+  // The list shows the default again, and Start goes on with that.
+  await expect(page.getByLabel("Memory limit")).toHaveValue("");
   await startButton(page).click();
-  await expect.poll(() => calls(page)).toEqual(["keep 40", "effort high", "start"]);
+  await expect.poll(() => calls(page)).toEqual(["memory 8", "effort high", "start"]);
 });
 
 test("Start stays in its place while the hive is asked about another effort", async ({ page }) => {

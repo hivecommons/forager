@@ -17,14 +17,13 @@ interface Service {
   refuse?: boolean;
 }
 
-// Opens the choose-hive page on a scripted service with one hive, Alpha,
+// Opens the Preferences page on a scripted service with one hive, Alpha,
 // chosen. As the real service does, its state carries the saved share in
 // `quota_reserve_percent`, whether or not a relay runs, and has no quota
 // reading while none does.
 async function open(page: Page, service: Service): Promise<void> {
   await page.addInitScript(
     ({ service, refusal }) => {
-      const hub = "https://hub.example";
       let reserve = service.reserve;
       // The arguments of every save the page asked for, in order.
       const saves: unknown[] = [];
@@ -36,7 +35,7 @@ async function open(page: Page, service: Service): Promise<void> {
         quota: null,
         quota_reserve_percent: reserve,
         setup: { consent: "Ok" },
-        hive: { hub_url: hub, hive_name: "Alpha" },
+        hive: { hub_url: "https://hub.example", hive_name: "Alpha" },
       });
       Object.assign(window, {
         saves,
@@ -52,14 +51,6 @@ async function open(page: Page, service: Service): Promise<void> {
               switch (command) {
                 case "get_state":
                   return state();
-                case "default_hub":
-                  return hub;
-                case "list_hub_hives":
-                  return [
-                    { name: "Alpha", description: null, open_work: 3, hub_url: hub, joined: true },
-                  ];
-                case "joined_hives":
-                  return [{ name: "Alpha", hub, active: true, disabled: false }];
                 case "update_settings":
                   saves.push(args);
                   if (service.refuse) throw refusal;
@@ -81,10 +72,9 @@ async function open(page: Page, service: Service): Promise<void> {
     },
     { service, refusal },
   );
-  await page.goto("/choose-hive.html");
-  // The page has finished loading: it listens for the service's state.
-  await expect(page.getByRole("status")).toHaveText("1 hives on this hub.");
-  await expect(reserveBox(page)).toBeVisible();
+  await page.goto("/preferences.html");
+  // The page has the service's state.
+  await expect(reserveBox(page)).toBeEnabled();
 }
 const saves = (page: Page) =>
   page.evaluate(() => (window as unknown as { saves: unknown[] }).saves);
@@ -178,12 +168,12 @@ for (const colorScheme of ["dark", "light"] as const) {
 
       const results = await new AxeBuilder({ page })
         .withRules(["color-contrast", "select-name"])
-        .include(".choice")
+        .include("main")
         .analyze();
       expect(results.violations).toEqual([]);
       // axe measured the hint and the status line, and did not skip them.
       const measured = results.passes.flatMap((rule) => rule.nodes.map((node) => node.target[0]));
-      expect(measured).toEqual(expect.arrayContaining(["#reserve-hint", "#reserve-status"]));
+      expect(measured).toEqual(expect.arrayContaining(["#reserve-desc", "#reserve-status"]));
     });
   });
 }

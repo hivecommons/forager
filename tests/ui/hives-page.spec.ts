@@ -217,7 +217,7 @@ test("the chosen hive has a card with its choices and Start, on the first screen
   await expect(card(page).locator(".card-meta")).toHaveText("14 open tasks");
   await expect(card(page).locator("#chosen-description")).toHaveText(chosenHive.description);
 
-  for (const label of ["Model", "Effort", "Keep for myself", "Agent role (optional)"])
+  for (const label of ["Model", "Effort", "Agent role (optional)"])
     await expect(card(page).getByLabel(label, { exact: true })).toBeVisible();
   await expect(card(page).getByLabel("Model name")).toBeHidden();
   await expect(card(page).getByRole("link", { name: "Run more than one relay" })).toBeVisible();

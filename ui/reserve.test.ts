@@ -1,4 +1,4 @@
-// The choices of "Keep for myself" on the Choose a hive page. The functions
+// The choices of "Keep for myself" on the Preferences page. The functions
 // are read from the module as a whole, so a missing one fails its own test.
 
 import assert from "node:assert/strict";

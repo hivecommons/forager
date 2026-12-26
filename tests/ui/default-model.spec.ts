@@ -169,6 +169,7 @@ const alpha = (model: string, effort: string) => ({ hive: "alpha", model, effort
 
 test("Preferences saves the default model and effort", async ({ page }) => {
   await open(page, "/preferences", { default_model: NONE });
+  await expect(page.locator(".section-title").nth(2)).toHaveText("For all hives together");
   // hivectl's own effort, while none is chosen.
   await expect.poll(() => shown(page)).toEqual(["Choose a model", "high"]);
   await expect(model(page).locator("option")).toHaveCount(5);

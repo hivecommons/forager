@@ -329,6 +329,39 @@ function showChecks(): void {
   if (focused && !ready) byId("setup-link").focus();
 }
 
+/// The commit the running app was built from.
+interface BuildCommit {
+  commit: string;
+  modified: boolean;
+  committed_at: number | null;
+}
+
+// The date is in the form and the time zone the system is set to.
+function commitText({ commit, modified, committed_at }: BuildCommit): string {
+  const text = `Commit ${commit}${modified ? " with local changes" : ""}`;
+  if (committed_at === null) return text;
+  const when = new Date(committed_at * 1000).toLocaleString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+  return `${text}, ${when}`;
+}
+
+async function showCommit(): Promise<void> {
+  try {
+    const build = await invoke<BuildCommit | null>("build_commit");
+    if (build === null) return;
+    byId("commit").textContent = commitText(build);
+    byId("commit").hidden = false;
+  } catch (err) {
+    console.error("Failed to read the commit:", err);
+  }
+}
+
 async function showVersion(): Promise<void> {
   try {
     byId("version").textContent = `Version ${await invoke<string>("plugin:app|version")}`;
@@ -365,6 +398,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   void runChecks();
   void showVersion();
+  void showCommit();
   void listen<PreferencesState>("forager://state", receive);
   void listen<null>("forager://disconnected", () => {
     connected = false;

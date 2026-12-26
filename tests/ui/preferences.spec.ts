@@ -59,13 +59,17 @@ const twoMissing = {
 const open = async (
   page: Page,
   state: object | null,
-  { checks = ready, fails = {} }: { checks?: object; fails?: Record<string, string> } = {},
+  {
+    checks = ready,
+    fails = {},
+    build = null,
+  }: { checks?: object; fails?: Record<string, string>; build?: object | null } = {},
 ) => {
   await page.addInitScript(
-    ({ state, checks, fails }) => {
+    ({ state, checks, fails, build }) => {
       const calls: [string, unknown][] = [];
       const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
-      const service = { state, checks, fails };
+      const service = { state, checks, fails, build };
       const change = (part: object) => (service.state = { ...service.state, ...part });
       const run = (command: string, args: Record<string, string>) => {
         switch (command) {
@@ -76,6 +80,8 @@ const open = async (
             return service.checks;
           case "plugin:app|version":
             return "1.2.3";
+          case "build_commit":
+            return service.build;
           case "offered_models":
             return { models: ["claude-opus-5-5", "claude-sonnet-5-5"], all_answered: true };
           case "check_hive_rules": {
@@ -123,7 +129,7 @@ const open = async (
         },
       });
     },
-    { state, checks, fails },
+    { state, checks, fails, build },
   );
   await page.goto("/preferences");
   await expect(page.getByRole("heading", { name: "Contributing" })).toBeVisible();
@@ -423,6 +429,42 @@ test("View opens the Permissions window, and says when it cannot", async ({ page
   await expect(page.getByRole("alert")).toHaveText(
     "Could not open the Permissions window: no window",
   );
+});
+
+// Commit e193e9d9 was made at 10:48:40 UTC on 26 December 2026.
+const BUILD = { commit: "e193e9d9", modified: false, committed_at: 1798282120 };
+const commit = (page: Page) => page.locator("#commit");
+
+for (const [timezoneId, locale, when] of [
+  ["America/New_York", "en-US", /December 26, 2026 at 5:48\sAM EST$/],
+  ["Asia/Tokyo", "en-GB", /26 December 2026 at 19:48 (GMT\+9|JST)$/],
+] as const) {
+  test.describe(`in ${timezoneId}`, () => {
+    test.use({ timezoneId, locale });
+
+    test("About has the commit the app was built from, with its local date", async ({ page }) => {
+      await open(page, idle, { build: BUILD });
+      await expect(row(page, "Forager")).toContainText("Version 1.2.3");
+      await expect(commit(page)).toHaveText(/^Commit e193e9d9, /);
+      await expect(commit(page)).toHaveText(when);
+      await commit(page).scrollIntoViewIfNeeded();
+      await expect(commit(page)).toBeInViewport({ ratio: 1 });
+    });
+  });
+}
+
+test("About says when the app was built with local changes, and does without a date", async ({
+  page,
+}) => {
+  await open(page, idle, { build: { ...BUILD, modified: true, committed_at: null } });
+  await expect(commit(page)).toHaveText("Commit e193e9d9 with local changes");
+});
+
+test("an app that does not know its commit shows its version alone", async ({ page }) => {
+  await open(page, idle);
+  await expect(row(page, "Forager")).toContainText("Version 1.2.3");
+  await expect.poll(() => asked(page, "build_commit")).toHaveLength(1);
+  await expect(commit(page)).toBeHidden();
 });
 
 test("the page says when the background service does not answer", async ({ page }) => {

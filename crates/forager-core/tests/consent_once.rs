@@ -1,0 +1,86 @@
+//! The contributor agrees to the consent statement once. The tests talk to the
+//! service the way the window does, in the protocol's JSON.
+
+use forager_core::hive::fake::FakeHiveClient;
+use forager_core::protocol::{AuthToken, Command, Event};
+use forager_core::service::state_machine::ServiceStateMachine;
+use forager_core::service::ServiceCommand;
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
+/// A service that keeps its settings in `dir`, with every setup check passed.
+async fn service(dir: &Path) -> ServiceStateMachine {
+    let (tx, _rx) = broadcast::channel(16);
+    let mut sm = ServiceStateMachine::new(AuthToken::new(), tx)
+        .with_hive(Arc::new(FakeHiveClient::new()))
+        .with_settings_file(dir.join("settings.json"));
+    let checks = json!({
+        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": "Ok",
+    });
+    send(&mut sm, json!({"type": "UpdateSetup", "checks": checks})).await;
+    sm
+}
+
+/// Send `command` as the window writes it. The answer is the consent after it,
+/// and the code of the error it was refused with, if it was.
+async fn send(sm: &mut ServiceStateMachine, command: Value) -> (Value, Option<String>) {
+    let command: Command = serde_json::from_value(command.clone())
+        .unwrap_or_else(|e| panic!("the service does not know the command {command}: {e}"));
+    let events = sm.handle_command(ServiceCommand::from(command)).await.unwrap();
+    let refused = events.into_iter().find_map(|event| match event {
+        Event::Error { code, .. } => Some(code),
+        _ => None,
+    });
+    let state = serde_json::to_value(sm.current_state()).unwrap();
+    (state["setup"]["consent"].clone(), refused)
+}
+
+fn join(hive: &str) -> Value {
+    json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": hive})
+}
+
+#[tokio::test]
+async fn one_agreement_before_the_first_hive_covers_every_hive_and_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sm = service(dir.path()).await;
+    let (consent, refused) = send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    assert_eq!((consent, refused), (json!("Ok"), None));
+
+    for command in [
+        join("bees"),
+        join("wasps"),
+        json!({"type": "SetTool", "tool": "agy"}),
+        json!({"type": "Start"}),
+    ] {
+        let (consent, refused) = send(&mut sm, command.clone()).await;
+        assert_eq!((consent, refused), (json!("Ok"), None), "{command}");
+    }
+
+    // The next service knows it before any hive is read.
+    let mut next = service(dir.path()).await;
+    let (consent, _) = send(&mut next, json!({"type": "SetTool", "tool": "claude"})).await;
+    assert_eq!(consent, "Ok");
+}
+
+#[tokio::test]
+async fn an_agreement_for_one_hive_from_an_earlier_version_is_asked_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let old = r#"{"start_at_login":false,"quota_reserve_percent":20,"consent_records":{"bees/claude":true}}"#;
+    std::fs::write(&file, old).unwrap();
+
+    let mut sm = service(dir.path()).await;
+    let (consent, refused) = send(&mut sm, join("bees")).await;
+    assert_eq!(refused, None);
+    assert_ne!(consent, "Ok");
+    let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!(refused.as_deref(), Some("CONSENT_NEEDED"));
+
+    // The old record stays for going back to that version.
+    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["consent"]["statement"], 1);
+    assert_eq!(saved["consent_records"]["bees/claude"], true);
+}

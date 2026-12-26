@@ -233,7 +233,7 @@ test("without consent, reading the statement is the card's primary button", asyn
   await page.setViewportSize(WINDOW);
   await open(page, noConsent);
   await expect(card(page).locator("#consent-status")).toHaveText(
-    "Before any task for alpha runs, read and agree to what Forager will do.",
+    "Before any task runs, read and agree to what Forager will do.",
   );
   await expect(consentButton(page)).toHaveText("Read what Forager will do");
   await expect(consentButton(page)).toHaveClass(/\bbtn-primary\b/);

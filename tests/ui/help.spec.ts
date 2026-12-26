@@ -97,10 +97,10 @@ const PAGES = [
       consent_statement: {
         points: ["An AI agent will run commands on this computer."],
         confirmation: "I understand, and I agree.",
-        tool: "claude",
+        statement: 1,
       },
     },
-    ready: { at: "#for-hive", text: "Read this before any task for Alpha runs." },
+    ready: { at: "#for-hive", text: "Read this before any task runs." },
     opens: { page: "getting-started", section: "3-consent-what-forager-will-do" },
   },
   {

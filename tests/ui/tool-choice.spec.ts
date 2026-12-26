@@ -27,8 +27,8 @@ const relay = { hive_name: "bees", status: "draining", isolation: "podman", vers
 const agy = { ...claude, tool: "agy", relay_model: helium };
 
 // A page with a scripted service that has `state`. Claude Code is not signed
-// in. Choosing a tool answers with the model saved for it and, for agy, no
-// consent. Every call is kept in `window.calls`.
+// in. Choosing a tool answers with the model saved for it. Every call is kept
+// in `window.calls`.
 const open = async (page: Page, url: string, state: object, size = WINDOW) => {
   await page.setViewportSize(size);
   await page.addInitScript(
@@ -42,9 +42,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
           case "get_state":
             return now;
           case "set_tool":
-            if (args.tool === "agy")
-              now = { ...agy, setup: { consent: { Missing: { fix: "Review it" } } } };
-            else now = claude;
+            now = args.tool === "agy" ? agy : claude;
             return now;
           case "set_relay_model":
             now = { ...now, relay_model: { model: args.model, effort: args.effort } };
@@ -135,7 +133,9 @@ test("Welcome does not ask for Claude Code when agy is the tool", async ({ page 
   await expect(go).toBeDisabled();
 });
 
-test("Hives shows the models, the effort and the consent of the tool", async ({ page }) => {
+test("Hives shows the models and the effort of the tool, without asking for consent again", async ({
+  page,
+}) => {
   await open(page, "/choose-hive", claude);
   await expect(model(page)).toHaveValue("claude-opus-5-5");
   await expect(effort(page)).toBeEnabled();
@@ -156,14 +156,20 @@ test("Hives shows the models, the effort and the consent of the tool", async ({ 
   await model(page).selectOption("gemini-helium-high");
   await expect(effort(page)).toHaveValue("high");
   await expect(page.locator("#tool-note")).toContainText("agy needs a Google sign-in, once");
-  // agy needs its own consent.
-  await expect(start).toBeDisabled();
-  await expect(page.locator("#start-why")).toContainText("Read and agree");
+  // The agreement covers every AI tool.
+  await expect(start).toBeEnabled();
 
   await tool(page).selectOption("claude");
   await expect(model(page)).toHaveValue("claude-opus-5-5");
   await expect(effort(page)).toBeEnabled();
   await expect(start).toBeEnabled();
+});
+
+test("Preferences leads to the statement while it is not agreed to", async ({ page }) => {
+  const consent = { Missing: { fix: "Agree to the statement." } };
+  await open(page, "/preferences", { ...claude, setup: { consent } });
+  await expect(page.locator("#tool-consent")).toBeVisible();
+  await expect(page.locator("#tool-consent a")).toHaveAttribute("href", "consent.html");
 });
 
 test("Preferences saves the tool, and a model with the effort in its name", async ({ page }) => {
@@ -172,7 +178,8 @@ test("Preferences saves the tool, and a model with the effort in its name", asyn
   await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code sign-in.");
   await tool(page).selectOption("agy");
   await expect(page.locator("#tool-status")).toContainText("Saved. agy needs a Google sign-in");
-  await expect(page.locator("#tool-consent")).toBeVisible();
+  await expect(page.locator("#tool-consent")).toBeHidden();
+  await expect(page.locator("#tool-desc")).not.toContainText("agreement");
   await expect(page.locator("#checks-desc")).toHaveText("All three are ready.");
   await model(page).selectOption("gemini-helium-high");
   await expect(page.locator("#model-status")).toContainText("Saved: the next start uses");

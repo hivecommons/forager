@@ -2,6 +2,7 @@
 //! issue list. What is private is taken out here ([`remove`]), before the page
 //! or GitHub has the text; [`github`] sends the report.
 
+pub mod collect;
 pub mod facts;
 pub mod github;
 pub mod remove;

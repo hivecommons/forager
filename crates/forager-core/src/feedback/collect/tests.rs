@@ -1,0 +1,70 @@
+use super::*;
+use serde_json::json;
+
+/// What the background service says, with `more` in it.
+fn state(more: serde_json::Value) -> ForagerState {
+    let first = crate::service::state_machine::ServiceStateMachine::initial_state();
+    let mut state = json!(first);
+    state["reason"] = json!({ "NoWork": { "action": "" } });
+    state["hive"] = json!({
+        "hub_url": "https://hub.sunflower.example/x", "hive_name": "sunflower",
+        "description": null, "open_work_count": 0,
+    });
+    state["mode"] = json!("Idle");
+    state
+        .as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    serde_json::from_value(state).unwrap()
+}
+
+#[test]
+fn the_facts_are_read_from_what_the_programs_print() {
+    let hivectl = |printed| hivectl_version(printed);
+    assert_eq!(hivectl(Some(r#"{"hivectl_version":"6.415.8"}"#)), "6.415.8");
+    assert_eq!(hivectl(Some("hivectl 5")), "of an unknown version");
+    assert_eq!(hivectl(None), "not found");
+    assert_eq!(
+        containers(Some("28.1"), Some("podman version 5.7.0")),
+        "Docker 28.1, Podman 5.7.0"
+    );
+    assert_eq!(containers(None, None), "No container program answers");
+    assert_eq!(
+        distribution("ID=x\nPRETTY_NAME=\"Aurora 45\"\n"),
+        "Aurora 45"
+    );
+    assert_eq!(distribution(""), "An unknown Linux");
+}
+
+#[test]
+fn every_name_the_service_knows_is_to_be_hidden() {
+    let task = json!({ "repository": "acme/rocket", "issue_or_pr": "#7", "elapsed_seconds": 1, "progress": null });
+    let relay = json!({ "name": "night-shift", "mode": "Working", "relay": null, "task": task, "reason": null, "quota": null });
+    let private = from_state(Some(&state(json!({
+        "relays": [relay],
+        "relay_roles": { "weekend": "reviewer" },
+        "starting": { "relay": "morning", "downloading": false, "since": 1 },
+    }))));
+    assert_eq!(private.hives, ["sunflower"]);
+    assert_eq!(private.addresses, ["hub.sunflower.example"]);
+    assert_eq!(private.relays, ["night-shift", "morning", "weekend"]);
+    assert_eq!(private.repositories, ["acme/rocket"]);
+}
+
+#[test]
+fn each_relay_is_told_with_its_reason() {
+    let told = |more| {
+        let relays = relays(&state(more)).into_iter();
+        relays
+            .map(|relay| (relay.name, relay.doing))
+            .collect::<Vec<_>>()
+    };
+    let relay = json!({ "name": "night-shift", "mode": "Working", "relay": null, "task": null, "reason": null, "quota": null });
+    assert_eq!(
+        told(json!({ "relays": [relay] })),
+        [("night-shift".into(), "Working".into())]
+    );
+    let alone = told(json!({}));
+    assert_eq!(alone, [("sunflower".into(), "Idle (NO_WORK)".into())]);
+    assert_eq!(told(json!({ "hive": null })), [] as [(String, String); 0]);
+}

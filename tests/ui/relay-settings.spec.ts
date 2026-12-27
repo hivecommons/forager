@@ -134,7 +134,9 @@ test("the page of a relay shows its limits and leads to its settings", async ({ 
   await page.getByText("Advanced: memory and CPU").click();
   await expect(box(page, "Memory limit")).toHaveValue("7");
   await expect(page.locator("#cpus option:checked")).toHaveText("Default (2)");
-  await expect(page.locator("#applies")).toHaveText("Used the next time this relay starts.");
+  await expect(page.locator("#applies")).toHaveText(
+    /^Copies change when you save: .* apply the next time each copy starts\.$/,
+  );
   await expect(page.locator('.nav-relays [aria-current="page"]')).toHaveText("docs");
   await page.getByRole("link", { name: "Back to docs" }).click();
   await expect(title(page)).toHaveText("docs");
@@ -149,7 +151,7 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
   await box(page, "Memory limit").selectOption("12");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.locator("#status")).toHaveText(
-    "Saved for docs. The relay running now keeps its settings until it is stopped and started again.",
+    "Saved for docs. What runs now keeps its model, role and limits until it is stopped and started again.",
   );
   expect(await calls(page)).toEqual([
     [
@@ -160,6 +162,7 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
         model: "claude-opus-5-5",
         effort: "max",
         limits: { memory_gb: 12 },
+        copies: 1,
       },
     ],
   ]);
@@ -181,7 +184,7 @@ test("the hive's own relay can follow the defaults", async ({ page }) => {
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.locator("#status")).toContainText("Saved for bees.");
   expect(await calls(page)).toEqual([
-    ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {} }],
+    ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {}, copies: 1 }],
   ]);
 });
 
@@ -261,6 +264,95 @@ test("news of the relay leaves what is typed, and an unknown name is said", asyn
   await page.goto("/relay-settings#other");
   await expect(page.locator("#none")).toHaveText("bees has no relay with this name.");
   await expect(page.locator("#form")).toBeHidden();
+});
+
+const three = {
+  ...state,
+  relays: [row("bees"), row("docs"), row("bees.2"), { ...row("docs.2"), role: "reviewer" }],
+  relay_copies: { bees: 2, docs: 3 },
+  copies_short: { docs: "docs 3 did not start: it may use 7 GB of memory." },
+};
+
+test("the copies stand behind their relay, and lead to its settings", async ({ page }) => {
+  await open(page, "/simple-view", { first: three });
+  await expect(page.locator(".nav-relays a")).toHaveText([
+    "All relays",
+    "bees",
+    "bees 2",
+    "docs",
+    "docs 2",
+  ]);
+  await expect(page.getByRole("button", { name: "Stop: docs 2" })).toBeVisible();
+  await expect(page.locator('li[data-relay="docs"]')).toContainText("docs 3 did not start");
+  await page.locator(".nav-relays").getByRole("link", { name: "docs 2" }).click();
+  await expect(title(page)).toHaveText("docs 2");
+  await expect(page.locator("#tool-card")).toContainText("claude-sonnet-5-5 · effort low");
+  await expect(page.locator("#copies-short")).toBeHidden();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(title(page)).toHaveText("Settings for docs");
+  await expect(box(page, "Copies")).toHaveValue("3");
+  await page.getByRole("link", { name: "Back to docs" }).click();
+  await expect(page.locator("#copies-short")).toContainText("docs 3 did not start");
+});
+
+test("Copies adds up the memory, says when it does not fit, and is saved", async ({ page }) => {
+  await open(page, "/relay-settings#docs");
+  const sum = page.locator("#copies-sum");
+  await expect(sum).toBeHidden();
+  await box(page, "Copies").fill("3");
+  await page.getByText("Advanced: memory and CPU").click();
+  await expect(sum).toHaveText("3 copies × 7 GB = 21 GB. This computer has room for 24 GB more.");
+  await box(page, "Memory limit").selectOption("12");
+  await expect(sum).toHaveText(/^3 copies × 12 GB = 36 GB\. .* more\.$/);
+  // A number that does not fit unfolds the limits, so that this is seen.
+  await page.getByText("Advanced: memory and CPU").click();
+  await box(page, "Copies").fill("9");
+  await expect(sum).toBeVisible();
+  await expect(sum).toHaveText(/ Only 3 would run\.$/);
+  await box(page, "Copies").fill("40");
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(await calls(page)).toEqual([]);
+  await box(page, "Copies").fill("2");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#status")).toContainText("Saved for docs.");
+  expect((await calls(page)).map(([, args]) => (args as { copies: number }).copies)).toEqual([2]);
+});
+
+test("the sum counts the copies that run now, also when some end meanwhile", async ({ page }) => {
+  await open(page, "/relay-settings#docs", { first: three });
+  await box(page, "Copies").fill("9");
+  const sum = page.locator("#copies-sum");
+  await expect(sum).toHaveText(/ Only 5 would run\.$/);
+  await page.evaluate((next) => (window as unknown as Scripted).push(next), state);
+  await expect(sum).toHaveText(/ Only 4 would run\.$/);
+  await expect(box(page, "Copies")).toHaveValue("9");
+});
+
+test("Your relays has a running copy with its relay's settings", async ({ page }) => {
+  await open(page, "/relays", { first: three });
+  await expect(page.locator(".relay-name, .row-label").filter({ hasText: "docs 2" })).toHaveCount(
+    1,
+  );
+  const settings = page.getByRole("link", { name: "Settings: docs 2" });
+  await expect(settings).toHaveAttribute("href", "relay-settings.html#docs");
+  // A press names it as the row does, and the service gets hivectl's name.
+  await page.getByRole("button", { name: "Pause: docs 2" }).click();
+  await expect(page.locator("#error")).toContainText("Could not pause docs 2");
+  await page.getByRole("button", { name: "Open session: docs 2" }).click();
+  await expect(page.locator("#error")).toContainText("Could not open the session of docs 2");
+});
+
+test("a screen reader hears of a copy by the name the page shows", async ({ page }) => {
+  await open(page, "/simple-view", { first: three });
+  await expect(page.locator('li[data-relay="docs.2"]')).toBeVisible();
+  const paused = three.relays.map((each) =>
+    each.name === "docs.2" ? { ...each, mode: "Paused", reason: "Paused" } : each,
+  );
+  await page.evaluate((next) => (window as unknown as Scripted).push(next), {
+    ...three,
+    relays: paused,
+  });
+  await expect(page.locator("#announce")).toHaveText(/^docs 2: Paused/);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

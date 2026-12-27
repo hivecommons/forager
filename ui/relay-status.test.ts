@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reasonText, relayLine, relayRows, relayStatusLines, roleLine } from "./relay-status.ts";
+import { reasonText, relayLine, relayStatusLines, roleLine } from "./relay-status.ts";
 import type { Reason, RelayState, RelaySummary } from "./relay-status.ts";
 
 // State as the service serializes it.
@@ -340,31 +340,6 @@ test("a restart that paused lending says so and how to resume", () => {
   assert.deepEqual(relayStatusLines(paused), [
     "Lending is paused after a restart. Click Start to resume lending.",
   ]);
-});
-
-test("one row per named relay beside the hive's own, each with role and task", () => {
-  const two = JSON.parse(`{
-    "mode": "Working",
-    "reason": null,
-    "relay": { "isolation": "podman" },
-    "hive": { "hive_name": "bees" },
-    "relays": [
-      { "name": "bees", "mode": "Working", "relay": { "isolation": "podman" },
-        "task": { "repository": "owner/repo", "issue_or_pr": "#1", "elapsed_seconds": 10, "progress": null },
-        "reason": null, "quota": null, "role": "reviewer" },
-      { "name": "bees-scan", "mode": "Working", "relay": null,
-        "task": { "repository": "other/repo", "issue_or_pr": "#2", "elapsed_seconds": 5, "progress": null },
-        "reason": null, "quota": null, "role": "scanner" },
-      { "name": "bees-ci", "mode": "Paused", "relay": null, "task": null,
-        "reason": { "Paused": { "action": "" } }, "quota": null }
-    ]
-  }`);
-  assert.deepEqual(relayRows(two), [
-    "bees-scan: Working (role: scanner) — other/repo #2",
-    "bees-ci: Paused — Paused by you.",
-  ]);
-  // A state without the list, as an older service sends, has no rows.
-  assert.deepEqual(relayRows({ mode: "Idle", reason: null, relay: null }), []);
 });
 
 test("a stop that waits for its task is told apart from no new tasks", () => {

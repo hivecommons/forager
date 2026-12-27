@@ -345,6 +345,7 @@ fn full_capabilities_meet_minimum_and_have_all_optional() {
     let caps = Capabilities {
         hivectl_relay_control: true,
         hivectl_relay_pause: true,
+        hivectl_relay_copies: true,
         hivectl_json_output: true,
         hivectl_relays_in_list: true,
         hivectl_version_caps: true,

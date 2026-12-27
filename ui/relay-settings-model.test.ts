@@ -20,6 +20,7 @@ const state = {
   default_limits: { memory_gb: 6 },
   hive_limits: { cpus: 3 },
   relay_limits: { docs: { memory_gb: 8 } },
+  relay_copies: { docs: 3 },
   started_limits: { bees: { memory_gb: 6, cpus: 3 }, docs: { memory_gb: 7, cpus: 3 } },
 } as unknown as SettingsState;
 const joined = [
@@ -50,6 +51,22 @@ test("the hive's own relay has the defaults to follow, a named one its hive's li
   assert.deepEqual(docs.model, { model: "gpt-6.2-sol", effort: "medium" });
   assert.deepEqual(docs.limits, { memory_gb: 8 });
   assert.deepEqual(docs.base, { memory_gb: 6, cpus: 3 });
+});
+
+test("the copies of a relay count, and have its limits", () => {
+  const copy = { name: "Docs.2", mode: "Idle", relay, task: null, reason: null, quota: null };
+  const several = { ...state, relays: [...state.relays!, copy] } as SettingsState;
+  const docs = settingsOf(several, joined, "docs")!;
+  assert.deepEqual([docs.copies, docs.copiesNow], [3, 2]);
+  const own = settingsOf(several, joined, "bees")!;
+  assert.deepEqual([own.copies, own.copiesNow], [1, 1]);
+  // It was started with other limits than its relay has now.
+  const started_limits = { "docs.2": { memory_gb: 5 } };
+  assert.deepEqual(limitsCard({ ...several, started_limits }, "Docs.2"), {
+    memory: "5 GB memory",
+    cpus: "2 CPUs",
+    next: "From the next start: 8 GB, 3 CPUs",
+  });
 });
 
 test("a relay without a model in hivectl's answer, and one the hive does not have", () => {

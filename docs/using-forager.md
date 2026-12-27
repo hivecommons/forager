@@ -134,7 +134,7 @@ the two holds; and when the quota cannot be read at all, Forager refuses to
 start work rather than spend quota it cannot measure.
 
 To change the reserve, choose a share under **Keep for myself** on the
-**Choose a hive** page, in **Before you start**. It is saved at once. With
+**Preferences** page, in **For all hives together**. It is saved at once. With
 0%, a relay takes tasks until none of the quota is left; the quota is still
 checked, so new work then waits for the reset.
 

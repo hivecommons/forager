@@ -125,10 +125,6 @@ After you join, the **Before you start** section asks for these choices:
   such as `gemini-helium-high`, so there is nothing to choose for those.
 - **Memory limit** and **CPU limit**: how much of this computer the relay may
   use for this hive. They are saved as soon as you change them.
-- **Keep for myself**: the share of your usage Forager leaves for you. It
-  stops taking tasks when this much is left. It starts at 20%, is the same
-  for every hive, and is saved as soon as you change it. With 0%, Forager
-  takes tasks until none of your usage is left, then waits for it to reset.
 
 **Default** in these lists follows the defaults in [Preferences](#preferences),
 also when you change them later. Another choice is this hive's own and is marked
@@ -259,8 +255,6 @@ says why and shows the saved value again.
 - **AI tool**: the AI tool Forager lends, the same for every hive. For another
   tool than Claude Code, the text below it says how to sign in. You cannot
   change it while a relay runs.
-- **Keep for myself**: the share of your usage Forager leaves for you, the
-  same for every hive.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
 - **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
@@ -270,6 +264,10 @@ says why and shows the saved value again.
 - **Memory limit** and **CPU limit**, also defaults: how much of this computer
   each relay may use. A task that needs more memory is stopped. Without a choice
   a relay gets 4 GB and 2 CPUs.
+- **Keep for myself**: the share of your usage Forager leaves for you. It
+  stops taking tasks when this much is left. It starts at 20% and is the same
+  for all hives together. With 0%, Forager takes tasks until none of your usage
+  is left, then waits for it to reset.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.

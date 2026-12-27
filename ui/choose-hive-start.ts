@@ -1,14 +1,7 @@
 // The choose-hive screen's controls around Start: the sidebar and the relay
-// line, the AI tool, the role and the share of the usage kept for the
-// contributor, and starting to work for the chosen hive.
+// line, the AI tool, the role, and starting to work for the chosen hive.
 
-import {
-  cleanRole,
-  modelKeptText,
-  reserveOptions,
-  reserveSavedText,
-  roleSavedText,
-} from "./hive-choice.js";
+import { cleanRole, modelKeptText, roleSavedText } from "./hive-choice.js";
 import { failureText, relayStatusLines, relayStopped, startFailure } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
@@ -19,8 +12,6 @@ import { invoke } from "./tauri.js";
 import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
 
-// How many saves of the share to keep are on their way.
-let reserveSaves = 0;
 const showSlowStart = slowStartCard(() => byId("btn-start"));
 
 // The foot of the sidebar: the state in words, colour and shape, and the hive.
@@ -112,48 +103,6 @@ export async function saveRole(): Promise<boolean> {
   }
 }
 
-// The saved share of the usage to keep. Left alone while a save is on its
-// way, and an unchanged list is not filled again, so it does not close while
-// the contributor has it open.
-export function renderReserve(): void {
-  if (reserveSaves > 0) return;
-  const box = byId<HTMLSelectElement>("reserve");
-  const saved = page.state?.quota_reserve_percent;
-  box.disabled = saved === undefined;
-  if (saved === undefined) return;
-  const values = reserveOptions(saved).map(String);
-  if (values.join() !== Array.from(box.options, (option) => option.value).join()) {
-    box.replaceChildren(
-      ...values.map((value) =>
-        Object.assign(document.createElement("option"), { value, text: `${value}%` }),
-      ),
-    );
-  }
-  box.value = String(saved);
-}
-
-// Save the share picked. When it cannot be saved, the box goes back to the
-// saved one and the line under it says why. Says whether it is saved.
-export async function saveReserve(): Promise<boolean> {
-  const percent = Number(byId<HTMLSelectElement>("reserve").value);
-  reserveSaves++;
-  let text: string;
-  let saved = true;
-  try {
-    const answer = await invoke<ForagerState>("update_settings", { quotaReservePercent: percent });
-    page.state = answer;
-    text = reserveSavedText(percent, answer.relay !== null && !relayStopped(answer));
-  } catch (err) {
-    text = `Could not save what to keep for yourself: ${err}`;
-    saved = false;
-  }
-  reserveSaves--;
-  byId("reserve-status").textContent = text;
-  renderReserve();
-  renderRelay();
-  return saved;
-}
-
 // Wait for a save that Start must not overtake. Says whether it was made: if
 // not, `line` says why.
 async function isSaved(save: Promise<boolean>, line: string): Promise<boolean> {
@@ -198,7 +147,6 @@ function startFailed(text: string, focused: boolean): void {
 }
 
 export async function start(): Promise<void> {
-  if (reserveSaves > 0 && !(await isSaved(page.reserveSaved, "reserve-status"))) return;
   if (savingLimits() && !(await isSaved(page.limitsSaved, "limits-status"))) return;
   const button = byId<HTMLButtonElement>("btn-start");
   const focused = document.activeElement === button;

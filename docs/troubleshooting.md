@@ -47,7 +47,7 @@ quota resets.
 
 *What to do:* nothing — work resumes after your quota resets. The window
 shows how much is left and where your reserve sits. To lend more, choose a
-lower share under **Keep for myself** on the Choose a hive page. Even with
+lower share under **Keep for myself** on the Preferences page. Even with
 0%, new work is held once nothing is left.
 
 ### `QUOTA_UNMEASURABLE` — "Cannot measure quota; not starting work"

@@ -146,19 +146,6 @@
           <div class="row" id="tool-sign-in-row" hidden>
             <div class="row-text tool-note" id="tool-sign-in" hidden></div>
           </div>
-          <div class="row">
-            <div class="row-text">
-              <label class="row-label" for="reserve">Keep for myself</label>
-              <p class="row-desc" id="reserve-desc">
-                Forager stops taking tasks when this much of your usage is left. With 0%, it takes
-                tasks until none is left, then waits for your usage to reset.
-              </p>
-              <p class="row-desc" id="reserve-status" aria-live="polite"></p>
-            </div>
-            <span class="select">
-              <select id="reserve" aria-describedby="reserve-desc" disabled></select>
-            </span>
-          </div>
 
           <!-- In place of the row below while no hive is chosen. -->
           <div class="row" id="no-hive" hidden>
@@ -263,6 +250,25 @@
                 aria-describedby="cpu-limit-desc cpu-limit-status"
                 disabled
               ></select>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="together-heading">
+        <h2 class="section-title" id="together-heading">For all hives together</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="reserve">Keep for myself</label>
+              <p class="row-desc" id="reserve-desc">
+                Forager stops taking tasks when this much of your usage is left. With 0%, it takes
+                tasks until none is left, then waits for your usage to reset.
+              </p>
+              <p class="row-desc" id="reserve-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select id="reserve" aria-describedby="reserve-desc" disabled></select>
             </span>
           </div>
         </div>

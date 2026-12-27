@@ -33,10 +33,8 @@ import type { RelayLimits } from "./limits.js";
 import type { ModelEffort } from "./default-model.js";
 import {
   renderRelay,
-  renderReserve,
   renderRole,
   renderTool,
-  saveReserve,
   saveRole,
   saveTool,
   showInSidebar,
@@ -63,9 +61,6 @@ export interface ForagerState extends RelayState {
   // The running task, if there is one. This page only asks whether there is.
   task?: object | null;
   setup: { consent: CheckResult };
-  // The share of the usage kept for the contributor, in percent. The service
-  // sends it whether or not a relay runs.
-  quota_reserve_percent?: number;
   // The model and effort of every hive without its own, and the chosen hive's
   // own; an empty one is not chosen. A service from before there were defaults
   // sends neither: the choice is then the hive's, saved by Start.
@@ -112,9 +107,7 @@ export const page = {
   rulesRequest: 0,
   // Whether a start is on its way: Start was pressed and has no answer yet.
   starting: false,
-  // The last save of the share to keep: whether it was made.
-  reserveSaved: Promise.resolve(true),
-  // The same for the last change of the limits.
+  // The last change of the limits: whether it was saved.
   limitsSaved: Promise.resolve(true),
 };
 
@@ -139,7 +132,6 @@ export function render(): void {
   renderHives();
   renderJoined();
   renderSetup();
-  renderReserve();
   renderLimits();
   renderRole();
   renderTool();
@@ -185,9 +177,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   effort.addEventListener("change", edited);
   byId("role").addEventListener("change", () => void saveRole());
   watchDefaults();
-  byId("reserve").addEventListener("change", () => {
-    page.reserveSaved = saveReserve();
-  });
   // A change made with hivectl while Forager was in the background.
   window.addEventListener("focus", async () => {
     await refreshJoined();
@@ -200,7 +189,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     say(`Forager's background service is not answering: ${err}`);
   }
   renderRelay();
-  renderReserve();
   renderLimits();
   renderRole();
   renderTool();
@@ -217,7 +205,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Before the card goes, so that Start can take the focus Cancel had.
     if (wasStarting !== Boolean(page.state.starting)) renderSetup();
     renderRelay();
-    renderReserve();
     renderLimits();
     renderRole();
     renderTool();

@@ -214,12 +214,6 @@
                 </span>
               </div>
               <div class="labelled">
-                <label for="reserve">Keep for myself</label>
-                <span class="select">
-                  <select id="reserve" aria-describedby="reserve-hint"></select>
-                </span>
-              </div>
-              <div class="labelled">
                 <label for="role">Agent role (optional)</label>
                 <input
                   class="field"
@@ -273,7 +267,6 @@
               </button>
             </div>
             <p id="model-status" class="hint card-hint" aria-live="polite"></p>
-            <p id="reserve-status" class="hint card-hint" aria-live="polite"></p>
             <p id="role-status" class="hint card-hint" aria-live="polite"></p>
             <p id="limits-status" class="hint card-hint" aria-live="polite"></p>
             <div class="why-line">
@@ -284,10 +277,6 @@
               </p>
               <button class="btn" id="btn-defaults" type="button" hidden>Use the defaults</button>
             </div>
-            <p id="reserve-hint" class="hint card-hint">
-              Forager stops taking tasks when this much of your usage is left. With 0%, it takes
-              tasks until none is left, then waits for your usage to reset.
-            </p>
             <p id="role-hint" class="hint card-hint">
               Leave this empty to take general work. To run this relay in one role, type the role's
               name as the hive's owner gave it to you, such as reviewer or scanner. The owner has to

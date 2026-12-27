@@ -3,7 +3,8 @@
 
 use forager_core::hive::Hive;
 use forager_core::hive::fake::FakeHiveClient;
-use forager_core::service::relay::adopt_running;
+use forager_core::service::relay::{Poll, adopt_running};
+use forager_core::state::Mode;
 use serde_json::{Value, json};
 
 /// The mode and the reason, text and action, of an agy relay whose status has
@@ -48,11 +49,30 @@ fn the_wait_for_the_first_reading_is_no_error() {
     );
 }
 
+/// hivectl says `error` when its own process for the relay has gone. That
+/// needs somebody, whatever the usage waits for.
+#[test]
+fn a_relay_with_an_error_does_not_only_wait() {
+    let hive = FakeHiveClient::new();
+    hive.join("https://hub.example.com", "bees").unwrap();
+    hive.start_relay_externally("bees");
+    let mut relay = adopt_running(&hive, 20, None, "agy").unwrap().expect("adopted").relay;
+    let mut status = serde_json::to_value(hive.get_relay_status()).unwrap();
+    status["status"] = json!("error");
+    status["idle_reason"] = json!("supervisor_dead");
+    status["quota"] = no_reading("awaiting_first_reading");
+    hive.set_relay_status(serde_json::from_value(status).unwrap());
+    let Poll::Running(shown) = relay.poll(&hive).unwrap() else { panic!("the relay was stopped") };
+    assert_eq!(shown.mode, Mode::NeedsAttention);
+    let action = shown.reason.expect("a reason").action().unwrap_or_default().to_string();
+    assert_ne!(action, "There is nothing to do");
+}
+
 #[test]
 fn a_model_without_a_reading_is_not_a_missing_sign_in() {
     let mut quota = no_reading("no_window_for_model");
     quota["state"] = json!("available");
-    let said = "Forager cannot read how much of this model's usage is left, so the relay takes no tasks. Choose a Gemini model in Preferences.";
+    let said = "Forager cannot read how much of this model's usage is left, so the relay takes no tasks. Choose a Gemini model for this relay.";
     assert_eq!(shown(quota, false), ("NeedsAttention".to_string(), said.to_string()));
 }
 

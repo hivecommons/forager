@@ -108,6 +108,11 @@ const AGENT_BACKEND_ENV: &str = "AGENT_BACKEND";
 const AGENT_MODEL_ENV: &str = "AGENT_MODEL";
 const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
 
+/// The variable goose itself reads its model from. hive tells the hub the
+/// value of `AGENT_MODEL`, but does not give it to goose, so goose gets the
+/// same model this way.
+const GOOSE_MODEL_ENV: &str = "GOOSE_MODEL";
+
 /// The environment variable that has hivectl keep the Google sign-in made in
 /// an agy relay's container, in that relay's own folder on this computer, and
 /// give it to the relay's next container. hivectl does not save this setting
@@ -573,10 +578,14 @@ impl HivectlClient {
             env.push((QUOTA_GUARD_ENV, "off"));
             env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
         }
+        let model = model.filter(|_| !crate::tools::chooses_model(tool));
         if let Some(RelayModel { model, effort }) = model {
             check_relay_env_value("model", model)?;
             check_relay_env_value("effort", effort)?;
             env.push((AGENT_MODEL_ENV, model));
+            if crate::tools::backend_of(tool) == "goose" {
+                env.push((GOOSE_MODEL_ENV, model));
+            }
             env.push((AGENT_EFFORT_ENV, crate::tools::effort_for(tool, effort)));
         }
         // Without a chosen limit none is added, so hivectl's own applies.
@@ -974,7 +983,8 @@ impl Hive for HivectlClient {
         // <url>` saves the hive itself. Until it prints a JSON result, exit
         // code 0 is success. Nothing reads `hives list` back here; a name that
         // was not saved is caught at start time by `named_start_refusal`.
-        // hivectl refuses a relay without a backend and a model.
+        // hivectl refuses a relay without a backend and, for now, one without
+        // a model, also for a tool that is given none.
         // It also refuses one whose backend it has not checked on this
         // machine, which joining a hive does not do, so ask for that check
         // first. It looks for the tool's program on this computer, also for a
@@ -994,21 +1004,22 @@ impl Hive for HivectlClient {
             }
         }
         // The registration environment names Forager here too.
-        let add = [
-            "hives",
-            "add",
-            hive,
-            "--relay",
-            name,
-            "--backend",
-            backend,
-            "--model",
-            model.model,
-            "--effort",
-            crate::tools::effort_for(tool, model.effort),
-        ];
-        self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[])
-            .map(|_| ())
+        let mut add = vec!["hives", "add", hive, "--relay", name, "--backend", backend];
+        let without_model = crate::tools::chooses_model(tool);
+        if !without_model {
+            let effort = crate::tools::effort_for(tool, model.effort);
+            add.extend(["--model", model.model, "--effort", effort]);
+        }
+        match self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[]) {
+            Err(HiveError::HivectlFailed { stderr, .. })
+                if without_model && stderr.contains("needs a model") =>
+            {
+                Err(HiveError::Other(
+                    "this AI tool chooses its model itself, and this hivectl cannot save a relay without a model. A newer hivectl may be able to. Until then, lend the tool with the hive's own relay, on the Hives page".to_string(),
+                ))
+            }
+            done => done.map(|_| ()),
+        }
     }
 
     fn hive_edit_relay(&self, name: &str, tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {

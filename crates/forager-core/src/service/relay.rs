@@ -1014,12 +1014,13 @@ fn wait_for_start(
 }
 
 /// What hive's container says before it ends because its AI tool is not signed
-/// in (bin/contributor-agent.sh in hivecommons/hive).
-const NOT_SIGNED_IN: &str = "is installed but not authenticated";
+/// in (bin/contributor-agent.sh in hivecommons/hive), and what hivectl says
+/// when Cline has no keys (src/pkg/hivectl/relay_launch.go).
+const NOT_SIGNED_IN: [&str; 2] = ["is installed but not authenticated", "is not signed in: "];
 
 /// What hive's launcher prints when an AI tool does not start without a model
-/// (bin/pi-backend.js in hivecommons/hive).
-const NEEDS_MODEL: &str = "AGENT_MODEL is required";
+/// (bin/pi-backend.js and src/crux/cline/worker.go in hivecommons/hive).
+const NEEDS_MODEL: [&str; 2] = ["AGENT_MODEL is required", "requires model provider/model"];
 
 /// The command that signs in to `tool` on this computer, for a tool that is
 /// signed in to that way.
@@ -1032,7 +1033,7 @@ fn sign_in_command(tool: &str) -> Option<&'static str> {
 
 /// `reason` in the words that fit `tool`: a tool that is signed in to on this
 /// computer has its own command to do so, and its own cause for a missing
-/// usage reading.
+/// usage reading. One that uses the GitHub sign-in needs that one renewed.
 fn for_tool(reason: Reason, tool: &str) -> Reason {
     let Some(tool) = tools::find(tool) else {
         return reason;
@@ -1043,6 +1044,9 @@ fn for_tool(reason: Reason, tool: &str) -> Reason {
             SignIn::Computer { command },
             _,
         ) => Reason::tool_sign_in_needed(command),
+        (Reason::LoginExpired { which: LoginType::Claude, .. }, SignIn::GitHub, _) => {
+            Reason::login_expired(LoginType::Github)
+        }
         (
             Reason::QuotaUnmeasurable { .. },
             SignIn::Computer { command },
@@ -1091,10 +1095,11 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
             _ => {}
         }
     }
-    if let (true, Some(command)) = (stderr.contains(NOT_SIGNED_IN), sign_in_command(tool)) {
+    let says = |texts: [&str; 2]| texts.iter().any(|text| stderr.contains(text));
+    if let (true, Some(command)) = (says(NOT_SIGNED_IN), sign_in_command(tool)) {
         return Reason::tool_sign_in_needed(command);
     }
-    if stderr.contains(NEEDS_MODEL) {
+    if says(NEEDS_MODEL) {
         return Reason::relay_start_failed(
             "Choose a model first: this AI tool does not start without one",
         );

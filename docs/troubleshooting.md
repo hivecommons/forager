@@ -336,8 +336,10 @@ Forager was lending when its background service last ended, and you had not
 stopped it: you logged out or restarted the computer, the service crashed,
 or a newer Forager window replaced it. Work does not start again by itself.
 
-*What to do:* choose **Resume lending** on the Status page. If you do not
-want to contribute now, leave it: no new task starts until you do.
+*What to do:* choose **Resume lending** on the Status page. It starts the relays
+again that ran until then. The page names them when it is not only the hive's
+own relay. If you do not want to contribute now, leave it: no new task starts
+until you do.
 
 ### `UPDATE_AVAILABLE` — "A newer Forager version is available"
 

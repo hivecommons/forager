@@ -118,3 +118,15 @@ async fn an_expired_sign_in_of_a_named_relay_is_notified_once() {
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(notices[0].contains("your GitHub login has expired"), "{notices:?}");
 }
+
+/// hivectl names the second copy of `docs` `docs.2`; the pages show "docs 2".
+#[test]
+fn a_copy_of_a_relay_has_the_name_the_pages_show() {
+    let needs = row("docs.2", "NeedsAttention", false, Some(Reason::agy_sign_in_needed()));
+    let (before, after) =
+        (state(&[row("docs.2", "Working", true, None)]), state(std::slice::from_ref(&needs)));
+    assert_eq!(surface(&before).relays, ["docs 2: Working — example/repo #1"]);
+    assert_eq!(surface(&after).title, "Forager — docs 2 needs attention");
+    let notice = fallback_notice(Some(surface(&before).kind), &after).expect("a notification");
+    assert_eq!(notice.title, "docs 2 needs attention");
+}

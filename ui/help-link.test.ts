@@ -15,6 +15,7 @@ const WITH_HELP = [
   "simple-view.html",
   "activity.html",
   "first-run.html",
+  "relay-settings.html",
   "choose-hive.html",
   "consent.html",
   "permissions.html",

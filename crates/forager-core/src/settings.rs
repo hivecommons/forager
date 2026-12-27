@@ -89,7 +89,7 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_hive: Option<String>,
 
-    /// The hive a relay was started for and not stopped by the contributor
+    /// The hive whose own relay was started and not stopped by the contributor
     /// since. A service that ends with the relay, at a logout or a crash,
     /// leaves it here, so the next one says that lending was interrupted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,7 +101,8 @@ pub struct Settings {
     pub left_running: Vec<String>,
 
     /// The named relays that run now, each with its AI tool. A service that is
-    /// started after this one was lost supervises these again.
+    /// started after this one was lost supervises these again. After a logout
+    /// they are the ones that "Resume lending" starts again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub named_running: BTreeMap<String, String>,
 

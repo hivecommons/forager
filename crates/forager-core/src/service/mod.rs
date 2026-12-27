@@ -5,6 +5,8 @@ pub mod client;
 pub mod notify;
 pub mod policy;
 pub mod relay;
+#[cfg(test)]
+mod reserve_tests;
 #[cfg(unix)]
 mod runtime;
 #[cfg(unix)]
@@ -29,6 +31,7 @@ pub enum ServiceCommand {
     },
     GetState,
     Start,
+    ResumeLending,
     Pause,
     Resume,
     SetNoNewTasks {
@@ -145,6 +148,7 @@ impl From<Command> for ServiceCommand {
             Command::Hello { version, token } => ServiceCommand::Hello { version, token },
             Command::Start { relay: Some(name) } => ServiceCommand::StartNamed { name },
             Command::Start { relay: None } => ServiceCommand::Start,
+            Command::ResumeLending => ServiceCommand::ResumeLending,
             Command::Pause { relay: Some(name) } => ServiceCommand::PauseNamed { name },
             Command::Pause { relay: None } => ServiceCommand::Pause,
             Command::Resume { relay: Some(name) } => ServiceCommand::ResumeNamed { name },

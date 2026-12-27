@@ -215,8 +215,8 @@ screen.
 
 ## Signing in to agy
 
-agy runs inside the relay's container, and you sign in to Google there, once.
-Forager cannot do it for you yet.
+agy runs inside the relay's container, and you sign in to Google there, once for
+each relay that uses agy. Forager cannot do it for you yet.
 
 1. Choose **Start**. After a moment the **Status** page says that agy is
    not signed in, and shows a command. It takes no task while it waits.
@@ -511,7 +511,7 @@ What else is on the page:
   done. Later starts only download what changed.
 - **Usage**: how much of your AI subscription is left, for an AI tool that says
   so. The mark on the bar is the share you keep for yourself.
-- **Sign in to agy, once**: only while agy is not signed in. See
+- **Sign in to agy**: only while agy is not signed in. See
   [Signing in to agy](#signing-in-to-agy).
 - **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
   it was started with. "From the next start" is a choice you saved since then.

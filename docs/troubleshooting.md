@@ -485,8 +485,6 @@ Forager and may leave that relay running and using your quota: stop it with
 `hivectl relay stop <name>` in a terminal. When Forager starts again it stops
 that relay too, and does not go on contributing with it.
 
-If Forager starts at login, it starts again at the next login.
-
 ## Forager forgot your settings
 
 Forager asks for your consent again, and the reserve, the AI tool, models,

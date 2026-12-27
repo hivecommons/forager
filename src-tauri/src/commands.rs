@@ -68,6 +68,8 @@ impl SignInState {
     /// can finish that sign-in.
     pub(crate) fn page_left(&self) {
         self.cancel_github(None);
+        // Dropping the sender ends the wait for Claude Code's code.
+        self.claude_prompt.lock().unwrap().take();
     }
 
     pub(crate) fn cancel_github(&self, attempt_id: Option<u32>) {

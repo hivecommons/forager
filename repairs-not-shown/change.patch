@@ -1,8 +1,8 @@
 diff --git a/crates/forager-core/src/hive/fake.rs b/crates/forager-core/src/hive/fake.rs
-index 525b211f..63021800 100644
+index 110e83ed..1b1da255 100644
 --- a/crates/forager-core/src/hive/fake.rs
 +++ b/crates/forager-core/src/hive/fake.rs
-@@ -204,6 +204,7 @@ impl Default for FakeState {
+@@ -206,6 +206,7 @@ impl Default for FakeState {
                  hivectl_relay_control: true,
                  hivectl_relay_pause: true,
                  hivectl_relay_copies: true,
@@ -10,7 +10,7 @@ index 525b211f..63021800 100644
                  hivectl_json_output: true,
                  hivectl_relays_in_list: true,
                  hivectl_version_caps: true,
-@@ -260,6 +261,8 @@ impl Default for FakeState {
+@@ -262,6 +263,8 @@ impl Default for FakeState {
                      tool: Some("claude".to_string()),
                  }),
                  tasks: None,
@@ -20,7 +20,7 @@ index 525b211f..63021800 100644
              hive_version: Some("1.2.0".to_string()),
              relay_status_names: Vec::new(),
 diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
-index 99536baf..b18049b5 100644
+index c7ca24a3..0f7048c2 100644
 --- a/crates/forager-core/src/hive/hivectl.rs
 +++ b/crates/forager-core/src/hive/hivectl.rs
 @@ -8,7 +8,7 @@ use crate::keys::{hide, Secret, ToolKeys};
@@ -817,7 +817,7 @@ index ffddb6a7..6cbf3220 100644
  AI account, so each is held at the same threshold. The snapshot carries the
  saved one as `quota_reserve_percent`, with or without a relay, so the window
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index cf49db4a..2a46768c 100644
+index 3af2c4c7..cf82e2b0 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
 @@ -319,7 +319,8 @@ model and effort, and an agent role if you want one, then choose **Add
@@ -830,7 +830,7 @@ index cf49db4a..2a46768c 100644
  **Hand the task back and stop**. **Settings** changes its role, model, effort
  and limits: see [Settings for one relay](#settings-for-one-relay).
  
-@@ -502,11 +503,14 @@ and **Status** in the sidebar leads back to it.
+@@ -505,11 +506,14 @@ and **Status** in the sidebar leads back to it.
  The card at the top has one of these states, and a line that says why:
  
  - **Working**: the AI works on a task. The link goes to the issue or pull
@@ -848,7 +848,7 @@ index cf49db4a..2a46768c 100644
  - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
    terminal. **Resume** goes on, and so does `hivectl relay resume` in a
    terminal.
-@@ -530,13 +534,14 @@ What you can do here:
+@@ -533,13 +537,14 @@ What you can do here:
  - **Pause** holds the current task until you choose **Resume** or run
    `hivectl relay resume` in a terminal. The page shows a pause made or ended in
    a terminal within about 15 seconds. One of your pull requests that needs it
@@ -882,7 +882,7 @@ index d01a8dcf..5ee8b9ba 100644
  tasks. The window stays open and the background service keeps running
  without a relay. "Start contributing", in the place of Pause, begins again.
 diff --git a/ui/all-relays.ts b/ui/all-relays.ts
-index ef297709..65e277db 100644
+index 4eb83f57..0394431b 100644
 --- a/ui/all-relays.ts
 +++ b/ui/all-relays.ts
 @@ -37,6 +37,22 @@ const line = (...parts: (string | Node)[]): HTMLElement => {
@@ -931,9 +931,9 @@ index ef297709..65e277db 100644
 +        if (!row.task) text.append(...beside);
          if (row.note) text.append(line(row.note));
 +        if (row.task) beside.forEach((each, i) => text.append(each, line(row.beside[i].time)));
+         if (row.why) text.append(line(row.why));
  
          const actions = document.createElement("div");
-         actions.className = "row-actions";
 diff --git a/ui/choose-hive-start.ts b/ui/choose-hive-start.ts
 index ef1d5339..294a5909 100644
 --- a/ui/choose-hive-start.ts
@@ -1027,7 +1027,7 @@ index 020c2031..15904d03 100644
    byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
    byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
 diff --git a/ui/relay-settings.ts b/ui/relay-settings.ts
-index 14391d78..86d5fff5 100644
+index cf1e967a..58494eb5 100644
 --- a/ui/relay-settings.ts
 +++ b/ui/relay-settings.ts
 @@ -17,6 +17,7 @@ import { FIRST_EFFORT } from "./default-model.js";
@@ -1185,7 +1185,7 @@ index 4f3f7048..55bd64fd 100644
 +  return (state.relays ?? []).some((row) => row.name === name && works(row));
  }
 diff --git a/ui/several-relays.ts b/ui/several-relays.ts
-index 9b9b2e70..3ecd4afa 100644
+index 9985d228..ce181f66 100644
 --- a/ui/several-relays.ts
 +++ b/ui/several-relays.ts
 @@ -3,10 +3,11 @@
@@ -1218,7 +1218,7 @@ index 9b9b2e70..3ecd4afa 100644
    /// It has a task, also one that is not on GitHub.
    busy: boolean;
    note: string;
-@@ -140,7 +142,7 @@ export function allRows(
+@@ -142,7 +144,7 @@ export function allRows(
      return {
        name,
        shown: shownName(name),
@@ -1227,7 +1227,7 @@ index 9b9b2e70..3ecd4afa 100644
        label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
        detail: task
          ? `${task.repository} · ${taskText(task)}`
-@@ -152,9 +154,12 @@ export function allRows(
+@@ -154,9 +156,12 @@ export function allRows(
                ? endedText(view.reason)
                : whyRelay(view),
        task: task && taskOnGitHub(task),

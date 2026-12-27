@@ -390,10 +390,10 @@ index 00000000..7f694967
 +}
 diff --git a/tests/ui/repairs.spec.ts b/tests/ui/repairs.spec.ts
 new file mode 100644
-index 00000000..d8ec4b1e
+index 00000000..3aeb6b45
 --- /dev/null
 +++ b/tests/ui/repairs.spec.ts
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,178 @@
 +import { expect, test } from "@playwright/test";
 +import type { Page } from "@playwright/test";
 +import AxeBuilder from "@axe-core/playwright";
@@ -543,6 +543,34 @@ index 00000000..d8ec4b1e
 +  await push(page, state(docs([look])));
 +  await expect(row).toContainText("Checking your open pull requests for comments");
 +  await expect(row.getByRole("link")).toHaveText(["docs"]);
++});
++
++test("a row with a repair still says why its relay needs attention", async ({ page }) => {
++  const reason = { RelayStopFailed: { action: "Choose Stop to try again" } };
++  const why = "The relay could not be stopped; it may still take work. Choose Stop to try again.";
++  const state = (more: object) =>
++    own([], {
++      relays: [
++        { ...own([]), name: "bees" },
++        { ...own([fix], { mode: "NeedsAttention", reason, ...more }), name: "docs" },
++      ],
++    });
++  await open(page, state({ task: task("#77", 2) }));
++  const lines = page.locator('#relay-rows li[data-relay="docs"] .row-desc');
++  await expect(lines).toHaveText([
++    "example-org/garden-app · #77",
++    "Running for 2 min",
++    "Still repairing your pull request example-org/garden-app · #488",
++    "Running for 6 min",
++    why,
++  ]);
++  // Without a task the reason is where the task would be, and only there.
++  await push(page, state({}));
++  await expect(lines).toHaveText([
++    why,
++    "Still repairing your pull request example-org/garden-app · #488",
++    "Running for 6 min",
++  ]);
 +});
 diff --git a/ui/repairs.test.ts b/ui/repairs.test.ts
 new file mode 100644

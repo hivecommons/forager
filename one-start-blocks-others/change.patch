@@ -713,6 +713,54 @@ index 90a38b72..ffddb6a7 100644
  seconds late, so "paused" within 5 s of Forager's own resume is not taken
  for a new pause. Four consecutive unreadable polls (about a minute) move
  the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 5f66c5fc..3af2c4c7 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -567,8 +567,8 @@ What else is on the page:
+ While a relay you added runs too, the page is about all of them:
+ 
+ - **All relays** lists each relay with its task, or why it has none, and with
+-  its own buttons. The usage on it is of the AI tool of the hive's own relay.
+-  **Stop all** stops every relay. **Add a relay** opens
++  its own buttons. One that needs attention says why. The usage on it is of the
++  AI tool of the hive's own relay. **Stop all** stops every relay. **Add a relay** opens
+   [Your relays](#running-more-than-one-relay), which also has the relays that
+   do not run.
+ - A relay's name leads to its own page, in the list and under **Status** in
+diff --git a/ui/all-relays.ts b/ui/all-relays.ts
+index ef297709..4eb83f57 100644
+--- a/ui/all-relays.ts
++++ b/ui/all-relays.ts
+@@ -84,6 +84,7 @@ export function relayList(
+           text.append(line(link));
+         } else if (row.detail) text.append(line(row.detail));
+         if (row.note) text.append(line(row.note));
++        if (row.why) text.append(line(row.why));
+ 
+         const actions = document.createElement("div");
+         actions.className = "row-actions";
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+index 9b9b2e70..9985d228 100644
+--- a/ui/several-relays.ts
++++ b/ui/several-relays.ts
+@@ -108,6 +108,8 @@ export interface AllRow {
+   /// It has a task, also one that is not on GitHub.
+   busy: boolean;
+   note: string;
++  /// Why it needs attention, when the task is already in the place of that.
++  why: string;
+   /// The buttons it has.
+   pause: "Pause" | "Resume" | null;
+   stop: boolean;
+@@ -160,6 +162,7 @@ export function allRows(
+       ]
+         .filter(Boolean)
+         .join(" · "),
++      why: task && view.mode === "NeedsAttention" && !starts ? whyRelay(view) : "",
+       pause: pause.disabled ? null : pause.label,
+       stop: runs && state.after_task !== "Quit",
+       start: starts
 diff --git a/ui/slow-start.ts b/ui/slow-start.ts
 index 5a91b8c5..5feef25a 100644
 --- a/ui/slow-start.ts

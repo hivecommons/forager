@@ -845,7 +845,7 @@ index f68ade19..9f3d118d 100644
 +    assert_eq!(notice.title, "docs 2 needs attention");
 +}
 diff --git a/tests/ui/relay-settings.spec.ts b/tests/ui/relay-settings.spec.ts
-index e4c0bd5e..9edbed2a 100644
+index e4c0bd5e..ea367719 100644
 --- a/tests/ui/relay-settings.spec.ts
 +++ b/tests/ui/relay-settings.spec.ts
 @@ -134,7 +134,9 @@ test("the page of a relay shows its limits and leads to its settings", async ({
@@ -885,7 +885,7 @@ index e4c0bd5e..9edbed2a 100644
    ]);
  });
  
-@@ -263,6 +266,85 @@ test("news of the relay leaves what is typed, and an unknown name is said", asyn
+@@ -263,6 +266,95 @@ test("news of the relay leaves what is typed, and an unknown name is said", asyn
    await expect(page.locator("#form")).toBeHidden();
  });
  
@@ -939,6 +939,16 @@ index e4c0bd5e..9edbed2a 100644
 +  await page.getByRole("button", { name: "Save" }).click();
 +  await expect(page.locator("#status")).toContainText("Saved for docs.");
 +  expect((await calls(page)).map(([, args]) => (args as { copies: number }).copies)).toEqual([2]);
++});
++
++test("the sum counts the copies that run now, also when some end meanwhile", async ({ page }) => {
++  await open(page, "/relay-settings#docs", { first: three });
++  await box(page, "Copies").fill("9");
++  const sum = page.locator("#copies-sum");
++  await expect(sum).toHaveText(/ Only 5 would run\.$/);
++  await page.evaluate((next) => (window as unknown as Scripted).push(next), state);
++  await expect(sum).toHaveText(/ Only 4 would run\.$/);
++  await expect(box(page, "Copies")).toHaveValue("9");
 +});
 +
 +test("Your relays has a running copy with its relay's settings", async ({ page }) => {

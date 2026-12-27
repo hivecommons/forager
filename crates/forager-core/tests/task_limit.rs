@@ -50,6 +50,10 @@ fn set_tool(tool: &str) -> Value {
     json!({"type": "SetTool", "tool": tool})
 }
 
+fn set_limit(tool: &str, limit: u32) -> Value {
+    json!({"type": "SetTaskLimit", "tool": tool, "limit": limit})
+}
+
 /// What hivectl says about the relay from now on: `status`, and the count of
 /// its new tasks. It has no usage reading.
 fn relay_says(hive: &FakeHiveClient, status: &str, tasks: Value) {
@@ -72,6 +76,41 @@ async fn with_a_pi_relay(hive: &Arc<FakeHiveClient>, dir: &Path) -> ServiceState
     let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
     assert_eq!(refused, None);
     sm
+}
+
+/// Three new tasks unless another limit is chosen, which is kept for that tool
+/// alone. A tool with a usage reading has none.
+#[tokio::test]
+async fn a_tool_without_a_reading_has_a_limit_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = service(&hive, dir.path()).await;
+    let (state, refused) = send(&mut sm, set_tool("pi")).await;
+    assert_eq!((&state["task_limit"], refused), (&json!(3), None));
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+    assert!(!written.contains("task_limit"), "{written}");
+
+    let (state, refused) = send(&mut sm, set_limit("pi", 10)).await;
+    assert_eq!((&state["task_limit"], refused), (&json!(10), None));
+    let (state, _) = send(&mut sm, set_tool("claude")).await;
+    assert_eq!(state.get("task_limit"), None);
+    send(&mut sm, set_tool("pi")).await;
+
+    let mut again = service(&hive, dir.path()).await;
+    assert_eq!(shown(&again)["task_limit"], 10);
+    // 0 is no limit.
+    let (state, refused) = send(&mut again, set_limit("pi", 0)).await;
+    assert_eq!((&state["task_limit"], refused), (&json!(0), None));
+    for (command, code) in [
+        (set_limit("claude", 3), "NO_TASK_LIMIT"),
+        (set_limit("agy", 3), "NO_TASK_LIMIT"),
+        (set_limit("codex", 3), "NO_TASK_LIMIT"),
+        (set_limit("no-such-tool", 3), "UNKNOWN_TOOL"),
+        (set_limit("pi", 1001), "INVALID_TASK_LIMIT"),
+    ] {
+        let (state, refused) = send(&mut again, command).await;
+        assert_eq!((&state["task_limit"], refused.as_deref()), (&json!(0), Some(code)));
+    }
 }
 
 /// A missing reading does not stop, hold or drain such a relay, not at its

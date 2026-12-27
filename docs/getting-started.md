@@ -124,7 +124,8 @@ and whether it is online.
   Forager warns you and connects only after you accept that. It remembers
   this for the hive, until its address changes.
 - **Your hives** lists the hives you have already joined, including any you
-  joined with hivectl directly. Choose **Work for** a hive to change to it.
+  joined with hivectl directly. One that hivectl has at `localhost` cannot be
+  started: the message says how to join it by another address. Choose **Work for** a hive to change to it.
   A hive that says "Taking no new work" is turned off in hivectl and gives
   you no tasks until you run `hivectl hives enable` with its name.
 

@@ -105,6 +105,16 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         any_model: false,
     };
 
+    // Without a model and effort the hive's answer is all there is to go by.
+    let itself = crate::tools::chooses_model(&choice.tool);
+    if itself && !admission.allowed {
+        if let Some(min) = &admission.min_effort {
+            return refuse(format!(
+                "This hive needs effort {min} or higher. This AI tool chooses its effort itself and does not say which, so the hive gives it no tasks."
+            ));
+        }
+    }
+
     if !admission.allowed {
         let why = admission
             .reason
@@ -114,9 +124,15 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         return refuse(why);
     }
 
+    // The note is what a hive with a model list in force adds: it holds back
+    // every task until the relay names a model that is on the list.
+    if itself && admission.note.is_some() {
+        return refuse("This hive gives tasks only to the models it lists. This AI tool chooses its model itself and names it only once it works, so it gets no tasks here.".to_string());
+    }
+
     // No model chosen yet: nothing can start, and the answer says what the
     // hive accepts. A hive with a model list in force sends a note with it.
-    if choice.model.trim().is_empty() {
+    if !itself && choice.model.trim().is_empty() {
         return RulesCheck {
             any_model: admission.note.is_none() && admission.accepted_models.is_empty(),
             ..refuse(NO_MODEL_YET.to_string())
@@ -124,7 +140,8 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
     }
 
     // Patterns are the hive's to match; its answer already applied them.
-    if !admission.accepted_models.is_empty()
+    if !itself
+        && !admission.accepted_models.is_empty()
         && !admission.accepted_models_are_patterns
         && !admission.accepted_models.iter().any(|m| m == &choice.model)
     {
@@ -135,7 +152,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         ));
     }
 
-    if let Some(min) = &admission.min_effort {
+    if let Some(min) = admission.min_effort.as_ref().filter(|_| !itself) {
         match (effort_rank(&choice.effort), effort_rank(min)) {
             (Some(chosen), Some(minimum)) if chosen < minimum => {
                 return refuse(format!(
@@ -205,7 +222,7 @@ pub fn offered_models_for(
     // hive has no `max` for these tools, and one that refuses an effort it does
     // not know would refuse every model.
     let highest = match tool {
-        "codex" => "xhigh",
+        "cline" | "codex" => "xhigh",
         _ => EFFORT_LEVELS[EFFORT_LEVELS.len() - 1],
     };
     let offered = models_for(tool);

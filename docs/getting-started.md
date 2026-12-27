@@ -60,7 +60,9 @@ container runtime."
   there.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
-run again and the next step opens. You do not have to restart Forager. A
+run again and the next step opens. After a Claude Code sign-in that failed or
+that you cancelled, they run again by themselves.
+You do not have to restart Forager. A
 program can be in `~/.local/bin` while your session does not look there yet;
 the step then asks you to log out and back in. When a sign-in cannot be done
 in the app, the step shows the command-line steps instead. **View Permissions** lists

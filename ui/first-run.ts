@@ -351,6 +351,13 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   } catch (error) {
     continueButton.disabled = continueWasDisabled;
     signInStatus.textContent = typeof error === "string" ? error : "Sign-in failed. Try again.";
+    if (provider === "claude") {
+      // It can have worked all the same, when only its answer did not come.
+      claudePromptId = undefined;
+      claudeDialog.close();
+      await runChecks();
+      if (lastChecks?.claude_signin === "Ok") signInStatus.textContent = "";
+    }
   } finally {
     githubAttemptId = undefined;
     showGitHubSignIn(false);

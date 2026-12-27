@@ -363,13 +363,16 @@ impl Relay {
         self.verdict(status) != QuotaVerdict::Unreadable
     }
 
-    /// What `status` allows. A tool whose usage hive cannot read is not judged
-    /// by a reading.
+    /// What `status` allows. A reading the relay reports is always judged:
+    /// an adopted relay may run another tool than the one Forager lends.
+    /// Only without a usable one is a tool whose usage hive cannot read let
+    /// through.
     fn verdict(&self, status: &RelayStatus) -> QuotaVerdict {
-        if tools::usage_is_readable(&self.tool) {
-            policy::quota_verdict(status.quota.as_ref(), self.reserve_percent)
-        } else {
-            QuotaVerdict::NotReadable
+        match policy::quota_verdict(status.quota.as_ref(), self.reserve_percent) {
+            QuotaVerdict::Unreadable if !tools::usage_is_readable(&self.tool) => {
+                QuotaVerdict::NotReadable
+            }
+            verdict => verdict,
         }
     }
 

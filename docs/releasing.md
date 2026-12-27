@@ -176,6 +176,13 @@ an `install` that are versions, no version may be listed twice, and no
 `install` may be a version the list withdraws. When a second release is
 withdrawn, also repoint any entry that sends people to it.
 
+A test tag such as `v0.2.0-test.1` builds as `0.2.0`, the same version the
+final `v0.2.0` reports, and the list ignores a suffix. Listing a faulty test
+release, with or without its suffix, therefore also withdraws the final one.
+Leave it off the list, say on the release and to its testers that it is faulty,
+and release the fix under a higher version: an app running the test build is
+never told about a final release with the same number.
+
 None of the steps above changes what Flathub serves: once Forager is
 published there, a withdrawn build keeps reaching new installs and
 `flatpak update` until a newer build is published on

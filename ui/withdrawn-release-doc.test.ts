@@ -66,3 +66,15 @@ test("the withdrawal procedure also pulls the release back on Flathub", () => {
     "the Flathub path must offer an ordinary update before pinning a commit",
   );
 });
+
+// A test build reports the final release's version, so the procedure has to
+// warn that listing it in known-bad-releases.json withdraws the final one too.
+test("the withdrawal procedure says how to withdraw a test release", () => {
+  const releasing = read("docs/releasing.md");
+  const fail = releasing.indexOf("\n## Handle a failed release\n");
+  assert.ok(fail >= 0, "docs/releasing.md has no failed-release section");
+  const failed = releasing.slice(fail).replace(/\s+/g, " ");
+  for (const warning of ["also withdraws the final one", "under a higher version"]) {
+    assert.ok(failed.includes(warning), `the section does not say "${warning}"`);
+  }
+});

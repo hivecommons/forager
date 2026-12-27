@@ -27,6 +27,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Details:**
 - Profile creation, listing, and switching
+- Joining a hive at its own address: `hivectl hives add <hive> --hub <address>` registers with the hive there and saves the profile. The address is the one you typed, in the form hivectl keeps, and one without encryption waits for your acceptance before Forager runs the join (see "Host network access")
 - Named relays beside the hive's own: `hives add <hive> --relay <name> --backend claude --model <model> --effort <effort>` saves one, after `backends check claude` has hivectl look for the `claude` program and record that it is there, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
 - Relay start, stop, pause, resume, status, drain
 - When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
@@ -57,18 +58,19 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 ---
 
-## Host network access (outbound HTTPS)
+## Host network access (outbound HTTPS, and a hive at its own address)
 
 **Type:** network
 
-**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists and reads the repository's list of withdrawn releases (at startup and once a day, or again in an hour after a check that failed; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. To check a stored GitHub sign-in, Forager sends that token to GitHub's API, listed below. All traffic is HTTPS.
+**Reason:** Forager contacts the hive hub API to discover hives, check model/effort requirements, and check for updates. It also asks each listed hive, and GitHub's public API, what the hive works on. The update check asks GitHub whether a newer Forager release exists and reads the repository's list of withdrawn releases (at startup and once a day, or again in an hour after a check that failed; it only shows a notice and never updates itself). During GitHub browser sign-in, Forager itself also speaks to github.com's OAuth device-flow endpoints, listed below — the only flow that mints a GitHub access token. To check a stored GitHub sign-in, Forager sends that token to GitHub's API, listed below. Traffic to the hub and to GitHub is always HTTPS. A hive that is not on a hub is joined at its own address instead, which you type yourself: that address may start with http:// or ws:// and use any port, and what Forager itself asks there never carries a credential. Joining such a hive, starting or adding a relay for it, and asking it for your finished tasks are refused until you have accepted, for that hive and that address, that the connection is not encrypted.
 
 **Details:**
-- GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry)
+- GET /api/registry: list the hub's public hives with open work (GET /api/hives on hubs without the registry); a hub is asked over HTTPS only
 - `GET https://api.github.com/repos/<owner>/<repo>`: a hive's repository description, without sign-in
-- GET /api/contribute/check — verify model and effort against hive requirements, and find which of the models Forager offers the hive accepts
-- GET /api/contribute/status — check relay status
-- GET /api/contribute/runs: the tasks you finished on the chosen hive; sent with your GitHub username, without a credential, redirects refused
+- GET /api/contribute/status — asked of a hive at its own address, without a login and without registering anything, when you type that address to join the hive: what the hive says about itself (its open work and its description) is shown before anything is joined. The address is asked as you typed it, also over http:// before you have accepted that, because nothing but the request is sent
+- GET /api/contribute/check — verify model and effort against hive requirements, and find which of the models Forager offers the hive accepts. A hive joined at its own address is asked there, also over http:// — this check is not held back for your acceptance — but it never carries a credential
+- GET /api/contribute/status — check relay status; a hive joined at its own address is asked there, also over http://, never with a credential
+- GET /api/contribute/runs: the tasks you finished on the chosen hive; sent with your GitHub username, without a credential, redirects refused. Not asked, and the username not even looked up, while the hive's unencrypted address is one you have not accepted
 - GET https://api.github.com/repos/hivecommons/forager/releases/latest — latest release tag; no credentials sent, redirects refused
 - GET https://api.github.com/user — verify a stored GitHub sign-in still works and still has the scopes hive work needs, and learn the username to ask the hive about; sent with the stored token (see "hive configuration directory")
 - GET https://api.github.com/repos/hivecommons/forager/issues — the open issues, read when you open the Feedback page and compared with your title on this computer; no credentials sent, redirects refused
@@ -79,7 +81,8 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - https://github.com/login/device — the verification page Forager opens in your browser, where you enter the sign-in code; your browser visits it, not Forager
 - GET https://api.github.com/repos/hivecommons/hive/releases/latest: whether hive's latest release has a signed hivectl, asked only while hivectl is not installed; no credentials sent, redirects refused
 - GET https://github.com/hivecommons/hive/releases/download/...: hivectl, its checksum and its signature bundle, only when you choose to download it; no credentials sent, redirects followed only to github.com and githubusercontent.com
-- HTTPS only, no custom ports, no inbound connections
+- The hub and GitHub are reached over HTTPS only, on their standard ports. A hive at its own address is reached where you typed it, which may be an http:// or ws:// address on any port; nothing Forager itself sends there carries a credential, and registering with the hive, which hivectl does on the host (see "hivectl execution"), waits for your acceptance as the next item says
+- Joining a hive at an unencrypted address, starting or adding a relay for it, and asking it for your finished tasks are refused until you accept that the connection to that hive at that address is not encrypted. The acceptance is kept for that hive and that address alone, so a hive that moves to another address is asked again. No inbound connections
 
 ---
 

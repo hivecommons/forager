@@ -2,7 +2,7 @@
 
 use crate::core::{
     hive::JoinedHive,
-    join::{self, HubHive, ModelChoice, ModelOffer, RulesCheck},
+    join::{self, FoundHive, HubHive, ModelChoice, ModelOffer, RulesCheck},
     protocol::Command,
     settings::hivectl_path,
     state::ForagerState,
@@ -136,13 +136,31 @@ mod tests {
     }
 
     #[test]
+    fn welcome_leads_to_the_statement_until_it_is_agreed_to() {
+        use forager_core::service::state_machine::ServiceStateMachine;
+
+        let mut state = ServiceStateMachine::initial_state();
+        assert_eq!(
+            after_welcome(&Ok(state.clone())),
+            "consent.html?from=welcome"
+        );
+        state.setup.consent = forager_core::state::CheckResult::Ok;
+        assert_eq!(after_welcome(&Ok(state)), "choose-hive.html");
+        // The Hives page says that the service does not answer.
+        assert_eq!(
+            after_welcome(&Err("no answer".to_string())),
+            "choose-hive.html"
+        );
+    }
+
+    #[test]
     fn help_window_opens_the_built_help_pages() {
         for page in ["getting-started", "troubleshooting", "permissions"] {
             assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
         }
         assert_eq!(
-            help_path("getting-started", Some("2-choosing-a-hive")),
-            Ok("help/getting-started.html#2-choosing-a-hive".to_string())
+            help_path("getting-started", Some("3-choosing-a-hive")),
+            Ok("help/getting-started.html#3-choosing-a-hive".to_string())
         );
         assert_eq!(
             help_path("troubleshooting", Some("relay_stopped--the-relay-stopped")),
@@ -617,13 +635,24 @@ pub async fn open_help(
     Ok(())
 }
 
-/// Leave the first-run screen for choosing a hive and giving consent.
+/// The page after Welcome: the consent statement, until it is agreed to.
+fn after_welcome(state: &Result<ForagerState, String>) -> &'static str {
+    match state {
+        Ok(state) if state.setup.consent != forager_core::state::CheckResult::Ok => {
+            "consent.html?from=welcome"
+        }
+        _ => "choose-hive.html",
+    }
+}
+
+/// Leave the first-run screen for giving consent, once, and choosing a hive.
 #[tauri::command]
 pub async fn proceed_to_consent(app: AppHandle) -> Result<(), String> {
+    let next = after_welcome(&get_service_state().await);
     if let Some(window) = app.get_webview_window("main") {
         let url = window
             .url()
-            .and_then(|url| url.join("choose-hive.html").map_err(tauri::Error::InvalidUrl))
+            .and_then(|url| url.join(next).map_err(tauri::Error::InvalidUrl))
             .map_err(|e| format!("Navigation failed: {}", e))?;
         window
             .navigate(url)
@@ -860,6 +889,13 @@ pub async fn join_hive(
     send_command(Command::JoinHive { hub, address, hive }).await
 }
 
+/// Accept that the connection to `hive` at `address` is not encrypted, which
+/// joining and starting it wait for.
+#[tauri::command]
+pub async fn accept_http(hive: String, address: String) -> Result<ForagerState, String> {
+    send_command(Command::AcceptHttp { hive, address }).await
+}
+
 /// Agree to the consent statement with the number `statement`.
 #[tauri::command]
 pub async fn give_consent(statement: u32) -> Result<ForagerState, String> {
@@ -928,6 +964,14 @@ pub async fn list_hub_hives(hub: String) -> Result<Vec<HubHive>, String> {
     .await
 }
 
+/// The hive that answers at `address`, for a hive that is not on a hub. It is
+/// asked without a login, and nothing is registered.
+#[tauri::command]
+pub async fn find_hive(address: String) -> Result<FoundHive, String> {
+    let accepted = get_service_state().await?.http_accepted;
+    with_hivectl(move |client| join::find_hive(client, &address, &accepted)).await
+}
+
 /// A description `describe_hives` found, for the hive at `index` of its list.
 #[derive(Clone, serde::Serialize)]
 pub struct FoundDescription {
@@ -981,7 +1025,7 @@ pub fn build_commit() -> Option<crate::core::version::BuildCommit> {
 #[tauri::command]
 pub async fn finished_tasks(days: u16) -> Result<Activity, String> {
     let state = get_service_state().await?;
-    Ok(activity::activity(state.hive.as_ref(), days).await)
+    Ok(activity::activity(state.hive.as_ref(), state.http_unaccepted, days).await)
 }
 
 /// The hive's accepted models and minimum effort, set against the

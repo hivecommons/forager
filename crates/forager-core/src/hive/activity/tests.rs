@@ -443,3 +443,17 @@ async fn the_window_gets_a_task_as_it_reads_it() {
     let none = serde_json::to_value(Activity::NoHive).unwrap();
     assert_eq!(none, json!({ "state": "no_hive" }));
 }
+
+/// Before the contributor accepts a connection without encryption, their
+/// GitHub name is not looked up or sent.
+#[tokio::test]
+async fn an_http_hive_is_not_asked_before_that_is_accepted() {
+    let hive = HiveRef {
+        hive_name: "home".into(),
+        hub_url: "http://127.0.0.1:9/contribute".into(),
+        description: None,
+        open_work_count: 0,
+    };
+    let answer = activity(Some(&hive), true, 7).await;
+    assert_eq!(answer, Activity::HttpNotAccepted { hive: "home".into() });
+}

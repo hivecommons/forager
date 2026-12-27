@@ -7,3 +7,9 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/hivecommons/forager"
+
+# Built by cargo-mutants only (`.cargo/mutants.toml` names it): the dev
+# profile without debug information, so a mutant's test binaries link faster.
+[profile.mutants]
+inherits = "dev"
+debug = false

@@ -1,5 +1,5 @@
-// Consent screen: the statement, confirmed by an explicit action, recorded
-// by the service for every hive and AI tool.
+// Consent screen: the statement, confirmed once by an explicit action, and
+// recorded by the service for every hive and AI tool.
 
 import type { CheckResult } from "./hive-choice.js";
 import { invoke } from "./tauri.js";
@@ -25,15 +25,17 @@ const byId = <T extends HTMLElement>(id: string): T => {
 document.addEventListener("DOMContentLoaded", async () => {
   const status = byId("status");
   const agree = byId<HTMLInputElement>("agree");
-  const button = byId<HTMLButtonElement>("btn-agree");
+  const button = byId<HTMLButtonElement>("btn-continue");
+  // Welcome leads here the first time; the other pages while it is missing.
+  const fromWelcome = new URLSearchParams(window.location.search).get("from") === "welcome";
   byId("btn-back").addEventListener("click", () => {
-    window.location.href = "choose-hive.html";
+    window.location.href = fromWelcome ? "first-run.html" : "choose-hive.html";
   });
 
   // An error has the colour of one; its words say what failed.
-  const fail = (text: string) => {
+  const say = (text: string, failed = false) => {
     status.textContent = text;
-    status.classList.add("text-danger");
+    status.classList.toggle("text-danger", failed);
   };
 
   let statement: ConsentStatement;
@@ -44,7 +46,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       invoke<ForagerState>("get_state"),
     ]);
   } catch (err) {
-    fail(`Could not load the statement: ${err}`);
+    say(`Could not load the statement: ${err}`, true);
     return;
   }
 
@@ -54,25 +56,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     ),
   );
   byId("agree-label").textContent = statement.confirmation;
+  if (!state.hive) byId("when").textContent = "Read this once, before you choose a hive.";
   // Until now there was nothing to read and nothing to agree to.
   byId("statement").hidden = false;
-  byId("consent-form").hidden = false;
 
-  const hive = state.hive?.hive_name;
-  if (!hive) {
-    status.textContent = "Join a hive first.";
-    agree.disabled = true;
+  if (state.setup.consent === "Ok") {
+    // Nothing is left to agree to: the button only leads on.
+    say("You have already agreed.");
+    button.type = "button";
+    button.disabled = false;
+    button.addEventListener("click", () => {
+      window.location.href = "choose-hive.html";
+    });
     return;
   }
-  byId("for-hive").textContent = "Read this before any task runs.";
-  if (state.setup.consent === "Ok") {
-    status.textContent = "You have already agreed.";
-  }
+  byId("consent-form").hidden = false;
 
   // Agreeing takes an explicit action: the box is never ticked for you.
-  agree.addEventListener("change", () => {
+  const showStep = () => {
     button.disabled = !agree.checked;
-  });
+    say(agree.checked ? "" : "Tick the box to continue.");
+  };
+  agree.addEventListener("change", showStep);
+  showStep();
 
   byId("consent-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -84,9 +90,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         window.location.href = "choose-hive.html";
         return;
       }
-      fail("Forager did not record your agreement. Try again.");
+      say("Forager did not record your agreement. Try again.", true);
     } catch (err) {
-      fail(`Could not record your agreement: ${err}`);
+      say(`Could not record your agreement: ${err}`, true);
     }
     button.disabled = !agree.checked;
   });

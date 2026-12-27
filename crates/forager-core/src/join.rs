@@ -9,12 +9,14 @@
 //! [`CONSENT_STATEMENT`], once for every hive and AI tool, and the tool,
 //! model and effort they chose meet the hive's rules.
 
+use crate::hive::address::HiveAddress;
 use crate::hive::{http, Admission, Hive, HiveError, HiveListing, JoinedHive};
 use crate::settings::Settings;
 use crate::state::HiveRef;
 use crate::tools::models_for;
 pub use crate::tools::{AGY_TOOL, DEFAULT_TOOL};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// The statement a contributor confirms, by an explicit action, before the
 /// first task runs. It covers every hive and AI tool. Each paragraph is one
@@ -270,6 +272,80 @@ pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError
         .collect())
 }
 
+/// The hive that answers at an address the contributor typed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FoundHive {
+    /// The name hivectl has for the hive, or the one it will get.
+    pub name: String,
+    /// The address to show, and the one to join it at.
+    pub shown: String,
+    pub address: String,
+    /// The address is without encryption.
+    pub http: bool,
+    /// The contributor has accepted that for this hive.
+    pub accepted: bool,
+    /// hivectl has a profile for the hive.
+    pub joined: bool,
+    /// The name another of the contributor's hives already has, when this one
+    /// gets another name for that reason.
+    pub name_taken: Option<String>,
+    pub open_work: Option<u32>,
+    pub description: Option<String>,
+}
+
+/// Ask what answers at `typed`, without a login and without registering.
+/// `accepted` has the hives whose unencrypted address was accepted, as
+/// [`crate::settings::Settings::http_accepted`].
+pub fn find_hive(
+    client: &dyn Hive,
+    typed: &str,
+    accepted: &HashMap<String, String>,
+) -> Result<FoundHive, HiveError> {
+    let address = HiveAddress::parse(typed)?;
+    address.refuse_this_computer()?;
+    let status = http::block_on_hive(typed, |client| async move { client.hive_status().await })?;
+    Ok(found_hive(&address, status, &client.joined_hives()?, accepted))
+}
+
+/// [`find_hive`] once the hive has answered.
+pub fn found_hive(
+    address: &HiveAddress,
+    status: http::HiveStatus,
+    profiles: &[JoinedHive],
+    accepted: &HashMap<String, String>,
+) -> FoundHive {
+    let base = address.base();
+    let joined = profiles.iter().find(|p| same_hub(&p.hub, &base));
+    let wanted = address.suggested_name();
+    let name = match joined {
+        Some(profile) => profile.name.clone(),
+        None => {
+            // hivectl looks a name up among the hives and their relays.
+            let taken = |name: &str| {
+                let mut names = profiles.iter().flat_map(|p| p.relays.iter().chain([&p.name]));
+                names.any(|taken| taken.eq_ignore_ascii_case(name))
+            };
+            // Bounded, so that a search that never succeeds cannot run for
+            // ever: no contributor has a thousand relays called home-2,
+            // home-3, ...
+            let numbered = (2..1000).map(|n| format!("{wanted}-{n}"));
+            let mut names = std::iter::once(wanted.clone()).chain(numbered);
+            names.find(|name| !taken(name)).unwrap_or_else(|| wanted.clone())
+        }
+    };
+    FoundHive {
+        http: address.is_http(),
+        accepted: accepted.get(&name) == Some(&base),
+        joined: joined.is_some(),
+        name_taken: (joined.is_none() && name != wanted).then_some(wanted),
+        address: joined.map_or_else(|| address.contribute(), |profile| profile.hub.clone()),
+        shown: base,
+        open_work: status.open_work,
+        description: status.description,
+        name,
+    }
+}
+
 /// Refuse a hive name hivectl would not take as a profile name, or would
 /// read as an option.
 pub fn validate_hive_name(hive: &str) -> Result<(), HiveError> {
@@ -289,8 +365,8 @@ pub fn validate_hive_name(hive: &str) -> Result<(), HiveError> {
 /// Whether two hub addresses name the same hive (`wss://x/contribute` and
 /// `https://x` do).
 pub fn same_hub(a: &str, b: &str) -> bool {
-    match (http::http_base(a), http::http_base(b)) {
-        (Ok(a), Ok(b)) => a.eq_ignore_ascii_case(&b),
+    match (HiveAddress::parse(a), HiveAddress::parse(b)) {
+        (Ok(a), Ok(b)) => a.base().eq_ignore_ascii_case(&b.base()),
         _ => a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/')),
     }
 }
@@ -431,6 +507,37 @@ mod tests {
             min_effort: min_effort.map(str::to_string),
             ..Admission::default()
         }
+    }
+
+    #[test]
+    fn a_found_hive_keeps_its_profile_and_never_takes_another_ones_name() {
+        let status = || http::HiveStatus { open_work: Some(5), description: None };
+        let profile = |name: &str, hub: &str| JoinedHive {
+            name: name.into(),
+            hub: hub.into(),
+            active: false,
+            disabled: false,
+            relays: vec!["home-2".into()],
+        };
+        let address = HiveAddress::parse("http://home.example:3001").unwrap();
+        let none = HashMap::new();
+
+        let new = found_hive(&address, status(), &[], &none);
+        assert_eq!((new.name.as_str(), new.joined, new.name_taken), ("home", false, None));
+        assert_eq!((new.shown.as_str(), new.http, new.accepted), ("http://home.example:3001", true, false));
+        assert_eq!(new.address, "ws://home.example:3001/contribute");
+
+        // The encrypted address is another hive's, and a relay has "home-2".
+        let other = [profile("Home", "wss://home.example:3001/contribute")];
+        let beside = found_hive(&address, status(), &other, &none);
+        assert_eq!((beside.name.as_str(), beside.joined), ("home-3", false));
+        assert_eq!(beside.name_taken.as_deref(), Some("home"));
+
+        let known = [profile("bees", "http://home.example:3001/contribute")];
+        let accepted = HashMap::from([("bees".to_string(), address.base())]);
+        let found = found_hive(&address, status(), &known, &accepted);
+        assert_eq!((found.name.as_str(), found.joined, found.accepted), ("bees", true, true));
+        assert_eq!((found.address, found.name_taken), (known[0].hub.clone(), None));
     }
 
     #[test]

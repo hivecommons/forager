@@ -12,7 +12,7 @@ export interface SetupChecks {
   consent: CheckResult;
 }
 
-// Consent is handled on its own screen when joining a hive.
+// Consent is handled on its own screen, after Welcome.
 export type CheckName = Exclude<keyof SetupChecks, "consent">;
 
 export const CHECK_ORDER: CheckName[] = [

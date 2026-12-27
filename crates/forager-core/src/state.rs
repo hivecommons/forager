@@ -60,6 +60,10 @@ pub struct ForagerState {
     /// limits it was started with.
     #[serde(default)]
     pub hive_limits: crate::settings::RelayLimits,
+    /// When the contributor agreed to the consent statement of this version,
+    /// as seconds since the Unix epoch. Missing until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_given_at: Option<u64>,
     /// The share of the AI quota kept for the contributor, in percent, as
     /// it is saved. Here also while no relay runs, so the window can show
     /// it before a start; `quota` has the reserve a running relay is held

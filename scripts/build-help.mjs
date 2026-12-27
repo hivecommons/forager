@@ -16,6 +16,7 @@ export const PAGES = [
   { name: "getting-started", label: "Getting started" },
   { name: "troubleshooting", label: "Troubleshooting" },
   { name: "permissions", label: "Permissions" },
+  { name: "what-you-agreed-to", label: "What you agreed to" },
 ];
 
 /** Where "Report a problem" leads: GitHub's page for a new issue. */

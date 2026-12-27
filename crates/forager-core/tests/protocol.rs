@@ -20,6 +20,7 @@ fn minimal_state() -> ForagerState {
         update_available: None,
         known_bad: None,
         relay_role: None,
+        consent_given_at: None,
         relay_model: None,
         tool: "claude".into(),
         quota_reserve_percent: None,

@@ -512,7 +512,7 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
 }
 
 /// The help pages `scripts/build-help.mjs` builds from `docs/`.
-const HELP_PAGES: [&str; 3] = ["getting-started", "troubleshooting", "permissions"];
+const HELP_PAGES: [&str; 4] = ["getting-started", "troubleshooting", "permissions", "what-you-agreed-to"];
 
 /// Where a help page is inside the app: `help/<page>.html`, with
 /// `#<section>` after it when a section is asked for. `page` must be one of

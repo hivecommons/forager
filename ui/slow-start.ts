@@ -106,7 +106,9 @@ export function slowStartCard(after: () => HTMLElement): (state: StartingState |
     try {
       await invoke("quit", { finishFirst: false, relay: shown.relay });
     } catch (err) {
-      part("error").textContent = `Could not cancel: ${err}`;
+      // The start can be over before the answer comes: the page then says why the
+      // relay did not stop, and the next card must not say it.
+      if (card.isConnected) part("error").textContent = `Could not cancel: ${err}`;
     }
     setCancel(false);
   });

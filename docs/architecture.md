@@ -327,10 +327,20 @@ does not know yet, leaves it `null`.
 
 - A start fails after 100 s in all that are not spent downloading, and a
   download after two hours. The relay is then stopped.
-- A `Quit`, for that relay or for all, and an `Exit` cancel the start: they
-  are answered once its relay is stopped, and the `Start` is answered with
-  `START_CANCELLED`. Other commands that need the relay are refused with
-  `START_IN_PROGRESS`, as in any start.
+
+From its first moment, not only when it takes long, a start is known to the
+service (`running_start` in `runtime.rs`):
+
+- A `Quit`, for that relay or for all, an `Exit` and the end of the service
+  cancel the start: they are answered once its relay is stopped, and the
+  `Start` is answered with `START_CANCELLED`. A `Quit` of the relay it is a copy
+  of does so too. What stops every relay also gives up a `Start` that waits for
+  its turn.
+- A relay that already runs takes "no new tasks" and a `Quit` meanwhile. Other
+  commands that need a relay are refused with `START_IN_PROGRESS`.
+- A relay whose start was given up and that did not stop is supervised like any
+  other, as `NeedsAttention` with the reason `RELAY_STOP_FAILED`, because hivectl
+  may still bring it up. Its name is in `left_running` until it is stopped.
 
 ## Protocol versioning and compatibility
 
@@ -538,8 +548,8 @@ handing a paused task back before the hive's hold expires — 5 minutes
 before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. A pause made or ended with hivectl in a terminal counts
 too, from the first poll that sees it. `hivectl relay resume` ends a drain
-with the pause, so that poll makes one again that the contributor's "no new
-tasks" or the reserve still needs. The relay reads a resume up to two
+too, with a pause or without one, so that poll makes one again that the
+contributor's "no new tasks" or the reserve still needs. The relay reads a resume up to two
 seconds late, so "paused" within 5 s of Forager's own resume is not taken
 for a new pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.

@@ -3243,6 +3243,8 @@ impl ServiceStateMachine {
             }
         };
         let model = match crate::settings::checked_model(&model, &effort) {
+            // It is given none.
+            _ if tools::chooses_model(&tool) => Default::default(),
             Ok(Some(model)) => model,
             Ok(None) => match self.settings.model_for_tool(&hive, &tool) {
                 Some(model) => model,

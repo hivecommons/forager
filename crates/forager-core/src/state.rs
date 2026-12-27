@@ -126,6 +126,10 @@ pub struct ForagerState {
     /// no entry.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_roles: HashMap<String, String>,
+    /// The named relays that ended without being asked to, each with the reason,
+    /// until it is started or removed, or the contributor dismisses it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended: Vec<RelaySummary>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,
@@ -254,6 +258,10 @@ pub struct RelaySummary {
     /// any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// What Forager does once this relay's task is done, as
+    /// [`ForagerState::after_task`]. Missing for a relay that goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_task: Option<AfterTask>,
 }
 
 /// View of the current task.

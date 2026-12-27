@@ -55,13 +55,6 @@ const attention = {
   mode: "NeedsAttention",
   reason: { LoginExpired: { which: "github", action: "Sign in to GitHub again from the app" } },
 };
-const namedRelays = {
-  ...working,
-  relays: [
-    { name: "example-hive", mode: "Working", relay, task, reason: null, quota: null },
-    { name: "docs", mode: "Idle", relay, task: null, reason: noWork, quota: null, role: "scanner" },
-  ],
-};
 
 // The page with a scripted app. `get_state` answers with `state`, or fails
 // when it is null. Every call is kept in `window.calls`.
@@ -222,7 +215,6 @@ test("the page shows no usage, tool or task it was not told about", async ({ pag
   await expect(page.locator("#usage")).toBeHidden();
   await expect(page.locator("#tool-card")).toBeHidden();
   await expect(page.locator("#task")).toBeHidden();
-  await expect(page.locator("#relays-section")).toBeHidden();
   await page.getByText("Details", { exact: true }).click();
   await expect(page.locator('dd[data-field="quota"]')).toHaveText("Not measured yet");
 });
@@ -230,34 +222,22 @@ test("the page shows no usage, tool or task it was not told about", async ({ pag
 test("a lost connection clears the cards, and the next state brings them back", async ({
   page,
 }) => {
-  await open(page, namedRelays);
+  await open(page, working);
   await expect(page.locator("#usage")).toBeVisible();
   await send(page, "forager://disconnected", null);
 
   await expect(page.locator("#sidebar-status")).toHaveText(/^\s*Not connected\s*$/);
   await expect(banner(page).getByRole("button", { name: "Restart service" })).toBeVisible();
-  for (const id of ["usage", "tool-card", "task", "relays-section", "details-card"])
+  for (const id of ["usage", "tool-card", "task", "details-card"])
     await expect(page.locator(`#${id}`)).toBeHidden();
   await expect(page.locator('dd[data-field="hive"]')).toHaveText("—");
   // The way to the hives stays.
   await expect(page.getByRole("link", { name: "Choose a hive" })).toBeVisible();
 
-  await send(page, "forager://state", namedRelays);
-  for (const id of ["usage", "tool-card", "task", "relays-section", "details-card"])
+  await send(page, "forager://state", working);
+  for (const id of ["usage", "tool-card", "task", "details-card"])
     await expect(page.locator(`#${id}`)).toBeVisible();
   await expect(page.locator('dd[data-field="hive"]')).toHaveText("example-hive");
-});
-
-test("each named relay has its line in the card of other relays", async ({ page }) => {
-  await open(page, namedRelays);
-  const others = page.getByRole("region", { name: "Other relays" });
-  await expect(others.getByRole("heading", { name: "Other relays" })).toHaveCSS(
-    "text-transform",
-    "uppercase",
-  );
-  await expect(others.getByRole("listitem")).toHaveText([
-    "docs: Idle (role: scanner) — No work available from the hive. Wait for work to become available.",
-  ]);
 });
 
 test("the look works under the app's content security policy", async ({ page }) => {
@@ -281,13 +261,12 @@ test("the look works under the app's content security policy", async ({ page }) 
 
 // Each state's name on the page and the buttons in its banner. Everything down
 // to "Stop contributing" fits the 800 x 600 window, with "Recent work" below
-// it; only a list of named relays may push that button down.
+// it.
 interface Shown {
   name: string;
   state: object | null;
   label: string;
   actions: string[];
-  pushedDown?: boolean;
 }
 const STATES: Shown[] = [
   { name: "waiting", state: waiting, label: "Idle", actions: ["Pause"] },
@@ -306,20 +285,13 @@ const STATES: Shown[] = [
     label: "Not connected",
     actions: ["Restart service", "Pause"],
   },
-  {
-    name: "a named relay",
-    state: namedRelays,
-    label: "Working",
-    actions: ["Pause"],
-    pushedDown: true,
-  },
 ];
 
 for (const colorScheme of SCHEMES) {
   test.describe(`${colorScheme} scheme`, () => {
     test.use({ colorScheme });
 
-    for (const { name, state, label, actions, pushedDown } of STATES) {
+    for (const { name, state, label, actions } of STATES) {
       test(`${name}: the page has the design, fits the window and is accessible`, async ({
         page,
       }) => {
@@ -333,7 +305,7 @@ for (const colorScheme of SCHEMES) {
         // and nothing is cut off sideways in the smallest window.
         const found = await overflow(page);
         expect(found).toMatchObject({ wide: [], cut: [] });
-        if (!pushedDown) await expect(page.locator("#btn-stop")).toBeInViewport({ ratio: 1 });
+        await expect(page.locator("#btn-stop")).toBeInViewport({ ratio: 1 });
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
         await page.setViewportSize(SMALLEST);

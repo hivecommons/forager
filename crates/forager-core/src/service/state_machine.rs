@@ -731,6 +731,7 @@ impl ServiceStateMachine {
             update_check_last_ok: None,
             relays: Vec::new(),
             relay_roles: Default::default(),
+            ended: Default::default(),
             http_unaccepted: false,
             http_accepted: Default::default(),
             default_model: Default::default(),
@@ -815,6 +816,10 @@ impl ServiceStateMachine {
                         .collect();
                 }
                 self.handle_quit(false, Some("its service is ending")).await?;
+            }
+            ServiceCommand::Dismiss { name } => {
+                self.forget_ended(&name);
+                self.broadcast_state().await;
             }
             ServiceCommand::KeepContributing => {
                 self.handle_keep_contributing().await;
@@ -1141,6 +1146,8 @@ impl ServiceStateMachine {
             return;
         }
         self.settings.chosen_hive = Some(hive.to_string());
+        // Those are relays of the hive before.
+        self.state.ended.clear();
         if let Err(e) = self.save_settings() {
             warn!("Cannot save which hive is chosen: {}", e);
         }
@@ -1684,6 +1691,7 @@ impl ServiceStateMachine {
             task: observation.task,
             quota: observation.quota,
             role: relay.role().map(str::to_string),
+            after_task: None,
         };
         let hold_deadline = observation.hold_deadline;
         self.named.retain(|entry| entry.name != name);
@@ -2115,13 +2123,16 @@ impl ServiceStateMachine {
                 reason,
                 relay_stopped,
             }))) => {
-                self.named[position].quitting = false;
+                let asked = std::mem::take(&mut self.named[position].quitting);
                 self.named[position].poll_failures = 0;
                 if relay_stopped {
                     log_stopped_by_check(Some(name), &reason);
                     // The relay stopped: it is no longer supervised, and its
                     // row goes with it. Restarting it is a Start naming it.
-                    self.named.remove(position);
+                    let entry = self.named.remove(position);
+                    if !asked {
+                        self.record_ended(entry, Mode::NeedsAttention, reason);
+                    }
                 } else {
                     // A relay whose stop failed may still take work: it stays
                     // supervised, so the next poll holds or stops it again.
@@ -2349,6 +2360,7 @@ impl ServiceStateMachine {
             if stopped {
                 let entry = self.named.remove(position);
                 log_stopped_by_check(Some(&entry.name), &Reason::handed_back());
+                self.record_ended(entry, Mode::Idle, Reason::handed_back());
             } else {
                 // A relay whose stop failed may still run: it stays
                 // supervised.
@@ -2367,9 +2379,36 @@ impl ServiceStateMachine {
         }
     }
 
-    /// Queue a notice when a login has newly expired.
+    /// Keep that the named relay `entry` ended, and why. One that took its new
+    /// tasks ended as it should.
+    fn record_ended(&mut self, entry: NamedRelay, mode: Mode, reason: Reason) {
+        if matches!(reason, Reason::TasksTaken { .. }) {
+            return;
+        }
+        self.forget_ended(&entry.name);
+        self.state.ended.push(RelaySummary {
+            mode,
+            reason: Some(reason),
+            relay: None,
+            task: None,
+            quota: None,
+            after_task: None,
+            ..entry.view
+        });
+    }
+
+    /// Say no longer that the relay `name` ended.
+    fn forget_ended(&mut self, name: &str) {
+        self.state.ended.retain(|row| !row.name.eq_ignore_ascii_case(name));
+    }
+
+    /// Queue a notice when a login has newly expired, for the hive's own relay
+    /// or one beside it.
     fn announce_expired_login(&mut self) {
-        if let Some(reason) = self.login_notifier.observe(self.state.reason.as_ref()) {
+        let named = self.named.iter().map(|entry| entry.view.reason.as_ref());
+        let mut reasons = std::iter::once(self.state.reason.as_ref()).chain(named).flatten();
+        let expired = reasons.find(|reason| notify::needs_sign_in(reason));
+        if let Some(reason) = self.login_notifier.observe(expired) {
             self.outbox.push(Event::Notice { reason });
         }
     }
@@ -3595,6 +3634,8 @@ impl ServiceStateMachine {
                 }
             }
         };
+        // Whoever removes a relay has seen that it ended.
+        self.forget_ended(&name);
         let remove_name = name.clone();
         let removed =
             tokio::task::spawn_blocking(move || client.hive_remove_relay(&remove_name)).await;
@@ -4286,6 +4327,8 @@ impl ServiceStateMachine {
     /// then one row per named relay. Called before the state is shown, so
     /// the list never disagrees with the fields beside it.
     fn sync_relay_summaries(&mut self) {
+        let after_task = self.after_task();
+        let own = self.relay.is_some() || self.relay_backup.is_some();
         let mut rows: Vec<RelaySummary> = Vec::new();
         if let (Some(hive), Some(relay)) = (&self.state.hive, &self.state.relay) {
             rows.push(RelaySummary {
@@ -4296,12 +4339,21 @@ impl ServiceStateMachine {
                 reason: self.state.reason.clone(),
                 quota: self.state.quota.clone(),
                 role: relay.role.clone(),
+                after_task: after_task.filter(|_| own && self.quitting),
             });
         }
         for entry in &self.named {
-            rows.push(entry.view.clone());
+            rows.push(RelaySummary {
+                after_task: after_task.filter(|_| entry.quitting),
+                ..entry.view.clone()
+            });
         }
         self.state.relays = rows;
+        // One that runs again has a row of its own.
+        let named = &self.named;
+        self.state.ended.retain(|row| {
+            !named.iter().any(|entry| entry.name.eq_ignore_ascii_case(&row.name))
+        });
         self.state.after_task = self.after_task();
         self.state.relay_roles = self.settings.relay_roles.clone();
         self.state.default_limits = self.settings.default_limits;

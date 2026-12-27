@@ -57,6 +57,80 @@ pub fn mode_label(mode: Mode) -> &'static str {
     }
 }
 
+/// A relay in [`several`]: its name, what it is doing and why.
+struct Doing<'a> {
+    name: &'a str,
+    kind: StatusKind,
+    reason: Option<&'a Reason>,
+}
+
+/// What each relay is doing, the hive's own first, while a named one runs or
+/// has ended by itself.
+/// Empty when there is only the hive's own. The foot of the sidebar counts the
+/// same (`severalKinds` in `ui/simple-view-model.ts`).
+fn several(state: &ForagerState) -> Vec<Doing<'_>> {
+    let Some(hive) = &state.hive else {
+        return Vec::new();
+    };
+    let own = hive.hive_name.as_str();
+    let named = state.relays.iter().chain(&state.ended).filter(|row| row.name != own).map(|row| Doing {
+        name: &row.name,
+        kind: StatusKind::of(row.mode, row.task.is_some()),
+        reason: row.reason.as_ref(),
+    });
+    let starts = state.starting.as_ref().is_some_and(|starting| starting.relay == own);
+    let kind = match starts {
+        true => StatusKind::Working,
+        false => StatusKind::of(state.mode, state.task.is_some()),
+    };
+    let own = Doing { name: own, kind, reason: state.reason.as_ref() };
+    let all: Vec<_> = std::iter::once(own).chain(named).collect();
+    if all.len() > 1 { all } else { Vec::new() }
+}
+
+/// The kind of the relay that counts first of `relays`: one that needs
+/// something, or else one that works.
+fn first_kind(relays: &[Doing<'_>]) -> Option<StatusKind> {
+    [StatusKind::NeedsAttention, StatusKind::Working, StatusKind::Paused, StatusKind::Idle]
+        .into_iter()
+        .find(|kind| relays.iter().any(|relay| relay.kind == *kind))
+}
+
+/// The kind of `state`, of all its relays together.
+fn kind_of(state: &ForagerState) -> StatusKind {
+    first_kind(&several(state))
+        .unwrap_or_else(|| StatusKind::of(state.mode, state.task.is_some()))
+}
+
+/// What the surfaces say of several relays: the first that needs something, or
+/// else how many work.
+fn several_surface(state: &ForagerState, relays: &[Doing<'_>]) -> StatusSurface {
+    let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
+    let working = relays.iter().filter(|relay| relay.kind == StatusKind::Working).count();
+    let (label, why) = match needs {
+        Some(relay) => (format!("{} needs attention", relay.name), relay.reason),
+        None => (format!("{working} of {} relays working", relays.len()), None),
+    };
+    // A quit waits for the tasks, or for a relay that could not be stopped.
+    let quits = state.after_task == Some(AfterTask::Quit);
+    let stuck = quits && needs.is_some() && matches!(why, None | Some(Reason::RelayStopFailed { .. }));
+    let mut summary = format!("Forager: {label}");
+    if let Some(reason) = why.filter(|_| !stuck) {
+        summary.push_str(&format!(": {}", reason.text()));
+    }
+    if stuck {
+        summary.push_str(" (cannot quit: a relay did not stop)");
+    } else if quits {
+        summary.push_str(" (quitting when the task is done)");
+    }
+    StatusSurface {
+        kind: kind_of(state),
+        title: format!("Forager — {label}"),
+        summary,
+        relays: relay_lines(state),
+    }
+}
+
 /// What every status surface shows for one state snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusSurface {
@@ -69,12 +143,20 @@ pub struct StatusSurface {
     /// One line per named relay beside the hive's own — name, role and what
     /// it is doing — for the surfaces that have room for more than one line
     /// (the tray tooltip). Empty while only the hive's own relay runs, whose
-    /// state the summary already carries.
+    /// state the summary already carries. With named relays the summary is
+    /// about all of them.
     pub relays: Vec<String>,
 }
 
 /// The status surfaces for a state snapshot.
 pub fn surface(state: &ForagerState) -> StatusSurface {
+    let relays = several(state);
+    // A quit that waits for the task of the hive's own relay names that task.
+    let quits = state.after_task == Some(AfterTask::Quit) && state.task.is_some();
+    let needs = first_kind(&relays) == Some(StatusKind::NeedsAttention);
+    if !relays.is_empty() && (needs || !quits) {
+        return several_surface(state, &relays);
+    }
     let kind = StatusKind::of(state.mode, state.task.is_some());
     let label = mode_label(state.mode);
     let relay_stopped = state
@@ -141,6 +223,7 @@ fn relay_lines(state: &ForagerState) -> Vec<String> {
     state
         .relays
         .iter()
+        .chain(&state.ended)
         .filter(|row| state.hive.as_ref().is_none_or(|hive| hive.hive_name != row.name))
         .map(|row| {
             let mut line = format!("{}: {}", row.name, mode_label(row.mode));
@@ -152,7 +235,12 @@ fn relay_lines(state: &ForagerState) -> Vec<String> {
                     line.push_str(&format!(" — {} {}", task.repository, task.issue_or_pr));
                 }
                 _ => {
-                    if let Some(reason) = &row.reason {
+                    // Not why a relay takes nothing new that finishes its task.
+                    let finishes = row.mode == Mode::Draining;
+                    let reason = row.reason.as_ref();
+                    if let Some(reason) =
+                        reason.filter(|r| !(finishes && matches!(r, Reason::NoWork { .. })))
+                    {
                         line.push_str(&format!(" — {}", reason.text()));
                     }
                 }
@@ -183,21 +271,28 @@ pub struct Notice {
 
 /// The notification to raise when there is no tray icon to show the state:
 /// one when Forager comes to need attention, none while it stays there and
-/// none for the first state seen, which the opening window already shows.
+/// none for the first state seen, which the opening window already shows. With
+/// several relays it is about the first that needs something.
 ///
 /// `previous` is the kind of the last state read from the service.
 /// `Disconnected` says nothing about that state, so it counts as no
 /// previous state: coming back to needs-attention after a lost connection
 /// is not news.
 pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Option<Notice> {
-    let entered = StatusKind::of(state.mode, state.task.is_some()) == StatusKind::NeedsAttention
+    let entered = kind_of(state) == StatusKind::NeedsAttention
         && previous.is_some_and(|kind| {
             kind != StatusKind::NeedsAttention && kind != StatusKind::Disconnected
         });
     if !entered {
         return None;
     }
-    let body = match &state.reason {
+    let relays = several(state);
+    let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
+    let (name, reason) = match needs {
+        Some(relay) => (relay.name, relay.reason),
+        None => ("Forager", state.reason.as_ref()),
+    };
+    let body = match reason {
         Some(reason) => match reason.action() {
             Some(action) if !action.is_empty() => format!("{}. {}.", reason.text(), action),
             _ => format!("{}.", reason.text()),
@@ -205,7 +300,7 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
         None => "Open Forager to see what it needs.".to_string(),
     };
     Some(Notice {
-        title: "Forager needs attention".to_string(),
+        title: format!("{name} needs attention"),
         body,
     })
 }

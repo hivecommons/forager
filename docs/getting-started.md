@@ -246,7 +246,8 @@ added, each with its role, state and task. To add one, give it a name, a
 model and effort, and an agent role if you want one, then choose **Add
 relay**. Adding does not start it: choose **Start** on its row. You can
 pause, resume and stop each relay on its own, and remove one that is not
-running. While a relay has a task, choose **Finish the task, then stop** or
+running. While one you added runs, [the Status page](#the-status-page) shows
+all of them too. While a relay has a task, choose **Finish the task, then stop** or
 **Hand the task back and stop**. To change a relay's role, model or effort,
 remove it and add it again.
 
@@ -266,7 +267,8 @@ your hivectl is too old for the tool: see
 stops taking tasks at your quota reserve. A tool that does not say how much is
 left has no reserve: each start of its relay stops after the number of new
 tasks saved for that tool (**Stop after** in **Preferences**), and then the
-relay is listed as "Not started by Forager" again.
+relay is listed as "Not started by Forager" again. One that stopped by itself
+says why instead.
 
 ## Watching the AI at work
 
@@ -429,11 +431,25 @@ What else is on the page:
   [Signing in to agy](#signing-in-to-agy).
 - **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
   it was started with. "From the next start" is a choice you saved since then.
-- **Other relays**: the relays you added yourself. See
-  [Running more than one relay](#running-more-than-one-relay).
 - **Recent work**: your last three tasks on this hive. **See all** opens
   [Activity](#seeing-what-you-have-done).
 - **Details**: the role, the container and the quota in words.
+
+While a relay you added runs too, the page is about all of them:
+
+- **All relays** lists each relay with its task, or why it has none, and with
+  its own buttons. The usage on it is of the AI tool of the hive's own relay.
+  **Stop all** stops every relay. **Add a relay** opens
+  [Your relays](#running-more-than-one-relay), which also has the relays that
+  do not run.
+- A relay's name leads to its own page, in the list and under **Status** in
+  the sidebar. Everything above is there for that relay alone, **No new tasks**
+  and **Open session** too. **Stop this relay** leaves the others running.
+- A relay that you added and that stopped by itself, or in a terminal, stays in
+  the list and says why. **Start** starts it again. **Dismiss** takes it off the
+  list; it stays on [Your relays](#running-more-than-one-relay).
+- The foot of the sidebar counts them, such as "2 of 3 working". It is red when
+  one of them needs you.
 
 ## Seeing what you have done
 

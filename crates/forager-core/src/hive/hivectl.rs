@@ -2386,7 +2386,7 @@ mod tests {
                 "bees",
                 "bees",
                 "wasps",
-                "other: hornets is not one of your hives in hivectl"
+                "hornets is not one of your hives in hivectl"
             ]
         );
     }

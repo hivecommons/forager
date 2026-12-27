@@ -654,7 +654,7 @@ mod tests {
         let error = store_github_sign_in(command, "oauth-fixture").unwrap_err();
         assert_eq!(
             error.to_string(),
-            "other: hivectl could not save the GitHub sign-in."
+            "hivectl could not save the GitHub sign-in."
         );
     }
 

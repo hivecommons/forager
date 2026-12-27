@@ -191,10 +191,7 @@ pub fn checked_model(model: &str, effort: &str) -> std::result::Result<Option<Sa
         return Ok(None);
     }
     let start_accepts = |field: &str, value: &str| {
-        crate::hive::hivectl::check_relay_env_value(field, value).map_err(|e| match e {
-            crate::hive::HiveError::Other(text) => text,
-            other => other.to_string(),
-        })
+        crate::hive::hivectl::check_relay_env_value(field, value).map_err(|e| e.to_string())
     };
     start_accepts("model", model)?;
     start_accepts("effort", effort)?;

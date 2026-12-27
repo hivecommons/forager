@@ -85,6 +85,16 @@ export function setupSteps(checks: Checks, tool = "claude"): Partial<Record<Chec
   return steps;
 }
 
+// The step of Claude Code's sign-in below those for `tool`, for a hive or a
+// relay that uses Claude Code. It does not hold Continue back.
+export function claudeStep(checks: Checks, tool: string): Step {
+  if (checks.claude_signin === "Ok") return { state: "ready", status: "Signed in" };
+  if (checks.hivectl !== "Ok") return { state: "waiting", status: "After hivectl" };
+  return checksFor(tool).some((name) => checks[name] !== "Ok")
+    ? { state: "waiting", status: "Next" }
+    : { state: "failing", status: "Not signed in" };
+}
+
 // The line beside Continue. `doing` replaces what the step is while the
 // contributor is in the middle of it.
 export function continueNote(

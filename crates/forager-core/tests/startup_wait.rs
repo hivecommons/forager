@@ -372,7 +372,7 @@ async fn a_long_startup_refuses_a_command_in_time_and_blocks_no_other_window() {
     let start = tokio::spawn(starting.press(ServiceCommand::Start).await);
     starting.answers.send(()).unwrap();
     starting.wait_until_asked().await;
-    let refused = starting.press(stop()).await;
+    let refused = starting.press(no_new_tasks(true)).await;
     assert_eq!(answer(refused).await, STARTING_THE_RELAY);
     drop(starting.answers);
     assert_eq!(start.await.unwrap(), "");

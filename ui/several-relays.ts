@@ -2,6 +2,7 @@
 // on its own. Kept free of the DOM for tests.
 
 import type { JoinedHive } from "./hive-choice.ts";
+import { copyOf, shownName, withCopies } from "./relay-copies.ts";
 import { afterTaskText, endedText, reasonText, relayStopped } from "./relay-status.ts";
 import type { Reason, RelaySummary } from "./relay-status.ts";
 import { savedTool } from "./relays-model.ts";
@@ -26,6 +27,9 @@ export interface AllState extends SimpleState {
   relay_roles?: Record<string, string>;
   /// The AI tool of a relay, where hivectl's own record does not say it.
   relay_tools?: Record<string, string>;
+  /// Why fewer copies of a relay run than were asked for, by its name in lower
+  /// case.
+  copies_short?: Record<string, string>;
 }
 
 const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
@@ -41,7 +45,7 @@ export function relayNames(state: SimpleState | null): string[] {
   const own = state && ownName(state);
   if (!state || own === null) return [];
   const named = beside(state);
-  return named.length === 0 ? [] : [own, ...named.map((row) => row.name)];
+  return named.length === 0 ? [] : withCopies([{ name: own }, ...named]).map((row) => row.name);
 }
 
 /// `state` as if the relay `name` were the only one, so that the page shows it
@@ -53,6 +57,9 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
     return { ...state, relays: [], ended: [], after_task: row?.after_task ?? null };
   const tasks = row.relay?.tasks;
   const profile = joined.find((hive) => hive.name === ownName(state));
+  // A copy has the AI tool and the model of its relay.
+  const saved = copyOf(name).relay;
+  const own = saved === ownName(state);
   return withToolName({
     ...state,
     mode: row.mode,
@@ -66,8 +73,8 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
     ended: [],
     relay_role: row.role ?? null,
     // What hivectl has saved for it. An older hivectl does not say.
-    relay_model: profile?.relay_models?.[name] ?? null,
-    tool: savedTool(name, profile, state.relay_tools) ?? row.quota?.tool,
+    relay_model: own ? state.relay_model : (profile?.relay_models?.[saved] ?? null),
+    tool: own ? state.tool : (savedTool(saved, profile, state.relay_tools) ?? row.quota?.tool),
     task_limit: tasks?.limit,
   });
 }
@@ -91,6 +98,8 @@ function whyIdle(reason: Reason | null): string {
 /// One relay in the list of all.
 export interface AllRow {
   name: string;
+  /// The name for people: "docs 2" for the relay "docs.2".
+  shown: string;
   kind: StatusKind;
   label: string;
   /// The task, or why there is none.
@@ -130,6 +139,7 @@ export function allRows(
     const starts = !runs && (pressed === name || state.starting?.relay === name);
     return {
       name,
+      shown: shownName(name),
       kind: starts ? "working" : statusKind(view.mode, task !== null),
       label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
       detail: task
@@ -146,6 +156,7 @@ export function allRows(
       note: [
         task ? `Running for ${formatElapsed(task.elapsed_seconds + time)}` : "",
         role ? `Role: ${role}` : "",
+        state.copies_short?.[name.toLowerCase()] ?? "",
       ]
         .filter(Boolean)
         .join(" · "),
@@ -200,7 +211,11 @@ export function stopQuestion(
 ): { heading: string; what: string; note: string; finish: string; handBack: string } {
   const several = tasks > 1;
   return {
-    heading: alone ? "Stop contributing?" : name === null ? "Stop all relays?" : `Stop ${name}?`,
+    heading: alone
+      ? "Stop contributing?"
+      : name === null
+        ? "Stop all relays?"
+        : `Stop ${shownName(name)}?`,
     what: alone
       ? "Forager stops the relay and takes no more tasks from the hive. This window stays open, and Forager's background service keeps running without a relay. To contribute again, choose Start contributing on this page."
       : name === null

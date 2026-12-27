@@ -27,6 +27,7 @@ import {
 import type { SimpleState } from "./simple-view-model.ts";
 import { failureText, startCancelled, startFailure } from "./relay-status.ts";
 import { whyRelay } from "./several-relays.ts";
+import { shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
 import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
@@ -93,7 +94,7 @@ export function render(): void {
     showInSidebar(sidebarKind(page.all, running), foot, page.all.hive?.hive_name ?? "");
     document.title = windowTitle(
       page.state.mode,
-      page.relay === null ? foot : `${page.relay}: ${label}`,
+      page.relay === null ? foot : `${shownName(page.relay)}: ${label}`,
     );
   } else {
     showInSidebar(kind, label, page.state.hive?.hive_name ?? "");

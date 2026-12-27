@@ -3,6 +3,7 @@
 
 import { relayInAddress, relayList, relayMenu } from "./all-relays.ts";
 import type { RowAction } from "./all-relays.ts";
+import { copyOf, shownName } from "./relay-copies.ts";
 import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { allRows, relayNames, stopAllText, viewOf } from "./several-relays.ts";
@@ -35,7 +36,8 @@ export function renderAll(): void {
   const rows = allRowsNow();
   const focused = document.activeElement;
   const overview = names.length > 0 && page.relay === null;
-  byId("page-title").textContent = names.length === 0 ? "Status" : (page.relay ?? "All relays");
+  byId("page-title").textContent =
+    names.length === 0 ? "Status" : page.relay === null ? "All relays" : shownName(page.relay);
   const add = byId("add-relay");
   add.hidden = !overview;
   // To take a stop back is the one thing to do while it waits.
@@ -77,7 +79,12 @@ function renderSettings(overview: boolean): void {
   const name = page.relay ?? page.all?.hive?.hive_name ?? null;
   const link = byId<HTMLAnchorElement>("settings-link");
   link.hidden = overview || name === null;
-  if (name !== null) link.href = `relay-settings.html#${encodeURIComponent(name)}`;
+  // A copy has the settings of its relay.
+  if (name !== null) link.href = `relay-settings.html#${encodeURIComponent(copyOf(name).relay)}`;
+  const short =
+    overview || name === null ? "" : (page.all?.copies_short?.[name.toLowerCase()] ?? "");
+  byId("copies-short").hidden = short === "";
+  byId("copies-short").textContent = short;
   const limits = page.all && name !== null && !overview ? limitsCard(page.all, name) : null;
   byId("limits-card").hidden = limits === null;
   byId("limits-memory").textContent = limits?.memory ?? "";
@@ -147,7 +154,7 @@ export function announceAll(): string | null {
     const now = [row.label, row.detail].filter(Boolean).join(". ");
     const before = saidOf.get(row.name);
     saidOf.set(row.name, now);
-    return before === now ? [] : [`${row.name}: ${now}.`.replace("..", ".")];
+    return before === now ? [] : [`${row.shown}: ${now}.`.replace("..", ".")];
   });
   return news.length === 0 ? null : news.join(" ");
 }

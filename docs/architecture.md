@@ -248,7 +248,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `JoinHive` | Join a hive on a hub, or at its own address. |
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
-| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. |
+| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. `copies` changes how many of it run, at once. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
 | `SetToolKey` | Keep an API key for an AI tool in the desktop's password store. Relays started afterwards are given it. |
@@ -491,12 +491,28 @@ does not stop is adopted, so that its quota is watched, and shown as
 `NeedsAttention` with the reason `RELAY_STOP_FAILED`, which the polls keep; a named one stays on the
 list for the next service. A start takes its relay off the list.
 
+**A copy of a relay is one more named relay.** hivectl derives `docs.2`,
+`docs.3` and so on from the saved relay `docs` (its `relay.copies` feature), and
+the hive's own relay has copies in the same way. The service starts, polls, pauses
+and stops each by its own name, and gives it the AI tool, role, model and limits
+of its relay. `relay_copies` in the settings has the numbers. After a start or an
+`EditRelay`, `start_copies` in `runtime.rs` starts the missing ones one after
+another, without holding up the answer; a copy only starts while its relay runs.
+It stops at the first one that does not start, or that has no room in memory, and
+`copies_short` in the snapshot says why. The free memory is read once, before the
+first one, and each takes off what it may use. A smaller number ends the last copies,
+each after its task. `relay stop` is given `--only`, because hivectl stops the
+copies of a relay with it otherwise.
+What people read has the name `docs 2`, made by `shown_name` in `settings.rs` and
+`shownName` in `ui/relay-copies.ts`. hivectl's name stays in commands, addresses,
+the state, the settings, the log and the report of the Feedback page.
+
 **A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
 and the hand-back of a paused task move its row from `relays` to `ended`, with the
 reason, so the window and the tray can say so. A start of that relay, its removal,
 `Dismiss` and another hive take it out. It is not saved: a service started later
-does not know it. A relay that took its new tasks ended as it should, and is not
-there.
+does not know it. A copy is told at its relay instead, in `copies_short`, and a
+relay that took its new tasks ended as it should.
 
 **The named relays come back after a restart too.** While they run, the service
 keeps their names and AI tools in its settings (`named_running`). After a crash,
@@ -506,7 +522,10 @@ again. It asks only for those names: a relay that was started in a terminal is
 left alone. A quit stops the named relays, which empties the list. A logout stops
 them too and keeps it: the names in it that do not run are the ones that
 "Resume lending" starts again, and the reason `LENDING_PAUSED_AFTER_RESTART`
-names them.
+names them. Copies are not started from that list: `start_copies` follows the
+start of their relay there too, so the number chosen last and the free memory
+count, and a copy whose relay was stopped before does not come back. After a
+crash, a copy that no longer runs beside its relay is told in `copies_short`.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

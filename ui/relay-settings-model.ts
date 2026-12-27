@@ -5,6 +5,7 @@ import type { ModelEffort } from "./default-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { HIVECTL_LIMITS, limitText } from "./limits.ts";
 import type { RelayLimits } from "./limits.ts";
+import { copyOf } from "./relay-copies.ts";
 import { savedTool } from "./relays-model.ts";
 import { relayRunning } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
@@ -19,6 +20,8 @@ export interface SettingsState extends SimpleState {
   hive_limits?: RelayLimits;
   relay_limits?: Record<string, RelayLimits>;
   started_limits?: Record<string, RelayLimits>;
+  /// How many of a relay run at once, where that is not 1.
+  relay_copies?: Record<string, number>;
 }
 
 export interface RelaySettings {
@@ -37,6 +40,10 @@ export interface RelaySettings {
   base: Required<RelayLimits>;
   /// It runs, so what is saved waits for its next start.
   running: boolean;
+  /// How many of it run at once.
+  copies: number;
+  /// How many run now, also those that finish their last task.
+  copiesNow: number;
 }
 
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -60,6 +67,14 @@ export function settingsOf(
   if (!hive) return null;
   const none: ModelEffort = { model: "", effort: "" };
   const defaults = both(state.default_limits, HIVECTL_LIMITS);
+  const counts = (relay: string, own: number) => ({
+    copies: state.relay_copies?.[relay.toLowerCase()] ?? 1,
+    copiesNow:
+      own +
+      (state.relays ?? []).filter(
+        (row) => !same(row.name, hive) && same(copyOf(row.name).relay, relay),
+      ).length,
+  });
   if (same(name, hive))
     return {
       name: hive,
@@ -71,6 +86,7 @@ export function settingsOf(
       fallback: state.default_model ?? none,
       base: defaults,
       running: relayRunning(state),
+      ...counts(hive, relayRunning(state) ? 1 : 0),
     };
   const profile = joined.find((each) => each.name === hive);
   const saved = profile?.relays?.find((relay) => same(relay, name));
@@ -86,6 +102,7 @@ export function settingsOf(
     fallback: null,
     base: both(state.hive_limits, defaults),
     running: (state.relays ?? []).some((row) => same(row.name, saved)),
+    ...counts(saved, 0),
   };
 }
 
@@ -97,11 +114,13 @@ export function noModelText({ own, fallback }: RelaySettings): string {
 
 /// When the settings are used.
 export const appliesText = (running: boolean): string =>
-  running ? "Used the next time this relay starts." : "Used when this relay starts.";
+  running
+    ? "Copies change when you save: new ones start, and a copy you remove finishes its task first. The other settings apply the next time each copy starts."
+    : "Used when this relay starts.";
 
 export const settingsSavedText = ({ name, running }: RelaySettings): string =>
   running
-    ? `Saved for ${name}. The relay running now keeps its settings until it is stopped and started again.`
+    ? `Saved for ${name}. What runs now keeps its model, role and limits until it is stopped and started again.`
     : `Saved for ${name}. Used when it starts.`;
 
 const cpusText = (cpus: number): string => `${cpus} CPU${cpus === 1 ? "" : "s"}`;
@@ -117,8 +136,12 @@ export function limitsCard(
   if (!hive || state.default_limits === undefined) return null;
   const ofHive = both(state.hive_limits, both(state.default_limits, HIVECTL_LIMITS));
   const key = name.toLowerCase();
+  // A copy has the limits of its relay, and was started with its own.
+  const relay = copyOf(name).relay;
   const own = same(name, hive);
-  const saved = own ? ofHive : both(state.relay_limits?.[key], ofHive);
+  const saved = same(relay, hive)
+    ? ofHive
+    : both(state.relay_limits?.[relay.toLowerCase()], ofHive);
   const runs = own ? relayRunning(state) : true;
   const started = state.started_limits?.[key];
   if (runs && started === undefined) return null;

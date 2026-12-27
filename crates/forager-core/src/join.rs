@@ -170,8 +170,13 @@ pub fn check_hive_rules(
     hive: &str,
     choice: &ModelChoice,
 ) -> Result<RulesCheck, HiveError> {
-    let admission = client.check_model(hive, &choice.tool, &choice.model, &choice.effort)?;
-    Ok(check_rules(choice, &admission))
+    let effort = crate::tools::effort_for(&choice.tool, &choice.effort);
+    let admission = client.check_model(hive, &choice.tool, &choice.model, effort)?;
+    if crate::tools::takes_effort(&choice.tool) {
+        return Ok(check_rules(choice, &admission));
+    }
+    let choice = ModelChoice { effort: effort.to_string(), ..choice.clone() };
+    Ok(check_rules(&choice, &admission))
 }
 
 /// Which of the models Forager offers for one AI tool a hive accepts.

@@ -232,6 +232,9 @@ export function modelsNote(
   tool = "claude",
 ): string {
   const kind = toolInfo(tool).short;
+  // The names are the server's own, so Forager has none to ask the hive about.
+  if (toolInfo(tool).access?.address)
+    return `Choose "Another model…" and type the name your ${kind} server has for the model.`;
   if (offer === null) return `Asking the hive which ${kind} models it accepts…`;
   if (!offer.all_answered)
     return `The hive did not answer for every ${kind} model Forager offers. To use one that is not in the list, choose "Another model…" and type its name.`;
@@ -308,14 +311,17 @@ export function roleSavedText(role: string | null, relayRunning: boolean): strin
 
 // What to say while a relay runs and the model and effort picked are not the
 // ones it was started with, or "" when they are. `running` is null when that is
-// not known. hivectl does not change a relay that is already up.
+// not known. hivectl does not change a relay that is already up. No effort for
+// a tool that keeps its own.
 export function modelKeptText(
   picked: { model: string; effort: string },
   running: { model: string; effort: string } | null,
+  tool = "claude",
 ): string {
+  const { ownEffort } = toolInfo(tool);
   if (running && running.model === picked.model && running.effort === picked.effort) return "";
-  const own = running ? ` (${running.model}, ${running.effort})` : "";
-  return `The relay running now keeps its model and effort${own} until it is stopped and started again. Start saves your choice for that next start.`;
+  const own = running ? ` (${running.model}${ownEffort ? "" : `, ${running.effort}`})` : "";
+  return `The relay running now keeps its model${ownEffort ? "" : " and effort"}${own} until it is stopped and started again. Start saves your choice for that next start.`;
 }
 
 // The shares to choose from: the usual ones, and the saved one in its place

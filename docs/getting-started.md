@@ -17,7 +17,7 @@ The first launch has three steps:
 ## 1. Setup checks
 
 Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
-agy, Codex, OpenRouter or Pi. You can change it later, in **Preferences** or on the **Choose a hive**
+agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
@@ -53,10 +53,10 @@ container runtime."
   says how to sign in to that one: agy
   [after the first Start](#signing-in-to-agy), Codex by running
   `codex login --device-auth` in a terminal before it, and Pi by
-  running `pi`. Forager does not check those sign-ins. OpenRouter has none. For
-  it the step is called **OpenRouter API key**. It says that the key is
-  missing, with the link **Enter it in Preferences**, and **Saved** once it is
-  there.
+  running `pi`. Forager does not check those sign-ins. OpenRouter, LiteLLM, llm-d
+  and vLLM have none. For those the step is called, for example, **OpenRouter API key**
+  or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
+  Preferences**, and **Saved** once it is there.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. After a Claude Code sign-in that failed or
@@ -70,8 +70,8 @@ what Forager can access and why (also in
 
 **Continue** becomes available once every step has passed. The sign-in
 of another tool than Claude Code never holds it back, and neither does a
-missing API key: the line beside **Continue** then says, for example,
-"One step left: OpenRouter API key. You can enter it in Preferences." No relay starts before that.
+missing API key or address: the line beside **Continue** then says, for
+example, "One step left: OpenRouter API key. You can enter it in Preferences." No relay starts before that.
 
 ## 2. Consent: what Forager will do
 
@@ -137,17 +137,21 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy, Codex, OpenRouter or Pi. Each keeps its
-  own model and effort. When the
-  tool still needs an API key, a red line below the
+- **AI tool**: Claude Code, agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM.
+  Each keeps its own model and effort. When the
+  tool still needs an API key or the address of your server, a red line below the
   choices says so, with the link **Enter it in Preferences**. **Start** does
   not start a relay before that.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
-  **Another model…** and type its full name, such as `claude-opus-5-6`.
+  **Another model…** and type its full name, such as `claude-opus-5-6`. For
+  LiteLLM, llm-d and vLLM the list is empty: type the name your server has for the model.
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`. The name of an agy model says its effort,
-  such as `gemini-helium-high`, so there is nothing to choose for those.
+  such as `gemini-helium-high`, so there is nothing to choose for those. The list
+  is not shown for LiteLLM, llm-d, OpenRouter, Pi and vLLM: no effort reaches them,
+  and they keep the one of their own setup. The hive is told `high` for them, so a
+  hive with a higher minimum does not accept them.
 - **Memory limit** and **CPU limit**: how much of this computer the relay may
   use for this hive. They are saved as soon as you change them.
 
@@ -244,10 +248,10 @@ by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
 Each relay you add has its own **AI tool**, chosen when you add it. hivectl
-adds one only for a tool that is installed on this computer. For OpenRouter
-it looks for `claude`, which runs it, so adding such a relay fails
-where that is not installed. The hive's own relay does not need it. A relay
-uses the API key saved for its tool in **Preferences**: while one is
+adds one only for a tool that is installed on this computer. For OpenRouter,
+LiteLLM, llm-d and vLLM it looks for `claude`, which runs them, so adding such a relay
+fails where that is not installed. The hive's own relay does not need it. A relay
+uses the API key and the address saved for its tool in **Preferences**: while one is
 missing, a red line in **Add a relay** says so, with the link **Enter it in
 Preferences**, and **Start** is refused. It is also refused when
 your hivectl is too old for the tool: see
@@ -297,26 +301,47 @@ Each one is saved as soon as you change it, except an API key, which has a
 **Save** button. If it cannot be saved, its row says why and shows the saved
 value again.
 
-- **AI tool**: the AI tool Forager lends, the same for every hive. For another
-  tool than Claude Code, the text below it says how to sign in, or what else
-  it needs. You cannot
-  change it while a relay runs.
+- **AI tool**: the AI tool Forager lends, the same for every hive.
+  For another tool than Claude Code,
+  the text below it says how to sign in,
+  or what else it needs.
+  You cannot change it while a relay runs.
+- **Address**: shown for LiteLLM, llm-d and vLLM. Type where your own server is, without `/v1`
+  at the end, and press Enter or leave the box to save it. Empty the box to
+  remove it. A task runs in a container, so `localhost` does not reach a server
+  on this computer: use this computer's name or address on your network.
 - **API key**: shown for a tool that has no sign-in, such as OpenRouter. Paste
   the key and choose **Save**. The box is then emptied, and the row says that
   the key is saved in your desktop's password store. Forager never shows it
   again. **Remove** deletes it; to change it, remove it and save the new one.
+  LiteLLM, llm-d and vLLM work without a key if your server asks for none. For
+  vLLM it is the one you gave its `--api-key` option. A key for llm-d or vLLM is
+  sent as a bearer token, and one for LiteLLM as `x-api-key`. If a relay with your own server does no work, see
+  [A relay with your own server does no work](troubleshooting.md#a-relay-with-your-own-server-does-no-work).
   Your desktop may ask you to unlock the password store. If the store is
   locked or missing, the key is not saved: see
   [An API key is needed or cannot be saved](troubleshooting.md#tool_key_needed--this-ai-tool-needs-an-api-key).
-  OpenRouter needs hivectl 6.438.2 or newer: see
+  OpenRouter and your own server need hivectl 6.438.2 or newer: see
   [An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl).
-  A relay that runs already keeps the key it was started with.
+  A relay that runs already keeps the key and address it was started with.
+  When the server refuses the key, the **Status** page says so: see
+  [The AI server refused the API key](troubleshooting.md#tool_key_refused--the-ai-server-refused-the-api-key).
+  A saved API key is for one server only. When you empty **Address** or enter
+  another server there, Forager removes the key, and this row says so. Enter
+  the key for the new server then. Another host, another port, or `https` in
+  place of `http` counts as another server; a change of what follows them does
+  not. If the password store cannot remove the key, the old address stays. If
+  you choose **Save** right after an address that is refused, the key is not
+  saved and stays in the box: correct the address first.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
 - **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
   unless you give it its own on the **Choose a hive** screen. They are for the
   AI tool chosen now: each tool has its own. The effort is `high` until you
-  choose another.
+  choose another. **Effort** is not shown for a tool that keeps the effort of its
+  own setup, such as OpenRouter: see [Choosing a hive](#3-choosing-a-hive).
+  For LiteLLM, llm-d and vLLM the list of models is empty: type the name your
+  server has for the model.
 - **Memory limit** and **CPU limit**, also defaults: how much of this computer
   each relay may use. A task that needs more memory is stopped. Without a choice
   a relay gets 4 GB and 2 CPUs.
@@ -356,7 +381,8 @@ The card at the top has one of these states, and a line that says why:
 - **Paused**: you paused the relay. **Resume** goes on.
 - **Finishing the current task**: no new task is taken after this one.
 - **Needs attention**: Forager needs you. The line says what for, and often
-  there is a button for it. [Troubleshooting](troubleshooting.md) has each
+  there is a button for it, such as **Open Preferences** when the AI server
+  refused your API key. [Troubleshooting](troubleshooting.md) has each
   message and what to do.
 
 If the card says that Forager is not connected, choose **Restart service**.
@@ -387,7 +413,7 @@ What else is on the page:
   so. The mark on the bar is the share you keep for yourself.
 - **Sign in to agy, once**: only while agy is not signed in. See
   [Signing in to agy](#signing-in-to-agy).
-- **Hive** and **AI tool**: what the relay works for, and the model and effort
+- **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
   it was started with. "From the next start" is a choice you saved since then.
 - **Other relays**: the relays you added yourself. See
   [Running more than one relay](#running-more-than-one-relay).
@@ -458,6 +484,12 @@ example, "Took its 3 new tasks". That is no error: choose **Start contributing**
 to let a relay take as many again. While the relay runs, the page counts them,
 such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
 number is **Stop after** in [Preferences](#preferences).
+
+The **AI tool** card names the model and effort you chose. For a tool that keeps
+the effort of its own setup, such as OpenRouter, it names the model only.
+
+If the relay finds no work for a long time with your own LiteLLM, llm-d or vLLM server, see
+[A relay with your own server does no work](troubleshooting.md#a-relay-with-your-own-server-does-no-work).
 
 More about using Forager:
 

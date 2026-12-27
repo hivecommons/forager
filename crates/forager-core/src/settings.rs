@@ -25,6 +25,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub task_limits: HashMap<String, u32>,
 
+    /// The AI tool of each named relay whose tool shares hivectl's name for it
+    /// with another one: relay name in lower case -> tool. hivectl has the
+    /// tool of every other relay.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_tools: HashMap<String, String>,
+
     /// The contributor's agreement to the consent statement, once for every
     /// hive and AI tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,6 +268,25 @@ impl Settings {
         self.task_limit(tool).filter(|tasks| *tasks > 0)
     }
 
+    /// The AI tool of the named relay `name`, for which hivectl has saved
+    /// `saved`.
+    pub fn relay_tool<'a>(&'a self, name: &str, saved: &'a str) -> &'a str {
+        self.relay_tools
+            .get(&name.to_lowercase())
+            .filter(|tool| crate::tools::find(tool).is_some_and(|tool| tool.backend == saved))
+            .map_or(saved, String::as_str)
+    }
+
+    /// Record the AI tool the relay `name` was added with; `None` for a relay
+    /// that is gone.
+    pub fn set_relay_tool(&mut self, name: &str, tool: Option<&str>) {
+        let name = name.to_lowercase();
+        match tool.filter(|tool| crate::tools::backend_of(tool) != *tool) {
+            Some(tool) => self.relay_tools.insert(name, tool.to_string()),
+            None => self.relay_tools.remove(&name),
+        };
+    }
+
     /// Where the model and effort of `relay` are kept for `tool`. A relay's
     /// name has no "/" in it.
     fn model_key(relay: &str, tool: &str) -> String {
@@ -370,7 +395,8 @@ impl Settings {
         self.model_for_tool(hive, self.tool())
     }
 
-    /// [`Self::model_for`] with `tool` as the AI tool.
+    /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
+    /// effort has the first.
     pub fn model_for_tool(&self, hive: &str, tool: &str) -> Option<SavedModel> {
         let own = self.relay_model_for(hive, tool).cloned().unwrap_or_default();
         let default = self.default_models.get(tool).cloned().unwrap_or_default();
@@ -378,6 +404,7 @@ impl Settings {
         let model = first([&own.model, &default.model, ""])?;
         let named = crate::join::effort_in_name(tool, &model).unwrap_or_default();
         let effort = first([named, &own.effort, &default.effort])
+            .filter(|_| crate::tools::takes_effort(tool))
             .unwrap_or_else(|| FIRST_EFFORT.to_string());
         Some(SavedModel { model, effort })
     }

@@ -74,8 +74,9 @@ walks through that screen, the consent statement and joining a hive.
   the relay's container, where you
   [sign in to it](getting-started.md#signing-in-to-agy) after the first
   Start. Codex has to be installed on the host and signed in to there, with
-  `codex login --device-auth`. OpenRouter needs no program on the host, only
-  an API key, which you give Forager in **Preferences**, and hivectl 6.438.2 or
+  `codex login --device-auth`. OpenRouter and your own LiteLLM, llm-d or vLLM server need no
+  program on the host, only an API key or an address, which you give Forager in
+  **Preferences**. OpenRouter and your own server also need hivectl 6.438.2 or
   newer.
 
 Inside the Flatpak, Forager spawns hivectl, `gh`, `claude` and the

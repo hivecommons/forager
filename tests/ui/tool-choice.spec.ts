@@ -7,6 +7,8 @@ import AxeBuilder from "@axe-core/playwright";
 
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
+const agyNote =
+  "agy needs a Google sign-in in a terminal, once for each relay. After Start, the Status page shows how.";
 
 const opus = { model: "claude-opus-5-5", effort: "high" };
 const helium = { model: "gemini-helium-medium", effort: "medium" };
@@ -181,7 +183,7 @@ test("Hives shows the models and the effort of the tool, without asking for cons
   await expect(effort(page)).toBeDisabled();
   await model(page).selectOption("gemini-helium-high");
   await expect(effort(page)).toHaveValue("high");
-  await expect(page.locator("#tool-sign-in")).toContainText("agy needs a Google sign-in, once");
+  await expect(page.locator("#tool-sign-in")).toContainText(agyNote);
   // The agreement covers every AI tool.
   await expect(start).toBeEnabled();
 
@@ -204,7 +206,7 @@ test("Preferences saves the tool, and a model with the effort in its name", asyn
   await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code sign-in.");
   await tool(page).selectOption("agy");
   await expect(page.locator("#tool-status")).toHaveText("Saved.");
-  await expect(page.locator("#tool-sign-in")).toContainText("agy needs a Google sign-in, once");
+  await expect(page.locator("#tool-sign-in")).toContainText(agyNote);
   await expect(page.locator("#tool-consent")).toBeHidden();
   await expect(page.locator("#tool-desc")).not.toContainText("agreement");
   await expect(page.locator("#checks-desc")).toHaveText("All three are ready.");

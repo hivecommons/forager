@@ -53,7 +53,7 @@ const STOP_REPLY_TIMEOUT: Duration = Duration::from_secs(180);
 fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
-        Command::Start { .. } => START_REPLY_TIMEOUT,
+        Command::Start { .. } | Command::ResumeLending => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,
         Command::AddRelay { .. } | Command::RemoveRelay { .. } => RELAY_EDIT_REPLY_TIMEOUT,
         Command::SetToolKey { .. } | Command::RemoveToolKey { .. } => KEY_REPLY_TIMEOUT,

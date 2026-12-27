@@ -482,6 +482,18 @@ impl Reason {
         }
     }
 
+    /// [`Self::lending_paused_after_restart`] naming the relays that will be
+    /// started again.
+    pub fn lending_paused_for(relays: &[String]) -> Self {
+        let relays = match relays {
+            [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+            _ => relays.concat(),
+        };
+        Reason::LendingPausedAfterRestart {
+            action: format!("Resume lending on the Status page starts {relays} again"),
+        }
+    }
+
     /// Create an UpdateAvailable reason with default action.
     pub fn update_available() -> Self {
         Reason::UpdateAvailable {

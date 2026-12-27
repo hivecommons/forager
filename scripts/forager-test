@@ -19,6 +19,8 @@ STATE=${XDG_STATE_HOME:-$HOME/.local/state}/forager-test
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/forager-test
 # Flatpak sets XDG_STATE_HOME to ~/.var/app/<id>/.local/state (the "Logs" section of docs/using-forager.md names this app's folder).
 LOGS=$HOME/.var/app/$APP/.local/state/forager
+# Forager installs hivectl in ~/.local/bin, which is not on every PATH.
+PATH=$PATH:$HOME/.local/bin
 mkdir -p "$STATE" "$CACHE"
 
 die() { echo "forager-test: $*" >&2; exit 1; }
@@ -32,11 +34,12 @@ needs() {
 }
 
 # Newest unexpired bundle built from main: "<run id> <commit> <created>".
+# GitHub's list is not in the order of the commits. The run ids are.
 newest_bundle() {
   gh api "repos/$REPO/actions/artifacts?name=flatpak-$ARCH&per_page=30" --jq \
-    '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main"
-                            and .workflow_run.head_repository_id == .workflow_run.repository_id)]
-     | first | select(. != null) | "\(.workflow_run.id) \(.workflow_run.head_sha) \(.created_at)"'
+    '.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main"
+                           and .workflow_run.head_repository_id == .workflow_run.repository_id)
+     | "\(.workflow_run.id) \(.workflow_run.head_sha) \(.created_at)"' | sort -n | tail -n 1
 }
 
 installed_commit() { [ -f "$STATE/commit" ] && cat "$STATE/commit" || true; }
@@ -46,14 +49,19 @@ is_running() { flatpak ps --columns=application 2>/dev/null | grep -qx "$APP"; }
 # What the JSON on standard input has as text for "$1", one a line.
 values() { grep -o "\"$1\": *\"[^\"]*\"" | cut -d'"' -f4 || true; }
 
-# The relays saved here that run, one "name state" a line.
+# The relays saved here that run, one "name state" a line. Fails when hivectl
+# cannot say. Without hivectl, and without a hive, no relay can run.
 running_relays() {
   command -v hivectl >/dev/null || return 0
-  local name state
-  while read -r name; do
-    state=$(hivectl relay status "$name" -o json 2>/dev/null </dev/null | values state | head -1) || true
-    case "$state" in '' | stopped | unknown) ;; *) echo "$name $state" ;; esac
-  done < <(hivectl hives list -o json 2>/dev/null | values name | sort -u)
+  local hives name answer state
+  if ! hives=$(hivectl hives list -o json 2>&1 </dev/null); then
+    case "$hives" in *"no hives configured"*) return 0 ;; *) return 1 ;; esac
+  fi
+  for name in $(values name <<<"$hives" | sort -u); do
+    answer=$(hivectl relay status "$name" -o json 2>/dev/null </dev/null) || return 1
+    state=$(values state <<<"$answer" | head -1)
+    case "$state" in '') return 1 ;; stopped) ;; *) echo "$name $state" ;; esac
+  done
 }
 
 # Subjects of the commits between two commits, oldest first.
@@ -63,9 +71,11 @@ changes() {
 
 cmd_stop() {
   is_running || { echo "Forager is not running."; return; }
-  local relays; relays=$(running_relays)
-  if [ -n "$relays" ] && [ "${1:-}" != --force ]; then
-    die "a relay is still running, and it keeps running after Forager stops:
+  local relays
+  if [ "${1:-}" != --force ]; then
+    relays=$(running_relays) || die "hivectl cannot say whether a relay is running. A relay keeps running after Forager stops.
+Choose Quit Forager in its window first, then run this again. To stop Forager anyway, add --force."
+    [ -z "$relays" ] || die "a relay is still running, and it keeps running after Forager stops:
 $relays
 Choose Quit Forager in its window first, then run this again. If you started the relay in a terminal yourself, add --force: Forager stops, and the relay keeps running."
   fi

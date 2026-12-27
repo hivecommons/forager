@@ -79,21 +79,27 @@ The first time you go on from the Welcome screen, Forager opens **What
 Forager will do**. No task runs before you have agreed to it. It states, in
 these words:
 
-1. An AI agent will run commands on this computer, inside a container that Forager starts for each task. It can read and change only what is in that container.
-2. It opens public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.
-3. Your GitHub and AI tool sign-ins stay on this computer. Forager and hivectl pass them to the task's container and never send them to the hive.
-4. You can stop at any time: Pause holds the current task, "No new tasks" finishes it and takes nothing more, and Quit lets you finish it or hand it back now.
+1. An AI agent will run commands on this computer, inside a container that Forager starts for each relay and its tasks share. It can use your network, but not your files, apart from what the relay needs.
+2. It opens and changes public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.
+3. Your GitHub and AI tool sign-ins stay on this computer. Forager and hivectl pass them to the relay's container and never send them to the hive.
+4. You can stop at any time: Stop contributing and Quit let the current task finish first, or hand all work back now. Pause holds the current task, and "No new tasks" finishes it and takes no new one. Until you stop, the agent may still repair pull requests that need it.
 
 In plain terms:
 
-- **The work happens on your computer.** The agent runs in a fresh
-  container for each task and cannot reach the rest of your files.
+- **The work happens on your computer.** The agent runs in a container.
+  A relay has one for all its tasks, so files of one task are there for the
+  next, and it is deleted when the relay stops. The agent gets the relay's own
+  folder, your GitHub sign-in, and the settings and sign-in of your AI tool,
+  and none of your other files. It can use the internet and your home network;
+  with Pi also programs that listen only on this computer.
 - **The work is public and carries your name.** Pull requests and comments
   appear on GitHub as yours, and they remain after you stop contributing.
 - **Your sign-ins are not handed to the hive.** They are only passed into
-  the task's container on your own computer.
-- **You stay in control.** You can pause, stop taking new tasks, or quit at
-  any time.
+  the relay's container on your own computer.
+- **You stay in control.** You can pause, take no new tasks, or stop at any
+  time. A pull request that fails its checks or is sent back may still be
+  repaired during a pause or after "No new tasks". To end all work, choose
+  **Stop contributing**.
 
 To agree, you tick the box that says
 *"I understand, and I agree to let an AI agent work for the hives I choose on this computer."*
@@ -105,8 +111,9 @@ Forager asks again only when what the statement says changes. You can read it
 again at any time in Help, under [What you agreed to](what-you-agreed-to.md),
 which also says when you agreed.
 
-Versions of Forager before this one recorded an agreement for each hive. Those
-do not count for every hive, so you are asked once more.
+If you agreed in an earlier version of Forager, you are asked once more,
+because the statement now says what the agent's container can use, that the
+tasks of a relay share it, and what goes on after Pause and "No new tasks".
 
 ## 3. Choosing a hive
 
@@ -351,8 +358,9 @@ The card at the top has one of these states, and a line that says why:
 
 - **Working**: the AI works on a task. The link goes to the issue or pull
   request on GitHub, and below it is how long the task has run.
-- **Idle**: nothing runs right now. The line says whether Forager waits for a
-  task from the hive or is not contributing.
+- **Idle**: no task runs right now. The line says whether Forager waits for a
+  task from the hive or is not contributing. While it waits, one of your pull
+  requests that needs it may still be repaired.
 - **Paused**: you paused the relay. **Resume** goes on.
 - **Finishing the current task**: no new task is taken after this one.
 - **Needs attention**: Forager needs you. The line says what for, and often
@@ -366,9 +374,11 @@ What you can do here:
 - **Start contributing** starts the relay with the choices you saved. Without
   a hive the button is **Choose a hive**. **Review consent** means that you
   have to agree to what Forager will do first.
-- **Pause** holds the relay where it is until you choose **Resume**.
+- **Pause** holds the current task until you choose **Resume**. One of your
+  pull requests that needs it may still be repaired meanwhile.
 - **No new tasks** finishes the current task and then waits, with the relay
-  still running, until you turn it off again.
+  still running, until you turn it off again. Here too, one of your pull
+  requests that needs it may still be repaired.
 - **Stop contributing** stops the relay. With a task running, you choose
   between finishing it first and handing it back to the hive now. **Keep
   contributing** takes back a stop that waits for its task. If the relay could

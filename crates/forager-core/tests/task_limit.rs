@@ -99,6 +99,24 @@ async fn a_relay_without_a_reading_is_left_to_work() {
     assert_eq!(hive.get_relay_status().status, "ready");
 }
 
+/// The relay taken over need not run the tool that is selected: a reading it
+/// does report holds it at the reserve.
+#[tokio::test]
+async fn an_adopted_relay_with_a_reading_is_drained_at_the_reserve() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let _sm = with_a_pi_relay(&hive, dir.path()).await;
+    let mut status = hive.get_relay_status();
+    status.quota = FakeHiveClient::new().get_relay_status().quota;
+    status.quota.as_mut().unwrap().left_percent = Some(20);
+    hive.set_relay_status(status);
+
+    adopt_running(hive.as_ref(), 20, None, "pi")
+        .unwrap()
+        .expect("the running relay is adopted");
+    assert_eq!(hive.get_relay_status().status, "draining");
+}
+
 /// Pi does not start without a model. What hivectl prints then says so only in
 /// the terms of its launcher.
 #[tokio::test]

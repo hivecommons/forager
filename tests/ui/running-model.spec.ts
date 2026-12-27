@@ -82,7 +82,7 @@ async function open(page: Page, service: Service): Promise<void> {
   }, service);
   await page.goto("/choose-hive.html");
   // The page has finished loading, and the hive has accepted the choice.
-  await expect(page.getByRole("status")).toHaveText("1 hives on this hub.");
+  await expect(page.getByRole("status")).toHaveText("1 hive on this hub.");
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
 }
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: string[] }).calls);

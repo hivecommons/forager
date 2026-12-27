@@ -140,7 +140,7 @@ test("both boxes say that they load, and your hives do not wait for the hub", as
   await expect(ownBox(page)).toHaveText(LOADING);
 
   await answer(page, "joined_hives", [PROFILE]);
-  await expect(ownBox(page)).toHaveText("Alpha (asked first)");
+  await expect(ownBox(page).locator("h3")).toHaveText("Alpha");
   await expect(hubBox(page)).toHaveText(LOADING);
   // The window gets the focus while the hub is asked: it still loads.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -201,7 +201,7 @@ test("a description is put in its row when it arrives, and nothing else changes"
   // They are still there when the rows are made again.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await answer(page, "joined_hives", [PROFILE]);
-  await expect(page.getByRole("button", { name: "Work for Alpha" })).toBeVisible();
+  await expect(hubBox(page).getByRole("button", { name: "Work for Alpha" })).toBeVisible();
   await expect(line(page, 1)).toHaveText("The owner's own");
 });
 

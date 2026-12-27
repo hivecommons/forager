@@ -281,10 +281,7 @@ test("each hive has a row with its name, what it works on, its open work and its
   await expect(row(page, "beta")).toContainText("request access on the hub's hive list first");
   await expect(row(page, "gamma").getByRole("button")).toBeDisabled();
   await expect(row(page, "delta").getByRole("button")).toHaveText(["Work for delta"]);
-  await expect(page.locator("#joined.card li")).toHaveText([
-    "alpha (asked first)",
-    "delta (asked first)",
-  ]);
+  await expect(page.locator("#joined.row-list h3")).toHaveText(["alpha", "delta"]);
 });
 
 test("Start stays under the pointer when a line above it appears while it is pressed", async ({

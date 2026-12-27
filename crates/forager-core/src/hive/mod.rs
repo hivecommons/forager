@@ -473,7 +473,8 @@ pub enum HiveError {
     #[error("model not accepted: {model}")]
     ModelNotAccepted { model: String },
 
-    #[error("setup incomplete: {0}")]
+    /// What is missing on this computer, in a sentence to show.
+    #[error("{0}")]
     SetupIncomplete(String),
 
     #[error("IO error: {0}")]
@@ -484,7 +485,8 @@ pub enum HiveError {
     #[error("{0}")]
     Address(String),
 
-    #[error("other: {0}")]
+    /// Any other failure, in words to show.
+    #[error("{0}")]
     Other(String),
 }
 

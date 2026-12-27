@@ -270,9 +270,16 @@ impl Settings {
 
     /// Whether the contributor agreed to the consent statement of this version.
     pub fn has_consent(&self) -> bool {
+        self.consent_given_at().is_some()
+    }
+
+    /// When the contributor agreed to the consent statement of this version,
+    /// in seconds since the Unix epoch, if they did.
+    pub fn consent_given_at(&self) -> Option<u64> {
         self.consent
             .as_ref()
-            .is_some_and(|given| given.statement == crate::join::CONSENT_STATEMENT_NUMBER)
+            .filter(|given| given.statement == crate::join::CONSENT_STATEMENT_NUMBER)
+            .map(|given| given.given_at)
     }
 
     /// Record that the contributor agreed to the consent statement at

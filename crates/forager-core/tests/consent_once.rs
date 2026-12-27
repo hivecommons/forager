@@ -2,6 +2,7 @@
 //! service the way the window does, in the protocol's JSON.
 
 use forager_core::hive::fake::FakeHiveClient;
+use forager_core::join::{CONSENT_CONFIRMATION, CONSENT_STATEMENT};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::reason::Reason;
@@ -127,4 +128,35 @@ async fn an_agreement_that_cannot_be_saved_is_not_written_by_a_later_save() {
     let mut next = service(dir.path()).await;
     let (consent, _) = send(&mut next, json!({"type": "SetTool", "tool": "claude"})).await;
     assert_ne!(consent, "Ok");
+}
+
+#[tokio::test]
+async fn the_state_says_when_the_contributor_agreed() {
+    let dir = tempfile::tempdir().unwrap();
+    let given_at = |sm: &ServiceStateMachine| {
+        serde_json::to_value(sm.current_state()).unwrap()["consent_given_at"].clone()
+    };
+    let mut sm = service(dir.path()).await.with_wall_clock(Arc::new(|| 1_798_000_000));
+    assert_eq!(given_at(&sm), Value::Null);
+    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    assert_eq!(given_at(&sm), 1_798_000_000);
+
+    // The next service has it from the settings.
+    assert_eq!(given_at(&service(dir.path()).await), 1_798_000_000);
+
+    // An agreement to another statement is not one to this.
+    let file = dir.path().join("settings.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["consent"]["statement"] = json!(0);
+    std::fs::write(&file, saved.to_string()).unwrap();
+    assert_eq!(given_at(&service(dir.path()).await), Value::Null);
+}
+
+#[test]
+fn the_help_topic_quotes_the_statement() {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/what-you-agreed-to.md");
+    let topic = std::fs::read_to_string(file).expect("docs/what-you-agreed-to.md is there");
+    for text in CONSENT_STATEMENT.into_iter().chain([CONSENT_CONFIRMATION]) {
+        assert!(topic.contains(text), "docs/what-you-agreed-to.md does not quote {text:?}");
+    }
 }

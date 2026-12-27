@@ -96,7 +96,8 @@ without agreeing, and no task runs.
 
 Your agreement is recorded once, for every hive you choose and every AI tool.
 Forager asks again only when what the statement says changes. You can read it
-again at any time from **Before you start** on the **Choose a hive** screen.
+again at any time in Help, under [What you agreed to](what-you-agreed-to.md),
+which also says when you agreed.
 
 Versions of Forager before this one recorded an agreement for each hive. Those
 do not count for every hive, so you are asked once more.

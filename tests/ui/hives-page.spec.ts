@@ -222,10 +222,12 @@ test("the chosen hive has a card with its choices and Start, on the first screen
   await expect(card(page).getByLabel("Model name")).toBeHidden();
   await expect(card(page).getByRole("link", { name: "Run more than one relay" })).toBeVisible();
 
-  // Agreed to already: Start is the primary button, and the only one.
+  // Agreed to already, so nothing about it is here: Help has it. Start is the
+  // primary button, and the only one.
   await expect(startButton(page)).toBeEnabled();
   await expect(card(page).locator(".btn-primary")).toHaveText(["Start"]);
-  await expect(consentButton(page)).toHaveText("Read the statement again");
+  await expect(consentButton(page)).toBeHidden();
+  await expect(card(page).locator("#consent-status")).toBeHidden();
   await expect(startButton(page)).toBeInViewport({ ratio: 1 });
 });
 
@@ -240,11 +242,11 @@ test("without consent, reading the statement is the card's primary button", asyn
   await expect(consentButton(page)).toBeInViewport({ ratio: 1 });
   await expect(startButton(page)).toBeDisabled();
 
-  // Once it is given, the button is a plain one again.
+  // Once it is given, there is nothing left to read here.
   await send(page, "forager://state", idle);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(startButton(page)).toBeEnabled();
-  await expect(consentButton(page)).not.toHaveClass(/\bbtn-primary\b/);
+  await expect(consentButton(page)).toBeHidden();
 });
 
 test("without a chosen hive there is the list and no card", async ({ page }) => {

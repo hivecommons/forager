@@ -258,6 +258,7 @@ mod tests {
 
     fn minimal_state() -> ForagerState {
         ForagerState {
+            consent_given_at: None,
             protocol: PROTOCOL_VERSION,
             mode: Mode::Idle,
             hive: None,

@@ -83,7 +83,12 @@ test("Help in the sidebar leads to the Help page, the same on every page", async
   };
   const status = await sidebar("/simple-view.html");
   expect(status).toContain('href="help.html"');
-  const help = ["/help.html", "/help-troubleshooting.html", "/help-permissions.html"];
+  const help = [
+    "/help.html",
+    "/help-troubleshooting.html",
+    "/help-permissions.html",
+    "/help-what-you-agreed-to.html",
+  ];
   for (const file of [
     "/activity.html",
     "/choose-hive.html",
@@ -104,7 +109,7 @@ test("Help in the sidebar leads to the Help page, the same on every page", async
 test("the topics and the links between documents stay in the page", async ({ page }) => {
   await open(page, "/help");
 
-  const names = ["Getting started", "Troubleshooting", "Permissions"];
+  const names = ["Getting started", "Troubleshooting", "Permissions", "What you agreed to"];
   await expect(topics(page).getByRole("listitem")).toHaveText(names);
   await expect(topics(page).locator("[aria-current]")).toHaveText("Getting started");
 
@@ -153,6 +158,53 @@ test("Open in a separate window opens the same topic and section", async ({ page
     .toEqual({ page: "troubleshooting", section: "diagnostics" });
 });
 
+test.describe("What you agreed to", () => {
+  // In New York it is still the day before.
+  test.use({ timezoneId: "America/New_York" });
+  const agreed = { ...idle, consent_given_at: Date.UTC(2026, 11, 27, 2) / 1000 };
+  const first = (page: Page) => page.getByRole("article").locator("p").first();
+  const ALWAYS =
+    "You agree to this once, for every hive you choose and every AI tool. Forager asks again only when what it says changes.";
+  const NOT_YET = "You have not agreed to this yet. Forager asks you before any task runs.";
+
+  test("says when, by the clock of this computer", async ({ page }) => {
+    await open(page, "/help", agreed);
+    await topics(page).getByRole("link", { name: "What you agreed to" }).click();
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText("What you agreed to");
+    await expect(first(page)).toHaveText(
+      "You agreed to this on 26 December 2026, for every hive you choose and every AI tool.",
+    );
+    await expect(page.getByRole("article").locator("ol > li")).toHaveCount(4);
+  });
+
+  test("follows an agreement given while it is open", async ({ page }) => {
+    const missing = { ...idle, setup: { consent: { Missing: { fix: "" } } } };
+    await open(page, "/help-what-you-agreed-to", missing);
+    await expect(first(page)).toHaveText(NOT_YET);
+    await send(page, "forager://state", agreed);
+    await expect(first(page)).toContainText("You agreed to this on 26 December 2026");
+  });
+
+  test("names no date when Forager has none to give", async ({ page }) => {
+    // The service does not answer, or does not say when; the Help window never asks.
+    for (const [url, state] of [
+      ["/help-what-you-agreed-to", null],
+      ["/help-what-you-agreed-to", idle],
+      ["/help/what-you-agreed-to", agreed],
+    ] as const) {
+      await open(page, url, state);
+      if (state === idle) await expect(page.locator("#sidebar-state")).toHaveText("Idle");
+      await expect(first(page)).toHaveText(ALWAYS);
+    }
+  });
+
+  test("the other topics keep their first paragraph", async ({ page }) => {
+    await open(page, "/help-permissions", agreed);
+    await expect(page.locator("#sidebar-state")).toHaveText("Idle");
+    await expect(page.getByRole("article")).not.toContainText("You agreed to this on");
+  });
+});
+
 test("Report a problem is a plain link to a new issue", async ({ page }) => {
   for (const url of ["/help", "/help/getting-started"]) {
     await open(page, url);
@@ -196,9 +248,11 @@ const DOCUMENTS = [
   { url: "/help", sidebar: true },
   { url: "/help-troubleshooting", sidebar: true },
   { url: "/help-permissions", sidebar: true },
+  { url: "/help-what-you-agreed-to", sidebar: true },
   { url: "/help/getting-started", sidebar: false },
   { url: "/help/troubleshooting", sidebar: false },
   { url: "/help/permissions", sidebar: false },
+  { url: "/help/what-you-agreed-to", sidebar: false },
 ];
 
 for (const colorScheme of SCHEMES) {

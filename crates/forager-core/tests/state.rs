@@ -221,6 +221,7 @@ fn forager_state_serialization() {
     use forager_core::state::ForagerState;
 
     let state = ForagerState {
+        consent_given_at: None,
         protocol: 1,
         mode: Mode::Working,
         hive: Some(HiveRef {

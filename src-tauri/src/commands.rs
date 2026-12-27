@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn help_window_opens_the_built_help_pages() {
-        for page in ["getting-started", "troubleshooting", "permissions"] {
+        for page in ["getting-started", "troubleshooting", "permissions", "what-you-agreed-to"] {
             assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
         }
         assert_eq!(
@@ -512,7 +512,7 @@ pub async fn open_permissions(app: AppHandle) -> Result<(), String> {
 }
 
 /// The help pages `scripts/build-help.mjs` builds from `docs/`.
-const HELP_PAGES: [&str; 3] = ["getting-started", "troubleshooting", "permissions"];
+const HELP_PAGES: [&str; 4] = ["getting-started", "troubleshooting", "permissions", "what-you-agreed-to"];
 
 /// Where a help page is inside the app: `help/<page>.html`, with
 /// `#<section>` after it when a section is asked for. `page` must be one of

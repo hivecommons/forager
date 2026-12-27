@@ -141,13 +141,9 @@ export function renderSetup(): void {
   renderChosenAddress();
 
   const consent = page.state?.setup.consent ?? { Missing: { fix: "" } };
-  byId("consent-status").textContent =
-    consent === "Ok"
-      ? "You have agreed to let an AI agent work for the hives you choose on this computer."
-      : "Before any task runs, read and agree to what Forager will do.";
-  byId("btn-consent").textContent =
-    consent === "Ok" ? "Read the statement again" : "Read what Forager will do";
-  // Until the contributor has agreed, reading it is the one thing to do.
+  // Until the contributor has agreed, reading it is the one thing to do. After
+  // that, Help has it under "What you agreed to".
+  byId("consent-line").hidden = consent === "Ok";
   byId("btn-consent").classList.toggle("btn-primary", consent !== "Ok");
 
   renderModels();

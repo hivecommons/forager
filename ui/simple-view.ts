@@ -192,6 +192,8 @@ function renderAgySignIn(): void {
 async function resumeLending(): Promise<void> {
   if (starting) return;
   starting = true;
+  // Not for the relay that was started from the list before.
+  startOf = relay;
   // So that the outcome is said also when it is the same as before.
   shown = null;
   render();

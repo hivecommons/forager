@@ -28,6 +28,9 @@ export interface AiTool {
   modelName: RegExp;
   /// Whether the name of a model ends in the effort it runs at.
   effortInName?: boolean;
+  /// Whether it does not say how much is left: its relays stop after a number
+  /// of new tasks.
+  countsTasks?: boolean;
 }
 
 /// Claude Code first, then in the order of the labels.
@@ -56,6 +59,15 @@ export const TOOLS: readonly AiTool[] = [
     note: "Codex uses your ChatGPT sign-in on this computer.",
     signIn: "codex login --device-auth",
     modelName: /^(gpt|codex)-\S+$/,
+  },
+  {
+    name: "pi",
+    label: "Pi",
+    short: "Pi",
+    note: "Pi uses the provider you signed in to on this computer, and needs a model. Its container shares this computer's network.",
+    signIn: "pi",
+    modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
+    countsTasks: true,
   },
 ];
 

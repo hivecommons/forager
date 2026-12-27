@@ -33,18 +33,21 @@ pub enum QuotaVerdict {
     /// only a warning when it has no route to a reading (`unprovisioned`):
     /// Forager starts no task it cannot measure.
     Unreadable,
+    /// hive has no way to read what is left of this AI tool's usage. The
+    /// relay is given a number of tasks in its place.
+    NotReadable,
 }
 
 impl QuotaVerdict {
     /// Whether a new task may start.
     pub fn allows_new_task(self) -> bool {
-        matches!(self, QuotaVerdict::Above { .. })
+        matches!(self, QuotaVerdict::Above { .. } | QuotaVerdict::NotReadable)
     }
 
     /// The reason no new task may start, if one may not.
     pub fn reason(self) -> Option<Reason> {
         match self {
-            QuotaVerdict::Above { .. } => None,
+            QuotaVerdict::Above { .. } | QuotaVerdict::NotReadable => None,
             QuotaVerdict::AtReserve { .. } => Some(Reason::quota_reserve_reached()),
             QuotaVerdict::Unreadable => Some(Reason::quota_unmeasurable()),
         }

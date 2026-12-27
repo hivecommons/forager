@@ -271,6 +271,7 @@ mod tests {
             relay_model: None,
             tool: crate::join::DEFAULT_TOOL.into(),
             quota_reserve_percent: None,
+            task_limit: None,
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),

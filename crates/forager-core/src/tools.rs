@@ -19,6 +19,8 @@ pub struct Tool {
     pub backend: &'static str,
     /// Where the contributor signs in to it.
     pub sign_in: SignIn,
+    /// Whether hive can read how much of its usage is left.
+    pub usage: Usage,
     /// The models Forager offers, newest first, by the names the tool takes.
     /// This is the only list; a hive is asked which of them it accepts
     /// ([`crate::join::offered_models_for`]). A model that is not here can be
@@ -42,9 +44,22 @@ pub enum SignIn {
     Computer {
         /// What to run in a terminal.
         command: &'static str,
-        /// Why a relay that did start gives no usage reading.
-        no_reading: &'static str,
     },
+}
+
+/// Whether hive can read how much of a tool's usage is left.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Usage {
+    /// It can: Forager keeps the contributor's share, and a relay without a
+    /// reading takes no task.
+    Readable {
+        /// Why a relay that did start gives none, if the tool has a cause of
+        /// its own.
+        no_reading: Option<&'static str>,
+    },
+    /// It cannot: a relay takes a number of new tasks and then ends
+    /// ([`crate::settings::Settings::task_limit`]).
+    NotReadable,
 }
 
 /// Claude Code first, then by the label the window has for them.
@@ -53,6 +68,7 @@ pub const TOOLS: &[Tool] = &[
         name: DEFAULT_TOOL,
         backend: "claude",
         sign_in: SignIn::Forager,
+        usage: Usage::Readable { no_reading: None },
         models: &[
             "claude-opus-5-6",
             "claude-sonnet-5-6",
@@ -68,6 +84,7 @@ pub const TOOLS: &[Tool] = &[
         name: AGY_TOOL,
         backend: "agy",
         sign_in: SignIn::Container,
+        usage: Usage::Readable { no_reading: None },
         models: &[
             "gemini-helium-high",
             "gemini-helium-medium",
@@ -87,7 +104,11 @@ pub const TOOLS: &[Tool] = &[
         backend: "codex",
         sign_in: SignIn::Computer {
             command: "codex login --device-auth",
-            no_reading: "Codex says how much is left only for a ChatGPT sign-in, not for an API key",
+        },
+        usage: Usage::Readable {
+            no_reading: Some(
+                "Codex says how much is left only for a ChatGPT sign-in, not for an API key",
+            ),
         },
         models: &[
             "gpt-6.3-astra",
@@ -97,6 +118,20 @@ pub const TOOLS: &[Tool] = &[
             "gpt-6.1-sol",
             "gpt-6-luna",
             "gpt-5.5",
+        ],
+        effort_in_name: false,
+    },
+    // Pi takes a model as provider/model, and does not start without one.
+    Tool {
+        name: "pi",
+        backend: "pi",
+        sign_in: SignIn::Computer { command: "pi" },
+        usage: Usage::NotReadable,
+        models: &[
+            "anthropic/claude-opus-5-6",
+            "anthropic/claude-sonnet-5-6",
+            "openai/gpt-6.3-astra",
+            "openai/gpt-6.2-sol",
         ],
         effort_in_name: false,
     },
@@ -127,6 +162,13 @@ pub fn backend_of(name: &str) -> &str {
 /// container.
 pub fn signs_in_in_container(name: &str) -> bool {
     find(name).is_some_and(|tool| tool.sign_in == SignIn::Container)
+}
+
+/// Whether hive can read how much is left of the usage of the tool called
+/// `name`. One Forager does not know counts as readable, the stricter of the
+/// two.
+pub fn usage_is_readable(name: &str) -> bool {
+    find(name).is_none_or(|tool| tool.usage != Usage::NotReadable)
 }
 
 /// Every tool's name, for a message.

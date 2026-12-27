@@ -19,6 +19,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
 
+    /// After how many new tasks a relay ends, for an AI tool whose usage hive
+    /// cannot read: tool -> tasks, 0 for no limit. A tool without an entry
+    /// has [`DEFAULT_TASK_LIMIT`].
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub task_limits: HashMap<String, u32>,
+
     /// The contributor's agreement to the consent statement, once for every
     /// hive and AI tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,6 +113,10 @@ pub struct Consent {
     /// When, as seconds since the Unix epoch.
     pub given_at: u64,
 }
+
+/// After how many new tasks a relay ends when nobody chose a number, for an AI
+/// tool that does not say how much is left.
+pub const DEFAULT_TASK_LIMIT: u32 = 3;
 
 /// The longest role name Forager passes on. Hive's own role names are far
 /// shorter; the limit only keeps a pasted paragraph out of the environment.
@@ -229,6 +239,19 @@ impl Settings {
     /// Choose the AI tool Forager lends.
     pub fn set_tool(&mut self, tool: &str) {
         self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string());
+    }
+
+    /// After how many new tasks a relay of the AI tool `tool` ends, 0 for no
+    /// limit. `None` for a tool whose usage hive can read, which has the
+    /// reserve.
+    pub fn task_limit(&self, tool: &str) -> Option<u32> {
+        (!crate::tools::usage_is_readable(tool))
+            .then(|| self.task_limits.get(tool).copied().unwrap_or(DEFAULT_TASK_LIMIT))
+    }
+
+    /// [`Settings::task_limit`] as a start is given it: `None` for no limit.
+    pub fn max_new_tasks(&self, tool: &str) -> Option<u32> {
+        self.task_limit(tool).filter(|tasks| *tasks > 0)
     }
 
     /// Where the model and effort of `relay` are kept for `tool`. A relay's

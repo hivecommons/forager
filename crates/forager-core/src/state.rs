@@ -66,6 +66,11 @@ pub struct ForagerState {
     /// at. Missing only from a service that does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_reserve_percent: Option<u8>,
+    /// After how many new tasks the next relay ends, 0 for no limit. Only
+    /// there for an AI tool whose usage hive cannot read, in place of the
+    /// reserve. A running relay has its own, on its [`RelayView`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_limit: Option<u32>,
     /// Whether the last few checks for a newer release all failed, so
     /// nothing is known about newer releases.
     #[serde(default)]

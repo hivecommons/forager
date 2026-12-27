@@ -255,7 +255,11 @@ pub trait Hive: Send + Sync {
     }
 
     /// [`Hive::relay_start`] for the AI tool `tool`, one of
-    /// [`crate::tools::TOOLS`]. The default can start only Claude Code.
+    /// [`crate::tools::TOOLS`]. A tool whose usage hive cannot read runs
+    /// without hive's check of that usage, and ends after `max_new_tasks` new
+    /// tasks; `None` is no limit. For any other tool it has no meaning. The
+    /// default can start only Claude Code.
+    #[allow(clippy::too_many_arguments)]
     fn relay_start_with_tool(
         &self,
         profile: &str,
@@ -263,7 +267,9 @@ pub trait Hive: Send + Sync {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
+        let _ = max_new_tasks;
         if tool == crate::join::DEFAULT_TOOL {
             return self.relay_start(profile, reserve_percent, role, model);
         }
@@ -277,6 +283,7 @@ pub trait Hive: Send + Sync {
     /// cancel: it answers after a short wait, with an error that says the
     /// relay is still being started. Asked again, it goes on waiting for that
     /// relay.
+    #[allow(clippy::too_many_arguments)]
     fn relay_start_step(
         &self,
         profile: &str,
@@ -284,8 +291,9 @@ pub trait Hive: Send + Sync {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
-        self.relay_start_with_tool(profile, reserve_percent, role, tool, model)
+        self.relay_start_with_tool(profile, reserve_percent, role, tool, model, max_new_tasks)
     }
 
     /// Get the status of the relay saved as `name` (the profile it runs

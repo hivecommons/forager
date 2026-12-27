@@ -331,6 +331,7 @@ impl Shared {
                 role,
                 tool,
                 model,
+                max_new_tasks,
             } => {
                 // A named start must not reach another hive's profile.
                 let refusal = match (named.as_ref(), hive) {
@@ -355,8 +356,10 @@ impl Shared {
                 let watch = relay::StartWatch::new(progress);
                 let relay = profile.clone();
                 let since = unix_now();
-                let start =
-                    start_relay_watched(client, profile, reserve, role, tool, model, Some(watch.clone()));
+                let watched = Some(watch.clone());
+                let start = start_relay_watched(
+                    client, profile, reserve, role, tool, model, max_new_tasks, watched,
+                );
                 tokio::pin!(start);
                 let started = loop {
                     tokio::select! {
@@ -1481,11 +1484,12 @@ pub(super) mod tests {
             role: Option<&str>,
             tool: &str,
             model: Option<crate::hive::RelayModel<'_>>,
+            max_new_tasks: Option<u32>,
         ) -> Result<(), crate::hive::HiveError> {
             if self.downloaded.load(Ordering::Relaxed) {
                 return self
                     .inner
-                    .relay_start_step(profile, reserve_percent, role, tool, model);
+                    .relay_start_step(profile, reserve_percent, role, tool, model, max_new_tasks);
             }
             // hivectl waits for the relay between its answers; the fake does
             // too, so the start stays slow until the contributor cancels it.

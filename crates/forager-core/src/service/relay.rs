@@ -7,7 +7,7 @@ use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{
     self, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
 };
-use crate::tools::{self, SignIn};
+use crate::tools::{self, SignIn, Usage};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -160,8 +160,7 @@ impl Relay {
             Err(e) => return Err(self.stop_reason(hive, e.to_reason(), None)),
         };
         if adopted && status.status == "draining" {
-            if policy::quota_verdict(status.quota.as_ref(), self.reserve_percent).allows_new_task()
-            {
+            if self.verdict(&status).allows_new_task() {
                 self.contributor_held = true;
             } else {
                 self.held_for_quota = true;
@@ -228,14 +227,17 @@ impl Relay {
         model: Option<crate::hive::RelayModel<'_>>,
     ) -> Result<(Relay, Observation), Reason> {
         let tool = crate::join::DEFAULT_TOOL;
-        Self::start_with_tool(hive, capabilities, profile, reserve_percent, role, tool, model)
+        Self::start_with_tool(hive, capabilities, profile, reserve_percent, role, tool, model, None)
     }
 
     /// [`Relay::start_with_model`] for a relay that runs the AI tool `tool`.
     ///
     /// agy is signed in inside the relay's container, so a relay of it that
     /// gives no quota reading is not stopped: it is kept, drained, and takes
-    /// its first task once a reading comes.
+    /// its first task once a reading comes. A relay of a tool whose usage hive
+    /// cannot read works without one, and ends after `max_new_tasks` new
+    /// tasks.
+    #[allow(clippy::too_many_arguments)]
     pub fn start_with_tool(
         hive: &dyn Hive,
         capabilities: &Capabilities,
@@ -244,6 +246,7 @@ impl Relay {
         role: Option<&str>,
         tool: &str,
         model: Option<crate::hive::RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
     ) -> Result<(Relay, Observation), Reason> {
         Self::start_watched(
             hive,
@@ -253,6 +256,7 @@ impl Relay {
             role,
             tool,
             model,
+            max_new_tasks,
             None,
         )
     }
@@ -269,6 +273,7 @@ impl Relay {
         role: Option<&str>,
         tool: &str,
         model: Option<crate::hive::RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
         watch: Option<&StartWatch>,
     ) -> Result<(Relay, Observation), Reason> {
         if !capabilities.hivectl_relay_control {
@@ -280,9 +285,11 @@ impl Relay {
         let reserve_percent = reserve_percent.min(100);
         let started = match watch {
             Some(watch) => wait_for_start(hive, profile, watch, || {
-                hive.relay_start_step(profile, reserve_percent, role, tool, model)
+                hive.relay_start_step(profile, reserve_percent, role, tool, model, max_new_tasks)
             }),
-            None => hive.relay_start_with_tool(profile, reserve_percent, role, tool, model),
+            None => {
+                hive.relay_start_with_tool(profile, reserve_percent, role, tool, model, max_new_tasks)
+            }
         };
         if let Err(e) = started {
             // hivectl starts the relay under a detached supervisor, which
@@ -353,8 +360,17 @@ impl Relay {
     }
 
     fn quota_is_readable(&self, status: &RelayStatus) -> bool {
-        policy::quota_verdict(status.quota.as_ref(), self.reserve_percent)
-            != QuotaVerdict::Unreadable
+        self.verdict(status) != QuotaVerdict::Unreadable
+    }
+
+    /// What `status` allows. A tool whose usage hive cannot read is not judged
+    /// by a reading.
+    fn verdict(&self, status: &RelayStatus) -> QuotaVerdict {
+        if tools::usage_is_readable(&self.tool) {
+            policy::quota_verdict(status.quota.as_ref(), self.reserve_percent)
+        } else {
+            QuotaVerdict::NotReadable
+        }
     }
 
     /// Wait for the first quota reading of a relay that has just started and
@@ -595,8 +611,7 @@ impl Relay {
                 return Ok(None);
             }
         };
-        let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
-        Ok(Some(self.observe(&status, verdict)))
+        Ok(Some(self.observe(&status, self.verdict(&status))))
     }
 
     /// Take back a pause request that did not complete. hivectl writes the
@@ -721,7 +736,7 @@ impl Relay {
         if status.status == "paused" {
             self.contributor_paused = true;
         }
-        let verdict = policy::quota_verdict(status.quota.as_ref(), self.reserve_percent);
+        let verdict = self.verdict(&status);
         if !verdict.allows_new_task() && !self.held_for_quota && !self.contributor_paused {
             // A relay that holds by itself has nothing to drain; draining
             // is idempotent, so a relay that does not is held here. A relay
@@ -908,11 +923,15 @@ fn wait_for_start(
 /// in (bin/contributor-agent.sh in hivecommons/hive).
 const NOT_SIGNED_IN: &str = "is installed but not authenticated";
 
+/// What hive's launcher prints when an AI tool does not start without a model
+/// (bin/pi-backend.js in hivecommons/hive).
+const NEEDS_MODEL: &str = "AGENT_MODEL is required";
+
 /// The command that signs in to `tool` on this computer, for a tool that is
 /// signed in to that way.
 fn sign_in_command(tool: &str) -> Option<&'static str> {
     match tools::find(tool)?.sign_in {
-        SignIn::Computer { command, .. } => Some(command),
+        SignIn::Computer { command } => Some(command),
         _ => None,
     }
 }
@@ -921,18 +940,23 @@ fn sign_in_command(tool: &str) -> Option<&'static str> {
 /// computer has its own command to do so, and its own cause for a missing
 /// usage reading.
 fn for_tool(reason: Reason, tool: &str) -> Reason {
-    let Some(SignIn::Computer { command, no_reading }) = tools::find(tool).map(|t| &t.sign_in)
-    else {
+    let Some(tool) = tools::find(tool) else {
         return reason;
     };
-    match reason {
-        Reason::LoginExpired { which: LoginType::Claude, .. } => {
-            Reason::tool_sign_in_needed(command)
-        }
-        Reason::QuotaUnmeasurable { .. } => Reason::QuotaUnmeasurable {
-            action: format!("{no_reading}. Run {command} in a terminal, then start again"),
+    match (reason, &tool.sign_in, &tool.usage) {
+        (
+            Reason::LoginExpired { which: LoginType::Claude, .. },
+            SignIn::Computer { command },
+            _,
+        ) => Reason::tool_sign_in_needed(command),
+        (
+            Reason::QuotaUnmeasurable { .. },
+            SignIn::Computer { command },
+            Usage::Readable { no_reading: Some(why) },
+        ) => Reason::QuotaUnmeasurable {
+            action: format!("{why}. Run {command} in a terminal, then start again"),
         },
-        other => other,
+        (other, ..) => other,
     }
 }
 
@@ -968,6 +992,11 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
     }
     if let (true, Some(command)) = (stderr.contains(NOT_SIGNED_IN), sign_in_command(tool)) {
         return Reason::tool_sign_in_needed(command);
+    }
+    if stderr.contains(NEEDS_MODEL) {
+        return Reason::relay_start_failed(
+            "Choose a model first: this AI tool does not start without one",
+        );
     }
     Reason::relay_start_failed(stderr)
 }
@@ -1218,7 +1247,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             reserve_percent,
             window_reset_seconds: status.quota.as_ref().and_then(|q| q.reset_seconds),
         }),
-        QuotaVerdict::Unreadable => None,
+        QuotaVerdict::Unreadable | QuotaVerdict::NotReadable => None,
     };
 
     // The hive's deadline for taking a paused task back, as a point on the

@@ -254,6 +254,8 @@ pub enum StartPlan {
         tool: String,
         /// The model and effort saved for the relay, if a choice is saved.
         model: Option<crate::settings::SavedModel>,
+        /// After how many new tasks the relay ends, if it has a limit.
+        max_new_tasks: Option<u32>,
     },
 }
 
@@ -266,11 +268,13 @@ async fn start_relay(
     role: Option<String>,
     tool: String,
     model: Option<crate::settings::SavedModel>,
+    max_new_tasks: Option<u32>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
-    start_relay_watched(client, profile, reserve, role, tool, model, None).await
+    start_relay_watched(client, profile, reserve, role, tool, model, max_new_tasks, None).await
 }
 
 /// Run the blocking relay launch for a start plan.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn start_relay_watched(
     client: Arc<dyn Hive>,
     profile: String,
@@ -278,6 +282,7 @@ pub(super) async fn start_relay_watched(
     role: Option<String>,
     tool: String,
     model: Option<crate::settings::SavedModel>,
+    max_new_tasks: Option<u32>,
     watch: Option<StartWatch>,
 ) -> Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError> {
     tokio::task::spawn_blocking(move || {
@@ -302,6 +307,7 @@ pub(super) async fn start_relay_watched(
             role.as_deref(),
             &tool,
             model,
+            max_new_tasks,
             watch.as_ref(),
         )
     })
@@ -541,6 +547,7 @@ impl ServiceStateMachine {
         self.state.default_limits = self.settings.default_limits;
         self.state.tool = self.settings.tool().to_string();
         self.state.setup.consent = self.consent();
+        self.state.task_limit = self.settings.task_limit(self.settings.tool());
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
         self.settings_file = Some(path);
@@ -575,6 +582,7 @@ impl ServiceStateMachine {
             relay_model: None,
             tool: DEFAULT_TOOL.to_string(),
             quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
+            task_limit: None,
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
@@ -961,6 +969,7 @@ impl ServiceStateMachine {
                 role,
                 tool: self.settings.tool().to_string(),
                 model,
+                max_new_tasks: self.settings.max_new_tasks(self.settings.tool()),
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -1090,6 +1099,7 @@ impl ServiceStateMachine {
             profile: name.to_string(),
             reserve: self.settings.quota_reserve_percent,
             role,
+            max_new_tasks: self.settings.max_new_tasks(&tool),
             tool,
             model,
         }
@@ -1332,8 +1342,10 @@ impl ServiceStateMachine {
                 role,
                 tool,
                 model,
+                max_new_tasks,
             } => {
-                let started = start_relay(client, profile, reserve, role, tool, model).await;
+                let started =
+                    start_relay(client, profile, reserve, role, tool, model, max_new_tasks).await;
                 let events = self.finish_start(started).await;
                 self.outbox.extend(events);
             }
@@ -3403,6 +3415,7 @@ impl ServiceStateMachine {
             return Err(e);
         }
         self.state.tool = tool;
+        self.state.task_limit = self.settings.task_limit(self.settings.tool());
         if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
             self.state.relay_model = self.settings.model_for(&hive);
         }
@@ -5552,11 +5565,13 @@ mod tests {
             role,
             tool,
             model,
+            max_new_tasks,
         } = plan
         else {
             panic!("expected a relay start");
         };
-        let started = start_relay(client, profile, reserve, role, tool, model).await;
+        let started =
+            start_relay(client, profile, reserve, role, tool, model, max_new_tasks).await;
         sm.finish_start(started).await;
     }
 
@@ -6735,6 +6750,23 @@ mod tests {
         let events = sm.handle_command(start()).await.unwrap();
         assert!(has_error(&events, "RELAY_START_FAILED"), "{events:?}");
         assert!(sm.named.is_empty());
+    }
+
+    /// A named relay ends after the number of tasks saved for the tool it
+    /// runs, whichever tool the hive's own relay has.
+    #[tokio::test]
+    async fn a_named_relay_has_the_task_limit_of_its_own_tool() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        sm.settings.give_consent(1_798_000_000);
+        sm.settings.task_limits.insert("pi".into(), 5);
+        for (name, tool) in [("scan", "pi"), ("docs", "claude")] {
+            fake.hive_add_relay("test-hive", name, tool, SHELL_MODEL).unwrap();
+            let start = ServiceCommand::StartNamed { name: name.into() };
+            let events = sm.handle_command(start).await.unwrap();
+            assert!(!has_error(&events, "CONSENT_NEEDED"), "{events:?}");
+        }
+        assert_eq!(fake.relay_start_task_limits(), [Some(5), None]);
     }
 
     /// hivectl requires a model for a named relay: the add passes on the one

@@ -505,6 +505,15 @@ saved one as `quota_reserve_percent`, with or without a relay, so the window
 can show it before a start. `SetReserve` saves it before it applies it: one
 that cannot be saved changes nothing.
 
+**A tool without a usage reading.** For an AI tool that is
+`Usage::NotReadable` in `tools.rs` there is no reserve. A missing reading does
+not hold or stop its relay, and the window shows no usage. `Start` sets
+`HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, and
+`HIVE_MAX_NEW_TASKS` to the number saved for the tool in `task_limits` (3
+when none is, not set for no limit), which the snapshot carries as
+`task_limit`. After the last task the relay takes only fixes to its own pull
+requests, then ends. Each start allows the whole number again.
+
 **Agent roles.** A relay can ask its hive for an agent role (hive's
 `HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings
 per relay name (`relay_roles`), `SetRole` changes it for the joined hive's

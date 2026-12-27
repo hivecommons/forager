@@ -95,6 +95,12 @@ const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
 /// in a profile, so every start gives it.
 const AGY_PERSIST_AUTH_ENV: &str = "HIVE_AGY_PERSIST_AUTH";
 
+/// The environment variables of a relay whose AI tool does not say how much is
+/// left. `off` has the relay work without a usage reading, and the other one
+/// has it end after that many new tasks.
+const QUOTA_GUARD_ENV: &str = "HIVE_CONTRIBUTOR_QUOTA_GUARD";
+const MAX_NEW_TASKS_ENV: &str = "HIVE_MAX_NEW_TASKS";
+
 /// How long each of the two runtime questions asked before a relay start
 /// may take. A runtime that has not answered by then counts as one that
 /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
@@ -462,6 +468,7 @@ impl HivectlClient {
     /// tests. `runtime_chosen` is whether `HIVE_CONTAINER_RUNTIME` is set
     /// in Forager's own environment. `run` gives what a host command
     /// printed when it ran and exited 0.
+    #[allow(clippy::too_many_arguments)]
     fn relay_start_on_host(
         &self,
         profile: &str,
@@ -469,11 +476,22 @@ impl HivectlClient {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
     ) -> Result<(), HiveError> {
         let limits = (RELAY_START_TIMEOUT, RELAY_START_WAIT);
-        self.relay_start_within(limits, profile, reserve_percent, role, tool, model, runtime_chosen, run)
+        self.relay_start_within(
+            limits,
+            profile,
+            reserve_percent,
+            role,
+            tool,
+            model,
+            max_new_tasks,
+            runtime_chosen,
+            run,
+        )
     }
 
     /// [`Self::relay_start_on_host`] with the time the call may take, and the
@@ -487,6 +505,7 @@ impl HivectlClient {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
     ) -> Result<(), HiveError> {
@@ -508,6 +527,13 @@ impl HivectlClient {
         }
         if tool == crate::join::AGY_TOOL {
             env.push((AGY_PERSIST_AUTH_ENV, "1"));
+        }
+        // Without a reading to judge, the relay would hold every task, or
+        // work with no bound at all.
+        let max_new_tasks = max_new_tasks.map(|tasks| tasks.to_string());
+        if !crate::tools::usage_is_readable(tool) {
+            env.push((QUOTA_GUARD_ENV, "off"));
+            env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
         }
         if let Some(RelayModel { model, effort }) = model {
             check_relay_env_value("model", model)?;
@@ -744,7 +770,7 @@ impl Hive for HivectlClient {
         role: Option<&str>,
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
-        self.relay_start_with_tool(profile, reserve_percent, role, crate::join::DEFAULT_TOOL, model)
+        self.relay_start_with_tool(profile, reserve_percent, role, crate::join::DEFAULT_TOOL, model, None)
     }
 
     fn relay_start_with_tool(
@@ -754,6 +780,7 @@ impl Hive for HivectlClient {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
         self.relay_start_on_host(
             profile,
@@ -761,6 +788,7 @@ impl Hive for HivectlClient {
             role,
             tool,
             model,
+            max_new_tasks,
             runtime_chosen(),
             host_output,
         )
@@ -773,6 +801,7 @@ impl Hive for HivectlClient {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
         self.relay_start_within(
             (RELAY_START_STEP_TIMEOUT, RELAY_START_STEP_WAIT),
@@ -781,6 +810,7 @@ impl Hive for HivectlClient {
             role,
             tool,
             model,
+            max_new_tasks,
             runtime_chosen(),
             host_output,
         )
@@ -1605,7 +1635,7 @@ mod tests {
             r#"[ "$1 $2" = "relay start" ] && { echo "$*" >&2; exit 1; }
             echo '{"schema":"hive.result/v1"}'"#,
         );
-        match client_for(path).relay_start_step("bees", 20, None, "claude", None) {
+        match client_for(path).relay_start_step("bees", 20, None, "claude", None, None) {
             Err(HiveError::HivectlFailed { stderr, .. }) => assert_eq!(
                 stderr.trim(),
                 "relay start bees --quota-reserve 20 --wait 10s -o json"
@@ -1925,7 +1955,7 @@ mod tests {
         // (`docker`), and the contributor set the variable (`chosen`).
         let runtime_given = |relay: &str, chosen: bool, podman: bool, docker: bool| {
             client
-                .relay_start_on_host(relay, 20, None, "claude", None, chosen, host(podman, docker))
+                .relay_start_on_host(relay, 20, None, "claude", None, None, chosen, host(podman, docker))
                 .unwrap();
             std::fs::read_to_string(format!("{path}.{relay}.runtime"))
                 .unwrap()
@@ -2014,7 +2044,8 @@ mod tests {
             &format!(
                 r#"case "$1 $2" in
                 "hives list") echo '[{{"name":"bees","hub":"wss://bees.example/contribute","backend":"{saved}"}}]' ;;
-                "relay start") echo "${{AGENT_BACKEND-none}} ${{AGENT_MODEL-none}} ${{HIVE_AGY_PERSIST_AUTH-none}}" > "$0.env" ;;
+                "relay start") echo "${{AGENT_BACKEND-none}} ${{AGENT_MODEL-none}} ${{HIVE_AGY_PERSIST_AUTH-none}}" > "$0.env"
+                    echo "${{HIVE_CONTRIBUTOR_QUOTA_GUARD-none}} ${{HIVE_MAX_NEW_TASKS-none}}" > "$0.limit" ;;
                 *) exit 1 ;;
                 esac"#
             ),
@@ -2031,13 +2062,31 @@ mod tests {
         let client = client_for(path.clone());
         let start = |tool: &str, model: Option<&str>| {
             let model = model.map(|model| RelayModel { model, effort: "high" });
-            client.relay_start_with_tool("bees", 20, None, tool, model).unwrap();
+            client.relay_start_with_tool("bees", 20, None, tool, model, Some(3)).unwrap();
             std::fs::read_to_string(format!("{path}.env")).unwrap().trim().to_string()
         };
         assert_eq!(start("agy", None), "agy none 1");
         assert_eq!(start("agy", Some("gemini-helium-high")), "agy gemini-helium-high 1");
         assert_eq!(start("claude", Some("claude-opus-5-5")), "claude claude-opus-5-5 none");
         assert_eq!(start("codex", None), "codex none none");
+    }
+
+    /// Only a tool whose usage hive cannot read is run without hive's check of
+    /// it, and only that one gets a number of tasks.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_tool_without_a_usage_reading_gets_a_task_limit() {
+        let path = tool_recording_hivectl("start-task-limit", "");
+        let client = client_for(path.clone());
+        let start = |tool: &str, limit: Option<u32>| {
+            client.relay_start_with_tool("bees", 20, None, tool, None, limit).unwrap();
+            std::fs::read_to_string(format!("{path}.limit")).unwrap().trim().to_string()
+        };
+        assert_eq!(start("pi", Some(3)), "off 3");
+        assert_eq!(start("pi", None), "off none");
+        for tool in ["claude", "agy", "codex"] {
+            assert_eq!(start(tool, Some(3)), "none none", "{tool}");
+        }
     }
 
     /// The tool a profile saves wins over the one Forager gives, so Forager
@@ -2049,7 +2098,7 @@ mod tests {
         for (tool, saved) in [("agy", "claude"), ("claude", "agy"), ("claude", "no-such-tool")] {
             let path = tool_recording_hivectl(&format!("start-{tool}-not-{saved}"), saved);
             let refused = client_for(path.clone())
-                .relay_start_with_tool("bees", 20, None, tool, None)
+                .relay_start_with_tool("bees", 20, None, tool, None, None)
                 .unwrap_err()
                 .to_string();
             let why = format!("hivectl has the AI tool {saved} saved for bees");

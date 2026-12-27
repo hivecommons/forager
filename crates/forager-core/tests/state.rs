@@ -256,6 +256,7 @@ fn forager_state_serialization() {
         relay_model: None,
         tool: "claude".into(),
         quota_reserve_percent: None,
+        task_limit: None,
         update_check_failing: false,
         update_check_last_ok: None,
         relays: Vec::new(),

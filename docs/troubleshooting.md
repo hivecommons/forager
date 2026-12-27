@@ -93,6 +93,10 @@ and there is none, or it has ended. The reason names the command to run.
 *What to do:* run that command in a terminal, finish the sign-in, then start
 again. For Codex it is `codex login --device-auth`.
 
+hivectl does not notice that Pi is not signed in: its relay runs, and says that
+there is no work. If that lasts, run `pi` in a terminal and check that it
+answers with the model you chose.
+
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 
 The sign-in Forager works through expired: either the GitHub one (used to

@@ -63,6 +63,7 @@ struct FakeState {
     relay_start_tools: Vec<String>,
     /// The limits of every relay start, in order.
     relay_start_limits: Vec<RelayLimits>,
+    relay_start_task_limits: Vec<Option<u32>>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -201,6 +202,7 @@ impl Default for FakeState {
             relay_start_models: Vec::new(),
             relay_start_tools: Vec::new(),
             relay_start_limits: Vec::new(),
+            relay_start_task_limits: Vec::new(),
             relay_started: false,
             relay_paused: false,
             github_signed_in: false,
@@ -498,6 +500,12 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_start_limits.clone()
     }
 
+    /// The number of new tasks every relay start so far was limited to, in
+    /// the order of [`Self::relay_starts`] (for test assertions).
+    pub fn relay_start_task_limits(&self) -> Vec<Option<u32>> {
+        self.inner.lock().unwrap().relay_start_task_limits.clone()
+    }
+
     /// Check if relay was started.
     pub fn is_relay_started(&self) -> bool {
         self.inner.lock().unwrap().relay_started
@@ -621,7 +629,7 @@ impl Hive for FakeHiveClient {
         role: Option<&str>,
         model: Option<RelayModel<'_>>,
     ) -> Result<(), HiveError> {
-        self.relay_start_with_tool(profile, reserve_percent, role, "claude", model)
+        self.relay_start_with_tool(profile, reserve_percent, role, "claude", model, None)
     }
 
     fn with_limits(&self, limits: RelayLimits) -> Option<Arc<dyn Hive>> {
@@ -636,7 +644,9 @@ impl Hive for FakeHiveClient {
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
+        self.inner.lock().unwrap().relay_start_task_limits.push(max_new_tasks);
         self.inner.lock().unwrap().relay_start_tools.push(tool.to_string());
         self.inner.lock().unwrap().relay_start_models.push(
             model.map(|given| (given.model.to_string(), given.effort.to_string())),

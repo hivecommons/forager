@@ -1,8 +1,8 @@
 # Getting started: what Forager asks of you
 
 Forager lends your AI tool to a hive: a project that takes help from
-contributors' AI tools. The tool is Claude Code, Codex, or agy (Google's Antigravity
-CLI) if you choose it. This page describes what you see the first time you
+contributors' AI tools. The tool is Claude Code, or if you choose it
+Codex, Pi, or agy (Google's Antigravity CLI). This page describes what you see the first time you
 start Forager, and what you agree to before any work runs, so you can decide
 before you install it.
 
@@ -18,7 +18,7 @@ The first launch has three steps:
 ## 1. Setup checks
 
 Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
-agy or Codex. You can change it later, in **Preferences** or on the **Choose a hive**
+agy, Codex or Pi. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
@@ -53,8 +53,8 @@ container runtime."
   the code Claude shows you back into Forager. When you lend another tool, this step
   says how to sign in to that one: agy
   [after the first Start](#signing-in-to-agy), Codex by running
-  `codex login --device-auth` in a terminal before it. Forager does not check
-  those sign-ins.
+  `codex login --device-auth` in a terminal before it, and Pi by
+  running `pi`. Forager does not check those sign-ins.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. You do not have to restart Forager. A
@@ -127,7 +127,7 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy or Codex. Each keeps its own model and effort.
+- **AI tool**: Claude Code, agy, Codex or Pi. Each keeps its own model and effort.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`.

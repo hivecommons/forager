@@ -1,0 +1,608 @@
+diff --git a/crates/forager-core/tests/relay_settings.rs b/crates/forager-core/tests/relay_settings.rs
+new file mode 100644
+index 00000000..41b1a481
+--- /dev/null
++++ b/crates/forager-core/tests/relay_settings.rs
+@@ -0,0 +1,183 @@
++//! The settings of one relay: its role, model, effort and limits, saved at once
++//! and used from its next start. The tests talk to the service the way the
++//! window does, in JSON.
++
++use forager_core::hive::Hive;
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::join::CONSENT_STATEMENT_NUMBER;
++use forager_core::protocol::{AuthToken, Command, Event};
++use forager_core::service::ServiceCommand;
++use forager_core::service::state_machine::ServiceStateMachine;
++use serde_json::{Value, json};
++use std::path::Path;
++use std::sync::Arc;
++use tokio::sync::broadcast;
++
++/// A service with its settings in `dir` and every setup check passed.
++async fn service(hive: &Arc<FakeHiveClient>, dir: &Path) -> ServiceStateMachine {
++    let (tx, _rx) = broadcast::channel(16);
++    let mut sm = ServiceStateMachine::new(AuthToken::new(), tx)
++        .with_hive(hive.clone())
++        .with_settings_file(dir.join("settings.json"));
++    let checks = json!({
++        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": "Ok",
++    });
++    send(&mut sm, json!({"type": "UpdateSetup", "checks": checks})).await;
++    sm.finish_restore(hive.joined_hives()).await;
++    sm
++}
++
++/// Send `command`. The answer is the code of the error it was refused with.
++async fn send(sm: &mut ServiceStateMachine, command: Value) -> Option<String> {
++    let command: Command = serde_json::from_value(command.clone())
++        .unwrap_or_else(|e| panic!("the service does not know the command {command}: {e}"));
++    let events = sm.handle_command(ServiceCommand::from(command)).await.unwrap();
++    events.into_iter().find_map(|event| match event {
++        Event::Error { code, .. } => Some(code),
++        _ => None,
++    })
++}
++
++fn state(sm: &ServiceStateMachine) -> Value {
++    serde_json::to_value(sm.current_state()).unwrap()
++}
++
++/// A service for the hive "bees", with a relay added as "docs".
++async fn with_docs(hive: &Arc<FakeHiveClient>, dir: &Path) -> ServiceStateMachine {
++    let mut sm = service(hive, dir).await;
++    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "bees"});
++    assert_eq!(send(&mut sm, join).await, None);
++    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
++    let add = json!({"type": "AddRelay", "name": "docs", "model": "claude-opus-5-5", "effort": "high"});
++    assert_eq!(send(&mut sm, add).await, None);
++    sm
++}
++
++fn edit(name: &str, more: Value) -> Value {
++    let mut command = json!({"type": "EditRelay", "name": name});
++    command.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
++    command
++}
++
++#[tokio::test]
++async fn a_named_relay_is_changed_without_adding_it_again() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Arc::new(FakeHiveClient::new());
++    let mut sm = with_docs(&hive, dir.path()).await;
++    let change = json!({"role": "reviewer", "model": "claude-sonnet-5-5", "effort": "medium",
++        "limits": {"memory_gb": 7}});
++    assert_eq!(send(&mut sm, edit("docs", change)).await, None);
++
++    let saved = &hive.joined_hives().unwrap()[0].relay_models["docs"];
++    assert_eq!((saved.model.as_str(), saved.effort.as_str()), ("claude-sonnet-5-5", "medium"));
++    let now = state(&sm);
++    assert_eq!(now["relay_roles"], json!({"docs": "reviewer"}));
++    assert_eq!(now["relay_limits"], json!({"docs": {"memory_gb": 7}}));
++    // The hive's own relay keeps what it has.
++    assert_eq!(now["hive_limits"], json!({}));
++
++    // It is kept over a restart of the service, and goes with the relay.
++    let mut sm = service(&hive, dir.path()).await;
++    assert_eq!(state(&sm)["relay_limits"], json!({"docs": {"memory_gb": 7}}));
++    assert_eq!(send(&mut sm, json!({"type": "RemoveRelay", "name": "docs"})).await, None);
++    assert_eq!(state(&sm)["relay_limits"], Value::Null);
++}
++
++#[tokio::test]
++async fn a_start_has_the_limits_of_its_relay_and_else_of_the_hive() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Arc::new(FakeHiveClient::new());
++    let mut sm = with_docs(&hive, dir.path()).await;
++    let limits = json!({"memory_gb": 6, "cpus": 3});
++    send(&mut sm, json!({"type": "SetLimits", "hive": "bees", "limits": limits})).await;
++    send(&mut sm, edit("docs", json!({"limits": {"memory_gb": 8}}))).await;
++    assert_eq!(send(&mut sm, json!({"type": "Start"})).await, None);
++    assert_eq!(send(&mut sm, json!({"type": "Start", "relay": "docs"})).await, None);
++    let given = serde_json::to_value(hive.relay_start_limits()).unwrap();
++    let docs = json!({"memory_gb": 8, "cpus": 3});
++    assert_eq!(given, json!([limits, docs]));
++
++    // A change while they run is for the next start: the window shows both.
++    send(&mut sm, edit("docs", json!({"limits": {"memory_gb": 12}}))).await;
++    let now = state(&sm);
++    assert_eq!(now["started_limits"], json!({"bees": limits, "docs": docs}));
++    assert_eq!(now["relay_limits"], json!({"docs": {"memory_gb": 12}}));
++}
++
++#[tokio::test]
++async fn the_hives_own_relay_is_changed_with_one_command_too() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Arc::new(FakeHiveClient::new());
++    let mut sm = with_docs(&hive, dir.path()).await;
++    let change = json!({"role": "scanner", "model": "claude-opus-5-5", "effort": "max",
++        "limits": {"cpus": 4}});
++    assert_eq!(send(&mut sm, edit("bees", change)).await, None);
++    let now = state(&sm);
++    assert_eq!(now["relay_role"], "scanner");
++    assert_eq!(now["hive_model"], json!({"model": "claude-opus-5-5", "effort": "max"}));
++    assert_eq!(now["relay_model"], now["hive_model"]);
++    assert_eq!(now["hive_limits"], json!({"cpus": 4}));
++
++    // Without a model and limits it follows the defaults again.
++    assert_eq!(send(&mut sm, edit("bees", json!({}))).await, None);
++    let now = state(&sm);
++    assert_eq!(now["hive_model"], json!({"model": "", "effort": ""}));
++    assert_eq!((&now["relay_role"], &now["hive_limits"]), (&Value::Null, &json!({})));
++}
++
++#[tokio::test]
++async fn a_refused_change_leaves_everything_as_it_was() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Arc::new(FakeHiveClient::new());
++    let mut sm = with_docs(&hive, dir.path()).await;
++    let before = state(&sm);
++    let good = json!({"role": "reviewer", "model": "m", "effort": "high", "limits": {"cpus": 1}});
++    let with = |key: &str, value: Value| {
++        let mut change = good.clone();
++        change[key] = value;
++        change
++    };
++    for (name, change, code) in [
++        ("docs", with("role", json!("no spaces here")), "INVALID_ROLE"),
++        ("docs", with("effort", json!("a lot")), "INVALID_MODEL"),
++        ("docs", with("limits", json!({"cpus": 0})), "INVALID_LIMITS"),
++        ("other", good.clone(), "NO_RELAY"),
++    ] {
++        assert_eq!(send(&mut sm, edit(name, change)).await.as_deref(), Some(code));
++        assert_eq!(state(&sm), before, "{code}");
++    }
++    let error = forager_core::hive::HiveError::Other("hivectl said no".to_string());
++    hive.set_fail("hive_edit_relay", error);
++    assert_eq!(send(&mut sm, edit("docs", good)).await.as_deref(), Some("EDIT_RELAY_FAILED"));
++    assert_eq!(state(&sm), before);
++}
++
++#[tokio::test]
++async fn a_change_that_cannot_be_saved_is_not_used() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Arc::new(FakeHiveClient::new());
++    let mut sm = with_docs(&hive, dir.path()).await;
++    let change = |role: &str| json!({"role": role, "model": "m", "effort": "low", "limits": {"cpus": 1}});
++    assert_eq!(send(&mut sm, edit("docs", json!({"role": "reviewer"}))).await, None);
++    let before = (state(&sm), hive.joined_hives().unwrap()[0].relay_models.clone());
++
++    // A folder where the new file is written first: nothing can be saved.
++    let in_the_way = dir.path().join("settings.json.tmp");
++    std::fs::create_dir(&in_the_way).unwrap();
++    for relay in ["docs", "bees"] {
++        let command: Command = serde_json::from_value(edit(relay, change("fixer"))).unwrap();
++        assert!(sm.handle_command(ServiceCommand::from(command)).await.is_err(), "{relay}");
++    }
++    std::fs::remove_dir(&in_the_way).unwrap();
++    let now = (state(&sm), hive.joined_hives().unwrap()[0].relay_models.clone());
++    assert_eq!(now, before);
++
++    // Nor does it come back with the next change that is saved, or after one
++    // that hivectl refused.
++    let error = forager_core::hive::HiveError::Other("hivectl said no".to_string());
++    hive.set_fail("hive_edit_relay", error);
++    assert!(send(&mut sm, edit("docs", change("fixer"))).await.is_some());
++    assert_eq!(send(&mut sm, json!({"type": "SetReserve", "percent": 30})).await, None);
++    let file = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
++    assert!(!file.contains("fixer") && file.contains("reviewer"), "{file}");
++}
+diff --git a/tests/ui/relay-settings.spec.ts b/tests/ui/relay-settings.spec.ts
+new file mode 100644
+index 00000000..e4c0bd5e
+--- /dev/null
++++ b/tests/ui/relay-settings.spec.ts
+@@ -0,0 +1,284 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++import AxeBuilder from "@axe-core/playwright";
++
++// The settings of one relay, ui/relay-settings.html, and the ways to it: its
++// page under Status and its row on Your relays.
++
++const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6.0.0" };
++const noWork = { NoWork: { action: "Wait for work to become available" } };
++const row = (name: string) => ({
++  name,
++  mode: "Idle",
++  relay,
++  task: null,
++  reason: noWork,
++  quota: null,
++});
++const state = {
++  mode: "Idle",
++  reason: noWork,
++  hive: { hub_url: "https://hub.example", hive_name: "bees" },
++  relay,
++  task: null,
++  quota: null,
++  tool: "claude",
++  setup: { consent: "Ok" },
++  after_task: null,
++  starting: null,
++  relays: [row("bees"), row("docs")],
++  relay_role: null as string | null,
++  relay_roles: { docs: "reviewer" } as Record<string, string>,
++  relay_model: { model: "claude-opus-5-5", effort: "high" },
++  hive_model: { model: "", effort: "" },
++  default_model: { model: "claude-opus-5-5", effort: "high" },
++  default_limits: {},
++  hive_limits: {},
++  relay_limits: { docs: { memory_gb: 7 } },
++  started_limits: { bees: {}, docs: { memory_gb: 7 } },
++};
++const alone = { ...state, relays: [row("bees")] };
++
++type Scripted = { calls: [string, unknown][]; push(state: unknown): void };
++
++// `refusal` is what the service answers a save with, instead of the new state.
++// With `away` it does not answer the first question for the state.
++const open = async (
++  page: Page,
++  url: string,
++  { first = state as object, tools = {}, refusal = null as string | null, away = false } = {},
++) => {
++  await page.addInitScript(
++    ({ first, tools, refusal, away }) => {
++      const calls: [string, unknown][] = [];
++      let hear = (_: { payload: unknown }) => {};
++      const models: Record<string, object> = {
++        docs: { model: "claude-sonnet-5-5", effort: "low" },
++      };
++      Object.assign(window, {
++        calls,
++        push: (payload: unknown) => hear({ payload }),
++        __TAURI__: {
++          core: {
++            async invoke(command: string, args?: { name: string; model: string; effort: string }) {
++              switch (command) {
++                case "get_state":
++                  if (away) {
++                    away = false;
++                    throw "Not running";
++                  }
++                  return first;
++                case "joined_hives":
++                  return [
++                    {
++                      name: "bees",
++                      active: true,
++                      relays: ["docs", "scan"],
++                      relay_tools: { docs: "claude", scan: "claude", ...tools },
++                      relay_models: models,
++                    },
++                  ];
++                case "computer":
++                  return { memory_gb: 32, free_memory_gb: 24, cpus: 8 };
++                case "offered_models":
++                  return {
++                    models: ["claude-opus-5-5", "claude-sonnet-5-5"],
++                    all_answered: true,
++                  };
++                case "check_hive_rules":
++                  return {
++                    can_start: true,
++                    why: null,
++                    accepted_models: [],
++                    accepted_models_are_patterns: false,
++                    min_effort: "medium",
++                    any_model: true,
++                  };
++                case "edit_relay":
++                  calls.push([command, args]);
++                  if (refusal !== null) throw refusal;
++                  models[args!.name] = { model: args!.model, effort: args!.effort };
++                  return first;
++              }
++              throw `The test has no answer for ${command}`;
++            },
++          },
++          event: {
++            async listen(event: string, handler: typeof hear) {
++              if (event === "forager://state") hear = handler;
++              return () => {};
++            },
++          },
++        },
++      });
++    },
++    { first, tools, refusal, away },
++  );
++  await page.goto(url);
++};
++const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted).calls);
++const title = (page: Page) => page.getByRole("heading", { level: 1 });
++const box = (page: Page, name: string) => page.getByLabel(name, { exact: true });
++
++test("the page of a relay shows its limits and leads to its settings", async ({ page }) => {
++  await open(page, "/simple-view#relay=docs");
++  await expect(page.locator("#limits-card")).toHaveText(/Limits\s*7 GB memory\s*2 CPUs/);
++  const card = page.locator("#tool-card");
++  await expect(card).toBeVisible();
++  await expect(card).toHaveText(/AI tool\s*Claude Code\s*.*claude-sonnet-5-5 · effort low/);
++  await page.getByRole("link", { name: "Settings", exact: true }).click();
++  await expect(title(page)).toHaveText("Settings for docs");
++  await expect(box(page, "Model")).toHaveValue("claude-sonnet-5-5");
++  await expect(box(page, "Effort")).toHaveValue("low");
++  await expect(box(page, "Role")).toHaveValue("reviewer");
++  await page.getByText("Advanced: memory and CPU").click();
++  await expect(box(page, "Memory limit")).toHaveValue("7");
++  await expect(page.locator("#cpus option:checked")).toHaveText("Default (2)");
++  await expect(page.locator("#applies")).toHaveText("Used the next time this relay starts.");
++  await expect(page.locator('.nav-relays [aria-current="page"]')).toHaveText("docs");
++  await page.getByRole("link", { name: "Back to docs" }).click();
++  await expect(title(page)).toHaveText("docs");
++});
++
++test("one Save keeps all of it, for that relay", async ({ page }) => {
++  await open(page, "/relay-settings#docs");
++  await box(page, "Model").selectOption("claude-opus-5-5");
++  await box(page, "Effort").selectOption("max");
++  await box(page, "Role").fill(" Scanner ");
++  await page.getByText("Advanced: memory and CPU").click();
++  await box(page, "Memory limit").selectOption("12");
++  await page.getByRole("button", { name: "Save" }).click();
++  await expect(page.locator("#status")).toHaveText(
++    "Saved for docs. The relay running now keeps its settings until it is stopped and started again.",
++  );
++  expect(await calls(page)).toEqual([
++    [
++      "edit_relay",
++      {
++        name: "docs",
++        role: "scanner",
++        model: "claude-opus-5-5",
++        effort: "max",
++        limits: { memory_gb: 12 },
++      },
++    ],
++  ]);
++});
++
++test("the hive's own relay can follow the defaults", async ({ page }) => {
++  await open(page, "/simple-view", { first: { ...alone, hive_model: state.relay_model } });
++  await expect(title(page)).toHaveText("Status");
++  await expect(page.locator("#limits-card")).toHaveText(/4 GB memory\s*2 CPUs/);
++  await page.getByRole("link", { name: "Settings", exact: true }).click();
++  await expect(title(page)).toHaveText("Settings for bees");
++  await expect(page.getByRole("link", { name: "Back to Status" })).toBeVisible();
++  await expect(box(page, "Effort")).toBeEnabled();
++  await box(page, "Model").selectOption({ label: "Default (claude-opus-5-5)" });
++  // The effort stays its own until the default is picked for it too.
++  await expect(box(page, "Effort")).toBeEnabled();
++  await expect(box(page, "Effort")).toHaveValue("high");
++  await box(page, "Effort").selectOption({ label: "Default (high)" });
++  await page.getByRole("button", { name: "Save" }).click();
++  await expect(page.locator("#status")).toContainText("Saved for bees.");
++  expect(await calls(page)).toEqual([
++    ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {} }],
++  ]);
++});
++
++const helium = { model: "gemini-helium-high", effort: "" };
++for (const [what, more, shown, saved] of [
++  ["an effort of its own", { hive_model: { model: "", effort: "max" } }, "max", ["", "max"]],
++  [
++    "a model of its own",
++    { hive_model: { model: "claude-sonnet-5-5", effort: "" } },
++    "Default (high)",
++    ["claude-sonnet-5-5", ""],
++  ],
++  ["nothing of its own", {}, "Default (high)", ["", ""]],
++  // The name of an agy model says its effort.
++  ["the default model of agy", { tool: "agy", default_model: helium }, "high", ["", ""]],
++] as [string, object, string, string[]][])
++  test(`the hive's own relay with ${what} keeps it over a Save`, async ({ page }) => {
++    await open(page, "/relay-settings#bees", { first: { ...alone, ...more } });
++    await expect(title(page)).toHaveText("Settings for bees");
++    await expect(page.locator("#effort option:checked")).toHaveText(shown);
++    await expect(box(page, "Effort")).toBeEnabled({ enabled: what !== "the default model of agy" });
++    await box(page, "Role").fill("scanner");
++    await page.getByRole("button", { name: "Save" }).click();
++    await expect(page.locator("#status")).toContainText("Saved for bees.");
++    const [[, args]] = (await calls(page)) as [string, { model: string; effort: string }][];
++    expect([args.model, args.effort]).toEqual(saved);
++  });
++
++test("the form comes when the service answers again", async ({ page }) => {
++  await open(page, "/relay-settings#docs", { away: true });
++  await expect(page.locator("#none")).toContainText("Forager could not read the settings");
++  await page.evaluate((next) => (window as unknown as Scripted).push(next), state);
++  await expect(title(page)).toHaveText("Settings for docs");
++  await expect(box(page, "Model")).toHaveValue("claude-sonnet-5-5");
++  await expect(page.locator("#none")).toBeHidden();
++});
++
++test("another model can be typed, and a refusal is said while the form stays", async ({ page }) => {
++  await open(page, "/relay-settings#docs", { refusal: "this hivectl cannot change the model" });
++  await box(page, "Model").selectOption({ label: "Another model…" });
++  await expect(box(page, "Model name")).toBeFocused();
++  await box(page, "Model name").fill("claude-next");
++  await box(page, "Model name").press("Enter");
++  await expect(page.getByRole("alert")).toHaveText(
++    "Could not save the settings: this hivectl cannot change the model",
++  );
++  await expect(box(page, "Model name")).toHaveValue("claude-next");
++});
++
++test("a tool that keeps its own effort has no list for it", async ({ page }) => {
++  await open(page, "/relay-settings#docs", { tools: { docs: "openrouter" } });
++  await expect(page.locator("#model")).toBeVisible();
++  await expect(page.locator("#effort")).toBeHidden();
++});
++
++test("a relay that does not run is reached from Your relays, and leads back there", async ({
++  page,
++}) => {
++  await open(page, "/relays");
++  await page.getByRole("link", { name: "Settings: scan" }).click();
++  await expect(title(page)).toHaveText("Settings for scan");
++  await expect(page.locator("#model option:checked")).toHaveText("As saved in hivectl");
++  await expect(page.locator("#applies")).toHaveText("Used when this relay starts.");
++  await page.getByRole("link", { name: "Back to Your relays" }).click();
++  await expect(title(page)).toHaveText("Your relays");
++});
++
++test("news of the relay leaves what is typed, and an unknown name is said", async ({ page }) => {
++  await open(page, "/relay-settings#docs");
++  await box(page, "Role").fill("ci");
++  await page.evaluate((next) => (window as unknown as Scripted).push(next), {
++    ...state,
++    relays: [row("bees")],
++  });
++  await expect(page.locator("#applies")).toHaveText("Used when this relay starts.");
++  await expect(box(page, "Role")).toHaveValue("ci");
++  await page.goto("/relay-settings#other");
++  await expect(page.locator("#none")).toHaveText("bees has no relay with this name.");
++  await expect(page.locator("#form")).toBeHidden();
++});
++
++for (const colorScheme of ["light", "dark"] as const) {
++  test(`the settings fit the smallest window and are accessible, ${colorScheme}`, async ({
++    page,
++  }) => {
++    await page.emulateMedia({ colorScheme });
++    await open(page, "/relay-settings#docs");
++    await page.getByText("Advanced: memory and CPU").click();
++    await box(page, "Model").selectOption({ label: "Another model…" });
++    for (const [width, height] of [
++      [800, 600],
++      [600, 500],
++    ]) {
++      await page.setViewportSize({ width, height });
++      const main = page.locator("main");
++      expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
++      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
++    }
++  });
++}
+diff --git a/ui/help-link.test.ts b/ui/help-link.test.ts
+index 5a33ebd8..6de032e6 100644
+--- a/ui/help-link.test.ts
++++ b/ui/help-link.test.ts
+@@ -15,6 +15,7 @@ const WITH_HELP = [
+   "simple-view.html",
+   "activity.html",
+   "first-run.html",
++  "relay-settings.html",
+   "choose-hive.html",
+   "consent.html",
+   "permissions.html",
+diff --git a/ui/relay-settings-model.test.ts b/ui/relay-settings-model.test.ts
+new file mode 100644
+index 00000000..3e23aa1e
+--- /dev/null
++++ b/ui/relay-settings-model.test.ts
+@@ -0,0 +1,90 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { limitsCard, noModelText, settingsOf, settingsSavedText } from "./relay-settings-model.ts";
++import type { SettingsState } from "./relay-settings-model.ts";
++
++const relay = { hive_name: "bees", status: "working", isolation: "podman" };
++const state = {
++  mode: "Working",
++  reason: null,
++  task: null,
++  quota: null,
++  hive: { hub_url: "https://hub.example", hive_name: "bees" },
++  relay,
++  relays: [{ name: "Docs", mode: "Idle", relay, task: null, reason: null, quota: null }],
++  tool: "claude",
++  relay_role: "scanner",
++  relay_roles: { docs: "reviewer" },
++  hive_model: { model: "", effort: "" },
++  default_model: { model: "claude-opus-5-5", effort: "high" },
++  default_limits: { memory_gb: 6 },
++  hive_limits: { cpus: 3 },
++  relay_limits: { docs: { memory_gb: 8 } },
++  started_limits: { bees: { memory_gb: 6, cpus: 3 }, docs: { memory_gb: 7, cpus: 3 } },
++} as unknown as SettingsState;
++const joined = [
++  {
++    name: "bees",
++    hub: "",
++    active: true,
++    disabled: false,
++    relays: ["Docs", "scan"],
++    relay_tools: { Docs: "codex" },
++    relay_models: { Docs: { model: "gpt-6.2-sol", effort: "medium" } },
++  },
++];
++
++test("the hive's own relay has the defaults to follow, a named one its hive's limits", () => {
++  const own = settingsOf(state, joined, "bees")!;
++  assert.equal(own.own, true);
++  assert.equal(own.role, "scanner");
++  assert.deepEqual(own.limits, { cpus: 3 });
++  assert.deepEqual(own.base, { memory_gb: 6, cpus: 2 });
++  assert.equal(noModelText(own), "Default (claude-opus-5-5)");
++
++  const docs = settingsOf(state, joined, "docs")!;
++  assert.deepEqual(
++    [docs.name, docs.own, docs.tool, docs.role, docs.running],
++    ["Docs", false, "codex", "reviewer", true],
++  );
++  assert.deepEqual(docs.model, { model: "gpt-6.2-sol", effort: "medium" });
++  assert.deepEqual(docs.limits, { memory_gb: 8 });
++  assert.deepEqual(docs.base, { memory_gb: 6, cpus: 3 });
++});
++
++test("a relay without a model in hivectl's answer, and one the hive does not have", () => {
++  const scan = settingsOf(state, joined, "scan")!;
++  assert.deepEqual([scan.model.model, scan.running], ["", false]);
++  assert.equal(noModelText(scan), "As saved in hivectl");
++  assert.equal(settingsOf(state, joined, "other"), null);
++  assert.equal(settingsOf({ ...state, hive: null }, joined, "bees"), null);
++});
++
++test("the limits are those a relay was started with, and what comes next", () => {
++  assert.deepEqual(limitsCard(state, "bees"), { memory: "6 GB memory", cpus: "3 CPUs", next: "" });
++  assert.deepEqual(limitsCard(state, "Docs"), {
++    memory: "7 GB memory",
++    cpus: "3 CPUs",
++    next: "From the next start: 8 GB, 3 CPUs",
++  });
++  // Nobody knows what a relay has that this service did not start.
++  assert.equal(limitsCard({ ...state, started_limits: {} }, "bees"), null);
++  const stopped = { ...state, relay: null, started_limits: {}, default_limits: {} };
++  assert.deepEqual(limitsCard({ ...stopped, hive_limits: { cpus: 1 } }, "bees"), {
++    memory: "4 GB memory",
++    cpus: "1 CPU",
++    next: "",
++  });
++});
++
++test("what is saved for a relay that runs waits for its next start", () => {
++  const docs = settingsOf(state, joined, "docs")!;
++  assert.match(
++    settingsSavedText(docs),
++    /^Saved for Docs\. .* until it is stopped and started again/,
++  );
++  assert.equal(
++    settingsSavedText({ ...docs, running: false }),
++    "Saved for Docs. Used when it starts.",
++  );
++});
+diff --git a/ui/several-relays.test.ts b/ui/several-relays.test.ts
+index 0e5b7732..69bdffc0 100644
+--- a/ui/several-relays.test.ts
++++ b/ui/several-relays.test.ts
+@@ -36,11 +36,14 @@ test("the page has parts only while a named relay runs", () => {
+ });
+ 
+ test("a named relay is shown with what is its own, not the hive's", () => {
+-  const joined = [{ name: "bees", relay_tools: { docs: "codex" } }] as never;
++  const saved = { model: "gpt-6.2-sol", effort: "medium" };
++  const hive = { name: "bees", relay_tools: { docs: "codex" }, relay_models: { docs: saved } };
++  const joined = [hive] as never;
+   const view = viewOf(state, "docs", joined);
+   assert.equal(view.mode, "Idle");
+   assert.equal(view.task, null);
+-  assert.equal(view.relay_model, null);
++  assert.deepEqual(view.relay_model, saved);
++  assert.equal(viewOf(state, "docs", []).relay_model, null);
+   assert.equal(view.relay_role, "scanner");
+   assert.equal((view as { tool?: string }).tool, "codex");
+   assert.deepEqual(view.relays, []);

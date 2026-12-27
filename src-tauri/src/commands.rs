@@ -827,6 +827,7 @@ pub async fn edit_relay(
     model: String,
     effort: String,
     limits: forager_core::settings::RelayLimits,
+    copies: Option<u32>,
 ) -> Result<ForagerState, String> {
     send_command(Command::EditRelay {
         name,
@@ -834,6 +835,7 @@ pub async fn edit_relay(
         model,
         effort,
         limits,
+        copies,
     })
     .await
 }

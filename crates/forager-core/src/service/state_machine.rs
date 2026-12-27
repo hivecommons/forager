@@ -87,14 +87,21 @@ pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<
             "{name} is the profile of the joined hive {profile}, which hivectl commands instead of a relay"
         ));
     }
+    // A copy is the hive's own when its relay is, or when it is one of the
+    // hive's own relay.
+    let relay = match crate::settings::copy_of(name) {
+        Some((relay, _)) if relay.eq_ignore_ascii_case(hive) => return None,
+        Some((relay, _)) => relay,
+        None => name,
+    };
     match hives
         .into_iter()
         .filter(|h| h.name.eq_ignore_ascii_case(hive))
         .flat_map(|h| h.relays)
-        .find(|r| r.eq_ignore_ascii_case(name))
+        .find(|r| r.eq_ignore_ascii_case(relay))
     {
         Some(_) => None,
-        None => Some(format!("{name} is not one of {hive}'s saved relays")),
+        None => Some(format!("{} is not one of {hive}'s saved relays", crate::settings::shown_name(name))),
     }
 }
 
@@ -137,12 +144,14 @@ pub struct PolledRelay {
     extras: Vec<(String, Result<PolledOne, tokio::task::JoinError>)>,
 }
 
+/// How many relays are asked for their status at the same time.
+const POLLS_AT_ONCE: usize = 8;
+
 impl PollPlan {
     /// Poll the relays through hivectl, off the async threads. Each relay
     /// gets a task of its own, so one whose read crashes does not stop the
-    /// others being checked. They are awaited one after another, so a read
-    /// that wedges delays the checks after it until hivectl's own timeout
-    /// ends it.
+    /// others being checked. The hive's own comes first, then the others, a few
+    /// at the same time: a command waits until all of them have answered.
     pub async fn run(self) -> PolledRelay {
         let PollPlan {
             client,
@@ -162,15 +171,23 @@ impl PollPlan {
             }
             None => None,
         };
-        let mut results = Vec::new();
+        let places = Arc::new(tokio::sync::Semaphore::new(POLLS_AT_ONCE));
+        let mut polls = Vec::new();
         for (name, mut relay) in extras {
-            let poll_client = client.clone();
-            let polled = tokio::task::spawn_blocking(move || {
-                let poll = relay.poll(poll_client.as_ref());
-                (relay, poll)
-            })
-            .await;
-            results.push((name, polled));
+            let (poll_client, places) = (client.clone(), places.clone());
+            let poll = tokio::spawn(async move {
+                let _place = places.acquire().await;
+                tokio::task::spawn_blocking(move || {
+                    let poll = relay.poll(poll_client.as_ref());
+                    (relay, poll)
+                })
+                .await
+            });
+            polls.push((name, poll));
+        }
+        let mut results = Vec::new();
+        for (name, poll) in polls {
+            results.push((name, poll.await.unwrap_or_else(Err)));
         }
         PolledRelay {
             client,
@@ -665,6 +682,7 @@ impl ServiceStateMachine {
         self.state.default_model = self.settings.default_model();
         self.state.default_limits = self.settings.default_limits;
         self.state.relay_limits = self.settings.relay_limits.clone();
+        self.state.relay_copies = self.settings.relay_copies.clone();
         self.state.relay_tools = self.settings.relay_tools.clone();
         self.state.tool = self.settings.tool().to_string();
         self.state.setup.consent = self.consent();
@@ -723,6 +741,8 @@ impl ServiceStateMachine {
             ended: Default::default(),
             relay_limits: Default::default(),
             started_limits: Default::default(),
+            relay_copies: Default::default(),
+            copies_short: Default::default(),
             http_unaccepted: false,
             http_accepted: Default::default(),
             default_model: Default::default(),
@@ -887,8 +907,9 @@ impl ServiceStateMachine {
                 model,
                 effort,
                 limits,
+                copies,
             } => {
-                self.handle_edit_relay(name, role, model, effort, limits).await?;
+                self.handle_edit_relay(name, role, model, effort, limits, copies).await?;
             }
             ServiceCommand::RemoveRelay { name } => {
                 self.handle_remove_relay(name).await?;
@@ -1260,8 +1281,6 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
-        // As in `begin_start`.
-        self.exiting = false;
         // The name travels to hivectl as an argument: it gets the same
         // rules a role name gets, as in AddRelay.
         let Some(name) = self.checked_relay_name(name) else {
@@ -1285,6 +1304,21 @@ impl ServiceStateMachine {
             });
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         }
+        // A copy runs beside its relay only: one that was asked for before a
+        // stop must not come after it.
+        let base = crate::settings::copy_of(name).map(|(relay, _)| relay.to_string());
+        let supervised = self.named.iter().any(|entry| entry.name == name);
+        if let Some(relay) = base.as_deref().filter(|relay| !supervised && !self.lends(relay)) {
+            self.outbox.push(Self::no_relay_error(relay));
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
+        }
+        // Nor does one start that a smaller number has taken away since.
+        if !supervised && self.is_taken_away(name) {
+            self.outbox.push(Self::no_relay_error(name));
+            return StartPlan::Done(std::mem::take(&mut self.outbox));
+        }
+        // As in `begin_start`. A start that is refused leaves the quit as it is.
+        self.exiting = false;
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
             // A relay Forager already supervises goes back to work: continue
             // the task a pause froze, release the contributor's drain, so it
@@ -1320,11 +1354,17 @@ impl ServiceStateMachine {
             return StartPlan::Done(std::mem::take(&mut self.outbox));
         };
         self.starting = Some(StartKind::Named);
-        // The role is kept per relay name, so this one carries its own.
-        let role = self.settings.relay_role(name).map(str::to_string);
+        // The role is kept per relay name, so this one carries its own. A copy
+        // has all of its relay's.
+        let saved = base.as_deref().unwrap_or(name);
+        let role = self.settings.relay_role(saved).map(str::to_string);
         // The model and effort saved for it go with it too, as the hive's
         // own relay's do.
-        let model = self.settings.relay_model_for(name, &tool).cloned();
+        let model = if self.is_own(saved) {
+            self.settings.model_for(saved)
+        } else {
+            self.settings.relay_model_for(saved, &tool).cloned()
+        };
         StartPlan::Relay {
             client: self.with_limits(client, name),
             profile: name.to_string(),
@@ -1341,7 +1381,8 @@ impl ServiceStateMachine {
     /// window, because a running relay does not follow a later change.
     fn with_limits(&mut self, client: Arc<dyn Hive>, relay: &str) -> Arc<dyn Hive> {
         let hive = self.state.hive.as_ref().map_or("", |h| h.hive_name.as_str());
-        let limits = self.settings.limits_for_relay(hive, relay);
+        let saved = crate::settings::copy_of(relay).map_or(relay, |(relay, _)| relay);
+        let limits = self.settings.limits_for_relay(hive, saved);
         self.state.started_limits.insert(relay.to_lowercase(), limits);
         client.with_limits(limits).unwrap_or(client)
     }
@@ -1353,6 +1394,10 @@ impl ServiceStateMachine {
     async fn named_relay_tool(&self, name: &str) -> std::result::Result<String, Event> {
         if let Some(entry) = self.named.iter().find(|entry| entry.name == name) {
             return Ok(entry.relay.tool().to_string());
+        }
+        let name = crate::settings::copy_of(name).map_or(name, |(relay, _)| relay);
+        if self.is_own(name) {
+            return Ok(self.state.tool.clone());
         }
         let Some(client) = self.hive_client.clone() else {
             return Ok(DEFAULT_TOOL.to_string());
@@ -1988,6 +2033,7 @@ impl ServiceStateMachine {
                     // row goes with it. Restarting it is a Start naming it.
                     let entry = self.named.remove(position);
                     if !asked {
+                        self.miss_copy(name, &reason);
                         self.record_ended(entry, Mode::NeedsAttention, reason);
                     }
                 } else {
@@ -2236,10 +2282,11 @@ impl ServiceStateMachine {
         }
     }
 
-    /// Keep that the named relay `entry` ended, and why. One that took its new
-    /// tasks ended as it should.
+    /// Keep that the named relay `entry` ended, and why. A copy is missed at
+    /// its relay, and one that took its new tasks ended as it should.
     fn record_ended(&mut self, entry: NamedRelay, mode: Mode, reason: Reason) {
-        if matches!(reason, Reason::TasksTaken { .. }) {
+        let is_copy = crate::settings::copy_of(&entry.name).is_some();
+        if is_copy || matches!(reason, Reason::TasksTaken { .. }) {
             return;
         }
         self.forget_ended(&entry.name);
@@ -2671,7 +2718,9 @@ impl ServiceStateMachine {
             }
         }
         for position in 0..self.named.len() {
-            if self.named[position].quitting && self.release_named(position).await {
+            // A copy above the number that was chosen still goes.
+            let stays = !self.is_taken_away(&self.named[position].name);
+            if self.named[position].quitting && stays && self.release_named(position).await {
                 let entry = &mut self.named[position];
                 entry.quitting = false;
                 entry.view.mode = Mode::Working;
@@ -2837,7 +2886,7 @@ impl ServiceStateMachine {
     fn no_relay_error(name: &str) -> Event {
         Event::Error {
             code: "NO_RELAY".to_string(),
-            text: format!("No relay named {name} is running under Forager"),
+            text: format!("No relay named {} is running under Forager", crate::settings::shown_name(name)),
         }
     }
 
@@ -3374,6 +3423,7 @@ impl ServiceStateMachine {
         model: String,
         effort: String,
         limits: crate::settings::RelayLimits,
+        copies: Option<u32>,
     ) -> Result<()> {
         let refuse = |code: &str, text: String| Event::Error { code: code.to_string(), text };
         let hive = self.state.hive.as_ref().map(|h| h.hive_name.clone());
@@ -3405,6 +3455,12 @@ impl ServiceStateMachine {
             self.outbox.push(refuse("INVALID_LIMITS", "A limit has to be at least 1".to_string()));
             return Ok(());
         }
+        if let Some(copies) = copies.filter(|copies| *copies != self.settings.copies(&name)) {
+            if let Err((code, text)) = self.check_copies(&client, &name, copies).await {
+                self.outbox.push(refuse(code, text));
+                return Ok(());
+            }
+        }
         // What cannot be saved is not used.
         let before = self.settings.clone();
         if name.eq_ignore_ascii_case(&hive) {
@@ -3412,9 +3468,11 @@ impl ServiceStateMachine {
             self.settings.set_relay_model(&hive, own);
             self.settings.set_relay_role(&hive, role.clone());
             self.settings.set_limits(Some(&hive), limits);
+            self.settings.set_copies(&hive, copies.unwrap_or(self.settings.copies(&hive)));
             self.save_settings().inspect_err(|_| self.settings = before)?;
             self.state.relay_model = self.settings.model_for(&hive);
             self.state.relay_role = role;
+            self.retire_copies(&hive).await?;
             self.broadcast_state().await;
             return Ok(());
         }
@@ -3455,6 +3513,7 @@ impl ServiceStateMachine {
         }
         self.settings.set_relay_role(&name, role);
         self.settings.set_relay_limits(&name, limits);
+        self.settings.set_copies(&name, copies.unwrap_or(self.settings.copies(&name)));
         if let Err(e) = self.save_settings() {
             self.settings = before;
             return Err(e);
@@ -3476,8 +3535,156 @@ impl ServiceStateMachine {
                 return self.save_settings();
             }
         }
+        self.retire_copies(&name).await?;
         self.broadcast_state().await;
         Ok(())
+    }
+
+    /// Whether `relay` can run `copies` times at once, or why not.
+    async fn check_copies(
+        &self,
+        client: &Arc<dyn Hive>,
+        relay: &str,
+        copies: u32,
+    ) -> std::result::Result<(), (&'static str, String)> {
+        use crate::settings::{MAX_COPIES, MAX_COPY_NAME_LENGTH, copy_name};
+        if !(1..=MAX_COPIES).contains(&copies) {
+            return Err(("INVALID_COPIES", format!("A relay can run 1 to {MAX_COPIES} times at once")));
+        }
+        if copies == 1 {
+            return Ok(());
+        }
+        let last = copy_name(relay, copies);
+        if last.len() > MAX_COPY_NAME_LENGTH {
+            let text = format!(
+                "The name {last} is longer than the {MAX_COPY_NAME_LENGTH} characters a hive keeps, so the copies could not be told apart. Add a relay with a shorter name for this"
+            );
+            return Err(("INVALID_COPIES", text));
+        }
+        let failed = |text: String| ("EDIT_RELAY_FAILED", text);
+        let asked = client.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            asked.capabilities().and_then(|can| Ok((can, asked.joined_hives()?)))
+        });
+        let (can, hives) = read
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .map_err(|e| failed(e.to_string()))?;
+        if !can.hivectl_relay_copies {
+            let text = "this hivectl cannot run copies of a relay. Update hivectl".to_string();
+            return Err(("COPIES_UNSUPPORTED", text));
+        }
+        let mut names = hives.iter().flat_map(|hive| hive.relays.iter().chain([&hive.name]));
+        let taken = names.find(|name| {
+            let copy = crate::settings::copy_of(name);
+            copy.is_some_and(|(of, number)| of.eq_ignore_ascii_case(relay) && number <= copies)
+        });
+        match taken {
+            Some(name) => Err((
+                "INVALID_COPIES",
+                format!("A copy would have the name {name}, which hivectl has saved for something else"),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether `relay` is the joined hive's own.
+    fn is_own(&self, relay: &str) -> bool {
+        self.state.hive.as_ref().is_some_and(|hive| hive.hive_name.eq_ignore_ascii_case(relay))
+    }
+
+    /// Whether `relay` runs and nobody asked it to stop.
+    fn lends(&self, relay: &str) -> bool {
+        if self.exiting || self.leaving {
+            return false;
+        }
+        if self.is_own(relay) {
+            // As in `after_task`: a poll leaves a copy behind.
+            return (self.relay.is_some() || self.relay_backup.is_some()) && !self.quitting;
+        }
+        self.named.iter().any(|entry| entry.name.eq_ignore_ascii_case(relay) && !entry.quitting)
+    }
+
+    /// Whether `name` is a copy above the number that its relay runs.
+    fn is_taken_away(&self, name: &str) -> bool {
+        crate::settings::copy_of(name)
+            .is_some_and(|(relay, number)| number > self.settings.copies(relay))
+    }
+
+    /// Say why the relay `name` ended by itself, when it is a copy that should
+    /// run. One that took its new tasks ended as it should.
+    fn miss_copy(&mut self, name: &str, reason: &Reason) {
+        if self.is_taken_away(name) || matches!(reason, Reason::TasksTaken { .. }) {
+            return;
+        }
+        if let Some((relay, _)) = crate::settings::copy_of(name) {
+            let text = format!("{} stopped: {}.", crate::settings::shown_name(name), reason.text());
+            self.state.copies_short.insert(relay.to_lowercase(), text);
+        }
+    }
+
+    /// End the copies of `relay` above the number it runs. One that has a task
+    /// finishes it first.
+    async fn retire_copies(&mut self, relay: &str) -> Result<()> {
+        let copies = self.settings.copies(relay);
+        self.state.copies_short.remove(&relay.to_lowercase());
+        let too_many = |name: &String| {
+            let copy = crate::settings::copy_of(name);
+            copy.is_some_and(|(of, number)| of.eq_ignore_ascii_case(relay) && number > copies)
+        };
+        let names: Vec<String> =
+            self.named.iter().map(|entry| entry.name.clone()).filter(too_many).collect();
+        for name in names {
+            self.handle_quit_named(&name, true).await?;
+        }
+        Ok(())
+    }
+
+    /// The memory in GB that `relay`, and each copy of it, may use.
+    pub(super) fn memory_of(&self, relay: &str) -> u64 {
+        let hive = self.joined_hive_name().unwrap_or_default();
+        let limits = self.settings.limits_for_relay(&hive, relay);
+        limits.memory_gb.unwrap_or(crate::settings::HIVECTL_MEMORY_GB).into()
+    }
+
+    /// The first copy of `relay` after number `after` that does not run and
+    /// should, with its number, and the memory in GB that it needs. One that
+    /// still finishes its task has its memory already.
+    pub(super) fn missing_copy(&self, relay: &str, after: u32) -> Option<(String, u32, u64)> {
+        if !self.lends(relay) {
+            return None;
+        }
+        (after + 1..=self.settings.copies(relay)).find_map(|number| {
+            let name = crate::settings::copy_name(relay, number);
+            match self.named.iter().find(|entry| entry.name.eq_ignore_ascii_case(&name)) {
+                Some(entry) if !entry.quitting => None,
+                Some(_) => Some((name, number, 0)),
+                None => Some((name, number, self.memory_of(relay))),
+            }
+        })
+    }
+
+    /// Record why no more copies of `relay` were started, or that all of them
+    /// run. `last` is the number of the one tried last: when it is no longer
+    /// wanted, nothing is missing. Returns the events to publish.
+    pub(super) async fn copies_started(
+        &mut self,
+        relay: &str,
+        last: u32,
+        short: Option<String>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        let missing = self.missing_copy(relay, last - 1).is_some_and(|(_, number, _)| number == last);
+        let short = short.filter(|_| missing);
+        let relay = relay.to_lowercase();
+        if self.state.copies_short.get(&relay) != short.as_ref() {
+            match short {
+                Some(text) => self.state.copies_short.insert(relay, text),
+                None => self.state.copies_short.remove(&relay),
+            };
+            self.broadcast_state().await;
+        }
+        std::mem::take(&mut self.outbox)
     }
 
     /// Remove the relay saved as `name`, stopping it first if Forager
@@ -3555,6 +3762,19 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         }
+        // Its copies go first: hivectl knows them by the saved relay.
+        let is_copy = |other: &String| {
+            crate::settings::copy_of(other).is_some_and(|(of, _)| of.eq_ignore_ascii_case(&name))
+        };
+        while let Some(position) = self.named.iter().position(|entry| is_copy(&entry.name)) {
+            let copy = self.named[position].name.clone();
+            log_stop_asked(Some(&copy), None, HANDS_BACK);
+            self.finish_named_quit(position, &client).await;
+            if self.named.iter().any(|entry| entry.name == copy) {
+                self.broadcast_state().await;
+                return Ok(());
+            }
+        }
         let was_supervised = self.named.iter().any(|entry| entry.name == name);
         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
             // Stop it first, as a quit does; a stop that fails refuses the
@@ -3614,6 +3834,7 @@ impl ServiceStateMachine {
             Ok(Ok(())) => {
                 self.settings.set_relay_tool(&name, None);
                 self.settings.set_relay_limits(&name, Default::default());
+                self.settings.set_copies(&name, 1);
                 self.state.relay_tools = self.settings.relay_tools.clone();
                 // `name` has the case hivectl saved it in; the role is kept
                 // under the lowercase name.
@@ -3978,6 +4199,15 @@ impl ServiceStateMachine {
 
     /// `name` as a relay name, or `None` after queueing why it is not one.
     fn checked_relay_name(&mut self, name: &str) -> Option<String> {
+        // A copy goes by its relay's name, which is checked as any other. The
+        // hive's own can have characters that no other relay has.
+        if let Some((relay, number)) = crate::settings::copy_of(name) {
+            let relay = match self.joined_hive_name() {
+                Some(hive) if hive.eq_ignore_ascii_case(relay) => hive,
+                _ => self.checked_relay_name(relay)?,
+            };
+            return Some(crate::settings::copy_name(&relay, number));
+        }
         let text = match crate::settings::normalize_role(name) {
             // A leading '-' would read as a flag to hivectl (`hives remove
             // -scan`), so it is refused here instead of being saved and
@@ -4323,8 +4553,16 @@ impl ServiceStateMachine {
             !named.iter().any(|entry| entry.name.eq_ignore_ascii_case(&row.name))
         });
         self.state.after_task = self.after_task();
+        // Why copies are missing is news only while their relay runs.
+        self.state.copies_short.retain(|relay, _| {
+            self.state.relays.iter().any(|row| {
+                let stopped = row.relay.as_ref().is_some_and(|r| r.status == RelayStatus::Stopped);
+                row.name.eq_ignore_ascii_case(relay) && !stopped
+            })
+        });
         self.state.relay_roles = self.settings.relay_roles.clone();
         self.state.relay_limits = self.settings.relay_limits.clone();
+        self.state.relay_copies = self.settings.relay_copies.clone();
         self.state.default_limits = self.settings.default_limits;
         self.state.default_model = self.settings.default_model();
         let hive = self.state.hive.as_ref();

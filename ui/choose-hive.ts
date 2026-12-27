@@ -1,10 +1,11 @@
 // Choose-hive screen: the hub's hives, joining through hivectl, and the
 // chosen hive's rules set against the contributor's model and effort.
 //
-// The screen is split into five files: this one holds what the parts of the
+// The screen is split into six files: this one holds what the parts of the
 // screen share — the state the service reports, in one `page` object, and
 // the helpers every part calls — and wires the page's controls;
 // choose-hive-list.ts holds the hub's list of hives and joining;
+// choose-hive-joined.ts the list of the hives already joined;
 // choose-hive-address.ts joining a hive by its own address;
 // choose-hive-setup.ts the chosen hive's rules and the model and effort
 // checked against them; choose-hive-start.ts the relay, the role, the share
@@ -18,7 +19,8 @@ import { toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 import { wireAddress } from "./choose-hive-address.js";
-import { loadHives, refreshJoined, renderHives, renderJoined } from "./choose-hive-list.js";
+import { refreshJoined, renderJoined } from "./choose-hive-joined.js";
+import { loadHives, renderHives } from "./choose-hive-list.js";
 import {
   askModelsAgain,
   checkAgain,
@@ -45,7 +47,17 @@ import {
 
 // The parts of the screen reach each other's renders and checks through this
 // module, so that no part imports another part.
-export { renderChosenAddress, startWaitsForHttp } from "./choose-hive-address.js";
+export {
+  chip,
+  isHttp,
+  joinParts,
+  pushButton,
+  renderChosenAddress,
+  shownAddress,
+  startWaitsForHttp,
+  textLine,
+} from "./choose-hive-address.js";
+export { joinedHives, refreshJoined } from "./choose-hive-joined.js";
 export { renderLimits } from "./choose-hive-limits.js";
 export { isListed, join, renderChosen } from "./choose-hive-list.js";
 export {

@@ -91,7 +91,9 @@ test("keeps focus on the same access button when the window regains focus", asyn
 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-  await expect(page.getByRole("button", { name: "Work for Alpha" })).toBeVisible();
+  await expect(
+    page.locator("#hives").getByRole("button", { name: "Work for Alpha" }),
+  ).toBeVisible();
   await expect(request).toBeFocused();
 });
 
@@ -100,7 +102,7 @@ test("focuses the joined hive heading when its Join button becomes disabled", as
   await page.keyboard.press("Enter");
 
   await expect(page.getByRole("button", { name: "Chosen" })).toBeDisabled();
-  await expect(page.getByRole("heading", { name: "Beta" })).toBeFocused();
+  await expect(page.locator("#hives").getByRole("heading", { name: "Beta" })).toBeFocused();
   await expect(page.getByRole("status")).toHaveText("Joined Beta.");
 });
 

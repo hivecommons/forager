@@ -24,7 +24,8 @@ export const chip = (text: string, kind = ""): HTMLElement =>
     textContent: text,
   });
 
-const button = (text: string, kind: string, press: () => void): HTMLButtonElement => {
+// The parts of the page make their buttons and lines of text with these.
+export const pushButton = (text: string, kind: string, press: () => void): HTMLButtonElement => {
   const made = document.createElement("button");
   made.type = "button";
   made.className = `btn ${kind}`.trim();
@@ -33,11 +34,55 @@ const button = (text: string, kind: string, press: () => void): HTMLButtonElemen
   return made;
 };
 
-const line = (text: string, className: string): HTMLElement =>
+export const textLine = (text: string, className: string): HTMLElement =>
   Object.assign(document.createElement("p"), { className, textContent: text });
 
 function clear(): void {
   byId("found").replaceChildren();
+}
+
+interface Wanted {
+  name: string;
+  address: string;
+  // The address is without encryption, and that is not accepted yet.
+  asks: boolean;
+  // What the button that joins says.
+  label: string;
+  // Say how the join goes; `failed` when it did not work.
+  note(text: string, failed?: boolean): void;
+  cancel(): void;
+  done(): void;
+}
+
+// What comes before a join: the warning when it `asks`, Cancel, and the
+// button that joins.
+export function joinParts(wanted: Wanted): HTMLElement[] {
+  const { name, address, asks, note } = wanted;
+  const warning = asks ? httpWarning(() => (go.disabled = !warning?.tick.checked)) : null;
+  const go = pushButton(wanted.label, "btn-primary", async () => {
+    go.disabled = true;
+    // The box that was ticked is what is saved.
+    if (warning) warning.tick.disabled = true;
+    note(`Joining ${name}…`);
+    let failed: string | null = null;
+    if (asks)
+      await invoke<ForagerState>("accept_http", { hive: name, address }).catch((err) => {
+        failed = `Could not save that you accept this connection: ${err}`;
+      });
+    failed ??= await join(address, address, name);
+    if (failed === null) return wanted.done();
+    say("");
+    note(failed, true);
+    go.disabled = false;
+    if (warning) warning.tick.disabled = false;
+    go.focus();
+  });
+  go.disabled = asks;
+  const foot = document.createElement("div");
+  foot.className = "card-foot";
+  const remembered = textLine(asks ? HTTP_REMEMBERED : "", "hint");
+  foot.append(remembered, pushButton("Cancel", "", wanted.cancel), go);
+  return warning ? [warning.box, foot] : [foot];
 }
 
 // The hive that answered, and what to accept before it is joined.
@@ -53,51 +98,35 @@ function showFound(found: FoundHive): void {
   const listed = isListed(found.address);
   header.append(title);
   if (!listed) header.append(chip("Not on the hub"));
-  header.append(line(openWorkText(found.open_work), "card-meta"));
+  header.append(textLine(openWorkText(found.open_work), "card-meta"));
   const address = document.createElement("p");
   address.className = "card-text";
   address.append(Object.assign(document.createElement("code"), { textContent: found.shown }));
-  card.append(header, address, ...foundNotes(found, listed).map((text) => line(text, "card-text")));
+  card.append(
+    header,
+    address,
+    ...foundNotes(found, listed).map((text) => textLine(text, "card-text")),
+  );
 
-  const asks = found.http && !found.accepted;
-  const warning = asks ? httpWarning(() => (go.disabled = !warning?.tick.checked)) : null;
-  if (warning) card.append(warning.box);
-  const foot = document.createElement("div");
-  foot.className = "card-foot";
-  const cancel = button("Cancel", "", () => {
-    clear();
-    note(HINT);
-    byId("hive-address").focus();
-  });
-  const go = button("Join", "btn-primary", async () => {
-    go.disabled = true;
-    // The box that was ticked is what is saved.
-    if (warning) warning.tick.disabled = true;
-    note(`Joining ${found.name}…`);
-    let failed: string | null = null;
-    if (asks) {
-      const { name: hive, address } = found;
-      await invoke<ForagerState>("accept_http", { hive, address }).catch((err) => {
-        failed = `Could not save that you accept this connection: ${err}`;
-      });
-    }
-    failed ??= await join(found.address, found.address, found.name);
-    if (failed !== null) {
-      say("");
-      note(failed, true);
-      go.disabled = false;
-      if (warning) warning.tick.disabled = false;
-      go.focus();
-      return;
-    }
-    clear();
-    note(HINT);
-    byId<HTMLInputElement>("hive-address").value = "";
-  });
-  if (found.joined) go.textContent = `Work for ${found.name}`;
-  go.disabled = asks;
-  foot.append(line(asks ? HTTP_REMEMBERED : "", "hint"), cancel, go);
-  card.append(foot);
+  card.append(
+    ...joinParts({
+      name: found.name,
+      address: found.address,
+      asks: found.http && !found.accepted,
+      label: found.joined ? `Work for ${found.name}` : "Join",
+      note,
+      cancel: () => {
+        clear();
+        note(HINT);
+        byId("hive-address").focus();
+      },
+      done: () => {
+        clear();
+        note(HINT);
+        byId<HTMLInputElement>("hive-address").value = "";
+      },
+    }),
+  );
   byId("found").replaceChildren(card);
   title.focus();
 }
@@ -142,6 +171,12 @@ function aboutChosen(address: string): FoundHive | null {
   return null;
 }
 
+export const isHttp = (address: string): boolean => /^(http|ws):/i.test(address);
+
+// A hive's address the way a contributor types it.
+export const shownAddress = (address: string): string =>
+  address.replace(/^ws/i, "http").replace(/\/contribute\/?$/, "");
+
 let warning: { hive: string; box: HTMLElement; tick: HTMLInputElement } | null = null;
 
 // Whether Start waits for the box of the warning to be ticked.
@@ -155,13 +190,12 @@ export function renderChosenAddress(): void {
   const hive = page.state?.hive ?? null;
   if (hive === null) return;
   const { hub_url: address, hive_name: name } = hive;
-  const http = /^(http|ws):/i.test(address);
+  const http = isHttp(address);
   const off = isListed(address) === false;
   const chips = off ? [chip("Not on the hub")] : [];
   if (http && !page.state?.http_unaccepted) chips.push(chip("Not encrypted", "chip-warning"));
   byId("chosen-chips").replaceChildren(...chips);
-  const shown = address.replace(/^ws/i, "http").replace(/\/contribute\/?$/, "");
-  byId("chosen-address").textContent = off || http ? shown : "";
+  byId("chosen-address").textContent = off || http ? shownAddress(address) : "";
   if (off) {
     const said = aboutChosen(address);
     byId("chosen-work").textContent = said ? openWorkText(said.open_work) : "";
@@ -172,6 +206,9 @@ export function renderChosenAddress(): void {
     byId("chosen-warning").replaceChildren();
   } else if (warning?.hive !== `${name} ${address}`) {
     warning = { hive: `${name} ${address}`, ...httpWarning(renderSetup) };
-    byId("chosen-warning").replaceChildren(warning.box, line(HTTP_REMEMBERED, "hint card-hint"));
+    byId("chosen-warning").replaceChildren(
+      warning.box,
+      textLine(HTTP_REMEMBERED, "hint card-hint"),
+    );
   }
 }

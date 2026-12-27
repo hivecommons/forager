@@ -241,6 +241,21 @@ fn a_profile_on_a_shared_hub_is_matched_by_name() {
     assert!(hub_hives(&client, HUB).unwrap().iter().all(|h| !h.joined));
 }
 
+/// "Work for" in the list of your hives sends a hive's own name and address.
+#[test]
+fn two_profiles_at_one_address_are_each_chosen_by_name() {
+    let client = FakeHiveClient::new();
+    client.set_hives(vec![]);
+    let address = "wss://hive.garden.example/contribute";
+    client.add_joined_externally("garden", address);
+    client.add_joined_externally("garden-two", address);
+    for name in ["garden-two", "garden"] {
+        let chosen = join::join_hive_at(&client, address, Some(address), name).unwrap();
+        assert_eq!((chosen.hive_name.as_str(), chosen.hub_url.as_str()), (name, address));
+    }
+    assert_eq!(client.join_calls(), 0, "hives add was run for a hive hivectl already has");
+}
+
 #[test]
 fn a_hive_name_that_looks_like_an_option_is_refused() {
     let client = FakeHiveClient::new();

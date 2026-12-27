@@ -1,6 +1,5 @@
 // The choose-hive screen's hub form: the list of the hub's hives, the
-// descriptions that arrive after it, joining a hive through hivectl, and the
-// hives already joined.
+// descriptions that arrive after it, and joining a hive through hivectl.
 
 import {
   accessNote,
@@ -12,17 +11,20 @@ import {
   joinAddress,
   joinFailureText,
   latestOnly,
+  LOADING,
   markJoined,
   openWorkText,
   STALE,
 } from "./hive-choice.js";
-import type { HubHive, JoinedHive } from "./hive-choice.js";
+import type { HubHive } from "./hive-choice.js";
 import { channel, invoke } from "./tauri.js";
 import {
   byId,
   checkRules,
+  joinedHives,
   loadOffer,
   page,
+  refreshJoined,
   render,
   renderSidebar,
   say,
@@ -33,11 +35,8 @@ import type { ForagerState } from "./choose-hive.js";
 
 // Replaced as a whole by each list that is loaded.
 let hubHives: HubHive[] = [];
-let joined: JoinedHive[] = [];
-// What the box of each list says while the list has no hive in it.
-const LOADING = "Loading hives…";
+// What the list says while it has no hive in it.
 let hubNote = LOADING;
-let joinedNote = LOADING;
 // An answer for a hub that has since been replaced by another load is dropped.
 const listHubHives = latestOnly((hub: string) => invoke<HubHive[]>("list_hub_hives", { hub }));
 
@@ -58,7 +57,7 @@ export function renderHives(): void {
   list.replaceChildren();
   const hub = byId<HTMLInputElement>("hub-url").value;
   const chosenOnes = chosenHives(hubHives, page.state?.hive ?? null, hub);
-  for (const [i, hive] of markJoined(hubHives, joined, hub).entries()) {
+  for (const [i, hive] of markJoined(hubHives, joinedHives(), hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
     item.className = "row hive-row";
@@ -128,25 +127,6 @@ export function renderHives(): void {
   focusTarget?.focus();
 }
 
-export function renderJoined(): void {
-  const list = byId<HTMLUListElement>("joined");
-  list.replaceChildren();
-  for (const hive of joined) {
-    const item = document.createElement("li");
-    const notes = [
-      hive.active ? "asked first" : "",
-      hive.disabled ? "taking no new work" : "",
-    ].filter(Boolean);
-    item.textContent = notes.length > 0 ? `${hive.name} (${notes.join(", ")})` : hive.name;
-    list.append(item);
-  }
-  if (joined.length === 0) {
-    const item = document.createElement("li");
-    item.textContent = joinedNote;
-    list.append(item);
-  }
-}
-
 // The head of the chosen hive's card. The hub's list has its open work and
 // its description; when it is not in the list, the card has its name only.
 export function renderChosen(name: string): void {
@@ -168,16 +148,6 @@ export function isListed(address: string): boolean | null {
   return hubHives.some((hive) => hubOrigin(joinAddress(hive, hub)) === hubOrigin(address));
 }
 
-export async function refreshJoined(): Promise<void> {
-  try {
-    joined = await invoke<JoinedHive[]>("joined_hives");
-    joinedNote = "None yet.";
-  } catch (err) {
-    joinedNote = "Could not read your hives from hivectl.";
-    say(`Could not read your hives from hivectl: ${err}`);
-  }
-}
-
 export async function loadHives(): Promise<void> {
   const hub = byId<HTMLInputElement>("hub-url").value;
   say(LOADING);
@@ -189,7 +159,7 @@ export async function loadHives(): Promise<void> {
     const answer = await listHubHives(hub);
     if (answer === STALE) return;
     hubHives = answer;
-    say(`${hubHives.length} hives on this hub.`);
+    say(`${hubHives.length} ${hubHives.length === 1 ? "hive" : "hives"} on this hub.`);
   } catch (err) {
     hubHives = [];
     say(`Could not list the hub's hives: ${err}`);

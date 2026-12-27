@@ -170,7 +170,7 @@ test("an answer to Try again is dropped once another effort or hive is chosen", 
   await expect(startButton(page)).toBeDisabled();
 
   await again(page).click();
-  await page.getByRole("button", { name: "Work for Beta" }).click();
+  await page.locator("#hives").getByRole("button", { name: "Work for Beta" }).click();
   await expect.poll(async () => (await asked(page)).length).toBe(5);
   await answer(page, 4, ACCEPTED);
   await expect(startButton(page)).toBeEnabled();

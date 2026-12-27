@@ -23,4 +23,7 @@ test("the troubleshooting page says what to do when the settings are lost", () =
     assert.ok(section.includes(words), `the section does not say "${words}"`);
   }
   assert.ok(section.includes("hivectl relay stop <name>"));
+  // Choosing another hive stops the relays of the one before, so the steps must
+  // not send the reader through the hives to start relays on each.
+  assert.match(section, /relays of one hive at a time/);
 });

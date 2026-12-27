@@ -4,6 +4,7 @@
 use forager_core::Reason;
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{Hive, RelayTask};
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::{AuthToken, Event, EventExt, MIN_PROTOCOL_VERSION};
 use forager_core::service::client::{HelloOutcome, ServiceClient, say_hello};
 use forager_core::service::socket::SocketConfig;
@@ -16,9 +17,12 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::time::{Duration, timeout};
 
-const SETTINGS: &str = r#"{"start_at_login":false,"quota_reserve_percent":35,
-    "consent":{"statement":1,"given_at":1798000000},
-    "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"}}"#;
+fn settings_file() -> String {
+    r#"{"start_at_login":false,"quota_reserve_percent":35,
+    "consent":{"statement":NUMBER,"given_at":1798000000},
+    "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"}}"#
+        .replace("NUMBER", &CONSENT_STATEMENT_NUMBER.to_string())
+}
 
 /// A service in `dir` whose relay works on a task.
 async fn working_service(dir: &Path, hive: &Arc<FakeHiveClient>) -> ForagerService {
@@ -70,7 +74,7 @@ fn hive_with_a_working_relay() -> Arc<FakeHiveClient> {
 async fn a_window_of_another_build_replaces_the_service_and_its_task_goes_back() {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
-    std::fs::write(&settings, SETTINGS).unwrap();
+    std::fs::write(&settings, settings_file()).unwrap();
     let hive = hive_with_a_working_relay();
     let service = working_service(dir.path(), &hive).await;
     wait_for(dir.path(), |client| client.state().task.is_some()).await;
@@ -105,7 +109,7 @@ async fn a_service_of_the_same_build_is_left_alone() {
     );
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
-    std::fs::write(&settings, SETTINGS).unwrap();
+    std::fs::write(&settings, settings_file()).unwrap();
     let hive = hive_with_a_working_relay();
     let service = working_service(dir.path(), &hive).await;
     wait_for(dir.path(), |client| client.state().task.is_some()).await;
@@ -121,7 +125,7 @@ async fn a_service_of_the_same_build_is_left_alone() {
 /// Stand in for a service from before builds had names, in the state `shown`.
 /// Returns the version each Hello named.
 async fn replace_a_service_without_a_build_name(dir: &Path, shown: Value) -> Vec<u32> {
-    std::fs::write(dir.join("settings.json"), SETTINGS).unwrap();
+    std::fs::write(dir.join("settings.json"), settings_file()).unwrap();
     std::fs::write(dir.join("token"), "a-token").unwrap();
     let listener = tokio::net::UnixListener::bind(dir.join("socket")).unwrap();
     let old = tokio::spawn(async move {

@@ -95,7 +95,10 @@ If you use agy, you sign in to Google after the first start:
 4. Report what you notice.
 
 When a relay is still running, `forager-test` does not stop Forager, so that no
-task is lost. Quit Forager in its window first.
+task is lost. It does not stop Forager either when hivectl cannot say whether a
+relay is running. Quit Forager in its window first, then run the command again.
+If that does not work, add `--force`: Forager stops, and a relay that is running
+goes on and uses your quota.
 
 ## What to look for
 

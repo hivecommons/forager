@@ -622,6 +622,11 @@ summary:focus-visible {
   border-block-start: 1px solid var(--border);
 }
 
+/* The first row shown has the card's own line above it. */
+.row[hidden]:first-child + .row {
+  border-block-start: 0;
+}
+
 .row-text {
   flex: 1;
   min-inline-size: 0;

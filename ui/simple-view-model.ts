@@ -88,6 +88,23 @@ export function modeLabel(mode: Mode): string {
 interface MaybeStarting {
   hive?: { hive_name: string } | null;
   starting?: SlowStart | null;
+  task?: object | null;
+  relays?: { name: string; mode: Mode; task: object | null }[];
+  ended?: { name: string; mode: Mode; task: object | null }[];
+}
+
+/// What each relay is doing, the hive's own first, when a named one runs or has
+/// ended by itself.
+/// Empty when there is only the hive's own.
+function severalKinds(state: MaybeStarting & { mode: Mode }, taskRunning: boolean): StatusKind[] {
+  const named = [...(state.relays ?? []), ...(state.ended ?? [])].filter(
+    (row) => row.name !== state.hive?.hive_name,
+  );
+  if (named.length === 0) return [];
+  return [
+    ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning),
+    ...named.map((row) => statusKind(row.mode, row.task !== null)),
+  ];
 }
 
 export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
@@ -95,8 +112,13 @@ export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
 }
 
 /// The words at the foot of the sidebar: the mode's, or that the hive's own
-/// relay is still being started.
+/// relay is still being started. With more than one relay, how many work.
 export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
+  const kinds = severalKinds(state, Boolean(state.task));
+  if (kinds.length > 0) {
+    const working = kinds.filter((kind) => kind === "working");
+    return `${working.length} of ${kinds.length} working`;
+  }
   if (!ownRelayStarts(state)) return modeLabel(state.mode);
   return state.starting?.downloading ? "Downloading…" : "Starting…";
 }
@@ -107,6 +129,12 @@ export function sidebarKind(
   state: MaybeStarting & { mode: Mode },
   taskRunning: boolean,
 ): StatusKind {
+  // Of several relays, the one that needs something counts first.
+  const kinds = severalKinds(state, taskRunning);
+  const first = (["attention", "working", "paused", "idle"] as const).find((kind) =>
+    kinds.includes(kind),
+  );
+  if (first) return first;
   return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
 }
 
@@ -340,6 +368,17 @@ export function startOffer(state: SimpleState): "start" | "choose" | "consent" |
   if (relayRunning(state) || state.after_task || HAS_ACTION.includes(reason ?? "")) return null;
   if (!state.hive) return "choose";
   return consentMissing(state) ? "consent" : "start";
+}
+
+/// Where a relay that cannot take tasks sends the contributor first, if anywhere.
+export function firstStep(state: SimpleState): { href: string; words: string } | null {
+  const reason = state.mode === "NeedsAttention" ? state.reason : null;
+  if (reason?.ConsentNeeded || startOffer(state) === "consent")
+    return { href: "consent.html", words: "Review consent" };
+  if (reason?.SetupIncomplete || reason?.LoginExpired)
+    return { href: "first-run.html", words: "Open setup checklist" };
+  if (reason?.ToolKeyRefused) return { href: "preferences.html", words: "Open Preferences" };
+  return null;
 }
 
 /// Whether the Pause control resumes, and whether it can be used at all. The

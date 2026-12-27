@@ -76,17 +76,21 @@ export interface RelayState {
 export interface RelaySummary {
   name: string;
   mode: RelayState["mode"];
-  relay: { isolation: string; role?: string | null } | null;
-  task: { repository: string; issue_or_pr: string } | null;
+  relay: RelayState["relay"];
+  task: { repository: string; issue_or_pr: string; elapsed_seconds?: number } | null;
   reason: Reason | null;
   quota: QuotaView | null;
   role?: string | null;
+  // What Forager does once this relay's task is done.
+  after_task?: "Stop" | "Quit" | null;
 }
 
 /// The state's list of relays, when the service sends one.
 export interface RelaysState extends RelayState {
   hive?: { hive_name: string } | null;
   relays?: RelaySummary[];
+  /// The named relays that ended by themselves.
+  ended?: RelaySummary[];
 }
 
 // The same sentences as Reason::text in forager-core.
@@ -253,12 +257,21 @@ const MODE_LABEL: Record<RelayState["mode"], string> = {
 };
 
 /// What one relay is doing, with its role and task, in one line.
+/// Why a relay beside the hive's own ended, and what it means.
+export function endedText(reason: Reason | null): string {
+  if (reason === null) return "";
+  return reason.RelayStopped
+    ? "The relay stopped by itself or in a terminal. It takes no tasks until you start it again."
+    : reasonText(reason);
+}
+
 export function relayLine(row: RelaySummary): string {
   let line = MODE_LABEL[row.mode];
   if (row.role) line += ` (role: ${row.role})`;
   if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
     line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
-  } else if (row.reason) {
+  } else if (row.reason && !(row.mode === "Draining" && row.reason.NoWork)) {
+    // That there is no work is not why a relay that finishes takes nothing new.
     line += ` — ${reasonText(row.reason)}`;
   }
   return line;

@@ -3,6 +3,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{Hive, HiveError};
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::service::ServiceCommand;
@@ -58,7 +59,7 @@ fn set_tool(tool: &str) -> Value {
 }
 
 fn consent() -> Value {
-    json!({"type": "GiveConsent", "statement": 1})
+    json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})
 }
 
 fn set_model(model: &str) -> Value {

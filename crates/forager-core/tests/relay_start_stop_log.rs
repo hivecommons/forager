@@ -5,6 +5,7 @@ mod captured_log;
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{HiveError, RelayQuota, RelayStatus, RelayTask};
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::{AuthToken, Command, CommandExt, PROTOCOL_VERSION};
 use forager_core::service::client::ServiceClient;
 use forager_core::service::socket::SocketConfig;
@@ -46,7 +47,7 @@ async fn joined_machine(hive: &Arc<FakeHiveClient>) -> ServiceStateMachine {
         hive: "bees".into(),
     };
     send(&mut machine, join).await;
-    let consent = ServiceCommand::GiveConsent { statement: 1 };
+    let consent = ServiceCommand::GiveConsent { statement: CONSENT_STATEMENT_NUMBER };
     send(&mut machine, consent).await;
     machine
 }

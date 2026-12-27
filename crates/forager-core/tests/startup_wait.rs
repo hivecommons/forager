@@ -5,6 +5,7 @@ use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{
     Admission, Hive, HiveError, HiveListing, JoinedHive, RelayModel, RelayStatus, RelayTask,
 };
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::AuthToken;
 use forager_core::service::client::ServiceClient;
 use forager_core::service::socket::SocketConfig;
@@ -130,7 +131,8 @@ async fn new_service(left: Left) -> StartingService {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
     let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
-        "consent":{"statement":1,"given_at":1798000000}}"#;
+        "consent":{"statement":NUMBER,"given_at":1798000000}}"#
+            .replace("NUMBER", &CONSENT_STATEMENT_NUMBER.to_string());
     std::fs::write(&settings, saved).unwrap();
     let inner = FakeHiveClient::new();
     inner.add_joined_externally("bees", "https://hub.example.com");

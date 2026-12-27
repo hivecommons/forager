@@ -4,6 +4,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{Hive, HiveError};
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::ServiceCommand;
 use forager_core::service::relay::adopt_running;
@@ -71,7 +72,7 @@ async fn with_a_pi_relay(hive: &Arc<FakeHiveClient>, dir: &Path) -> ServiceState
     send(&mut sm, join).await;
     let (state, refused) = send(&mut sm, set_tool("pi")).await;
     assert_eq!((&state["tool"], refused), (&json!("pi"), None));
-    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
     relay_says(hive, "ready", Value::Null);
     let (_, refused) = send(&mut sm, json!({"type": "Start"})).await;
     assert_eq!(refused, None);

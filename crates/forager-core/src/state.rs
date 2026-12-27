@@ -36,10 +36,18 @@ pub struct ForagerState {
     /// it started with, shown on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_role: Option<String>,
-    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. It cannot
+    /// The AI tool Forager lends to the joined hive, one of
+    /// [`crate::tools::TOOLS`]: the hive's own, or else the default. It cannot
     /// change while a relay runs, so it is also the running relay's.
     #[serde(default = "default_tool")]
     pub tool: String,
+    /// The AI tool the joined hive has of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hive_tool: Option<String>,
+    /// The AI tool of every hive without its own, with what is chosen for it.
+    /// Missing only from a service that does not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<Defaults>,
     /// The AI tools an API key is saved for, with the variables the keys are
     /// for. The keys themselves are only in the desktop's password store.
     #[serde(default, skip_serializing_if = "crate::keys::KeyNames::is_empty")]
@@ -56,7 +64,7 @@ pub struct ForagerState {
     /// model. A running relay keeps what it started with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_model: Option<crate::settings::SavedModel>,
-    /// The model and effort, for the chosen AI tool, of every hive without its
+    /// The model and effort, for [`Self::tool`], of every hive without its
     /// own. An empty value is not chosen.
     #[serde(default)]
     pub default_model: crate::settings::SavedModel,
@@ -137,6 +145,19 @@ pub struct ForagerState {
     pub setup: SetupChecks,
     /// Capabilities of hivectl and the joined hive.
     pub capabilities: Capabilities,
+}
+
+/// The AI tool of every hive without its own, and what is chosen for it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Defaults {
+    pub tool: String,
+    /// Its model and effort for a hive without its own. An empty value is not
+    /// chosen.
+    pub model: crate::settings::SavedModel,
+    /// After how many new tasks its relay ends, 0 for no limit, for a tool whose
+    /// usage hive cannot read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_limit: Option<u32>,
 }
 
 /// The tool of a service from before there was a choice.

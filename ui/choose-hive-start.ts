@@ -7,7 +7,7 @@ import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
-import { showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
+import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
 import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
@@ -58,17 +58,29 @@ export function renderModelKept(): void {
 // The chosen AI tool, and what choosing it brings.
 export function renderTool(): void {
   const lock = toolLock(page.state);
-  showTool(byId<HTMLSelectElement>("tool"), page.state, lock !== null);
+  const list = byId<HTMLSelectElement>("tool");
+  showTool(list, page.state, lock !== null);
+  const own = page.state?.hive_tool;
+  const defaults = page.state?.defaults;
+  if (defaults) {
+    if (list.options[0].value !== "") list.prepend(document.createElement("option"));
+    list.options[0].value = "";
+    list.options[0].text = `Default (${toolInfo(defaults.tool).label})`;
+    list.value = own ?? "";
+  }
+  byId("tool-own").textContent = own === undefined ? "" : " · own";
   byId("tool-note").textContent = lock ?? "";
   showToolNote(byId("tool-sign-in"), page.state);
 }
 
-// Save the AI tool picked. The service answers with the consent, the model and
-// the effort it has for that tool, and the hive is asked again.
-export async function saveTool(): Promise<void> {
-  const tool = byId<HTMLSelectElement>("tool").value;
+// Save `tool` as the chosen hive's own, or with "" have the hive follow the
+// default. The service answers with the consent, the model and the effort it has
+// for that tool, and the hive is asked again.
+export async function saveTool(tool: string): Promise<void> {
+  // A service from before that has one tool for every hive.
+  const hive = page.state?.defaults ? { hive: page.state.hive?.hive_name } : {};
   try {
-    page.state = await invoke<ForagerState>("set_tool", { tool });
+    page.state = await invoke<ForagerState>("set_tool", { ...hive, tool });
   } catch (err) {
     renderTool();
     byId("tool-note").textContent = `Could not change the AI tool: ${err}`;

@@ -72,6 +72,7 @@ pub enum ServiceCommand {
         effort: String,
     },
     SetTool {
+        hive: Option<String>,
         tool: String,
     },
     SetLimits {
@@ -229,7 +230,7 @@ impl From<Command> for ServiceCommand {
             Command::SetDefaultModel { model, effort } => {
                 ServiceCommand::SetDefaultModel { model, effort }
             }
-            Command::SetTool { tool } => ServiceCommand::SetTool { tool },
+            Command::SetTool { hive, tool } => ServiceCommand::SetTool { hive, tool },
             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
             Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },

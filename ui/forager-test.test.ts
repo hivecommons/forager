@@ -155,3 +155,11 @@ test("forager-test: the guide for testers has every command and gets the script 
     ),
   );
 });
+
+test("the testers' guide sends reports to the Feedback page first", () => {
+  const guide = readFileSync(file("docs/testing.md"), "utf8");
+  const report = guide.slice(guide.indexOf("## Report what you find"));
+  const page = report.indexOf("**Feedback** page");
+  assert.ok(page > 0, "docs/testing.md does not name the Feedback page");
+  assert.ok(page < report.indexOf("issues/new/choose"), "the Feedback page comes after GitHub");
+});

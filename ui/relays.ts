@@ -169,7 +169,7 @@ function render(): void {
   if (hive === null) return;
   tool ??= toolOf(state);
   showTool(byId<HTMLSelectElement>("tool"), { tool }, false);
-  showToolNote(byId("tool-sign-in"), { tool });
+  showToolNote(byId("tool-sign-in"), { ...state, tool });
   const tasks = tasksHint(tool);
   byId("tasks-hint").hidden = tasks === null;
   byId("tasks-hint").textContent = tasks;

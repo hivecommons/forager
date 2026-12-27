@@ -97,6 +97,41 @@ hivectl does not notice that Pi is not signed in: its relay runs, and says that
 there is no work. If that lasts, run `pi` in a terminal and check that it
 answers with the model you chose.
 
+### `TOOL_KEY_NEEDED` — "This AI tool needs an API key"
+
+The AI tool you lend has no sign-in. It needs an API key before a relay of it can start.
+
+*What to do:* open **Preferences** and fill in **API key** under the AI
+tool.
+
+If the key cannot be saved, or a start says that the password store cannot be
+used, the row or the message says why:
+
+- **It did not answer:** the store is locked. Unlock it in the window your
+  desktop shows, or in its password program (KWallet or GNOME Keyring). Then
+  paste the key and choose **Save** again: a key that was not saved is not left
+  in the box. After a refused start, choose **Start** again.
+- **`secret-tool` is not installed:** this is only for Forager outside the
+  Flatpak. Install your system's package for it, called libsecret,
+  libsecret-tools or similar.
+- **Any other message:** your desktop may have no password store running. Set up
+  KWallet or GNOME Keyring, sign in to the desktop again, and save the key once
+  more. Forager keeps no key without a password store.
+- **The key is no longer in the store:** enter it again in **Preferences**.
+
+### An AI tool needs a newer hivectl
+
+The reason says which version of hivectl the AI tool needs, and which one this
+computer has. Forager starts nothing with the older one. OpenRouter needs 6.438.2
+or newer: an older hivectl can send your API key to another server, the one that
+hive's own setup (`just contribute-setup litellm`) saved on this computer.
+
+*What to do:* update hivectl the way you installed it, then start again. If
+Forager downloaded it, delete `~/.local/bin/hivectl` and choose **Check again**
+under **Setup checks** in **Preferences**. Then choose **Open setup checklist**
+and **Download and install hivectl**. The other ways are under
+[What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host).
+
 ### `TASKS_TAKEN` — "Took its 3 new tasks"
 
 The AI tool you lend does not say how much is left, so its relay takes a number

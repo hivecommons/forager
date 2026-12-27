@@ -1,6 +1,6 @@
 // First-run screen logic
 
-import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
+import { missingAccess, showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
 import { CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
@@ -134,7 +134,8 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
 // The rows, Continue and the line beside it, for the tool that is chosen.
 function showSteps(checks: SetupView): void {
   const tool = toolOf(toolState);
-  const from = JSON.stringify([checks, tool]);
+  const missing = missingAccess(toolState) !== null;
+  const from = JSON.stringify([checks, tool, missing]);
   if (from === drawn) return;
   drawn = from;
   for (const [name, step] of Object.entries(setupSteps(checks, tool))) {
@@ -142,7 +143,12 @@ function showSteps(checks: SetupView): void {
   }
   continueButton.disabled = failingChecks(checks, tool).length > 0;
   continueButton.textContent = "Continue";
-  note(continueNote(checks, checks.help ?? {}, tool));
+  const { short } = toolInfo(tool);
+  note(
+    missing && !continueButton.disabled
+      ? `One step left: ${short} API key. You can enter it in Preferences.`
+      : continueNote(checks, checks.help ?? {}, tool),
+  );
 }
 
 function note(text: string, failed = false): void {
@@ -191,9 +197,11 @@ function renderTool(): void {
   const claude = tool.name === "claude";
   document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude;
   document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
-  document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} sign-in`;
-  document.querySelector("#check-tool-status")!.textContent =
-    tool.signIn === null ? "After Start" : "In a terminal";
+  const what = tool.access ? "API key" : "sign-in";
+  document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} ${what}`;
+  const where = tool.signIn === null ? "After Start" : "In a terminal";
+  const given = missingAccess(toolState) === null ? "Saved" : "In Preferences";
+  document.querySelector("#check-tool-status")!.textContent = tool.access ? given : where;
   showToolNote(document.querySelector<HTMLElement>("#tool-sign-in")!, toolState);
   if (lastChecks !== null && !signingIn) showSteps(lastChecks);
 }

@@ -125,6 +125,19 @@ const PERMISSIONS: Permission[] = [
     ],
   },
   {
+    name: "Password store",
+    type: "process",
+    reason:
+      "Some AI tools have no sign-in of their own and need an API key. Forager keeps such a key in the desktop's password store.",
+    details: [
+      "Runs secret-tool, which gets the key on standard input, never on a command line",
+      "Forager cannot read other programs' passwords inside the Flatpak",
+      "A file beside Forager's settings says which tools have a key, never the key",
+      "A running relay has its key in its container, where podman inspect or docker inspect shows it to anyone who can run them as you",
+      "Remove in Preferences deletes the key",
+    ],
+  },
+  {
     name: "Browser integration (GitHub and Claude Code sign-in)",
     type: "network",
     reason:

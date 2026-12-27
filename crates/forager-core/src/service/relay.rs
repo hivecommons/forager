@@ -2053,7 +2053,7 @@ mod tests {
     }
 
     #[test]
-    fn a_relay_whose_hive_version_cannot_be_checked_is_stopped_not_adopted() {
+    fn a_relay_whose_hive_version_cannot_be_read_is_adopted_and_checked_later() {
         let hive = FakeHiveClient::new();
         hive.join("https://hub.example.com", "test-hive").unwrap();
         hive.start_relay_externally("test-hive");
@@ -2066,7 +2066,12 @@ mod tests {
             },
         );
         let caps = hive.capabilities().unwrap();
-        assert!(Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL).is_err());
+        let found = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL);
+        let (mut relay, _) = found.unwrap().expect("the relay is adopted");
+        assert!(matches!(relay.poll(&hive).unwrap(), Poll::Running(_)));
+        hive.set_hive_version(Some("0.9.0"));
+        hive.clear_fail("hive_version");
+        assert!(matches!(relay.poll(&hive).unwrap(), Poll::Stopped { relay_stopped: true, .. }));
         assert_eq!(hive.get_relay_status().status, "stopped");
     }
 

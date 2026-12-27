@@ -7,7 +7,7 @@ import { renderMarkdown } from "../scripts/build-help.mjs";
 // into the app as HTML. The last three tests run after `npm run build`.
 const dist = new URL("../dist/", import.meta.url);
 const docs = new URL("../docs/", import.meta.url);
-const PAGES = ["getting-started", "troubleshooting", "permissions"];
+const PAGES = ["getting-started", "troubleshooting", "permissions", "what-you-agreed-to"];
 const GITHUB = "https://github.com/hivecommons/forager/blob/main/";
 const REPORT = "https://github.com/hivecommons/forager/issues/new/choose";
 

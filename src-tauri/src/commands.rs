@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn help_window_opens_the_built_help_pages() {
-        for page in ["getting-started", "troubleshooting", "permissions"] {
+        for page in ["getting-started", "troubleshooting", "permissions", "what-you-agreed-to"] {
             assert_eq!(help_path(page, None), Ok(format!("help/{page}.html")));
         }
         assert_eq!(

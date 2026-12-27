@@ -219,9 +219,7 @@ test("a page opened with a hive already chosen shows Before you start on its fir
   page,
 }) => {
   await openLongHub(page, "Theta");
-  await expect(page.locator("#consent-status")).toHaveText(
-    "You have agreed to let an AI agent work for the hives you choose on this computer.",
-  );
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
 
   await expect(page.getByRole("heading", { name: "Before you start" })).toBeInViewport();
 });

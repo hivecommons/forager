@@ -1,0 +1,784 @@
+diff --git a/crates/forager-core/tests/copies_follow_choices.rs b/crates/forager-core/tests/copies_follow_choices.rs
+new file mode 100644
+index 00000000..9def38b4
+--- /dev/null
++++ b/crates/forager-core/tests/copies_follow_choices.rs
+@@ -0,0 +1,207 @@
++//! What the contributor chooses while copies of a relay start or run holds for
++//! the copies too, and the state says when one of them is missing.
++
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::hive::{Hive, RelayStatus, RelayTask};
++use forager_core::join::CONSENT_STATEMENT_NUMBER;
++use forager_core::protocol::{AuthToken, Command};
++use forager_core::service::socket::SocketConfig;
++use forager_core::service::state_machine::{ServiceStateMachine, StartPlan};
++use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
++use serde_json::{Value, json};
++use std::path::Path;
++use std::sync::Arc;
++use std::time::Instant;
++use tokio::sync::broadcast;
++use tokio::time::Duration;
++
++fn command(command: Value) -> ServiceCommand {
++    ServiceCommand::from(serde_json::from_value::<Command>(command).unwrap())
++}
++
++fn copies(copies: u32) -> ServiceCommand {
++    command(json!({"type": "EditRelay", "name": "bees", "copies": copies}))
++}
++
++fn checks() -> ServiceCommand {
++    command(json!({"type": "UpdateSetup", "checks": {
++        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": "Ok",
++    }}))
++}
++
++fn with_task(mut status: RelayStatus) -> RelayStatus {
++    status.status = "working".into();
++    status.current_task = Some(RelayTask {
++        repository: "example/repo".into(),
++        issue_or_pr: "#1".into(),
++        started_at: "2026-12-24T10:00:00Z".into(),
++        hold_deadline: None,
++    });
++    status
++}
++
++/// hivectl with the hive `bees`, whose own relay has a task. Each relay has a
++/// status of its own.
++fn hivectl() -> Arc<FakeHiveClient> {
++    let hive = FakeHiveClient::new();
++    hive.add_joined_externally("bees", "https://hub.example.com");
++    hive.set_active_profile("bees");
++    let idle = hive.get_relay_status();
++    hive.set_named_relay_status("bees", with_task(idle.clone()));
++    for number in 2..=12 {
++        hive.set_named_relay_status(&format!("bees.{number}"), idle.clone());
++    }
++    Arc::new(hive)
++}
++
++/// A service whose relay `bees` runs, and which has just begun to start two
++/// copies of it: hivectl takes a moment to say how much memory is free.
++async fn starts_copies(hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
++    let settings = dir.join("settings.json");
++    let saved = json!({
++        "start_at_login": false, "quota_reserve_percent": 20,
++        "consent": {"statement": CONSENT_STATEMENT_NUMBER, "given_at": 1_798_000_000},
++    });
++    std::fs::write(&settings, saved.to_string()).unwrap();
++    let options = ServiceOptions { hive: Some(hive.clone()), settings_file: Some(settings) };
++    let socket = tempfile::tempdir().unwrap().keep();
++    let config = SocketConfig::in_dir(&socket, AuthToken::new());
++    let service = ForagerService::start_with(config, options).await.unwrap();
++    for each in [checks(), command(json!({"type": "Start"}))] {
++        service.send_command(each).await.unwrap();
++    }
++    hive.set_delay("free_memory_gb", Duration::from_millis(500));
++    service.send_command(copies(3)).await.unwrap();
++    service
++}
++
++/// The names of the relays that run a while later, and the state then.
++async fn later(service: &ForagerService) -> (Vec<String>, Value) {
++    tokio::time::sleep(Duration::from_millis(1500)).await;
++    let state = service.get_state().await;
++    let names = state.relays.iter().map(|row| row.name.clone()).collect();
++    (names, serde_json::to_value(state).unwrap())
++}
++
++#[tokio::test]
++async fn a_quit_after_the_task_is_kept_while_copies_start() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let service = starts_copies(&hive, dir.path()).await;
++    service.send_command(command(json!({"type": "Exit", "finish_first": true}))).await.unwrap();
++    let (names, state) = later(&service).await;
++    assert_eq!(state["after_task"], "Quit");
++    assert_eq!(names, ["bees"]);
++    assert_eq!(state.get("copies_short"), None);
++}
++
++#[tokio::test]
++async fn a_smaller_number_counts_for_the_copy_that_is_next() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let service = starts_copies(&hive, dir.path()).await;
++    service.send_command(copies(1)).await.unwrap();
++    let (names, state) = later(&service).await;
++    assert_eq!(names, ["bees"]);
++    assert_eq!(state.get("copies_short"), None);
++}
++
++#[tokio::test]
++async fn no_copy_is_missing_once_its_relay_stops() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let service = starts_copies(&hive, dir.path()).await;
++    let stop = json!({"type": "Quit", "relay": "bees", "finish_first": true});
++    service.send_command(command(stop)).await.unwrap();
++    let (names, state) = later(&service).await;
++    assert_eq!(names, ["bees"]);
++    assert_eq!(state["relays"][0]["mode"], "Draining");
++    assert_eq!(state.get("copies_short"), None);
++}
++
++/// The state machine with `bees` and all its copies running, `count` in all.
++async fn machine(hive: &Arc<FakeHiveClient>, dir: &Path, count: u32) -> ServiceStateMachine {
++    let mut sm = ServiceStateMachine::new(AuthToken::new(), broadcast::channel(16).0)
++        .with_hive(hive.clone())
++        .with_settings_file(dir.join("settings.json"));
++    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "bees"});
++    let agree = json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER});
++    let start = json!({"type": "Start"});
++    for each in [checks(), command(join), command(agree), copies(count), command(start)] {
++        sm.handle_command(each).await.unwrap();
++    }
++    for number in 2..=count {
++        let start = json!({"type": "Start", "relay": format!("bees.{number}")});
++        sm.handle_command(command(start)).await.unwrap();
++    }
++    assert_eq!(sm.current_state().relays.len(), count as usize);
++    sm
++}
++
++#[tokio::test]
++async fn a_copy_starts_also_while_the_relays_are_checked() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let mut sm = machine(&hive, dir.path(), 1).await;
++    sm.handle_command(copies(2)).await.unwrap();
++    let check = sm.begin_poll().unwrap();
++    let plan = sm.begin_start_named("bees.2").await;
++    assert!(matches!(plan, StartPlan::Relay { .. }), "the copy is refused");
++    drop(check);
++}
++
++#[tokio::test]
++async fn keep_contributing_leaves_the_number_of_copies_as_chosen() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let mut sm = machine(&hive, dir.path(), 3).await;
++    for name in ["bees.2", "bees.3"] {
++        hive.set_named_relay_status(name, with_task(hive.relay_status(name).unwrap()));
++    }
++    sm.poll_relay().await;
++    sm.handle_command(copies(2)).await.unwrap();
++    let stop = json!({"type": "Quit", "relay": "bees.2", "finish_first": true});
++    sm.handle_command(command(stop)).await.unwrap();
++    sm.handle_command(command(json!({"type": "KeepContributing"}))).await.unwrap();
++    let state = serde_json::to_value(sm.current_state()).unwrap();
++    // The second goes on. The third is one too many and still stops.
++    assert_eq!(state["relays"][1]["after_task"], Value::Null);
++    assert_eq!(state["relays"][2]["after_task"], "Stop");
++}
++
++#[tokio::test]
++async fn a_copy_that_ended_by_itself_is_missed_and_one_that_was_stopped_is_not() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let mut sm = machine(&hive, dir.path(), 3).await;
++    let ended = |name: &str| {
++        let mut status = hive.relay_status(name).unwrap();
++        status.status = "stopped".into();
++        status.isolation = None;
++        status.current_task = None;
++        hive.set_named_relay_status(name, status);
++    };
++    hive.set_named_relay_status("bees.3", with_task(hive.relay_status("bees.3").unwrap()));
++    sm.poll_relay().await;
++    let stop = json!({"type": "Quit", "relay": "bees.3", "finish_first": true});
++    sm.handle_command(command(stop)).await.unwrap();
++    ended("bees.3");
++    sm.poll_relay().await;
++    assert_eq!(sm.current_state().relays.len(), 2);
++    assert!(sm.current_state().copies_short.is_empty());
++    ended("bees.2");
++    for _ in 0..2 {
++        sm.poll_relay().await;
++        let state = serde_json::to_value(sm.current_state()).unwrap();
++        assert_eq!(state["copies_short"], json!({"bees": "bees.2 stopped: The relay stopped."}));
++        assert_eq!(state.get("ended"), None, "a copy is told at its relay only");
++    }
++}
++
++/// A command waits for the check of all relays, and the window waits 5 s for a
++/// command. One after another these take 3 s.
++#[tokio::test]
++async fn many_copies_are_checked_at_the_same_time() {
++    let (hive, dir) = (hivectl(), tempfile::tempdir().unwrap());
++    let mut sm = machine(&hive, dir.path(), 12).await;
++    hive.set_delay("relay_status", Duration::from_millis(250));
++    let begun = Instant::now();
++    sm.poll_relay().await;
++    let took = begun.elapsed();
++    assert_eq!(sm.current_state().relays.len(), 12);
++    assert!(took < Duration::from_secs(2), "it took {took:?}");
++}
+diff --git a/crates/forager-core/tests/hive_client.rs b/crates/forager-core/tests/hive_client.rs
+index 9a322161..b1cd48af 100644
+--- a/crates/forager-core/tests/hive_client.rs
++++ b/crates/forager-core/tests/hive_client.rs
+@@ -345,6 +345,7 @@ fn full_capabilities_meet_minimum_and_have_all_optional() {
+     let caps = Capabilities {
+         hivectl_relay_control: true,
+         hivectl_relay_pause: true,
++        hivectl_relay_copies: true,
+         hivectl_json_output: true,
+         hivectl_relays_in_list: true,
+         hivectl_version_caps: true,
+diff --git a/crates/forager-core/tests/relay_copies.rs b/crates/forager-core/tests/relay_copies.rs
+new file mode 100644
+index 00000000..98ff18b3
+--- /dev/null
++++ b/crates/forager-core/tests/relay_copies.rs
+@@ -0,0 +1,321 @@
++//! Copies of one relay: each works on its own task, with the settings of the
++//! relay. The service starts and ends them when the number changes.
++
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::hive::{Hive, HiveError, RelayModel, RelayStatus, RelayTask};
++use forager_core::join::CONSENT_STATEMENT_NUMBER;
++use forager_core::protocol::{AuthToken, Command};
++use forager_core::service::socket::SocketConfig;
++use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
++use serde_json::{Value, json};
++use std::path::Path;
++use std::sync::Arc;
++use tokio::time::{Duration, timeout};
++
++/// hivectl with the hive `bees` and its saved relay `docs`.
++fn hivectl() -> Arc<FakeHiveClient> {
++    let hive = FakeHiveClient::new();
++    hive.add_joined_externally("bees", "https://hub.example.com");
++    hive.set_active_profile("bees");
++    let model = RelayModel { model: "claude-opus-5-5", effort: "high" };
++    hive.hive_add_relay("bees", "docs", "claude", model).unwrap();
++    // Each has a status of its own, so one that stops does not change another.
++    for name in ["bees", "bees.2", "docs", "docs.2", "docs.3"] {
++        hive.set_named_relay_status(name, hive.get_relay_status());
++    }
++    Arc::new(hive)
++}
++
++/// A service with its settings in `dir`, ready to start relays.
++async fn service(hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
++    let settings = dir.join("settings.json");
++    if !settings.exists() {
++        let saved = json!({
++            "start_at_login": false, "quota_reserve_percent": 20,
++            "consent": {"statement": CONSENT_STATEMENT_NUMBER, "given_at": 1_798_000_000},
++        });
++        std::fs::write(&settings, saved.to_string()).unwrap();
++    }
++    let options = ServiceOptions { hive: Some(hive.clone()), settings_file: Some(settings) };
++    let socket = tempfile::tempdir().unwrap().keep();
++    let config = SocketConfig::in_dir(&socket, AuthToken::new());
++    let service = ForagerService::start_with(config, options).await.unwrap();
++    let checks = json!({
++        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": "Ok",
++    });
++    send(&service, json!({"type": "UpdateSetup", "checks": checks})).await.unwrap();
++    // A command for a relay waits until the search at the start is over.
++    let _ = send(&service, json!({"type": "AllowNewTasks"})).await;
++    service
++}
++
++/// Send `command` as the window writes it, until no start is in its way. The
++/// error is the text it was refused with.
++async fn send(service: &ForagerService, command: Value) -> Result<(), String> {
++    let command: Command = serde_json::from_value(command.clone())
++        .unwrap_or_else(|e| panic!("the service does not know {command}: {e}"));
++    for _ in 0..500 {
++        match service.send_command(ServiceCommand::from(command.clone())).await {
++            Err(e) if e.to_string().contains("START_IN_PROGRESS") => {
++                tokio::time::sleep(Duration::from_millis(10)).await;
++            }
++            done => return done.map_err(|e| e.to_string()),
++        }
++    }
++    panic!("a start never ended");
++}
++
++fn copies(name: &str, copies: u32) -> Value {
++    json!({"type": "EditRelay", "name": name, "copies": copies})
++}
++
++async fn state(service: &ForagerService) -> Value {
++    serde_json::to_value(service.get_state().await).unwrap()
++}
++
++/// Wait until exactly the relays `names` run, in this order, and stay so.
++async fn wait_for_relays(service: &ForagerService, names: &[&str]) -> Value {
++    let running = |state: &Value| -> Vec<String> {
++        let rows = state["relays"].as_array().cloned().unwrap_or_default();
++        rows.iter().map(|row| row["name"].as_str().unwrap().to_string()).collect()
++    };
++    let mut same = 0;
++    let waited = timeout(Duration::from_secs(10), async {
++        while same < 10 {
++            same = if running(&state(service).await) == names { same + 1 } else { 0 };
++            tokio::time::sleep(Duration::from_millis(10)).await;
++        }
++    });
++    if waited.await.is_err() {
++        panic!("running: {:?}, wanted: {names:?}", running(&state(service).await));
++    }
++    state(service).await
++}
++
++/// The names given to `relay start` so far, each with its role.
++fn started(hive: &FakeHiveClient) -> Vec<(String, Option<String>)> {
++    hive.relay_starts()
++}
++
++fn with_task(mut status: RelayStatus) -> RelayStatus {
++    status.status = "working".into();
++    status.current_task = Some(RelayTask {
++        repository: "example/repo".into(),
++        issue_or_pr: "#1".into(),
++        started_at: "2026-12-24T10:00:00Z".into(),
++        hold_deadline: None,
++    });
++    status
++}
++
++#[tokio::test]
++async fn a_relay_starts_with_its_copies_and_they_have_its_settings() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let service = service(&hive, dir.path()).await;
++    let edit = json!({"type": "EditRelay", "name": "docs", "role": "reviewer",
++        "limits": {"memory_gb": 7}, "copies": 3});
++    send(&service, edit).await.unwrap();
++    // Nothing runs yet, so nothing starts.
++    assert_eq!(started(&hive), []);
++    assert_eq!(state(&service).await["relay_copies"], json!({"docs": 3}));
++
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    let now = wait_for_relays(&service, &["docs", "docs.2", "docs.3"]).await;
++    let role = Some("reviewer".to_string());
++    let all = ["docs", "docs.2", "docs.3"].map(|name| (name.to_string(), role.clone()));
++    assert_eq!(started(&hive), all);
++    assert!(hive.relay_start_limits().iter().all(|limits| limits.memory_gb == Some(7)));
++    assert_eq!(now["started_limits"]["docs.3"], json!({"memory_gb": 7}));
++    assert_eq!(now.get("copies_short"), None);
++}
++
++#[tokio::test]
++async fn the_hives_own_relay_has_copies_with_its_model() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let service = service(&hive, dir.path()).await;
++    send(&service, json!({"type": "Start"})).await.unwrap();
++    wait_for_relays(&service, &["bees"]).await;
++    // It runs, so the copy starts at once.
++    let edit = json!({"type": "EditRelay", "name": "bees", "model": "claude-sonnet-5-5",
++        "effort": "low", "copies": 2});
++    send(&service, edit).await.unwrap();
++    wait_for_relays(&service, &["bees", "bees.2"]).await;
++    let model = Some(("claude-sonnet-5-5".to_string(), "low".to_string()));
++    assert_eq!(hive.relay_start_models().last(), Some(&model));
++
++    // The relay stops alone when it is named, and its copy goes on.
++    let own = json!({"type": "Quit", "relay": "bees", "finish_first": false});
++    send(&service, own).await.unwrap();
++    assert_eq!(hive.relay_status("bees").unwrap().status, "stopped");
++    assert_ne!(hive.relay_status("bees.2").unwrap().status, "stopped");
++    // Without a name all of them stop.
++    send(&service, json!({"type": "Quit", "finish_first": false})).await.unwrap();
++    assert_eq!(hive.relay_status("bees.2").unwrap().status, "stopped");
++}
++
++#[tokio::test]
++async fn fewer_copies_let_a_task_finish_first() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    hive.set_named_relay_status("docs.3", with_task(hive.get_relay_status()));
++    let service = service(&hive, dir.path()).await;
++    send(&service, copies("docs", 3)).await.unwrap();
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    wait_for_relays(&service, &["docs", "docs.2", "docs.3"]).await;
++
++    send(&service, copies("docs", 1)).await.unwrap();
++    let now = wait_for_relays(&service, &["docs", "docs.3"]).await;
++    assert_eq!(now["relays"][1]["mode"], "Draining");
++    assert_eq!(hive.relay_status("docs.2").unwrap().status, "stopped");
++    assert_ne!(hive.relay_status("docs").unwrap().status, "stopped");
++    // Asked for again before it is done, it goes on, and the other comes back.
++    send(&service, copies("docs", 3)).await.unwrap();
++    let now = wait_for_relays(&service, &["docs", "docs.3", "docs.2"]).await;
++    assert_ne!(now["relays"][1]["mode"], "Draining");
++}
++
++#[tokio::test]
++async fn a_copy_that_does_not_fit_is_not_started_and_the_state_says_why() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    // The relay itself has just started, and may use 4 GB of them.
++    hive.set_free_memory_gb(7);
++    let service = service(&hive, dir.path()).await;
++    send(&service, copies("docs", 3)).await.unwrap();
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    let now = wait_for_relays(&service, &["docs"]).await;
++    assert_eq!(
++        now["copies_short"]["docs"],
++        "docs.2 did not start: it may use 4 GB of memory, and this computer has room for 3 GB."
++    );
++    // With room, saving again starts them.
++    hive.set_free_memory_gb(24);
++    send(&service, copies("docs", 3)).await.unwrap();
++    let now = wait_for_relays(&service, &["docs", "docs.2", "docs.3"]).await;
++    assert_eq!(now.get("copies_short"), None);
++}
++
++/// A container that has just started uses little of the memory it may use, so
++/// what the computer has free hardly changes between two starts.
++#[tokio::test]
++async fn as_many_copies_start_as_have_room_for_what_they_may_use() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    hive.set_free_memory_gb(24);
++    let service = service(&hive, dir.path()).await;
++    let eight = json!({"type": "EditRelay", "name": "docs", "limits": {"memory_gb": 7}, "copies": 8});
++    send(&service, eight.clone()).await.unwrap();
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    // The relay is one of the three that have room.
++    let now = wait_for_relays(&service, &["docs", "docs.2", "docs.3"]).await;
++    assert_eq!(
++        now["copies_short"]["docs"],
++        "docs.4 did not start: it may use 7 GB of memory, and this computer has room for 3 GB."
++    );
++    // It runs and has its memory already, so there is room for three copies.
++    send(&service, json!({"type": "Quit", "finish_first": false})).await.unwrap();
++    send(&service, copies("docs", 1)).await.unwrap();
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    wait_for_relays(&service, &["docs"]).await;
++    send(&service, eight).await.unwrap();
++    wait_for_relays(&service, &["docs", "docs.2", "docs.3", "docs.4"]).await;
++}
++
++#[tokio::test]
++async fn a_copy_that_still_works_needs_no_more_room() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    hive.set_named_relay_status("docs.2", with_task(hive.get_relay_status()));
++    let service = service(&hive, dir.path()).await;
++    send(&service, copies("docs", 2)).await.unwrap();
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    wait_for_relays(&service, &["docs", "docs.2"]).await;
++    hive.set_free_memory_gb(0);
++    send(&service, copies("docs", 1)).await.unwrap();
++    assert_eq!(state(&service).await["relays"][1]["mode"], "Draining");
++    send(&service, copies("docs", 2)).await.unwrap();
++    let now = wait_for_relays(&service, &["docs", "docs.2"]).await;
++    assert_ne!(now["relays"][1]["mode"], "Draining");
++    assert_eq!(now.get("copies_short"), None);
++}
++
++#[tokio::test]
++async fn why_copies_are_missing_is_not_said_of_a_relay_that_is_stopped() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    hive.set_free_memory_gb(3);
++    let service = service(&hive, dir.path()).await;
++    send(&service, copies("bees", 2)).await.unwrap();
++    send(&service, json!({"type": "Start"})).await.unwrap();
++    let now = wait_for_relays(&service, &["bees"]).await;
++    assert!(now["copies_short"]["bees"].is_string(), "{now}");
++    send(&service, json!({"type": "Quit", "finish_first": false})).await.unwrap();
++    assert_eq!(state(&service).await.get("copies_short"), None);
++}
++
++#[tokio::test]
++async fn a_number_that_cannot_run_is_refused_and_nothing_is_saved() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let long = "a-relay-with-a-name-of-31-chars";
++    let model = RelayModel { model: "claude-opus-5-5", effort: "high" };
++    hive.hive_add_relay("bees", long, "claude", model).unwrap();
++    let service = service(&hive, dir.path()).await;
++    for (command, why) in [
++        (copies("docs", 0), "INVALID_COPIES"),
++        (copies("docs", 33), "INVALID_COPIES"),
++        (copies(long, 2), "INVALID_COPIES"),
++    ] {
++        let refused = send(&service, command.clone()).await.unwrap_err();
++        assert!(refused.contains(why), "{command}: {refused}");
++    }
++    let mut old = hive.capabilities().unwrap();
++    old.hivectl_relay_copies = false;
++    hive.set_capabilities(old);
++    let refused = send(&service, copies("docs", 2)).await.unwrap_err();
++    assert!(refused.contains("Update hivectl"), "{refused}");
++    assert_eq!(state(&service).await.get("relay_copies"), None);
++}
++
++#[tokio::test]
++async fn copies_come_back_after_a_restart_and_go_with_their_relay() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let lost = service(&hive, dir.path()).await;
++    send(&lost, copies("docs", 2)).await.unwrap();
++    send(&lost, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    wait_for_relays(&lost, &["docs", "docs.2"]).await;
++    drop(lost);
++
++    let next = service(&hive, dir.path()).await;
++    wait_for_relays(&next, &["docs", "docs.2"]).await;
++    assert_eq!(hive.relay_start_calls(), 2, "a relay was started again");
++    send(&next, json!({"type": "RemoveRelay", "name": "docs"})).await.unwrap();
++    let now = wait_for_relays(&next, &[]).await;
++    assert_eq!(hive.relay_status("docs.2").unwrap().status, "stopped");
++    assert_eq!(now.get("relay_copies"), None);
++}
++
++#[tokio::test]
++async fn a_copy_that_cannot_start_ends_the_row_of_starts() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let service = service(&hive, dir.path()).await;
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    wait_for_relays(&service, &["docs"]).await;
++    hive.set_fail("relay_start", HiveError::Other("no such image".into()));
++    send(&service, copies("docs", 3)).await.unwrap();
++    let short = timeout(Duration::from_secs(10), async {
++        loop {
++            if let Some(text) = state(&service).await["copies_short"]["docs"].as_str() {
++                return text.to_string();
++            }
++            tokio::time::sleep(Duration::from_millis(10)).await;
++        }
++    });
++    let short = short.await.expect("the state does not say why");
++    assert!(short.starts_with("docs.2 did not start: "), "{short}");
++    assert_eq!(started(&hive).len(), 2, "the third was tried too");
++}
+diff --git a/tests/ui/relay-settings.spec.ts b/tests/ui/relay-settings.spec.ts
+index e4c0bd5e..cf0e0202 100644
+--- a/tests/ui/relay-settings.spec.ts
++++ b/tests/ui/relay-settings.spec.ts
+@@ -134,7 +134,9 @@ test("the page of a relay shows its limits and leads to its settings", async ({
+   await page.getByText("Advanced: memory and CPU").click();
+   await expect(box(page, "Memory limit")).toHaveValue("7");
+   await expect(page.locator("#cpus option:checked")).toHaveText("Default (2)");
+-  await expect(page.locator("#applies")).toHaveText("Used the next time this relay starts.");
++  await expect(page.locator("#applies")).toHaveText(
++    /^Copies change when you save: .* apply the next time each copy starts\.$/,
++  );
+   await expect(page.locator('.nav-relays [aria-current="page"]')).toHaveText("docs");
+   await page.getByRole("link", { name: "Back to docs" }).click();
+   await expect(title(page)).toHaveText("docs");
+@@ -149,7 +151,7 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
+   await box(page, "Memory limit").selectOption("12");
+   await page.getByRole("button", { name: "Save" }).click();
+   await expect(page.locator("#status")).toHaveText(
+-    "Saved for docs. The relay running now keeps its settings until it is stopped and started again.",
++    "Saved for docs. What runs now keeps its model, role and limits until it is stopped and started again.",
+   );
+   expect(await calls(page)).toEqual([
+     [
+@@ -160,6 +162,7 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
+         model: "claude-opus-5-5",
+         effort: "max",
+         limits: { memory_gb: 12 },
++        copies: 1,
+       },
+     ],
+   ]);
+@@ -181,7 +184,7 @@ test("the hive's own relay can follow the defaults", async ({ page }) => {
+   await page.getByRole("button", { name: "Save" }).click();
+   await expect(page.locator("#status")).toContainText("Saved for bees.");
+   expect(await calls(page)).toEqual([
+-    ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {} }],
++    ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {}, copies: 1 }],
+   ]);
+ });
+ 
+@@ -263,6 +266,67 @@ test("news of the relay leaves what is typed, and an unknown name is said", asyn
+   await expect(page.locator("#form")).toBeHidden();
+ });
+ 
++const three = {
++  ...state,
++  relays: [row("bees"), row("docs"), row("bees.2"), { ...row("docs.2"), role: "reviewer" }],
++  relay_copies: { bees: 2, docs: 3 },
++  copies_short: { docs: "docs.3 did not start: it may use 7 GB of memory." },
++};
++
++test("the copies stand behind their relay, and lead to its settings", async ({ page }) => {
++  await open(page, "/simple-view", { first: three });
++  await expect(page.locator(".nav-relays a")).toHaveText([
++    "All relays",
++    "bees",
++    "bees 2",
++    "docs",
++    "docs 2",
++  ]);
++  await expect(page.getByRole("button", { name: "Stop: docs 2" })).toBeVisible();
++  await expect(page.locator('li[data-relay="docs"]')).toContainText("docs.3 did not start");
++  await page.locator(".nav-relays").getByRole("link", { name: "docs 2" }).click();
++  await expect(title(page)).toHaveText("docs 2");
++  await expect(page.locator("#tool-card")).toContainText("claude-sonnet-5-5 · effort low");
++  await expect(page.locator("#copies-short")).toBeHidden();
++  await page.getByRole("link", { name: "Settings", exact: true }).click();
++  await expect(title(page)).toHaveText("Settings for docs");
++  await expect(box(page, "Copies")).toHaveValue("3");
++  await page.getByRole("link", { name: "Back to docs" }).click();
++  await expect(page.locator("#copies-short")).toContainText("docs.3 did not start");
++});
++
++test("Copies adds up the memory, says when it does not fit, and is saved", async ({ page }) => {
++  await open(page, "/relay-settings#docs");
++  const sum = page.locator("#copies-sum");
++  await expect(sum).toBeHidden();
++  await box(page, "Copies").fill("3");
++  await page.getByText("Advanced: memory and CPU").click();
++  await expect(sum).toHaveText("3 copies × 7 GB = 21 GB. This computer has room for 24 GB more.");
++  await box(page, "Memory limit").selectOption("12");
++  await expect(sum).toHaveText(/^3 copies × 12 GB = 36 GB\. .* more\.$/);
++  // A number that does not fit unfolds the limits, so that this is seen.
++  await page.getByText("Advanced: memory and CPU").click();
++  await box(page, "Copies").fill("9");
++  await expect(sum).toBeVisible();
++  await expect(sum).toHaveText(/ Only 3 would run\.$/);
++  await box(page, "Copies").fill("40");
++  await page.getByRole("button", { name: "Save" }).click();
++  expect(await calls(page)).toEqual([]);
++  await box(page, "Copies").fill("2");
++  await page.getByRole("button", { name: "Save" }).click();
++  await expect(page.locator("#status")).toContainText("Saved for docs.");
++  expect((await calls(page)).map(([, args]) => (args as { copies: number }).copies)).toEqual([2]);
++});
++
++test("Your relays has a running copy with its relay's settings", async ({ page }) => {
++  await open(page, "/relays", { first: three });
++  await expect(page.locator(".relay-name, .row-label").filter({ hasText: "docs 2" })).toHaveCount(
++    1,
++  );
++  const settings = page.getByRole("link", { name: "Settings: docs 2" });
++  await expect(settings).toHaveAttribute("href", "relay-settings.html#docs");
++});
++
+ for (const colorScheme of ["light", "dark"] as const) {
+   test(`the settings fit the smallest window and are accessible, ${colorScheme}`, async ({
+     page,
+diff --git a/ui/relay-copies.test.ts b/ui/relay-copies.test.ts
+new file mode 100644
+index 00000000..4531a4cf
+--- /dev/null
++++ b/ui/relay-copies.test.ts
+@@ -0,0 +1,38 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { copiesSum, copyOf, shownName, withCopies } from "./relay-copies.ts";
++
++test("a copy has the name of its relay and a number", () => {
++  assert.deepEqual(copyOf("docs.2"), { relay: "docs", number: 2 });
++  assert.deepEqual(copyOf("docs.32"), { relay: "docs", number: 32 });
++  for (const name of ["docs", "docs.1", "docs.33", "docs.02", "docs.x", ".2"])
++    assert.deepEqual(copyOf(name), { relay: name, number: 1 });
++  assert.equal(shownName("docs.2"), "docs 2");
++  assert.equal(shownName("docs"), "docs");
++});
++
++test("the copies stand behind their relay", () => {
++  const rows = ["bees", "docs", "docs.3", "bees.10", "docs.2", "bees.2"].map((name) => ({ name }));
++  assert.deepEqual(
++    withCopies(rows).map((row) => row.name),
++    ["bees", "bees.2", "bees.10", "docs", "docs.2", "docs.3"],
++  );
++});
++
++test("the sum says what the copies need and how many fit", () => {
++  assert.deepEqual(copiesSum(2, 7, 24, 0), {
++    text: "2 copies × 7 GB = 14 GB. This computer has room for 24 GB.",
++    tooMany: false,
++  });
++  assert.deepEqual(copiesSum(5, 7, 24, 0), {
++    text: "5 copies × 7 GB = 35 GB. This computer has room for 24 GB. Only 3 would start.",
++    tooMany: true,
++  });
++  // The running ones have their memory already.
++  assert.deepEqual(copiesSum(3, 7, 15, 1), {
++    text: "3 copies × 7 GB = 21 GB. This computer has room for 15 GB more.",
++    tooMany: false,
++  });
++  assert.match(copiesSum(4, 7, 15, 1).text, / Only 3 would run\.$/);
++  assert.equal(copiesSum(1, 4, null, 0).text, "1 copy × 4 GB = 4 GB.");
++});
+diff --git a/ui/relay-settings-model.test.ts b/ui/relay-settings-model.test.ts
+index 3e23aa1e..be2cef75 100644
+--- a/ui/relay-settings-model.test.ts
++++ b/ui/relay-settings-model.test.ts
+@@ -20,6 +20,7 @@ const state = {
+   default_limits: { memory_gb: 6 },
+   hive_limits: { cpus: 3 },
+   relay_limits: { docs: { memory_gb: 8 } },
++  relay_copies: { docs: 3 },
+   started_limits: { bees: { memory_gb: 6, cpus: 3 }, docs: { memory_gb: 7, cpus: 3 } },
+ } as unknown as SettingsState;
+ const joined = [
+@@ -52,6 +53,22 @@ test("the hive's own relay has the defaults to follow, a named one its hive's li
+   assert.deepEqual(docs.base, { memory_gb: 6, cpus: 3 });
+ });
+ 
++test("the copies of a relay count, and have its limits", () => {
++  const copy = { name: "Docs.2", mode: "Idle", relay, task: null, reason: null, quota: null };
++  const several = { ...state, relays: [...state.relays!, copy] } as SettingsState;
++  const docs = settingsOf(several, joined, "docs")!;
++  assert.deepEqual([docs.copies, docs.copiesNow], [3, 2]);
++  const own = settingsOf(several, joined, "bees")!;
++  assert.deepEqual([own.copies, own.copiesNow], [1, 1]);
++  // It was started with other limits than its relay has now.
++  const started_limits = { "docs.2": { memory_gb: 5 } };
++  assert.deepEqual(limitsCard({ ...several, started_limits }, "Docs.2"), {
++    memory: "5 GB memory",
++    cpus: "2 CPUs",
++    next: "From the next start: 8 GB, 3 CPUs",
++  });
++});
++
+ test("a relay without a model in hivectl's answer, and one the hive does not have", () => {
+   const scan = settingsOf(state, joined, "scan")!;
+   assert.deepEqual([scan.model.model, scan.running], ["", false]);
+diff --git a/ui/relay-status.test.ts b/ui/relay-status.test.ts
+index dd6b4a3c..621eca3d 100644
+--- a/ui/relay-status.test.ts
++++ b/ui/relay-status.test.ts
+@@ -1,6 +1,6 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+-import { reasonText, relayLine, relayRows, relayStatusLines, roleLine } from "./relay-status.ts";
++import { reasonText, relayLine, relayStatusLines, roleLine } from "./relay-status.ts";
+ import type { Reason, RelayState, RelaySummary } from "./relay-status.ts";
+ 
+ // State as the service serializes it.
+@@ -342,31 +342,6 @@ test("a restart that paused lending says so and how to resume", () => {
+   ]);
+ });
+ 
+-test("one row per named relay beside the hive's own, each with role and task", () => {
+-  const two = JSON.parse(`{
+-    "mode": "Working",
+-    "reason": null,
+-    "relay": { "isolation": "podman" },
+-    "hive": { "hive_name": "bees" },
+-    "relays": [
+-      { "name": "bees", "mode": "Working", "relay": { "isolation": "podman" },
+-        "task": { "repository": "owner/repo", "issue_or_pr": "#1", "elapsed_seconds": 10, "progress": null },
+-        "reason": null, "quota": null, "role": "reviewer" },
+-      { "name": "bees-scan", "mode": "Working", "relay": null,
+-        "task": { "repository": "other/repo", "issue_or_pr": "#2", "elapsed_seconds": 5, "progress": null },
+-        "reason": null, "quota": null, "role": "scanner" },
+-      { "name": "bees-ci", "mode": "Paused", "relay": null, "task": null,
+-        "reason": { "Paused": { "action": "" } }, "quota": null }
+-    ]
+-  }`);
+-  assert.deepEqual(relayRows(two), [
+-    "bees-scan: Working (role: scanner) — other/repo #2",
+-    "bees-ci: Paused — Paused by you.",
+-  ]);
+-  // A state without the list, as an older service sends, has no rows.
+-  assert.deepEqual(relayRows({ mode: "Idle", reason: null, relay: null }), []);
+-});
+-
+ test("a stop that waits for its task is told apart from no new tasks", () => {
+   const state: RelayState = {
+     mode: "Draining",

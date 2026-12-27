@@ -1,0 +1,1620 @@
+diff --git a/crates/forager-core/src/hive/fake.rs b/crates/forager-core/src/hive/fake.rs
+index 4aca45f2..bd39fc5b 100644
+--- a/crates/forager-core/src/hive/fake.rs
++++ b/crates/forager-core/src/hive/fake.rs
+@@ -66,6 +66,7 @@ struct FakeState {
+     relay_start_task_limits: Vec<Option<u32>>,
+     tool_keys: Option<Arc<crate::keys::ToolKeys>>,
+     relay_started: bool,
++    free_memory_gb: Option<u64>,
+     relay_paused: bool,
+     github_signed_in: bool,
+     should_fail: HashMap<String, HiveError>, // operation -> error
+@@ -142,6 +143,7 @@ impl Default for FakeState {
+             capabilities: Capabilities {
+                 hivectl_relay_control: true,
+                 hivectl_relay_pause: true,
++                hivectl_relay_copies: true,
+                 hivectl_json_output: true,
+                 hivectl_relays_in_list: true,
+                 hivectl_version_caps: true,
+@@ -208,6 +210,7 @@ impl Default for FakeState {
+             relay_start_limits: Vec::new(),
+             relay_start_task_limits: Vec::new(),
+             relay_started: false,
++            free_memory_gb: None,
+             relay_paused: false,
+             github_signed_in: false,
+             should_fail: HashMap::new(),
+@@ -516,6 +519,11 @@ impl FakeHiveClient {
+         self.inner.lock().unwrap().relay_start_task_limits.clone()
+     }
+ 
++    /// Set the memory this computer has free, in GB.
++    pub fn set_free_memory_gb(&self, free: u64) {
++        self.inner.lock().unwrap().free_memory_gb = Some(free);
++    }
++
+     /// Check if relay was started.
+     pub fn is_relay_started(&self) -> bool {
+         self.inner.lock().unwrap().relay_started
+@@ -840,6 +848,12 @@ impl Hive for FakeHiveClient {
+         }
+     }
+ 
++    fn free_memory_gb(&self) -> Option<u64> {
++        let delay = self.inner.lock().unwrap().delays.get("free_memory_gb").copied();
++        std::thread::sleep(delay.unwrap_or_default());
++        self.inner.lock().unwrap().free_memory_gb
++    }
++
+     fn hive_edit_relay(&self, name: &str, _tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {
+         let mut state = self.inner.lock().unwrap();
+         if let Some(err) = state.should_fail.get("hive_edit_relay") {
+diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
+index d46ac3aa..68b096fe 100644
+--- a/crates/forager-core/src/hive/hivectl.rs
++++ b/crates/forager-core/src/hive/hivectl.rs
+@@ -676,6 +676,7 @@ impl HivectlClient {
+             Err(e) => return Err(e),
+         };
+         let rows = listed.get("hives").unwrap_or(&listed);
++        let profile = crate::settings::copy_of(profile).map_or(profile, |(relay, _)| relay);
+         let saved = rows
+             .as_array()
+             .into_iter()
+@@ -837,6 +838,12 @@ impl Hive for HivectlClient {
+         // `hive` is what a relay is started as: a hive's name, or the name
+         // of a relay saved for a hive, which hivectl reads in any case.
+         let hives = self.joined_hives()?;
++        // A copy belongs to the hive of its relay.
++        let hive = if hives.iter().any(|j| j.name == hive) {
++            hive
++        } else {
++            crate::settings::copy_of(hive).map_or(hive, |(relay, _)| relay)
++        };
+         let is_relay_of = |j: &&JoinedHive| j.relays.iter().any(|r| r.eq_ignore_ascii_case(hive));
+         let profile = hives
+             .iter()
+@@ -959,7 +966,14 @@ impl Hive for HivectlClient {
+     }
+ 
+     fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
+-        self.run_checked(&["relay", "stop", name, "-o", "json"])
++        // Without `--only` hivectl stops the copies of the relay too. An older
++        // one has neither copies nor the flag.
++        match self.run_checked(&["relay", "stop", name, "--only", "-o", "json"]) {
++            Err(HiveError::HivectlFailed { stderr, .. }) if stderr.contains("unknown flag") => {
++                self.run_checked(&["relay", "stop", name, "-o", "json"])
++            }
++            done => done,
++        }
+     }
+ 
+     fn hive_add_relay(
+@@ -1098,6 +1112,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
+     // relays may still be too old to freeze a task's agent, and a pause it
+     // cannot make must be refused, not faked.
+     capabilities.hivectl_relay_pause = has("relay.pause");
++    capabilities.hivectl_relay_copies = has("relay.copies");
+     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
+     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
+     // hivectl always lists `ai_login.claude`; whether it can run here (the
+@@ -1936,6 +1951,23 @@ mod tests {
+         assert!(refused.to_string().contains("Update hivectl"), "{refused}");
+     }
+ 
++    /// hivectl stops every copy of a relay unless it is told to stop only it.
++    #[cfg(unix)]
++    #[test]
++    fn a_stop_leaves_the_copies_of_a_relay_running() {
++        let path = fake_hivectl("stop-only", r#"echo "$*" >> "$0.args"; echo '{}'"#);
++        client_for(path.clone()).relay_stop("bees").unwrap();
++        let asked = |path: &str| std::fs::read_to_string(format!("{path}.args")).unwrap();
++        assert_eq!(asked(&path), "relay stop bees --only -o json\n");
++        let old = fake_hivectl(
++            "stop-old",
++            r#"echo "$*" >> "$0.args"
++case "$*" in *--only*) echo 'Error: unknown flag: --only' >&2; exit 1;; esac; echo '{}'"#,
++        );
++        client_for(old.clone()).relay_stop("bees").unwrap();
++        assert_eq!(asked(&old), "relay stop bees --only -o json\nrelay stop bees -o json\n");
++    }
++
+     /// hivectl saves a relay only for a tool whose program it finds on this
+     /// computer. What it says names a recipe the contributor does not have.
+     #[cfg(unix)]
+diff --git a/crates/forager-core/src/hive/mod.rs b/crates/forager-core/src/hive/mod.rs
+index 8d23e96f..f1a70d09 100644
+--- a/crates/forager-core/src/hive/mod.rs
++++ b/crates/forager-core/src/hive/mod.rs
+@@ -412,6 +412,12 @@ pub trait Hive: Send + Sync {
+         })
+     }
+ 
++    /// The memory programs can still get on this computer, in GB, when that
++    /// can be read.
++    fn free_memory_gb(&self) -> Option<u64> {
++        crate::computer::read().free_memory_gb
++    }
++
+     /// Remove the relay saved as `name` (hivectl `hives remove`), taking its
+     /// instance directory and records with it. A relay that is running must
+     /// be stopped first; hivectl refuses otherwise.
+diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
+index 719abd0b..d8a1eae4 100644
+--- a/crates/forager-core/src/protocol.rs
++++ b/crates/forager-core/src/protocol.rs
+@@ -134,7 +134,8 @@ pub enum Command {
+     /// start: the joined hive's own, or a named one saved for it. An empty
+     /// model and effort follow the defaults for the hive's own relay, and
+     /// leave a named one what hivectl has saved. A limit that is left out
+-    /// follows the defaults, or the hive.
++    /// follows the defaults, or the hive. `copies` is how many of the relay
++    /// run at once, and is changed at once; without it the number stays.
+     EditRelay {
+         name: String,
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+@@ -145,6 +146,8 @@ pub enum Command {
+         effort: String,
+         #[serde(default)]
+         limits: crate::settings::RelayLimits,
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        copies: Option<u32>,
+     },
+     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
+     RemoveRelay { name: String },
+@@ -322,6 +325,8 @@ mod tests {
+             ended: Default::default(),
+             relay_limits: Default::default(),
+             started_limits: Default::default(),
++            relay_copies: Default::default(),
++            copies_short: Default::default(),
+             default_model: Default::default(),
+             hive_model: Default::default(),
+             default_limits: Default::default(),
+diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
+index bc2261db..077e1c8c 100644
+--- a/crates/forager-core/src/service/mod.rs
++++ b/crates/forager-core/src/service/mod.rs
+@@ -146,6 +146,7 @@ pub enum ServiceCommand {
+         model: String,
+         effort: String,
+         limits: crate::settings::RelayLimits,
++        copies: Option<u32>,
+     },
+     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
+     RemoveRelay {
+@@ -223,12 +224,14 @@ impl From<Command> for ServiceCommand {
+                 model,
+                 effort,
+                 limits,
++                copies,
+             } => ServiceCommand::EditRelay {
+                 name,
+                 role,
+                 model,
+                 effort,
+                 limits,
++                copies,
+             },
+             Command::RemoveRelay { name } => ServiceCommand::RemoveRelay { name },
+             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index 3a8a4d03..f871a67d 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -185,8 +185,23 @@ impl Shared {
+             ServiceCommand::JoinHive { hub, address, hive } => {
+                 return self.join(hub, address, hive).await;
+             }
+-            ServiceCommand::Start => return self.start(None).await,
+-            ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
++            ServiceCommand::Start => {
++                let reply = self.start(None).await;
++                let own = self.state_machine.lock().await.joined_hive_name();
++                self.start_copies(&reply, own, true);
++                return reply;
++            }
++            ServiceCommand::StartNamed { name } => {
++                let reply = self.start(Some(name.clone())).await;
++                self.start_copies(&reply, Some(name), true);
++                return reply;
++            }
++            ServiceCommand::EditRelay { ref name, .. } => {
++                let name = name.clone();
++                let reply = self.handle_now(cmd).await;
++                self.start_copies(&reply, Some(name), false);
++                return reply;
++            }
+             ServiceCommand::SetToolKey { tool, name, key } => {
+                 return self.change_tool_key(tool, name, Some(key)).await;
+             }
+@@ -200,6 +215,11 @@ impl Shared {
+             }
+             other => other,
+         };
++        self.handle_now(cmd).await
++    }
++
++    /// Handle a command that the state machine answers by itself.
++    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+         if let Some(refusal) = self.cancel_slow_start(&cmd).await {
+             return refusal;
+         }
+@@ -329,6 +349,54 @@ impl Shared {
+         }
+     }
+ 
++    /// Start the copies of `relay` that should run and do not, one after
++    /// another, once the command answered with `reply` was done. Nobody waits
++    /// for them: a container can take minutes. The first one that does not
++    /// start ends it, and the state says why.
++    ///
++    /// How much memory is free is read once, before the first copy: a container
++    /// that has just started uses little of what it may use. Each copy takes its
++    /// share of that, and so does the relay itself when it was `just_started`.
++    fn start_copies(self: &Arc<Self>, reply: &Event, relay: Option<String>, just_started: bool) {
++        let Some(relay) = relay.filter(|_| !matches!(reply, Event::Error { .. })) else { return };
++        let shared = Arc::clone(self);
++        tokio::spawn(async move {
++            let (mut last, mut short) = (1, None);
++            let mut room: Option<Option<u64>> = None;
++            loop {
++                let sm = shared.state_machine.lock().await;
++                let Some((copy, number, memory)) = sm.missing_copy(&relay, last) else { break };
++                let client = sm.hive_client();
++                let taken = if just_started { sm.memory_of(&relay) } else { 0 };
++                drop(sm);
++                last = number;
++                if room.is_none() {
++                    let free = tokio::task::spawn_blocking(move || client?.free_memory_gb()).await;
++                    room = Some(free.ok().flatten().map(|free| free.saturating_sub(taken)));
++                }
++                if let Some(Some(room)) = &mut room {
++                    if *room < memory {
++                        short = Some(format!(
++                            "{copy} did not start: it may use {memory} GB of memory, and this computer has room for {room} GB."
++                        ));
++                        break;
++                    }
++                    *room -= memory;
++                }
++                if let Event::Error { text, .. } = shared.start(Some(copy.clone())).await {
++                    short = Some(format!("{copy} did not start: {text}"));
++                    break;
++                }
++            }
++            // Without a copy to start there was nothing to be short of.
++            if last > 1 {
++                let mut sm = shared.state_machine.lock().await;
++                let events = sm.copies_started(&relay, last, short).await;
++                shared.publish(&sm, events);
++            }
++        });
++    }
++
+     /// Read the joined hive's address from hivectl, so that a start is held to
+     /// the address the relay will use. Outside the state lock, as hivectl can
+     /// take a while. A list that cannot be read is the start's to report.
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 6cd63626..4380a46f 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -87,11 +87,18 @@ pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<
+             "{name} is the profile of the joined hive {profile}, which hivectl commands instead of a relay"
+         ));
+     }
++    // A copy is the hive's own when its relay is, or when it is one of the
++    // hive's own relay.
++    let relay = match crate::settings::copy_of(name) {
++        Some((relay, _)) if relay.eq_ignore_ascii_case(hive) => return None,
++        Some((relay, _)) => relay,
++        None => name,
++    };
+     match hives
+         .into_iter()
+         .filter(|h| h.name.eq_ignore_ascii_case(hive))
+         .flat_map(|h| h.relays)
+-        .find(|r| r.eq_ignore_ascii_case(name))
++        .find(|r| r.eq_ignore_ascii_case(relay))
+     {
+         Some(_) => None,
+         None => Some(format!("{name} is not one of {hive}'s saved relays")),
+@@ -137,12 +144,14 @@ pub struct PolledRelay {
+     extras: Vec<(String, Result<PolledOne, tokio::task::JoinError>)>,
+ }
+ 
++/// How many relays are asked for their status at the same time.
++const POLLS_AT_ONCE: usize = 8;
++
+ impl PollPlan {
+     /// Poll the relays through hivectl, off the async threads. Each relay
+     /// gets a task of its own, so one whose read crashes does not stop the
+-    /// others being checked. They are awaited one after another, so a read
+-    /// that wedges delays the checks after it until hivectl's own timeout
+-    /// ends it.
++    /// others being checked. The hive's own comes first, then the others, a few
++    /// at the same time: a command waits until all of them have answered.
+     pub async fn run(self) -> PolledRelay {
+         let PollPlan {
+             client,
+@@ -162,15 +171,23 @@ impl PollPlan {
+             }
+             None => None,
+         };
+-        let mut results = Vec::new();
++        let places = Arc::new(tokio::sync::Semaphore::new(POLLS_AT_ONCE));
++        let mut polls = Vec::new();
+         for (name, mut relay) in extras {
+-            let poll_client = client.clone();
+-            let polled = tokio::task::spawn_blocking(move || {
+-                let poll = relay.poll(poll_client.as_ref());
+-                (relay, poll)
+-            })
+-            .await;
+-            results.push((name, polled));
++            let (poll_client, places) = (client.clone(), places.clone());
++            let poll = tokio::spawn(async move {
++                let _place = places.acquire().await;
++                tokio::task::spawn_blocking(move || {
++                    let poll = relay.poll(poll_client.as_ref());
++                    (relay, poll)
++                })
++                .await
++            });
++            polls.push((name, poll));
++        }
++        let mut results = Vec::new();
++        for (name, poll) in polls {
++            results.push((name, poll.await.unwrap_or_else(Err)));
+         }
+         PolledRelay {
+             client,
+@@ -665,6 +682,7 @@ impl ServiceStateMachine {
+         self.state.default_model = self.settings.default_model();
+         self.state.default_limits = self.settings.default_limits;
+         self.state.relay_limits = self.settings.relay_limits.clone();
++        self.state.relay_copies = self.settings.relay_copies.clone();
+         self.state.relay_tools = self.settings.relay_tools.clone();
+         self.state.tool = self.settings.tool().to_string();
+         self.state.setup.consent = self.consent();
+@@ -723,6 +741,8 @@ impl ServiceStateMachine {
+             ended: Default::default(),
+             relay_limits: Default::default(),
+             started_limits: Default::default(),
++            relay_copies: Default::default(),
++            copies_short: Default::default(),
+             http_unaccepted: false,
+             http_accepted: Default::default(),
+             default_model: Default::default(),
+@@ -887,8 +907,9 @@ impl ServiceStateMachine {
+                 model,
+                 effort,
+                 limits,
++                copies,
+             } => {
+-                self.handle_edit_relay(name, role, model, effort, limits).await?;
++                self.handle_edit_relay(name, role, model, effort, limits, copies).await?;
+             }
+             ServiceCommand::RemoveRelay { name } => {
+                 self.handle_remove_relay(name).await?;
+@@ -1260,8 +1281,6 @@ impl ServiceStateMachine {
+             self.outbox.push(error);
+             return StartPlan::Done(std::mem::take(&mut self.outbox));
+         }
+-        // As in `begin_start`.
+-        self.exiting = false;
+         // The name travels to hivectl as an argument: it gets the same
+         // rules a role name gets, as in AddRelay.
+         let Some(name) = self.checked_relay_name(name) else {
+@@ -1285,6 +1304,21 @@ impl ServiceStateMachine {
+             });
+             return StartPlan::Done(std::mem::take(&mut self.outbox));
+         }
++        // A copy runs beside its relay only: one that was asked for before a
++        // stop must not come after it.
++        let base = crate::settings::copy_of(name).map(|(relay, _)| relay.to_string());
++        let supervised = self.named.iter().any(|entry| entry.name == name);
++        if let Some(relay) = base.as_deref().filter(|relay| !supervised && !self.lends(relay)) {
++            self.outbox.push(Self::no_relay_error(relay));
++            return StartPlan::Done(std::mem::take(&mut self.outbox));
++        }
++        // Nor does one start that a smaller number has taken away since.
++        if !supervised && self.is_taken_away(name) {
++            self.outbox.push(Self::no_relay_error(name));
++            return StartPlan::Done(std::mem::take(&mut self.outbox));
++        }
++        // As in `begin_start`. A start that is refused leaves the quit as it is.
++        self.exiting = false;
+         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
+             // A relay Forager already supervises goes back to work: continue
+             // the task a pause froze, release the contributor's drain, so it
+@@ -1320,11 +1354,17 @@ impl ServiceStateMachine {
+             return StartPlan::Done(std::mem::take(&mut self.outbox));
+         };
+         self.starting = Some(StartKind::Named);
+-        // The role is kept per relay name, so this one carries its own.
+-        let role = self.settings.relay_role(name).map(str::to_string);
++        // The role is kept per relay name, so this one carries its own. A copy
++        // has all of its relay's.
++        let saved = base.as_deref().unwrap_or(name);
++        let role = self.settings.relay_role(saved).map(str::to_string);
+         // The model and effort saved for it go with it too, as the hive's
+         // own relay's do.
+-        let model = self.settings.relay_model_for(name, &tool).cloned();
++        let model = if self.is_own(saved) {
++            self.settings.model_for(saved)
++        } else {
++            self.settings.relay_model_for(saved, &tool).cloned()
++        };
+         StartPlan::Relay {
+             client: self.with_limits(client, name),
+             profile: name.to_string(),
+@@ -1341,7 +1381,8 @@ impl ServiceStateMachine {
+     /// window, because a running relay does not follow a later change.
+     fn with_limits(&mut self, client: Arc<dyn Hive>, relay: &str) -> Arc<dyn Hive> {
+         let hive = self.state.hive.as_ref().map_or("", |h| h.hive_name.as_str());
+-        let limits = self.settings.limits_for_relay(hive, relay);
++        let saved = crate::settings::copy_of(relay).map_or(relay, |(relay, _)| relay);
++        let limits = self.settings.limits_for_relay(hive, saved);
+         self.state.started_limits.insert(relay.to_lowercase(), limits);
+         client.with_limits(limits).unwrap_or(client)
+     }
+@@ -1354,6 +1395,10 @@ impl ServiceStateMachine {
+         if let Some(entry) = self.named.iter().find(|entry| entry.name == name) {
+             return Ok(entry.relay.tool().to_string());
+         }
++        let name = crate::settings::copy_of(name).map_or(name, |(relay, _)| relay);
++        if self.is_own(name) {
++            return Ok(self.state.tool.clone());
++        }
+         let Some(client) = self.hive_client.clone() else {
+             return Ok(DEFAULT_TOOL.to_string());
+         };
+@@ -1988,6 +2033,7 @@ impl ServiceStateMachine {
+                     // row goes with it. Restarting it is a Start naming it.
+                     let entry = self.named.remove(position);
+                     if !asked {
++                        self.miss_copy(name, &reason);
+                         self.record_ended(entry, Mode::NeedsAttention, reason);
+                     }
+                 } else {
+@@ -2236,10 +2282,11 @@ impl ServiceStateMachine {
+         }
+     }
+ 
+-    /// Keep that the named relay `entry` ended, and why. One that took its new
+-    /// tasks ended as it should.
++    /// Keep that the named relay `entry` ended, and why. A copy is missed at
++    /// its relay, and one that took its new tasks ended as it should.
+     fn record_ended(&mut self, entry: NamedRelay, mode: Mode, reason: Reason) {
+-        if matches!(reason, Reason::TasksTaken { .. }) {
++        let is_copy = crate::settings::copy_of(&entry.name).is_some();
++        if is_copy || matches!(reason, Reason::TasksTaken { .. }) {
+             return;
+         }
+         self.forget_ended(&entry.name);
+@@ -2671,7 +2718,9 @@ impl ServiceStateMachine {
+             }
+         }
+         for position in 0..self.named.len() {
+-            if self.named[position].quitting && self.release_named(position).await {
++            // A copy above the number that was chosen still goes.
++            let stays = !self.is_taken_away(&self.named[position].name);
++            if self.named[position].quitting && stays && self.release_named(position).await {
+                 let entry = &mut self.named[position];
+                 entry.quitting = false;
+                 entry.view.mode = Mode::Working;
+@@ -3372,6 +3421,7 @@ impl ServiceStateMachine {
+         model: String,
+         effort: String,
+         limits: crate::settings::RelayLimits,
++        copies: Option<u32>,
+     ) -> Result<()> {
+         let refuse = |code: &str, text: String| Event::Error { code: code.to_string(), text };
+         let hive = self.state.hive.as_ref().map(|h| h.hive_name.clone());
+@@ -3403,6 +3453,12 @@ impl ServiceStateMachine {
+             self.outbox.push(refuse("INVALID_LIMITS", "A limit has to be at least 1".to_string()));
+             return Ok(());
+         }
++        if let Some(copies) = copies.filter(|copies| *copies != self.settings.copies(&name)) {
++            if let Err((code, text)) = self.check_copies(&client, &name, copies).await {
++                self.outbox.push(refuse(code, text));
++                return Ok(());
++            }
++        }
+         // What cannot be saved is not used.
+         let before = self.settings.clone();
+         if name.eq_ignore_ascii_case(&hive) {
+@@ -3410,9 +3466,11 @@ impl ServiceStateMachine {
+             self.settings.set_relay_model(&hive, own);
+             self.settings.set_relay_role(&hive, role.clone());
+             self.settings.set_limits(Some(&hive), limits);
++            self.settings.set_copies(&hive, copies.unwrap_or(self.settings.copies(&hive)));
+             self.save_settings().inspect_err(|_| self.settings = before)?;
+             self.state.relay_model = self.settings.model_for(&hive);
+             self.state.relay_role = role;
++            self.retire_copies(&hive).await?;
+             self.broadcast_state().await;
+             return Ok(());
+         }
+@@ -3453,6 +3511,7 @@ impl ServiceStateMachine {
+         }
+         self.settings.set_relay_role(&name, role);
+         self.settings.set_relay_limits(&name, limits);
++        self.settings.set_copies(&name, copies.unwrap_or(self.settings.copies(&name)));
+         if let Err(e) = self.save_settings() {
+             self.settings = before;
+             return Err(e);
+@@ -3474,10 +3533,158 @@ impl ServiceStateMachine {
+                 return self.save_settings();
+             }
+         }
++        self.retire_copies(&name).await?;
+         self.broadcast_state().await;
+         Ok(())
+     }
+ 
++    /// Whether `relay` can run `copies` times at once, or why not.
++    async fn check_copies(
++        &self,
++        client: &Arc<dyn Hive>,
++        relay: &str,
++        copies: u32,
++    ) -> std::result::Result<(), (&'static str, String)> {
++        use crate::settings::{MAX_COPIES, MAX_COPY_NAME_LENGTH, copy_name};
++        if !(1..=MAX_COPIES).contains(&copies) {
++            return Err(("INVALID_COPIES", format!("A relay can run 1 to {MAX_COPIES} times at once")));
++        }
++        if copies == 1 {
++            return Ok(());
++        }
++        let last = copy_name(relay, copies);
++        if last.len() > MAX_COPY_NAME_LENGTH {
++            let text = format!(
++                "The name {last} is longer than the {MAX_COPY_NAME_LENGTH} characters a hive keeps, so the copies could not be told apart. Add a relay with a shorter name for this"
++            );
++            return Err(("INVALID_COPIES", text));
++        }
++        let failed = |text: String| ("EDIT_RELAY_FAILED", text);
++        let asked = client.clone();
++        let read = tokio::task::spawn_blocking(move || {
++            asked.capabilities().and_then(|can| Ok((can, asked.joined_hives()?)))
++        });
++        let (can, hives) = read
++            .await
++            .map_err(|e| failed(e.to_string()))?
++            .map_err(|e| failed(e.to_string()))?;
++        if !can.hivectl_relay_copies {
++            let text = "this hivectl cannot run copies of a relay. Update hivectl".to_string();
++            return Err(("COPIES_UNSUPPORTED", text));
++        }
++        let mut names = hives.iter().flat_map(|hive| hive.relays.iter().chain([&hive.name]));
++        let taken = names.find(|name| {
++            let copy = crate::settings::copy_of(name);
++            copy.is_some_and(|(of, number)| of.eq_ignore_ascii_case(relay) && number <= copies)
++        });
++        match taken {
++            Some(name) => Err((
++                "INVALID_COPIES",
++                format!("A copy would have the name {name}, which hivectl has saved for something else"),
++            )),
++            None => Ok(()),
++        }
++    }
++
++    /// Whether `relay` is the joined hive's own.
++    fn is_own(&self, relay: &str) -> bool {
++        self.state.hive.as_ref().is_some_and(|hive| hive.hive_name.eq_ignore_ascii_case(relay))
++    }
++
++    /// Whether `relay` runs and nobody asked it to stop.
++    fn lends(&self, relay: &str) -> bool {
++        if self.exiting || self.leaving {
++            return false;
++        }
++        if self.is_own(relay) {
++            // As in `after_task`: a poll leaves a copy behind.
++            return (self.relay.is_some() || self.relay_backup.is_some()) && !self.quitting;
++        }
++        self.named.iter().any(|entry| entry.name.eq_ignore_ascii_case(relay) && !entry.quitting)
++    }
++
++    /// Whether `name` is a copy above the number that its relay runs.
++    fn is_taken_away(&self, name: &str) -> bool {
++        crate::settings::copy_of(name)
++            .is_some_and(|(relay, number)| number > self.settings.copies(relay))
++    }
++
++    /// Say why the relay `name` ended by itself, when it is a copy that should
++    /// run. One that took its new tasks ended as it should.
++    fn miss_copy(&mut self, name: &str, reason: &Reason) {
++        if self.is_taken_away(name) || matches!(reason, Reason::TasksTaken { .. }) {
++            return;
++        }
++        if let Some((relay, _)) = crate::settings::copy_of(name) {
++            let text = format!("{name} stopped: {}.", reason.text());
++            self.state.copies_short.insert(relay.to_lowercase(), text);
++        }
++    }
++
++    /// End the copies of `relay` above the number it runs. One that has a task
++    /// finishes it first.
++    async fn retire_copies(&mut self, relay: &str) -> Result<()> {
++        let copies = self.settings.copies(relay);
++        self.state.copies_short.remove(&relay.to_lowercase());
++        let too_many = |name: &String| {
++            let copy = crate::settings::copy_of(name);
++            copy.is_some_and(|(of, number)| of.eq_ignore_ascii_case(relay) && number > copies)
++        };
++        let names: Vec<String> =
++            self.named.iter().map(|entry| entry.name.clone()).filter(too_many).collect();
++        for name in names {
++            self.handle_quit_named(&name, true).await?;
++        }
++        Ok(())
++    }
++
++    /// The memory in GB that `relay`, and each copy of it, may use.
++    pub(super) fn memory_of(&self, relay: &str) -> u64 {
++        let hive = self.joined_hive_name().unwrap_or_default();
++        let limits = self.settings.limits_for_relay(&hive, relay);
++        limits.memory_gb.unwrap_or(crate::settings::HIVECTL_MEMORY_GB).into()
++    }
++
++    /// The first copy of `relay` after number `after` that does not run and
++    /// should, with its number, and the memory in GB that it needs. One that
++    /// still finishes its task has its memory already.
++    pub(super) fn missing_copy(&self, relay: &str, after: u32) -> Option<(String, u32, u64)> {
++        if !self.lends(relay) {
++            return None;
++        }
++        (after + 1..=self.settings.copies(relay)).find_map(|number| {
++            let name = crate::settings::copy_name(relay, number);
++            match self.named.iter().find(|entry| entry.name.eq_ignore_ascii_case(&name)) {
++                Some(entry) if !entry.quitting => None,
++                Some(_) => Some((name, number, 0)),
++                None => Some((name, number, self.memory_of(relay))),
++            }
++        })
++    }
++
++    /// Record why no more copies of `relay` were started, or that all of them
++    /// run. `last` is the number of the one tried last: when it is no longer
++    /// wanted, nothing is missing. Returns the events to publish.
++    pub(super) async fn copies_started(
++        &mut self,
++        relay: &str,
++        last: u32,
++        short: Option<String>,
++    ) -> Vec<Event> {
++        self.outbox.clear();
++        let missing = self.missing_copy(relay, last - 1).is_some_and(|(_, number, _)| number == last);
++        let short = short.filter(|_| missing);
++        let relay = relay.to_lowercase();
++        if self.state.copies_short.get(&relay) != short.as_ref() {
++            match short {
++                Some(text) => self.state.copies_short.insert(relay, text),
++                None => self.state.copies_short.remove(&relay),
++            };
++            self.broadcast_state().await;
++        }
++        std::mem::take(&mut self.outbox)
++    }
++
+     /// Remove the relay saved as `name`, stopping it first if Forager
+     /// supervises it, and take its role setting with it.
+     async fn handle_remove_relay(&mut self, name: String) -> Result<()> {
+@@ -3553,6 +3760,19 @@ impl ServiceStateMachine {
+                 return Ok(());
+             }
+         }
++        // Its copies go first: hivectl knows them by the saved relay.
++        let is_copy = |other: &String| {
++            crate::settings::copy_of(other).is_some_and(|(of, _)| of.eq_ignore_ascii_case(&name))
++        };
++        while let Some(position) = self.named.iter().position(|entry| is_copy(&entry.name)) {
++            let copy = self.named[position].name.clone();
++            log_stop_asked(Some(&copy), None, HANDS_BACK);
++            self.finish_named_quit(position, &client).await;
++            if self.named.iter().any(|entry| entry.name == copy) {
++                self.broadcast_state().await;
++                return Ok(());
++            }
++        }
+         let was_supervised = self.named.iter().any(|entry| entry.name == name);
+         if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
+             // Stop it first, as a quit does; a stop that fails refuses the
+@@ -3612,6 +3832,7 @@ impl ServiceStateMachine {
+             Ok(Ok(())) => {
+                 self.settings.set_relay_tool(&name, None);
+                 self.settings.set_relay_limits(&name, Default::default());
++                self.settings.set_copies(&name, 1);
+                 self.state.relay_tools = self.settings.relay_tools.clone();
+                 // `name` has the case hivectl saved it in; the role is kept
+                 // under the lowercase name.
+@@ -3976,6 +4197,15 @@ impl ServiceStateMachine {
+ 
+     /// `name` as a relay name, or `None` after queueing why it is not one.
+     fn checked_relay_name(&mut self, name: &str) -> Option<String> {
++        // A copy goes by its relay's name, which is checked as any other. The
++        // hive's own can have characters that no other relay has.
++        if let Some((relay, number)) = crate::settings::copy_of(name) {
++            let relay = match self.joined_hive_name() {
++                Some(hive) if hive.eq_ignore_ascii_case(relay) => hive,
++                _ => self.checked_relay_name(relay)?,
++            };
++            return Some(crate::settings::copy_name(&relay, number));
++        }
+         let text = match crate::settings::normalize_role(name) {
+             // A leading '-' would read as a flag to hivectl (`hives remove
+             // -scan`), so it is refused here instead of being saved and
+@@ -4321,8 +4551,16 @@ impl ServiceStateMachine {
+             !named.iter().any(|entry| entry.name.eq_ignore_ascii_case(&row.name))
+         });
+         self.state.after_task = self.after_task();
++        // Why copies are missing is news only while their relay runs.
++        self.state.copies_short.retain(|relay, _| {
++            self.state.relays.iter().any(|row| {
++                let stopped = row.relay.as_ref().is_some_and(|r| r.status == RelayStatus::Stopped);
++                row.name.eq_ignore_ascii_case(relay) && !stopped
++            })
++        });
+         self.state.relay_roles = self.settings.relay_roles.clone();
+         self.state.relay_limits = self.settings.relay_limits.clone();
++        self.state.relay_copies = self.settings.relay_copies.clone();
+         self.state.default_limits = self.settings.default_limits;
+         self.state.default_model = self.settings.default_model();
+         let hive = self.state.hive.as_ref();
+diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
+index dbe81078..4ee62f9d 100644
+--- a/crates/forager-core/src/settings.rs
++++ b/crates/forager-core/src/settings.rs
+@@ -87,6 +87,11 @@ pub struct Settings {
+     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+     pub relay_limits: HashMap<String, RelayLimits>,
+ 
++    /// How many copies of a relay run at once: relay name in lower case ->
++    /// number. A relay without an entry runs once.
++    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
++    pub relay_copies: HashMap<String, u32>,
++
+     /// When a check for a newer Forager release last got an answer, as
+     /// seconds since the Unix epoch, so a service restarted while the
+     /// check keeps failing does not forget how stale the update channel's
+@@ -141,6 +146,30 @@ pub const MAX_TASK_LIMIT: u32 = 1000;
+ /// shorter; the limit only keeps a pasted paragraph out of the environment.
+ pub const MAX_ROLE_LENGTH: usize = 64;
+ 
++/// The memory hivectl gives a relay without a limit, in GB.
++pub const HIVECTL_MEMORY_GB: u16 = 4;
++
++/// The most copies of one relay hivectl runs.
++pub const MAX_COPIES: u32 = 32;
++
++/// The longest name of a copy: the hive cuts a longer one off, and two copies
++/// with one name would share a task.
++pub const MAX_COPY_NAME_LENGTH: usize = 32;
++
++/// hivectl's name for copy `number` of `relay`. The first copy is the relay.
++pub fn copy_name(relay: &str, number: u32) -> String {
++    if number <= 1 { relay.to_string() } else { format!("{relay}.{number}") }
++}
++
++/// The relay that `name` is a copy of, and the number of the copy. No relay
++/// Forager saves has a "." in its name.
++pub fn copy_of(name: &str) -> Option<(&str, u32)> {
++    let (relay, number) = name.rsplit_once('.')?;
++    let number: u32 = number.parse().ok()?;
++    let real = (2..=MAX_COPIES).contains(&number) && copy_name(relay, number) == name;
++    (real && !relay.is_empty()).then_some((relay, number))
++}
++
+ /// A role as the contributor typed it, in the form the hive compares:
+ /// trimmed and lower-case. Empty text is `None`, no role. A name with
+ /// anything but letters, digits, `-` and `_` is refused, with the sentence
+@@ -386,6 +415,21 @@ impl Settings {
+         }
+     }
+ 
++    /// How many copies of `relay` run at once.
++    pub fn copies(&self, relay: &str) -> u32 {
++        self.relay_copies.get(&relay.to_lowercase()).copied().unwrap_or(1)
++    }
++
++    /// Set how many copies of `relay` run at once.
++    pub fn set_copies(&mut self, relay: &str, copies: u32) {
++        let relay = relay.to_lowercase();
++        if copies <= 1 {
++            self.relay_copies.remove(&relay);
++        } else {
++            self.relay_copies.insert(relay, copies);
++        }
++    }
++
+     /// Set the limits `hive` has of its own, or the defaults without one.
+     pub fn set_limits(&mut self, hive: Option<&str>, limits: RelayLimits) {
+         match hive {
+diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
+index 95b8f7d4..6c856e66 100644
+--- a/crates/forager-core/src/state.rs
++++ b/crates/forager-core/src/state.rs
+@@ -138,6 +138,13 @@ pub struct ForagerState {
+     /// lower case. A relay it found running has none here.
+     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+     pub started_limits: HashMap<String, crate::settings::RelayLimits>,
++    /// How many copies of a relay run at once, by relay name in lower case. A
++    /// relay without an entry runs once.
++    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
++    pub relay_copies: HashMap<String, u32>,
++    /// Why fewer copies run than were asked for, by relay name in lower case.
++    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
++    pub copies_short: HashMap<String, String>,
+     /// Deadline for handing back a paused task.
+     #[serde(skip)]
+     pub hold_deadline: Option<Instant>,
+@@ -333,6 +340,10 @@ pub struct Capabilities {
+     pub hivectl_relay_control: bool,
+     /// hivectl can pause a running relay's agent and resume it (`relay.pause`).
+     pub hivectl_relay_pause: bool,
++    /// hivectl can run copies of a relay and stop one of them alone
++    /// (`relay.copies`).
++    #[serde(default)]
++    pub hivectl_relay_copies: bool,
+     /// hivectl supports machine-readable output for mutating commands.
+     pub hivectl_json_output: bool,
+     /// hivectl includes relays in its listings.
+diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
+index 627777cc..5ef3fa24 100644
+--- a/crates/forager-core/tests/protocol.rs
++++ b/crates/forager-core/tests/protocol.rs
+@@ -39,6 +39,8 @@ fn minimal_state() -> ForagerState {
+         ended: Default::default(),
+         relay_limits: Default::default(),
+         started_limits: Default::default(),
++        relay_copies: Default::default(),
++        copies_short: Default::default(),
+         default_model: Default::default(),
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+diff --git a/crates/forager-core/tests/state.rs b/crates/forager-core/tests/state.rs
+index cb43aba5..de81ab98 100644
+--- a/crates/forager-core/tests/state.rs
++++ b/crates/forager-core/tests/state.rs
+@@ -271,6 +271,8 @@ fn forager_state_serialization() {
+         ended: Default::default(),
+         relay_limits: Default::default(),
+         started_limits: Default::default(),
++        relay_copies: Default::default(),
++        copies_short: Default::default(),
+         default_model: Default::default(),
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+diff --git a/docs/architecture.md b/docs/architecture.md
+index f993493b..639e1b7b 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -241,7 +241,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
+ | `JoinHive` | Join a hive on a hub, or at its own address. |
+ | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
+ | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
+-| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). |
++| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). `copies` changes how many of it run, at once. |
+ | `SetReserve` | Set the quota reserve percentage. |
+ | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
+ | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
+@@ -476,12 +476,25 @@ does not stop is adopted, so that its quota is watched, and shown as
+ `NeedsAttention` with the reason `RELAY_STOP_FAILED`, which the polls keep; a named one stays on the
+ list for the next service. A start takes its relay off the list.
+ 
++**A copy of a relay is one more named relay.** hivectl derives `docs.2`,
++`docs.3` and so on from the saved relay `docs` (its `relay.copies` feature), and
++the hive's own relay has copies in the same way. The service starts, polls, pauses
++and stops each by its own name, and gives it the AI tool, role, model and limits
++of its relay. `relay_copies` in the settings has the numbers. After a start or an
++`EditRelay`, `start_copies` in `runtime.rs` starts the missing ones one after
++another, without holding up the answer; a copy only starts while its relay runs.
++It stops at the first one that does not start, or that has no room in memory, and
++`copies_short` in the snapshot says why. The free memory is read once, before the
++first one, and each takes off what it may use. A smaller number ends the last copies,
++each after its task. `relay stop` is given `--only`, because hivectl stops the
++copies of a relay with it otherwise.
++
+ **A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
+ and the hand-back of a paused task move its row from `relays` to `ended`, with the
+ reason, so the window and the tray can say so. A start of that relay, its removal,
+ `Dismiss` and another hive take it out. It is not saved: a service started later
+-does not know it. A relay that took its new tasks ended as it should, and is not
+-there.
++does not know it. A copy is told at its relay instead, in `copies_short`, and a
++relay that took its new tasks ended as it should.
+ 
+ **The named relays come back after a restart too.** While they run, the service
+ keeps their names and AI tools in its settings (`named_running`). After a crash,
+diff --git a/docs/design/app-window-pages.md b/docs/design/app-window-pages.md
+index 6d7050ab..63604c66 100644
+--- a/docs/design/app-window-pages.md
++++ b/docs/design/app-window-pages.md
+@@ -147,7 +147,7 @@ building them from that file.
+ | `first-run.html`   | Welcome                           | Done (#367). The four checks are rows of one `.check-list`, with their state in `data-state`. "Recheck setup", "View Permissions", the hint and Continue are in the action bar. The device-code line, "Cancel GitHub sign-in", the sign-in progress line and the Claude Code dialog stayed, inside the failing row and under the list; the mock-up does not draw them.                                                                                                                                                                                                                                                                                    |
+ | `choose-hive.html` | Hives                             | The hub form becomes the toolbar. "Hives on this hub" becomes the row list. "Your hives" and "Before you start" merge into the "Your hive" card: model, effort, role, the rules line, the reason Start is unavailable, and Start. The consent line and "Read what Forager will do" go into the same card, as "Decisions" says. The two status lines (`#status`, which has `role="status"`, and `#relay-status`, which has `aria-live="polite"`) stay as hints under the toolbar, as they are.                                                                                                                                                             |
+ | `consent.html`     | Consent, its own page, no sidebar | Done (#405, for #402). No prototype. It is a window without a sidebar: the `h1`, the sentence, the numbered points in one card, the checkbox and its label under the card, and an action bar with "Back" on the left and **Continue** (primary) at the end. It comes once, after Welcome and before Hives.                                                                                                                                                                                                                                                                                                                                                                                               |
+-| `simple-view.html` | Status                            | Done (#359), apart from what "Later" lists. The state mark and label became the banner, and the "why" line its detail. The task, as one link, and its running time are in the banner while a task runs. Hive and AI tool are the two stats. Quota is the usage card. Isolation and Role are in Details, with the quota line. Pause is in the banner. "No new tasks" is a switch and keeps its name; the design calls it "Stop after the current task". "Choose a hive" is the link under Hive ("Choose another" while a relay runs) and an entry in the sidebar. "Stop contributing" and "Other relays", not in the mock-up, are on the page too.         |
++| `simple-view.html` | Status                            | Done (#359), apart from what "Later" lists. The state mark and label became the banner, and the "why" line its detail. The task, as one link, and its running time are in the banner while a task runs. Hive and AI tool are the two stats. Quota is the usage card. Isolation and Role are in Details, with the quota line. Pause is in the banner. "No new tasks" is a switch and keeps its name; the design calls it "Stop after the current task". "Choose a hive" is the link under Hive ("Choose another" while a relay runs) and an entry in the sidebar. "Stop contributing", not in the mock-up, is on the page too. While a named relay runs, the page has a list of all relays and a part for each. |
+ | `permissions.html` | Permissions                       | Done (#394). The same cards from `permissions.ts`, with the card, chip and disclosure classes. Close moves into the action bar, which is sticky while the document scrolls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+ | none               | Preferences                       | New page. It takes the place of `settings.html`, which the `show_settings` command opens in a 600 x 500 window of its own but which was never written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+ | `relays.html`      | Your relays, with the sidebar     | Done (#399, for #391). No prototype: the page came after the mock-up (#363). It belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index f43a84d0..9b8f7f0c 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -251,6 +251,11 @@ all of them too. While a relay has a task, choose **Finish the task, then stop**
+ **Hand the task back and stop**. **Settings** changes its role, model, effort
+ and limits: see [Settings for one relay](#settings-for-one-relay).
+ 
++To run the same relay more than once, you do not add it again: set **Copies** in
++its **Settings**. A copy that runs has a row here too, such as "docs 2", with
++buttons of its own; its **Settings** are those of its relay. Stopping one copy
++leaves the others running.
++
+ A relay you saved with hivectl in a terminal is listed too, as "Not started
+ by Forager". If it is already running, **Start** makes Forager supervise it;
+ it keeps the role it was started with, which Forager cannot see.
+@@ -275,6 +280,12 @@ says why instead.
+ **Settings** on the Status page and on a relay's row on **Your relays** opens
+ what is saved for that relay:
+ 
++- **Copies**: how many of this relay run at once. Each is a relay of its own on
++  the Status page, such as "docs 2", and works on its own task with the same
++  settings. All of them share your AI usage. The number changes when you save:
++  new copies start one after another, and a copy you take away finishes its task
++  first. The limits below are for each copy, and the page adds them up. A copy
++  that has no room in memory does not start, and the relay's page says so.
+ - **Model** and **Effort**: what the AI tool runs with. For the hive's own relay
+   the first entry of each list follows the default in **Preferences**. A tool that chooses
+   its model itself has neither, and one that keeps the effort of its own setup,
+@@ -285,13 +296,13 @@ what is saved for that relay:
+   task that needs more memory than this is stopped. "Default" is what the hive
+   has on the **Hives** page, or else what is in **Preferences**.
+ 
+-**Save** saves all of it. A relay that runs keeps what it was started with until
+-you stop it and start it again. The limits of the hive's own relay are the
++**Save** saves all of it. Except for the number of copies, a relay that runs keeps
++what it was started with until you stop it and start it again. The limits of the hive's own relay are the
+ hive's: its other relays have them too, unless you give them their own.
+ 
+ A relay you added keeps its AI tool. To give it another, remove it and add it
+ again. If Forager says that hivectl cannot change the model of a saved relay,
+-update hivectl.
++or cannot run copies, update hivectl.
+ 
+ ## Watching the AI at work
+ 
+@@ -471,6 +482,9 @@ While a relay you added runs too, the page is about all of them:
+ - A relay that you added and that stopped by itself, or in a terminal, stays in
+   the list and says why. **Start** starts it again. **Dismiss** takes it off the
+   list; it stays on [Your relays](#running-more-than-one-relay).
++- A [copy](#settings-for-one-relay) of a relay is listed behind it with a number,
++  such as "docs 2". When fewer copies run than you asked for, the relay's row and
++  its page say why.
+ - The foot of the sidebar counts them, such as "2 of 3 working". It is red when
+   one of them needs you.
+ 
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index 2fbaca13..3fe26cbe 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -827,6 +827,7 @@ pub async fn edit_relay(
+     model: String,
+     effort: String,
+     limits: forager_core::settings::RelayLimits,
++    copies: Option<u32>,
+ ) -> Result<ForagerState, String> {
+     send_command(Command::EditRelay {
+         name,
+@@ -834,6 +835,7 @@ pub async fn edit_relay(
+         model,
+         effort,
+         limits,
++        copies,
+     })
+     .await
+ }
+diff --git a/ui/all-relays.ts b/ui/all-relays.ts
+index d397ed0a..ef297709 100644
+--- a/ui/all-relays.ts
++++ b/ui/all-relays.ts
+@@ -2,6 +2,7 @@
+ // sidebar.
+ 
+ import type { AllRow } from "./several-relays.ts";
++import { shownName } from "./relay-copies.ts";
+ import { KIND_ICON } from "./simple-view-model.ts";
+ import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
+ 
+@@ -64,7 +65,7 @@ export function relayList(
+ 
+         const name = document.createElement("a");
+         name.href = relayAddress(row.name);
+-        name.textContent = row.name;
++        name.textContent = row.shown;
+         name.dataset.control = "name";
+         const label = document.createElement("h3");
+         label.className = "row-label";
+@@ -93,7 +94,7 @@ export function relayList(
+           press.textContent = words;
+           press.dataset.control = action === "resume" ? "pause" : action;
+           // The rows have the same buttons: say which relay each one is for.
+-          press.setAttribute("aria-label", `${words}: ${row.name}`);
++          press.setAttribute("aria-label", `${words}: ${row.shown}`);
+           // Not `disabled`, which would lose the keyboard focus.
+           if (wait) press.setAttribute("aria-disabled", "true");
+           press.addEventListener("click", () => {
+@@ -169,7 +170,9 @@ export function relayMenu(
+     };
+     menu.replaceChildren(
+       entry("#all", "All relays", current === null),
+-      ...rows.map((row) => entry(relayAddress(row.name), row.name, row.name === current, row.kind)),
++      ...rows.map((row) =>
++        entry(relayAddress(row.name), shownName(row.name), row.name === current, row.kind),
++      ),
+     );
+     if (focused === null) return;
+     const same = [...menu.querySelectorAll("a")].find((a) => a.getAttribute("href") === focused);
+diff --git a/ui/relay-copies.ts b/ui/relay-copies.ts
+new file mode 100644
+index 00000000..e0b7d97a
+--- /dev/null
++++ b/ui/relay-copies.ts
+@@ -0,0 +1,47 @@
++// Copies of a relay: one saved relay that runs several times at once. Kept free
++// of the DOM for tests.
++
++/// The most copies hivectl runs.
++export const MAX_COPIES = 32;
++
++/// The relay `name` is, or is a copy of, and which copy it is. hivectl names
++/// the copies of "docs" "docs.2", "docs.3" and so on, and no relay Forager
++/// saves has a "." in its name.
++export function copyOf(name: string): { relay: string; number: number } {
++  const [, relay, digits] = /^(.+)\.([1-9]\d?)$/.exec(name) ?? [];
++  const number = Number(digits);
++  return relay !== undefined && number > 1 && number <= MAX_COPIES
++    ? { relay, number }
++    : { relay: name, number: 1 };
++}
++
++/// The name of a relay for people: "docs 2" for the second copy of "docs".
++export function shownName(name: string): string {
++  const { relay, number } = copyOf(name);
++  return number === 1 ? name : `${relay} ${number}`;
++}
++
++/// `rows` with each copy behind its relay, in the order of their numbers.
++export function withCopies<T extends { name: string }>(rows: T[]): T[] {
++  const relays = [...new Set(rows.map((row) => copyOf(row.name).relay))];
++  const place = (row: T) => relays.indexOf(copyOf(row.name).relay) * 100 + copyOf(row.name).number;
++  return [...rows].sort((a, b) => place(a) - place(b));
++}
++
++/// What `copies` of a relay need together, and whether they fit. `free` is what
++/// this computer has left beside the `running` ones; null when not known.
++export function copiesSum(
++  copies: number,
++  memory: number,
++  free: number | null,
++  running: number,
++): { text: string; tooMany: boolean } {
++  const which = copies === 1 ? "1 copy" : `${copies} copies`;
++  const sum = `${which} × ${memory} GB = ${copies * memory} GB.`;
++  if (free === null) return { text: sum, tooMany: false };
++  const fit = Math.min(running, copies) + Math.floor(free / memory);
++  const room = `${sum} This computer has room for ${free} GB${running > 0 ? " more" : ""}.`;
++  return copies > fit
++    ? { text: `${room} Only ${fit} would ${running > 0 ? "run" : "start"}.`, tooMany: true }
++    : { text: room, tooMany: false };
++}
+diff --git a/ui/relay-settings-model.ts b/ui/relay-settings-model.ts
+index 3c2f4c5b..dd631ecb 100644
+--- a/ui/relay-settings-model.ts
++++ b/ui/relay-settings-model.ts
+@@ -5,6 +5,7 @@ import type { ModelEffort } from "./default-model.ts";
+ import type { JoinedHive } from "./hive-choice.ts";
+ import { HIVECTL_LIMITS, limitText } from "./limits.ts";
+ import type { RelayLimits } from "./limits.ts";
++import { copyOf } from "./relay-copies.ts";
+ import { savedTool } from "./relays-model.ts";
+ import { relayRunning } from "./simple-view-model.ts";
+ import type { SimpleState } from "./simple-view-model.ts";
+@@ -19,6 +20,8 @@ export interface SettingsState extends SimpleState {
+   hive_limits?: RelayLimits;
+   relay_limits?: Record<string, RelayLimits>;
+   started_limits?: Record<string, RelayLimits>;
++  /// How many of a relay run at once, where that is not 1.
++  relay_copies?: Record<string, number>;
+ }
+ 
+ export interface RelaySettings {
+@@ -37,6 +40,10 @@ export interface RelaySettings {
+   base: Required<RelayLimits>;
+   /// It runs, so what is saved waits for its next start.
+   running: boolean;
++  /// How many of it run at once.
++  copies: number;
++  /// How many run now, also those that finish their last task.
++  copiesNow: number;
+ }
+ 
+ const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+@@ -60,6 +67,14 @@ export function settingsOf(
+   if (!hive) return null;
+   const none: ModelEffort = { model: "", effort: "" };
+   const defaults = both(state.default_limits, HIVECTL_LIMITS);
++  const counts = (relay: string, own: number) => ({
++    copies: state.relay_copies?.[relay.toLowerCase()] ?? 1,
++    copiesNow:
++      own +
++      (state.relays ?? []).filter(
++        (row) => !same(row.name, hive) && same(copyOf(row.name).relay, relay),
++      ).length,
++  });
+   if (same(name, hive))
+     return {
+       name: hive,
+@@ -71,6 +86,7 @@ export function settingsOf(
+       fallback: state.default_model ?? none,
+       base: defaults,
+       running: relayRunning(state),
++      ...counts(hive, relayRunning(state) ? 1 : 0),
+     };
+   const profile = joined.find((each) => each.name === hive);
+   const saved = profile?.relays?.find((relay) => same(relay, name));
+@@ -86,6 +102,7 @@ export function settingsOf(
+     fallback: null,
+     base: both(state.hive_limits, defaults),
+     running: (state.relays ?? []).some((row) => same(row.name, saved)),
++    ...counts(saved, 0),
+   };
+ }
+ 
+@@ -97,11 +114,13 @@ export function noModelText({ own, fallback }: RelaySettings): string {
+ 
+ /// When the settings are used.
+ export const appliesText = (running: boolean): string =>
+-  running ? "Used the next time this relay starts." : "Used when this relay starts.";
++  running
++    ? "Copies change when you save: new ones start, and a copy you remove finishes its task first. The other settings apply the next time each copy starts."
++    : "Used when this relay starts.";
+ 
+ export const settingsSavedText = ({ name, running }: RelaySettings): string =>
+   running
+-    ? `Saved for ${name}. The relay running now keeps its settings until it is stopped and started again.`
++    ? `Saved for ${name}. What runs now keeps its model, role and limits until it is stopped and started again.`
+     : `Saved for ${name}. Used when it starts.`;
+ 
+ const cpusText = (cpus: number): string => `${cpus} CPU${cpus === 1 ? "" : "s"}`;
+@@ -117,8 +136,12 @@ export function limitsCard(
+   if (!hive || state.default_limits === undefined) return null;
+   const ofHive = both(state.hive_limits, both(state.default_limits, HIVECTL_LIMITS));
+   const key = name.toLowerCase();
++  // A copy has the limits of its relay, and was started with its own.
++  const relay = copyOf(name).relay;
+   const own = same(name, hive);
+-  const saved = own ? ofHive : both(state.relay_limits?.[key], ofHive);
++  const saved = same(relay, hive)
++    ? ofHive
++    : both(state.relay_limits?.[relay.toLowerCase()], ofHive);
+   const runs = own ? relayRunning(state) : true;
+   const started = state.started_limits?.[key];
+   if (runs && started === undefined) return null;
+diff --git a/ui/relay-settings.css b/ui/relay-settings.css
+index 3a3e49e1..cd3672cd 100644
+--- a/ui/relay-settings.css
++++ b/ui/relay-settings.css
+@@ -26,6 +26,11 @@
+   padding-inline: 1.125rem 0;
+ }
+ 
++.copies-sum {
++  padding: 0.75rem 0 0.375rem 1.125rem;
++  font-size: 0.8125rem;
++}
++
+ .settings-actions {
+   display: flex;
+   gap: 0.5rem;
+diff --git a/ui/relay-settings.html b/ui/relay-settings.html
+index 19dd83f4..a2f6c429 100644
+--- a/ui/relay-settings.html
++++ b/ui/relay-settings.html
+@@ -132,6 +132,25 @@
+ 
+       <form id="form" class="settings" hidden>
+         <div class="row-list">
++          <div class="row">
++            <div class="row-text">
++              <label class="row-label" for="copies">Copies</label>
++              <p class="row-desc" id="copies-desc">
++                How many of this relay run at once. Each works on its own task.
++              </p>
++            </div>
++            <input
++              class="field"
++              id="copies"
++              type="number"
++              min="1"
++              max="32"
++              step="1"
++              value="1"
++              required
++              aria-describedby="copies-desc"
++            />
++          </div>
+           <div class="row" data-model-choice>
+             <div class="row-text">
+               <label class="row-label" for="model">Model</label>
+@@ -183,13 +202,13 @@
+           </div>
+         </div>
+ 
+-        <details class="disclosure card">
++        <details class="disclosure card" id="advanced">
+           <summary>Advanced: memory and CPU</summary>
+           <div class="row">
+             <div class="row-text">
+               <label class="row-label" for="memory">Memory limit</label>
+               <p class="row-desc" id="memory-desc">
+-                A task that needs more is stopped. <span id="room"></span>
++                For each copy. A task that needs more is stopped.
+               </p>
+             </div>
+             <span class="select">
+@@ -197,9 +216,13 @@
+             </span>
+           </div>
+           <div class="row">
+-            <div class="row-text"><label class="row-label" for="cpus">CPU limit</label></div>
+-            <span class="select"><select id="cpus"></select></span>
++            <div class="row-text">
++              <label class="row-label" for="cpus">CPU limit</label>
++              <p class="row-desc" id="cpus-desc">For each copy.</p>
++            </div>
++            <span class="select"><select id="cpus" aria-describedby="cpus-desc"></select></span>
+           </div>
++          <p class="copies-sum" id="copies-sum" role="status"></p>
+         </details>
+ 
+         <p class="hint" id="applies"></p>
+diff --git a/ui/relay-settings.ts b/ui/relay-settings.ts
+index 80830c70..14391d78 100644
+--- a/ui/relay-settings.ts
++++ b/ui/relay-settings.ts
+@@ -14,7 +14,9 @@ import {
+ } from "./hive-choice.js";
+ import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
+ import { FIRST_EFFORT } from "./default-model.js";
+-import { fillList, memoryRoomText, readComputer, showLimit } from "./limits.js";
++import { fillList, readComputer, showLimit } from "./limits.js";
++import type { Computer } from "./limits.js";
++import { MAX_COPIES, copiesSum } from "./relay-copies.js";
+ import { appliesText, noModelText, settingsOf, settingsSavedText } from "./relay-settings-model.js";
+ import type { RelaySettings, SettingsState } from "./relay-settings-model.js";
+ import { allRows, relayNames } from "./several-relays.js";
+@@ -28,6 +30,7 @@ const byId = <T extends HTMLElement>(id: string): T => {
+ };
+ const model = byId<HTMLSelectElement>("model");
+ const modelName = byId<HTMLInputElement>("model-name");
++const copies = byId<HTMLInputElement>("copies");
+ const effort = byId<HTMLSelectElement>("effort");
+ const role = byId<HTMLInputElement>("role");
+ const memory = byId<HTMLSelectElement>("memory");
+@@ -42,6 +45,7 @@ let accepts: RulesCheck | null = null;
+ let saving = false;
+ // Whether the settings could not be read.
+ let failed = false;
++let computer: Computer | null = null;
+ 
+ const showMenu = relayMenu(
+   document.querySelector<HTMLElement>('.nav-item[title="Status"]')!,
+@@ -115,6 +119,20 @@ function renderModels(): void {
+   byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, tool) : "";
+ }
+ 
++// What the copies need together, for the number and the limit picked now.
++function renderSum(): void {
++  if (!settings) return;
++  const wanted = Math.min(MAX_COPIES, Math.max(1, Math.floor(copies.valueAsNumber) || 1));
++  const memoryEach = memory.value === "" ? settings.base.memory_gb : Number(memory.value);
++  const free = computer?.free_memory_gb ?? null;
++  const { text, tooMany } = copiesSum(wanted, memoryEach, free, settings.copiesNow);
++  const sum = byId("copies-sum");
++  sum.textContent = text;
++  sum.classList.toggle("text-danger", tooMany);
++  // The limits are folded away: a number that does not fit unfolds them.
++  if (tooMany) byId<HTMLDetailsElement>("advanced").open = true;
++}
++
+ // Ask the hive what it accepts, and which of the models Forager offers.
+ async function askHive(hive: string, tool: string): Promise<void> {
+   void invoke<ModelOffer>("offered_models", { hive, tool })
+@@ -156,10 +174,11 @@ async function fill(): Promise<void> {
+   renderModels();
+   role.value = settings.role;
+   byId("applies").textContent = appliesText(settings.running);
+-  const computer = await readComputer();
+-  byId("room").textContent = memoryRoomText(computer);
++  copies.value = String(settings.copies);
++  computer = await readComputer();
+   showLimit(memory, "memory_gb", limits.memory_gb, computer, base.memory_gb);
+   showLimit(cpus, "cpus", limits.cpus, computer, base.cpus);
++  renderSum();
+ }
+ 
+ async function save(): Promise<void> {
+@@ -181,6 +200,7 @@ async function save(): Promise<void> {
+       model: chosen,
+       effort: settings.own ? (none ? "" : own) : chosen === "" ? "" : effort.value,
+       limits: { memory_gb: limit(memory), cpus: limit(cpus) },
++      copies: copies.valueAsNumber,
+     });
+     joined = await invoke<JoinedHive[]>("joined_hives").catch(() => joined);
+     await fill();
+@@ -209,6 +229,8 @@ async function init(): Promise<void> {
+     if (model.value === ANOTHER_MODEL) modelName.focus();
+   });
+   modelName.addEventListener("input", renderModels);
++  copies.addEventListener("input", renderSum);
++  memory.addEventListener("change", renderSum);
+   byId("form").addEventListener("submit", (event) => {
+     event.preventDefault();
+     void save();
+diff --git a/ui/relay-status.ts b/ui/relay-status.ts
+index 2bdbee9e..56716e8d 100644
+--- a/ui/relay-status.ts
++++ b/ui/relay-status.ts
+@@ -278,15 +278,6 @@ export function relayLine(row: RelaySummary): string {
+   return line;
+ }
+ 
+-/// One line per named relay beside the hive's own, each with its name, role
+-/// and what it is doing. The hive's own relay has no line: the rest of the
+-/// view is its line.
+-export function relayRows(state: RelaysState): string[] {
+-  const rows = state.relays ?? [];
+-  const own = state.hive?.hive_name ?? null;
+-  return rows.filter((row) => row.name !== own).map((row) => `${row.name}: ${relayLine(row)}`);
+-}
+-
+ /// The lines the window shows for the relay, most important first.
+ export function relayStatusLines(state: RelayState): string[] {
+   const lines: string[] = [];
+diff --git a/ui/relays-model.ts b/ui/relays-model.ts
+index 3014cc76..4f3f7048 100644
+--- a/ui/relays-model.ts
++++ b/ui/relays-model.ts
+@@ -3,6 +3,7 @@
+ 
+ import type { JoinedHive } from "./hive-choice.ts";
+ import { TOOLS } from "./ai-tool.ts";
++import { copyOf, withCopies } from "./relay-copies.ts";
+ import { endedText, relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
+ import type { RelaysState } from "./relay-status.ts";
+ 
+@@ -92,7 +93,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
+   const rows: RelayRow[] = [{ name: hive, own: true, text: ownText, actions: [] }];
+ 
+   const profile = joined.find((candidate) => sameName(candidate.name, hive));
+-  const named = supervised.filter((row) => row.name !== hive);
++  const named = withCopies(supervised.filter((row) => row.name !== hive));
+   for (const row of named) {
+     const actions: RelayAction[] = [];
+     if (row.mode === "Paused") actions.push("resume");
+@@ -103,7 +104,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
+     rows.push({
+       name: row.name,
+       own: false,
+-      text: toolPrefix(row.name, profile, state.relay_tools) + relayLine(row),
++      text: toolPrefix(copyOf(row.name).relay, profile, state.relay_tools) + relayLine(row),
+       actions,
+     });
+   }
+diff --git a/ui/relays.ts b/ui/relays.ts
+index 666939b4..ef53b9d9 100644
+--- a/ui/relays.ts
++++ b/ui/relays.ts
+@@ -1,6 +1,7 @@
+ // Your relays: the relays of the chosen hive, each with its role, state and
+ // task, and adding, starting, pausing, stopping and removing the named ones.
+ 
++import { copyOf, shownName } from "./relay-copies.js";
+ import {
+   ANOTHER_MODEL,
+   EFFORT_LEVELS,
+@@ -115,7 +116,7 @@ function renderList(): void {
+       about.className = "row-text";
+       const name = document.createElement("h3");
+       name.className = "row-label row-label-strong";
+-      name.textContent = row.name;
++      name.textContent = shownName(row.name);
+       name.tabIndex = -1;
+       const text = document.createElement("p");
+       text.className = "row-desc";
+@@ -140,7 +141,7 @@ function renderList(): void {
+         button.dataset.action = action;
+         button.textContent = row.labels[i];
+         // The rows have the same buttons: say which relay each one is for.
+-        button.setAttribute("aria-label", `${row.labels[i]}: ${row.name}`);
++        button.setAttribute("aria-label", `${row.labels[i]}: ${shownName(row.name)}`);
+         button.addEventListener("click", () => act(action, row.name));
+         if (row.name === focusedRow && action === focusedAction) target = button;
+         actions.append(button);
+@@ -152,7 +153,7 @@ function renderList(): void {
+         button.className = "btn";
+         button.dataset.action = "session";
+         button.textContent = "Open session";
+-        button.setAttribute("aria-label", `Open session: ${row.name}`);
++        button.setAttribute("aria-label", `Open session: ${shownName(row.name)}`);
+         button.addEventListener("click", () => void openSession(row.name));
+         if (row.name === focusedRow && focusedAction === "session") target = button;
+         actions.append(button);
+@@ -161,8 +162,8 @@ function renderList(): void {
+       settings.className = "btn";
+       settings.dataset.action = "settings";
+       settings.textContent = "Settings";
+-      settings.href = `relay-settings.html#${encodeURIComponent(row.name)}`;
+-      settings.setAttribute("aria-label", `Settings: ${row.name}`);
++      settings.href = `relay-settings.html#${encodeURIComponent(copyOf(row.name).relay)}`;
++      settings.setAttribute("aria-label", `Settings: ${shownName(row.name)}`);
+       if (row.name === focusedRow && focusedAction === "settings") target = settings;
+       actions.append(settings);
+       item.append(actions);
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+index bc80ea39..9b9b2e70 100644
+--- a/ui/several-relays.ts
++++ b/ui/several-relays.ts
+@@ -2,6 +2,7 @@
+ // on its own. Kept free of the DOM for tests.
+ 
+ import type { JoinedHive } from "./hive-choice.ts";
++import { copyOf, shownName, withCopies } from "./relay-copies.ts";
+ import { afterTaskText, endedText, reasonText, relayStopped } from "./relay-status.ts";
+ import type { Reason, RelaySummary } from "./relay-status.ts";
+ import { savedTool } from "./relays-model.ts";
+@@ -26,6 +27,9 @@ export interface AllState extends SimpleState {
+   relay_roles?: Record<string, string>;
+   /// The AI tool of a relay, where hivectl's own record does not say it.
+   relay_tools?: Record<string, string>;
++  /// Why fewer copies of a relay run than were asked for, by its name in lower
++  /// case.
++  copies_short?: Record<string, string>;
+ }
+ 
+ const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
+@@ -41,7 +45,7 @@ export function relayNames(state: SimpleState | null): string[] {
+   const own = state && ownName(state);
+   if (!state || own === null) return [];
+   const named = beside(state);
+-  return named.length === 0 ? [] : [own, ...named.map((row) => row.name)];
++  return named.length === 0 ? [] : withCopies([{ name: own }, ...named]).map((row) => row.name);
+ }
+ 
+ /// `state` as if the relay `name` were the only one, so that the page shows it
+@@ -53,6 +57,9 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
+     return { ...state, relays: [], ended: [], after_task: row?.after_task ?? null };
+   const tasks = row.relay?.tasks;
+   const profile = joined.find((hive) => hive.name === ownName(state));
++  // A copy has the AI tool and the model of its relay.
++  const saved = copyOf(name).relay;
++  const own = saved === ownName(state);
+   return withToolName({
+     ...state,
+     mode: row.mode,
+@@ -66,8 +73,8 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
+     ended: [],
+     relay_role: row.role ?? null,
+     // What hivectl has saved for it. An older hivectl does not say.
+-    relay_model: profile?.relay_models?.[name] ?? null,
+-    tool: savedTool(name, profile, state.relay_tools) ?? row.quota?.tool,
++    relay_model: own ? state.relay_model : (profile?.relay_models?.[saved] ?? null),
++    tool: own ? state.tool : (savedTool(saved, profile, state.relay_tools) ?? row.quota?.tool),
+     task_limit: tasks?.limit,
+   });
+ }
+@@ -91,6 +98,8 @@ function whyIdle(reason: Reason | null): string {
+ /// One relay in the list of all.
+ export interface AllRow {
+   name: string;
++  /// The name for people: "docs 2" for the relay "docs.2".
++  shown: string;
+   kind: StatusKind;
+   label: string;
+   /// The task, or why there is none.
+@@ -130,6 +139,7 @@ export function allRows(
+     const starts = !runs && (pressed === name || state.starting?.relay === name);
+     return {
+       name,
++      shown: shownName(name),
+       kind: starts ? "working" : statusKind(view.mode, task !== null),
+       label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
+       detail: task
+@@ -146,6 +156,7 @@ export function allRows(
+       note: [
+         task ? `Running for ${formatElapsed(task.elapsed_seconds + time)}` : "",
+         role ? `Role: ${role}` : "",
++        state.copies_short?.[name.toLowerCase()] ?? "",
+       ]
+         .filter(Boolean)
+         .join(" · "),
+@@ -200,7 +211,11 @@ export function stopQuestion(
+ ): { heading: string; what: string; note: string; finish: string; handBack: string } {
+   const several = tasks > 1;
+   return {
+-    heading: alone ? "Stop contributing?" : name === null ? "Stop all relays?" : `Stop ${name}?`,
++    heading: alone
++      ? "Stop contributing?"
++      : name === null
++        ? "Stop all relays?"
++        : `Stop ${shownName(name)}?`,
+     what: alone
+       ? "Forager stops the relay and takes no more tasks from the hive. This window stays open, and Forager's background service keeps running without a relay. To contribute again, choose Start contributing on this page."
+       : name === null
+diff --git a/ui/simple-view.html b/ui/simple-view.html
+index 0bc8e9a8..71c15b72 100644
+--- a/ui/simple-view.html
++++ b/ui/simple-view.html
+@@ -253,6 +253,7 @@
+         </p>
+       </section>
+ 
++      <p class="hint" id="copies-short" role="status" hidden></p>
+       <dl class="stat-row" id="stat-row">
+         <div class="card stat">
+           <dt class="stat-label">Hive</dt>
+diff --git a/ui/simple-view.ts b/ui/simple-view.ts
+index 3c4d22b9..d1ddab79 100644
+--- a/ui/simple-view.ts
++++ b/ui/simple-view.ts
+@@ -28,6 +28,7 @@ import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
+ import { failureText, quitBlocked, startCancelled, startFailure } from "./relay-status.ts";
+ import { relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
+ import type { RowAction } from "./all-relays.ts";
++import { copyOf, shownName } from "./relay-copies.ts";
+ import { limitsCard } from "./relay-settings-model.ts";
+ import type { JoinedHive } from "./hive-choice.ts";
+ import {
+@@ -331,7 +332,8 @@ function renderAll(): void {
+   const rows = allRowsNow();
+   const focused = document.activeElement;
+   const overview = names.length > 0 && relay === null;
+-  byId("page-title").textContent = names.length === 0 ? "Status" : (relay ?? "All relays");
++  byId("page-title").textContent =
++    names.length === 0 ? "Status" : relay === null ? "All relays" : shownName(relay);
+   const add = byId("add-relay");
+   add.hidden = !overview;
+   // To take a stop back is the one thing to do while it waits.
+@@ -373,7 +375,11 @@ function renderSettings(overview: boolean): void {
+   const name = relay ?? all?.hive?.hive_name ?? null;
+   const link = byId<HTMLAnchorElement>("settings-link");
+   link.hidden = overview || name === null;
+-  if (name !== null) link.href = `relay-settings.html#${encodeURIComponent(name)}`;
++  // A copy has the settings of its relay.
++  if (name !== null) link.href = `relay-settings.html#${encodeURIComponent(copyOf(name).relay)}`;
++  const short = overview || name === null ? "" : (all?.copies_short?.[name.toLowerCase()] ?? "");
++  byId("copies-short").hidden = short === "";
++  byId("copies-short").textContent = short;
+   const limits = all && name !== null && !overview ? limitsCard(all, name) : null;
+   byId("limits-card").hidden = limits === null;
+   byId("limits-memory").textContent = limits?.memory ?? "";
+@@ -439,7 +445,10 @@ function render(): void {
+   if (several()) {
+     const foot = sidebarLabel(all);
+     showInSidebar(sidebarKind(all, running), foot, all.hive?.hive_name ?? "");
+-    document.title = windowTitle(state.mode, relay === null ? foot : `${relay}: ${label}`);
++    document.title = windowTitle(
++      state.mode,
++      relay === null ? foot : `${shownName(relay)}: ${label}`,
++    );
+   } else {
+     showInSidebar(kind, label, state.hive?.hive_name ?? "");
+     document.title = windowTitle(state.mode, label);

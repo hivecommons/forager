@@ -199,7 +199,8 @@ function renderTool(): void {
   document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
   const what = !tool.access ? "sign-in" : tool.access.address ? "address and key" : "API key";
   document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} ${what}`;
-  const where = tool.signIn === null ? "After Start" : "In a terminal";
+  const other = tool.withGitHub ? "Same as step 3" : "After Start";
+  const where = tool.signIn === null ? other : "In a terminal";
   const given = missingAccess(toolState) === null ? "Saved" : "In Preferences";
   document.querySelector("#check-tool-status")!.textContent = tool.access ? given : where;
   showToolNote(document.querySelector<HTMLElement>("#tool-sign-in")!, toolState);

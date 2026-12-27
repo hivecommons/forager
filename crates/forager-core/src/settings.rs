@@ -398,9 +398,12 @@ impl Settings {
         self.model_for_tool(hive, self.tool())
     }
 
-    /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
-    /// effort has the first.
+    /// [`Self::model_for`] with `tool` as the AI tool. One that chooses its
+    /// model itself has none, and one that keeps its own effort has the first.
     pub fn model_for_tool(&self, hive: &str, tool: &str) -> Option<SavedModel> {
+        if crate::tools::chooses_model(tool) {
+            return None;
+        }
         let own = self.relay_model_for(hive, tool).cloned().unwrap_or_default();
         let default = self.default_models.get(tool).cloned().unwrap_or_default();
         let first = |values: [&str; 3]| values.into_iter().find(|v| !v.is_empty()).map(str::to_string);

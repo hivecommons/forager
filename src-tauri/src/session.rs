@@ -171,6 +171,8 @@ enum Seen {
     Stopped,
     /// The relay runs where Forager cannot look: in a krun microVM.
     Closed,
+    /// The relay runs, and its AI tool works without a screen.
+    NoScreen,
     /// The session gave no answer this time.
     NoAnswer,
 }
@@ -323,13 +325,15 @@ pub async fn session_view(
             };
             let seen = if snapshot.is_some() {
                 Seen::Live
+            } else if watch.as_ref().is_some_and(Watch::no_screen) {
+                Seen::NoScreen
             } else {
                 Seen::NoAnswer
             };
             (seen, snapshot)
         }
     };
-    if snapshot.is_none() {
+    if snapshot.is_none() && seen != Seen::NoScreen {
         *watch = None;
     }
     let (control, ended) = watched.held(isolation.is_some()).await;

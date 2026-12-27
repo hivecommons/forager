@@ -181,7 +181,8 @@ function render(): void {
   const tasks = tasksHint(tool);
   byId("tasks-hint").hidden = tasks === null;
   byId("tasks-hint").textContent = tasks;
-  showModelChoice(tool);
+  // A hidden list that must be filled in would stop the form without a word.
+  byId<HTMLSelectElement>("model").required = showModelChoice(tool);
   if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool);
 }
 
@@ -242,7 +243,10 @@ function renderModels(): void {
   byId("model-note").textContent = modelsNote(offer, [accepts], chosenTool());
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, chosenTool()) : "";
+  // Without a model to pick, a refusal of the hive is final.
+  const refused = toolInfo(chosenTool()).choosesModel && accepts?.can_start === false;
+  const summary = accepts ? rulesSummary(accepts, withPatterns, chosenTool()) : "";
+  byId("rules").textContent = refused ? (accepts?.why ?? "") : summary;
   renderEffort();
 }
 
@@ -383,10 +387,11 @@ async function add(): Promise<void> {
   const box = byId<HTMLInputElement>("name");
   const name = box.value.trim();
   const role = cleanRole(byId<HTMLInputElement>("role").value);
-  const model = chosenModel();
   const tool = chosenTool();
-  const { ownEffort } = toolInfo(tool);
-  const effort = ownEffort ? FIRST_EFFORT : byId<HTMLSelectElement>("effort").value;
+  const model = chosenModel();
+  const { choosesModel, ownEffort } = toolInfo(tool);
+  const picked = ownEffort ? FIRST_EFFORT : byId<HTMLSelectElement>("effort").value;
+  const effort = choosesModel ? "" : picked;
   const added = await run(
     `Adding ${name}…`,
     `Added ${name}. Choose Start to run it.`,

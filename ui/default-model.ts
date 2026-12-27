@@ -17,10 +17,12 @@ export const FIRST_EFFORT = "high";
 export const USES_DEFAULTS = "This hive uses your defaults.";
 
 /// What a hive with its `own` values starts with. The service decides it at a
-/// start; the window has to ask the hive about it before that. A tool that keeps
-/// its own effort is asked for at the first one, whatever is saved.
+/// start; the window has to ask the hive about it before that. Nothing for a
+/// tool that chooses both itself. A tool that keeps its own effort is asked for
+/// at the first one, whatever is saved.
 export function startsWith(tool: string, own: ModelEffort, defaults: ModelEffort): ModelEffort {
-  const { ownEffort } = toolInfo(tool);
+  const { choosesModel, ownEffort } = toolInfo(tool);
+  if (choosesModel) return { model: "", effort: "" };
   const model = own.model || defaults.model;
   if (ownEffort) return { model, effort: FIRST_EFFORT };
   const effort = effortInName(tool, model) ?? (own.effort || defaults.effort || FIRST_EFFORT);

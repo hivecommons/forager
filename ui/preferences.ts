@@ -24,7 +24,7 @@ import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
 import { effortInName, showModelChoice, showTool, showToolNote } from "./ai-tool.js";
 import { defaultToolLock, toolInfo, toolOf, withDefaults } from "./ai-tool.js";
-import { connectAccess, showAccess } from "./tool-access.js";
+import { accessRows } from "./tool-access.js";
 import { invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState {
@@ -38,6 +38,8 @@ interface PreferencesState extends RelayState {
   // every hive without its own.
   default_model?: ModelEffort;
   default_limits?: RelayLimits;
+  // The AI tool the chosen hive has of its own.
+  hive_tool?: string;
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -45,6 +47,11 @@ const byId = <T extends HTMLElement>(id: string): T => {
   if (!el) throw new Error(`Missing element: ${id}`);
   return el as T;
 };
+
+// The rows for the address and the API key of the default AI tool, and of the
+// one the chosen hive has of its own.
+const defaultAccess = accessRows();
+const hiveAccess = accessRows("hive-");
 
 let state: PreferencesState | null = null;
 // Whether the background service answers: then `state` is what it is doing.
@@ -105,9 +112,23 @@ function renderTool(): void {
   showToolNote(byId("tool-sign-in"), state);
   showModelChoice(toolOf(state));
   byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
-  showAccess(state);
+  defaultAccess.show(state);
+  showHiveAccess();
   const consent = state?.setup?.consent ?? "Ok";
   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
+}
+
+// What the chosen hive's own AI tool is given. The rows above have it when that
+// is the default tool too.
+function showHiveAccess(): void {
+  const own = state?.hive_tool;
+  const other = own !== undefined && own !== toolOf(state);
+  hiveAccess.show(other ? { ...state, tool: own } : null);
+  if (!other) return;
+  for (const name of document.querySelectorAll("[data-hive-tool]"))
+    name.textContent = toolInfo(own).short;
+  for (const name of document.querySelectorAll("[data-hive-name]"))
+    name.textContent = state?.hive?.hive_name ?? "";
 }
 
 async function saveTool(): Promise<void> {
@@ -384,7 +405,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   effort.value = FIRST_EFFORT;
 
   byId("tool").addEventListener("change", () => void saveTool());
-  connectAccess((next) => receive(next as PreferencesState));
+  for (const rows of [defaultAccess, hiveAccess])
+    rows.connect((next) => receive(next as PreferencesState));
   byId("reserve").addEventListener("change", () => void saveReserve());
   for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][])
     byId(id).addEventListener("change", () => void saveLimit(limit));

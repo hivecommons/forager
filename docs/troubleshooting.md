@@ -141,7 +141,8 @@ The AI tool you lend has no sign-in. It needs an API key, or the address of
 your own server, before a relay of it can start.
 
 *What to do:* open **Preferences** and fill in **API key** or **Address** under the AI
-tool.
+tool. For a tool that only the chosen hive has, the boxes are under **Contributing**, with
+the name of the tool.
 
 If the key cannot be saved, or a start says that the password store cannot be
 used, the row or the message says why:

@@ -153,7 +153,7 @@ After you join, the **Before you start** section asks for these choices:
   tool still needs an API key or the address of your server, a red line below the
   choices says so, with the link **Enter it in Preferences**. **Start** does
   not start a relay before that. Preferences has these boxes for the default
-  tool: make this tool the default there, enter them, and change it back.
+  tool, and under **Contributing** for this hive's own tool.
   You cannot change the tool while a relay runs.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
@@ -352,6 +352,9 @@ value again.
   not. If the password store cannot remove the key, the old address stays. If
   you choose **Save** right after an address that is refused, the key is not
   saved and stays in the box: correct the address first.
+  When the chosen hive has another AI tool of its own that needs an address or a key,
+  the same boxes for it are under **Contributing**, with the name of the tool, such as
+  **vLLM address** and **vLLM API key**.
 - **Model** and **Effort**, also defaults: what a hive uses
   unless you give it its own on the **Choose a hive** screen. They are for the
   AI tool chosen now: each tool has its own. The effort is `high` until you

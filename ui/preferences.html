@@ -297,6 +297,62 @@
               aria-describedby="role-desc"
             />
           </div>
+
+          <!-- For the chosen hive's own AI tool, when it is not the default one. -->
+          <div class="row" id="hive-tool-address-row" hidden>
+            <div class="row-text">
+              <label class="row-label" for="hive-tool-address"
+                ><span data-hive-tool>Hive's own</span> address</label
+              >
+              <p class="row-desc" id="hive-tool-address-desc">
+                For the AI tool of the hive <span data-hive-name></span>. Where your server is,
+                without /v1 at the end. It is saved when you press Enter or leave the box.
+              </p>
+              <p class="row-desc" id="hive-tool-address-status" aria-live="polite"></p>
+            </div>
+            <input
+              class="field"
+              id="hive-tool-address"
+              type="url"
+              placeholder="https://litellm.example.com"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="hive-tool-address-desc"
+            />
+          </div>
+          <div class="row" id="hive-tool-key-row" hidden>
+            <div class="row-text">
+              <label class="row-label" for="hive-tool-key"
+                ><span data-hive-tool>Hive's own</span> API key</label
+              >
+              <p class="row-desc" id="hive-tool-key-for">
+                For the AI tool of the hive <span data-hive-name></span>.
+              </p>
+              <p class="row-desc" id="hive-tool-key-desc"></p>
+              <p class="row-desc" id="hive-tool-key-status" aria-live="polite"></p>
+            </div>
+            <form class="key-form" id="hive-tool-key-form">
+              <input
+                class="field"
+                id="hive-tool-key"
+                type="password"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="hive-tool-key-for hive-tool-key-desc"
+              />
+              <button class="btn" type="submit">
+                Save<span class="visually-hidden">
+                  the <span data-hive-tool>Hive's own</span> API key</span
+                >
+              </button>
+            </form>
+            <button class="btn" id="hive-btn-remove-key" type="button" hidden>
+              Remove<span class="visually-hidden">
+                the <span data-hive-tool>Hive's own</span> API key</span
+              >
+            </button>
+          </div>
         </div>
       </section>
 

@@ -23,7 +23,8 @@
 }
 
 /* An address is longer than what the other boxes hold. */
-#tool-address {
+#tool-address,
+#hive-tool-address {
   inline-size: 17rem;
 }
 

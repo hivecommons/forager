@@ -229,7 +229,7 @@ impl NamedRelay {
 
     /// Whether this relay has a task that a stop could let finish.
     fn busy(&self) -> bool {
-        busy(self.view.mode, &self.view.reason, self.view.task.is_some())
+        busy(self.view.mode, self.view.task.is_some())
     }
 }
 
@@ -373,10 +373,9 @@ fn stop_failed(mode: Mode, reason: &Option<Reason>) -> bool {
 }
 
 /// Whether a relay shown so has a task that a stop could let finish. The task
-/// goes on under the warning that the relay could not be stopped.
-fn busy(mode: Mode, reason: &Option<Reason>, has_task: bool) -> bool {
-    matches!(mode, Mode::Working | Mode::Paused | Mode::Draining)
-        || (has_task && stop_failed(mode, reason))
+/// goes on under a warning too, such as that the status cannot be read.
+fn busy(mode: Mode, has_task: bool) -> bool {
+    has_task || matches!(mode, Mode::Working | Mode::Paused | Mode::Draining)
 }
 
 /// The relay a log line is about, as the `lending` lines name it: nothing for
@@ -646,6 +645,14 @@ impl ServiceStateMachine {
             crate::settings::write_atomically(path, &serde_json::to_string_pretty(&self.settings)?)?;
         }
         Ok(())
+    }
+
+    /// Change the settings and save them. A change that cannot be saved is not
+    /// used.
+    fn save_change(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        self.save_settings().inspect_err(|_| self.settings = before)
     }
 
     pub fn initial_state() -> ForagerState {
@@ -1744,6 +1751,10 @@ impl ServiceStateMachine {
         let backup = self.relay_backup.take();
         let mut ended = false;
         match polled.default {
+            Some(Ok((relay, Ok(Poll::Running(observation))))) if observation.knows_nothing() => {
+                self.relay = Some(relay);
+                self.status_unreadable();
+            }
             Some(Ok((relay, Ok(Poll::Running(observation))))) => {
                 // A quit that finishes first is done once its task is: the
                 // relay is stopped and the service goes idle.
@@ -1864,6 +1875,10 @@ impl ServiceStateMachine {
         };
         let backup = self.named[position].backup.take();
         match outcome {
+            Ok((relay, Ok(Poll::Running(observation)))) if observation.knows_nothing() => {
+                self.named[position].relay = relay;
+                self.named_status_unreadable(position);
+            }
             Ok((relay, Ok(Poll::Running(observation)))) => {
                 let quit_done = self.named[position].quitting && observation.task.is_none();
                 self.named[position].poll_failures = 0;
@@ -1922,20 +1937,7 @@ impl ServiceStateMachine {
             Ok((relay, Err(e))) => {
                 warn!("Cannot read the relay {name}'s status: {}", e);
                 self.named[position].relay = relay;
-                let failures = self.named[position].poll_failures.saturating_add(1);
-                let entry = &mut self.named[position];
-                entry.poll_failures = failures;
-                if failures >= POLL_FAILURES_BEFORE_ATTENTION && !entry.stop_failed() {
-                    // A mode the contributor chose is kept, as
-                    // `status_unreadable` keeps it for the hive's own
-                    // relay: Resume and the "no new tasks" box still act
-                    // on it; only the reason says the status is
-                    // unreadable.
-                    if !entry.chosen() {
-                        entry.view.mode = Mode::NeedsAttention;
-                    }
-                    entry.view.reason = Some(Reason::relay_status_unreadable());
-                }
+                self.named_status_unreadable(position);
             }
             Err(e) => {
                 warn!("Checking the relay {name} failed: {}", e);
@@ -2004,6 +2006,18 @@ impl ServiceStateMachine {
                 self.state.mode = Mode::NeedsAttention;
             }
             self.state.reason = Some(Reason::relay_status_unreadable());
+        }
+    }
+
+    /// [`Self::status_unreadable`] for the named relay at `position`.
+    fn named_status_unreadable(&mut self, position: usize) {
+        let entry = &mut self.named[position];
+        entry.poll_failures = entry.poll_failures.saturating_add(1);
+        if entry.poll_failures >= POLL_FAILURES_BEFORE_ATTENTION && !entry.stop_failed() {
+            if !entry.chosen() {
+                entry.view.mode = Mode::NeedsAttention;
+            }
+            entry.view.reason = Some(Reason::relay_status_unreadable());
         }
     }
 
@@ -2419,7 +2433,7 @@ impl ServiceStateMachine {
         // showed for it: a ready relay with no task in flight rests in
         // Idle but still takes work until it is stopped, so a quit that
         // skips it leaves it running unsupervised.
-        let busy = busy(self.state.mode, &self.state.reason, self.state.task.is_some());
+        let busy = busy(self.state.mode, self.state.task.is_some());
         if busy || self.relay.is_some() {
             self.before_no_new_tasks = None;
             if finish_first && busy && self.relay.is_some() {
@@ -3057,8 +3071,7 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         };
-        self.settings.set_relay_role(name, role);
-        self.save_settings()?;
+        self.save_change(|settings| settings.set_relay_role(name, role))?;
         self.broadcast_state().await;
         Ok(())
     }
@@ -3381,19 +3394,30 @@ impl ServiceStateMachine {
                 // `name` has the case hivectl saved it in; the role is kept
                 // under the lowercase name.
                 self.settings.set_relay_role(&name.to_lowercase(), None);
-                self.save_settings()?;
+                let saved = self.save_settings();
                 self.broadcast_state().await;
+                if let Err(e) = saved {
+                    self.outbox.push(Event::Error {
+                        code: "command_failed".to_string(),
+                        text: e.to_string(),
+                    });
+                }
             }
             Ok(Err(e)) => {
+                // It may have been stopped for this.
+                self.broadcast_state().await;
                 self.outbox.push(Event::Error {
                     code: "REMOVE_RELAY_FAILED".to_string(),
                     text: e.to_string(),
                 });
             }
-            Err(e) => self.outbox.push(Event::Error {
-                code: "REMOVE_RELAY_FAILED".to_string(),
-                text: e.to_string(),
-            }),
+            Err(e) => {
+                self.broadcast_state().await;
+                self.outbox.push(Event::Error {
+                    code: "REMOVE_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+            }
         }
         Ok(())
     }
@@ -3456,8 +3480,7 @@ impl ServiceStateMachine {
                 return Ok(());
             }
         };
-        self.settings.set_relay_role(&relay, role.clone());
-        self.save_settings()?;
+        self.save_change(|settings| settings.set_relay_role(&relay, role.clone()))?;
         self.state.relay_role = role;
         self.broadcast_state().await;
         Ok(())
@@ -3495,8 +3518,7 @@ impl ServiceStateMachine {
             }
         };
         let own = Some(choice).filter(|c| *c != Default::default());
-        self.settings.set_relay_model(&hive, own);
-        self.save_settings()?;
+        self.save_change(|settings| settings.set_relay_model(&hive, own))?;
         self.state.relay_model = self.settings.model_for(&hive);
         self.broadcast_state().await;
         Ok(())
@@ -3680,18 +3702,17 @@ impl ServiceStateMachine {
         }
 
         // A drain that "no new tasks" started from an idle service has no
-        // task to carry on. One started under the warning that the relay
-        // could not be stopped may have one.
+        // task to carry on. One started under a warning may have one.
         let idle_drain = matches!(
             &self.before_no_new_tasks,
-            Some((mode @ (Mode::Idle | Mode::NeedsAttention), reason))
-                if !busy(*mode, reason, self.state.task.is_some())
+            Some((mode @ (Mode::Idle | Mode::NeedsAttention), _))
+                if !busy(*mode, self.state.task.is_some())
         );
         let busy = match self.state.mode {
             Mode::Working | Mode::Paused => true,
             Mode::Draining => !idle_drain,
             Mode::Idle | Mode::NeedsAttention => {
-                busy(self.state.mode, &self.state.reason, self.state.task.is_some())
+                busy(self.state.mode, self.state.task.is_some())
             }
         };
         // A named relay with a task in flight holds a switch back just as

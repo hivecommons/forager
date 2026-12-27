@@ -25,6 +25,18 @@ pub struct Observation {
     pub hold_deadline: Option<Instant>,
 }
 
+/// The words hivectl uses when it could not read what a relay does. Its answer
+/// then has no task and no quota, whatever the relay has.
+const NOT_READ: [&str; 4] =
+    ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
+
+impl Observation {
+    /// Whether hivectl answered without knowing what the relay does.
+    pub fn knows_nothing(&self) -> bool {
+        matches!(&self.relay.status, state::RelayStatus::Error(why) if NOT_READ.contains(&why.as_str()))
+    }
+}
+
 /// How long before the hive's hold deadline Forager hands a paused task
 /// back, so the hive never has to take it back itself
 /// (docs/hive-changes/paused-state-and-hand-back.md, "Fallback until it
@@ -769,7 +781,9 @@ impl Relay {
             .tasks
             .filter(|tasks| tasks.done || last_task_is_running(tasks))
             .map(|tasks| tasks.limit);
-        if policy::isolation(&status).is_none() {
+        let not_read = status.status == "error"
+            && status.idle_reason.as_deref().is_some_and(|why| NOT_READ.contains(&why));
+        if policy::isolation(&status).is_none() && !not_read {
             return self.stop_for(hive, Reason::runtime_missing(), status.quota.as_ref());
         }
         // A pause the relay reports is one Resume must undo, even when

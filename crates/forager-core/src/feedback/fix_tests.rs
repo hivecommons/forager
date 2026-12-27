@@ -99,3 +99,108 @@ fn debians_testing_name_is_not_a_repository_either() {
     let report = report(&draft(Kind::Problem), Some(facts));
     assert!(report.contains("- Debian GNU/Linux trixie/sid\n"), "{report}");
 }
+
+/// The report on `lines`, when nobody knows a hive or a relay any more.
+fn report_later(lines: &[&str]) -> String {
+    let mut facts = facts(&log(lines));
+    facts.relays = Some(vec![]);
+    report(&draft(Kind::Problem), Some(facts))
+}
+
+/// Each line Forager's log has with the name of a relay that is not the hive's
+/// own. A relay that was removed since is known from its line only.
+#[test]
+fn the_name_of_a_relay_that_is_gone_is_taken_out_of_every_line() {
+    let mut kept = Vec::new();
+    for line in [
+        "relay acme-merger: found running, supervised again",
+        "stopped the relay acme-merger, found running: HIVE_TOO_OLD",
+        "could not stop the relay acme-merger that was quit: timed out",
+        "stopping the relay running for acme-merger: only one relay is supervised",
+        "could not stop the relay for acme-merger: timed out",
+        "could not read the relay status for acme-merger: timed out",
+        "relay start of acme-merger: refused, NO_HIVE",
+        "relay stop of acme-merger: done",
+        "lending of acme-merger: mode Idle, reason NO_WORK",
+        "Cannot read the relay acme-merger's status: timed out",
+        "Checking the relay acme-merger failed: timed out",
+        "Cannot pause the relay acme-merger: timed out",
+        "Cannot continue the paused task on acme-merger: timed out",
+        "Cannot let the relay acme-merger take work again: timed out",
+        "Releasing the relay acme-merger's drain failed: timed out",
+    ] {
+        let report = report_later(&[line]);
+        let shown = line.replace("acme-merger", "relay 3");
+        if !report.contains(&format!("INFO  {shown}\n")) {
+            kept.push(line);
+        }
+    }
+    assert!(kept.is_empty(), "the name stays in: {kept:#?}");
+}
+
+/// A computer at home often has a name without a dot. An error has it once
+/// more after the address, alone.
+#[test]
+fn the_plain_name_of_a_server_is_taken_out() {
+    let mut facts = facts(&log(&[
+        "Checking the relay failed: Get \"http://beelink:3001/api\": dial tcp: lookup beelink on 127.0.0.53:53: no such host",
+        "Checking the relay failed: x509: certificate is valid for router.lan, not beelink",
+        "could not join the hive: Get \"http://closet-nas:3001/api\": dial tcp: lookup closet-nas: no such host",
+        "failed to lookup address information: the address is wrong",
+        "relay start: refused by http://hive:3001 on http://localhost:3001",
+    ]));
+    // The hive that was joined. The other address is in the log only.
+    facts.private.addresses.push("beelink:3001".into());
+    let report = report(&draft(Kind::Problem), Some(facts));
+    for line in [
+        "INFO  Checking the relay failed: Get \"[address removed]\": dial tcp: lookup [address removed] on [address removed]: no such host\n",
+        "INFO  Checking the relay failed: x509: certificate is valid for [address removed], not [address removed]\n",
+        "INFO  could not join the hive: Get \"[address removed]\": dial tcp: lookup [address removed]: no such host\n",
+        "INFO  failed to lookup address information: the address is wrong\n",
+        "INFO  relay start: refused by [address removed] on [address removed]\n",
+    ] {
+        assert!(report.contains(line), "no {line:?} in {report}");
+    }
+}
+
+/// A hive called "work" does not change the reason code `NO_WORK`. Its name
+/// goes from every other place.
+#[test]
+fn a_name_is_not_taken_out_of_a_reason_code() {
+    let mut facts = facts(&log(&[
+        "lending of work: mode Idle, reason NO_WORK",
+        "cannot open work_backup or WORK",
+    ]));
+    facts.private.hives.push("work".into());
+    let report = report(&draft(Kind::Problem), Some(facts));
+    for line in [
+        "- the relay of hive 1: Idle (NO_WORK)\n",
+        "INFO  lending of hive 2: mode Idle, reason NO_WORK\n",
+        "INFO  cannot open hive 2_backup or hive 2\n",
+    ] {
+        assert!(report.contains(line), "no {line:?} in {report}");
+    }
+}
+
+/// hivectl names a hive after its server when nobody chose a name. It is a
+/// hive's name then, and stays when the contributor wants names in the report.
+#[test]
+fn a_hive_called_like_its_server_is_named_as_a_hive() {
+    let lines = log(&[
+        "lending of beelink: mode Working",
+        "Checking the relay failed: Get \"http://beelink:3001/api\": dial tcp: lookup beelink: no such host",
+    ]);
+    for (names, hive) in [(false, "hive 2"), (true, "beelink")] {
+        let mut facts = facts(&lines);
+        facts.private.hives.push("beelink".into());
+        facts.private.addresses.push("beelink:3001".into());
+        let draft = Draft { names, ..draft(Kind::Problem) };
+        let report = report(&draft, Some(facts));
+        for line in [
+            format!("INFO  lending of {hive}: mode Working\n"),
+            format!("Get \"[address removed]\": dial tcp: lookup {hive}: no such host\n"),
+        ] {
+            assert!(report.contains(&line), "no {line:?} in {report}");
+        }
+    }
+}

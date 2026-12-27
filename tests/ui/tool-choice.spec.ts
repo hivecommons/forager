@@ -262,9 +262,15 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
     await expect(tool(page).locator("option")).toHaveText([
       "Claude Code",
       "agy (Google Antigravity)",
+      "Bob",
+      "Cline",
       "Codex (OpenAI)",
+      "GitHub Copilot",
+      "Goose",
       "LiteLLM",
       "llm-d",
+      "Oh My Pi",
+      "OpenHands",
       "OpenRouter",
       "Pi",
       "vLLM",
@@ -301,6 +307,36 @@ test("Welcome shows Codex's own sign-in in place of Claude Code's", async ({ pag
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
+// The tools that are signed in to in their own program, by the command.
+for (const [name, heading, command, says] of [
+  ["cline", "4. Cline sign-in", "cline auth", "uses the API key you set up in it"],
+  ["goose", "4. Goose sign-in", "goose configure", "uses the ChatGPT plan you set up in it"],
+  ["omp", "4. Oh My Pi sign-in", "omp", "uses the plan or account you signed in to in it"],
+  ["openhands", "4. OpenHands sign-in", "openhands", "uses the provider and API key you set up"],
+])
+  test(`${name} is signed in to in its own program`, async ({ page }) => {
+    await open(page, "/first-run", { ...codex, tool: name });
+    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    await expect(page.locator("#check-tool-status")).toHaveText("In a terminal");
+    await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+    for (const url of ["/first-run", "/choose-hive", "/preferences"]) {
+      await page.goto(url);
+      await expect(tool(page)).toHaveValue(name);
+      await expect(page.locator("#tool-sign-in")).toContainText(says);
+      await expect(page.locator("#tool-sign-in code")).toHaveText(command);
+    }
+  });
+
+test("Welcome asks for no second sign-in for GitHub Copilot", async ({ page }) => {
+  await open(page, "/first-run", { ...codex, tool: "copilot" });
+  await expect(page.getByRole("heading", { name: "4. Copilot sign-in" })).toBeVisible();
+  await expect(page.locator("#check-tool-status")).toHaveText("Same as step 3");
+  const box = page.locator("#tool-sign-in");
+  await expect(box).toContainText("Copilot uses the GitHub account Forager works with");
+  await expect(box.locator("code")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+});
+
 for (const url of ["/choose-hive", "/preferences"])
   test(`${url} has Codex's models when Codex is the tool`, async ({ page }) => {
     // Preferences has the saved default in its list, Hives the hive's own.
@@ -323,6 +359,7 @@ const views = [
   ["preferences with agy", "/preferences", agy],
   ["relays with agy", "/relays", agy],
   ["relays with Codex", "/relays", codex],
+  ["welcome with Copilot", "/first-run", { ...codex, tool: "copilot" }],
 ] as const;
 
 for (const [name, url, state] of views)

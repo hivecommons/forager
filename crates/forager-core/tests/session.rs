@@ -131,6 +131,29 @@ async fn no_session_too_much_text_and_no_answer_are_no_snapshot() {
 }
 
 #[tokio::test]
+async fn a_tool_that_hive_runs_without_a_screen_is_told_from_no_answer() {
+    let no_session = "echo 'no server running' >&2; exit 1";
+    for (tool, without) in [("cline", true), ("openhands", true), ("claude", false), ("", false)] {
+        let folder = tempfile::tempdir().unwrap();
+        let mut command = with_tmux(&folder, no_session);
+        command.env("AGENT_BACKEND", tool);
+        let mut watch = Watch::start(command).unwrap();
+        for _ in 0..2 {
+            assert_eq!(watch.snapshot(PATIENCE).await, None, "{tool:?}");
+            assert_eq!(watch.no_screen(), without, "{tool:?}");
+        }
+    }
+
+    // A screen that is there is shown, whatever the tool.
+    let folder = tempfile::tempdir().unwrap();
+    let mut command = with_tmux(&folder, "printf '1 1 0 0 0\\nno screen\\n'");
+    command.env("AGENT_BACKEND", "cline");
+    let mut watch = Watch::start(command).unwrap();
+    assert!(watch.snapshot(PATIENCE).await.is_some());
+    assert!(!watch.no_screen());
+}
+
+#[tokio::test]
 async fn the_command_ends_when_forager_stops_watching() {
     let folder = tempfile::tempdir().unwrap();
     // The loop is the parent of tmux.

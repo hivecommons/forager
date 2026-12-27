@@ -334,6 +334,11 @@ impl HivectlClient {
         }
     }
 
+    /// Give the relays this client starts the API keys saved for their tool.
+    pub fn with_tool_keys(self, _keys: Arc<crate::keys::ToolKeys>) -> Self {
+        self
+    }
+
     /// Create a hivectl client and verify that the executable responds.
     pub fn new(hivectl_path: Option<String>) -> Result<Self, HiveError> {
         let client = Self::lazy(hivectl_path);

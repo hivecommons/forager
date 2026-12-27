@@ -10,6 +10,7 @@ pub mod state;
 pub mod status;
 pub mod hive;
 pub mod host;
+pub mod keys;
 pub mod signin;
 pub mod join;
 pub mod service;

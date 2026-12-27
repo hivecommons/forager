@@ -2,7 +2,7 @@
 
 use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
-    RelayQuota, RelayStatus, RelayTask, TaskCount, MIN_HIVECTL_VERSION,
+    RelayQuota, RelayStatus, RelayTask, Repeat, TaskCount, MIN_HIVECTL_VERSION,
 };
 use crate::keys::{hide, Secret, ToolKeys};
 use crate::host::podman_maps_subordinate_ids;
@@ -510,11 +510,13 @@ impl HivectlClient {
             max_new_tasks,
             runtime_chosen,
             run,
+            &mut |ask| ask(),
         )
     }
 
     /// [`Self::relay_start_on_host`] with the time the call may take, and the
-    /// `--wait` it passes.
+    /// `--wait` it passes. `repeat` is given the call and says how often it is
+    /// made; what it hands on is read once, before the first.
     #[allow(clippy::too_many_arguments)]
     fn relay_start_within(
         &self,
@@ -527,6 +529,7 @@ impl HivectlClient {
         max_new_tasks: Option<u32>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
+        repeat: Repeat<'_>,
     ) -> Result<(), HiveError> {
         // docs/hive-changes/hivectl-relay-control.md: the relay holds new
         // work itself once quota left falls to the reserve. Until hivectl
@@ -584,22 +587,24 @@ impl HivectlClient {
         if !runtime_chosen && only_podman_runs_containers(run) {
             env.push((CONTAINER_RUNTIME_ENV, "podman"));
         }
-        self.run_checked_with_env(
-            limit,
-            &[
-                "relay",
-                "start",
-                profile,
-                "--quota-reserve",
-                &reserve_percent.to_string(),
-                "--wait",
-                wait,
-                "-o",
-                "json",
-            ],
-            &env,
-            &secrets,
-        )
+        repeat(&|| {
+            self.run_checked_with_env(
+                limit,
+                &[
+                    "relay",
+                    "start",
+                    profile,
+                    "--quota-reserve",
+                    &reserve_percent.to_string(),
+                    "--wait",
+                    wait,
+                    "-o",
+                    "json",
+                ],
+                &env,
+                &secrets,
+            )
+        })
     }
 }
 
@@ -840,6 +845,20 @@ impl Hive for HivectlClient {
         model: Option<RelayModel<'_>>,
         max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
+        let once: Repeat<'_> = &mut |ask| ask();
+        self.relay_start_steps(profile, reserve_percent, role, tool, model, max_new_tasks, once)
+    }
+
+    fn relay_start_steps(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
+        repeat: Repeat<'_>,
+    ) -> Result<(), HiveError> {
         self.relay_start_within(
             (RELAY_START_STEP_TIMEOUT, RELAY_START_STEP_WAIT),
             profile,
@@ -850,6 +869,7 @@ impl Hive for HivectlClient {
             max_new_tasks,
             runtime_chosen(),
             host_output,
+            repeat,
         )
     }
 

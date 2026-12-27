@@ -301,9 +301,10 @@ impl Relay {
 
         let reserve_percent = reserve_percent.min(100);
         let started = match watch {
-            Some(watch) => wait_for_start(hive, profile, watch, || {
-                hive.relay_start_step(profile, reserve_percent, role, tool, model, max_new_tasks)
-            }),
+            Some(watch) => {
+                let wait = &mut |ask: &dyn Fn() -> _| wait_for_start(hive, profile, watch, ask);
+                hive.relay_start_steps(profile, reserve_percent, role, tool, model, max_new_tasks, wait)
+            }
             None => {
                 hive.relay_start_with_tool(profile, reserve_percent, role, tool, model, max_new_tasks)
             }
@@ -540,21 +541,15 @@ impl Relay {
                 quota.tool = self.tool.clone();
             }
         }
-        // For agy a missing reading and an expired login come down to the
-        // same thing to do: sign in inside the container.
-        if tools::signs_in_in_container(&self.tool)
-            && matches!(
-                observation.reason,
-                Some(
-                    Reason::QuotaUnmeasurable { .. }
-                        | Reason::LoginExpired {
-                            which: LoginType::Claude,
-                            ..
-                        }
-                )
-            )
-        {
-            observation.reason = Some(Reason::agy_sign_in_needed());
+        if tools::signs_in_in_container(&self.tool) {
+            let cause = status.quota.as_ref().and_then(|quota| quota.cause.as_deref());
+            observation.reason = observation.reason.map(|reason| for_agy(reason, cause));
+            // Nobody has to act on a wait.
+            if observation.mode == Mode::NeedsAttention
+                && matches!(observation.reason, Some(Reason::FirstReadingAwaited { .. }))
+            {
+                observation.mode = Mode::Idle;
+            }
         }
         observation.reason = observation.reason.map(|reason| for_tool(reason, &self.tool));
         observation
@@ -1239,6 +1234,24 @@ pub fn stop_left_running(hive: &dyn Hive, names: Vec<String>) -> Vec<String> {
         true
     };
     names.into_iter().filter(still_runs).collect()
+}
+
+/// `reason` for agy, which is signed in to inside the relay's container.
+/// `cause` is hive's word for why there is no usage reading. A cause that is
+/// not known here leaves open whether the sign-in is missing.
+fn for_agy(reason: Reason, cause: Option<&str>) -> Reason {
+    match (reason, cause) {
+        (Reason::LoginExpired { which: LoginType::Claude, .. }, _)
+        | (Reason::QuotaUnmeasurable { .. }, Some("no_credentials")) => Reason::agy_not_signed_in(),
+        (Reason::QuotaUnmeasurable { .. }, Some("awaiting_first_reading")) => {
+            Reason::first_reading_awaited()
+        }
+        (Reason::QuotaUnmeasurable { .. }, Some("no_window_for_model")) => {
+            Reason::model_usage_unreadable()
+        }
+        (Reason::QuotaUnmeasurable { .. }, _) => Reason::agy_sign_in_needed(),
+        (other, _) => other,
+    }
 }
 
 /// Turn a relay status, judged by `verdict`, into Forager's mode, reason and

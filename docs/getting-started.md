@@ -185,8 +185,8 @@ screen.
 agy runs inside the relay's container, and you sign in to Google there, once.
 Forager cannot do it for you yet.
 
-1. Choose **Start**. After a moment the **Status** page says "Waiting for agy"
-   and shows a command. It takes no task while it waits.
+1. Choose **Start**. After a moment the **Status** page says that agy is
+   not signed in, and shows a command. It takes no task while it waits.
 2. Run that command in a terminal, for example
    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
    hive named `bees`. It opens agy in the relay's container. A sign-in
@@ -198,7 +198,13 @@ Forager cannot do it for you yet.
    press q and try again.
 
 Then wait: Forager needs agy's first usage reading, which can take about six
-minutes. Until then the Status page looks the same as before the sign-in.
+minutes. When the hive notices your sign-in (it looks every five minutes), the
+Status page changes: the steps to sign in go away, and it says that there is
+nothing to do. Until then it looks the same as before the sign-in, and with a
+hivectl older than 6.434.0 it looks that way until the first reading comes.
+
+Forager reads agy's usage for the Gemini models only. With a Claude model in agy
+the relay takes no tasks, and the Status page says so.
 
 hivectl saves the sign-in on this
 computer, in its folder for that hive, each time the relay stops normally, and
@@ -349,7 +355,7 @@ What else is on the page:
   done. Later starts only download what changed.
 - **Usage**: how much of your AI subscription is left, for an AI tool that says
   so. The mark on the bar is the share you keep for yourself.
-- **Sign in to agy, once**: only while agy waits for its sign-in. See
+- **Sign in to agy, once**: only while agy is not signed in. See
   [Signing in to agy](#signing-in-to-agy).
 - **Hive** and **AI tool**: what the relay works for, and the model and effort
   it was started with. "From the next start" is a choice you saved since then.

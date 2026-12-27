@@ -70,11 +70,37 @@ unreadable. Codex says how much is left only for a ChatGPT sign-in, not for
 an API key: sign in again with `codex login --device-auth`. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
+### `AGY_NOT_SIGNED_IN` — "agy is not signed in"
+
+agy runs in the relay's container and has no Google sign-in there, or Google
+ended it. The relay takes no task meanwhile.
+
+*What to do:* follow the steps on the Status page (see
+[Signing in to agy](getting-started.md#signing-in-to-agy)). hive looks every
+five minutes, so this can stay for about six minutes after you signed in.
+
+### `FIRST_READING_AWAITED` — "Waiting for agy's first usage reading"
+
+The relay has just started and agy's usage has not been read yet. The relay
+takes no task until Forager knows how much is left.
+
+*What to do:* nothing.
+
+### `MODEL_USAGE_UNREADABLE` — "Forager cannot read how much of this model's usage is left"
+
+agy is signed in, but what it says about its usage has nothing on the model you
+chose. That is so for the Claude models in agy. Forager could not keep your
+share, so the relay takes no task.
+
+*What to do:* choose a Gemini model in **Preferences**. A running relay keeps its
+model: choose **Stop contributing** and then **Start contributing**.
+
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
 
 The relay runs agy, and hivectl has no reading of agy's usage. Either agy is
 not signed in (never, or not any more), or it is and the first reading has not
-come yet: hivectl does not say which. The relay takes no task meanwhile.
+come yet: your hivectl, or the relay, did not say which (that takes hivectl
+6.434.0). The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already

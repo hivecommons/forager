@@ -131,3 +131,44 @@ for (const colorScheme of ["light", "dark"] as const)
       expect(violations.map((violation) => violation.id)).toEqual([]);
     }
   });
+
+const why = (page: Page) => page.locator("#why");
+
+test("agy that is not signed in has the steps, and says what to do after them", async ({
+  page,
+}) => {
+  const action = "Follow the steps on the Status page";
+  await open(page, { ...waiting, reason: { AgyNotSignedIn: { action } } });
+  await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+  await expect(why(page)).toHaveText(
+    "agy is not signed in. The relay takes no tasks until you sign in.",
+  );
+  await expect(help(page).locator("code")).toHaveText(COMMAND);
+  await expect(help(page).locator("p:visible").first()).toHaveText(
+    "After the sign-in, agy's first usage reading can take about six minutes. Then the relay takes tasks.",
+  );
+  // An older hivectl does not say which it is.
+  await send(page, waiting);
+  await expect(help(page).locator("p:visible").first()).toContainText("Already signed in here?");
+});
+
+test("the wait for agy's first reading and a model without one show no steps", async ({ page }) => {
+  await open(page, {
+    ...waiting,
+    mode: "Idle",
+    reason: { FirstReadingAwaited: { action: "There is nothing to do" } },
+  });
+  await expect(page.getByRole("heading", { name: "Idle" })).toBeVisible();
+  await expect(why(page)).toHaveText(
+    "Waiting for agy's first usage reading, which can take about six minutes. There is nothing to do.",
+  );
+  await expect(help(page)).toBeHidden();
+
+  const action = "Choose a Gemini model in Preferences";
+  await send(page, { ...waiting, reason: { ModelUsageUnreadable: { action } } });
+  await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
+  await expect(why(page)).toHaveText(
+    "Forager cannot read how much of this model's usage is left, so the relay takes no tasks. Choose a Gemini model in Preferences.",
+  );
+  await expect(help(page)).toBeHidden();
+});

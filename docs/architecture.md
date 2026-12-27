@@ -308,7 +308,8 @@ The first start on a computer downloads the relay's container image, about
 2 GB, before the relay can write a status. So `Start` asks
 `hivectl relay start` with `--wait 10s`, and asks again while hivectl
 answers that "its supervisor is still starting it": hivectl then waits for
-the same relay (`wait_for_start` in `service/relay.rs`). After each such
+the same relay (`wait_for_start` in `service/relay.rs`). The environment and
+the API keys it hands on are read once, before the first question. After each such
 answer the snapshot's `starting` says which relay it is, whether its image
 is being downloaded (the last line of hivectl's launch log is
 `Pulling <image>`) and since when. While it is, `starting.pull` has how many
@@ -385,6 +386,9 @@ suggested action:
 | `PAUSED` | User explicitly paused. |
 | `NO_WORK` | No work available from the hive. |
 | `HANDED_BACK` | A pause lasted too long; the task was handed back to the hive. |
+| `AGY_NOT_SIGNED_IN` | agy is not signed in, or the sign-in has not been noticed yet. |
+| `FIRST_READING_AWAITED` | agy's usage has not been read yet; nobody has to act. |
+| `MODEL_USAGE_UNREADABLE` | agy's usage was read, but nothing in it is about the relay's model. |
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |

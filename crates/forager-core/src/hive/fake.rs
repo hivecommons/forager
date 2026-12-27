@@ -190,6 +190,7 @@ impl Default for FakeState {
                 quota: Some(RelayQuota {
                     source: "automatic".to_string(),
                     state: None,
+                    cause: None,
                     left_percent: Some(80),
                     reserve_percent: Some(20),
                     reset_seconds: None,

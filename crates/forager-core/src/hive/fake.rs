@@ -55,6 +55,8 @@ struct FakeState {
     hive_version: Option<String>,
     /// Every `relay_start`, as the relay's name and the role it asked for.
     relay_starts: Vec<(String, Option<String>)>,
+    /// The reserve of every relay start, in order.
+    relay_start_reserves: Vec<u8>,
     /// The model and effort every `relay_start` was given, as (model,
     /// effort), in the order of `relay_starts`; `None` for a start that
     /// was given none.
@@ -202,6 +204,7 @@ impl Default for FakeState {
             hive_version: Some("1.2.0".to_string()),
             relay_status_names: Vec::new(),
             relay_starts: Vec::new(),
+            relay_start_reserves: Vec::new(),
             relay_start_models: Vec::new(),
             relay_start_tools: Vec::new(),
             tool_keys: None,
@@ -491,6 +494,12 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_starts.clone()
     }
 
+    /// The reserve every relay start so far was given, in percent, in the
+    /// order of [`Self::relay_starts`] (for test assertions).
+    pub fn relay_start_reserves(&self) -> Vec<u8> {
+        self.inner.lock().unwrap().relay_start_reserves.clone()
+    }
+
     /// The model and effort every relay start so far was given, as (model,
     /// effort), in the order of [`Self::relay_starts`]; `None` for a start
     /// that was given none (for test assertions).
@@ -653,7 +662,7 @@ impl Hive for FakeHiveClient {
     fn relay_start_with_tool(
         &self,
         profile: &str,
-        _reserve_percent: u8,
+        reserve_percent: u8,
         role: Option<&str>,
         tool: &str,
         model: Option<RelayModel<'_>>,
@@ -664,6 +673,7 @@ impl Hive for FakeHiveClient {
         self.inner.lock().unwrap().relay_start_models.push(
             model.map(|given| (given.model.to_string(), given.effort.to_string())),
         );
+        self.inner.lock().unwrap().relay_start_reserves.push(reserve_percent);
         self.inner
             .lock()
             .unwrap()

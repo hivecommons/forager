@@ -39,6 +39,15 @@ const litellm = {
 };
 const llmd = { ...litellm, tool: "llm-d" };
 const vllm = { ...litellm, tool: "vllm" };
+const bob = {
+  ...openrouter,
+  tool: "bob",
+  offered: [],
+  relay_model: null,
+  default_model: { model: "", effort: "" },
+  default_limits: {},
+  tool_keys: { bob: ["BOB_API_KEY"] },
+};
 const withKey = { ...openrouter, tool_keys: { openrouter: [NAME] } };
 
 // A page with a scripted service that has `state` and keeps keys and addresses
@@ -86,12 +95,17 @@ const open = async (
           case "offered_models":
             return { models: tools[args.tool ?? now.tool].offered ?? [], all_answered: true };
           case "check_hive_rules":
+            saves.push([command, args]);
             return {
-              can_start: args.model !== "",
+              can_start: args.model !== "" || (args.tool ?? now.tool) === "bob",
               why: null,
               accepted_models: [],
               min_effort: null,
+              ...now.rules,
             };
+          case "add_relay":
+            saves.push([command, args]);
+            return now;
           case "default_hub":
             return "https://hub.example";
           case "list_hub_hives":
@@ -137,7 +151,7 @@ const open = async (
     },
     {
       state,
-      tools: { claude, openrouter, litellm } as Record<string, Record<string, unknown>>,
+      tools: { claude, openrouter, litellm, bob } as Record<string, Record<string, unknown>>,
       refuse,
     },
   );
@@ -149,8 +163,10 @@ const key = (page: Page) => page.getByLabel("API key", { exact: true });
 const address = (page: Page) => page.getByLabel("Address", { exact: true });
 const save = (page: Page) => page.getByRole("button", { name: "Save the API key" });
 const remove = (page: Page) => page.getByRole("button", { name: "Remove the API key" });
-const saves = (page: Page) =>
-  page.evaluate(() => (window as unknown as { saves: unknown[] }).saves);
+const calls = (page: Page) =>
+  page.evaluate(() => (window as unknown as { saves: [string, Record<string, unknown>][] }).saves);
+const saves = async (page: Page) =>
+  (await calls(page)).filter(([command]) => command !== "check_hive_rules");
 
 test("Preferences keeps an API key and never shows it again", async ({ page }) => {
   await open(page, "/preferences", claude);
@@ -245,6 +261,108 @@ for (const [state, label] of [
   });
 }
 
+const model = (page: Page) => page.getByLabel("Model", { exact: true });
+const effort = (page: Page) => page.getByLabel("Effort", { exact: true });
+const itself = (page: Page) => page.locator("#model-itself");
+
+test("Preferences has no model and effort for Bob, and has them back for others", async ({
+  page,
+}) => {
+  await open(page, "/preferences", bob);
+  await expect(tool(page).locator("option:checked")).toHaveText("Bob");
+  await expect(page.locator("#tool-sign-in")).toHaveText(
+    "It uses your Bob API key. Each task uses Bobcoins of your Bob plan or trial.",
+  );
+  await expect(itself(page)).toContainText("Model and effort");
+  await expect(itself(page)).toContainText("Bob chooses these itself. Forager cannot set them.");
+  await expect(model(page)).toBeHidden();
+  await expect(effort(page)).toBeHidden();
+  await expect(page.getByLabel("Memory limit")).toBeEnabled();
+  await expect(page.getByLabel("Stop after")).toBeVisible();
+
+  await tool(page).selectOption("Claude Code");
+  await expect(itself(page)).toBeHidden();
+  await expect(model(page)).toBeVisible();
+  await expect(effort(page)).toBeVisible();
+});
+
+test("Hives checks and starts Bob without a model and effort", async ({ page }) => {
+  await open(page, "/choose-hive", bob);
+  await expect(itself(page)).toHaveText(/Model and effort\s*Bob chooses these itself\./);
+  await expect(model(page)).toBeHidden();
+  await expect(effort(page)).toBeHidden();
+  await expect(page.locator("#rules")).toHaveText("This hive accepts this setup.");
+  await expect(page.locator("#model-note")).toBeEmpty();
+  await expect(page.locator("#limits-hint")).toHaveText(
+    /^The (AI tool and )?limits you choose here/,
+    { useInnerText: true },
+  );
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  expect(await calls(page)).toEqual([
+    ["check_hive_rules", { hive: "bees", model: "", effort: "" }],
+  ]);
+});
+
+test("Hives and Your relays say why a hive gives Bob no work", async ({ page }) => {
+  const why = "This hive gives work only to the models it lists.";
+  const refused = { ...bob, rules: { can_start: false, why } };
+  await open(page, "/choose-hive", refused);
+  await expect(page.locator("#start-why")).toHaveText(why);
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await open(page, "/relays", refused);
+  await expect(page.locator("#rules")).toHaveText(why);
+});
+
+test("Your relays adds Bob without a model and effort", async ({ page }) => {
+  await open(page, "/relays", bob);
+  await expect(itself(page)).toHaveText(/Model and effort\s*Bob chooses these itself\./);
+  await expect(model(page)).toBeHidden();
+  await expect(effort(page)).toBeHidden();
+  await page.getByLabel("Name", { exact: true }).fill("second");
+  await page.getByRole("button", { name: "Add relay" }).click();
+  await expect(page.locator("#status")).toHaveText("Added second. Choose Start to run it.");
+  expect(await saves(page)).toEqual([
+    ["add_relay", { name: "second", role: null, model: "", effort: "", tool: "bob" }],
+  ]);
+  await tool(page).selectOption("OpenRouter");
+  await expect(itself(page)).toBeHidden();
+  await expect(model(page)).toHaveAttribute("required");
+});
+
+test("Status says that Bob chooses its model and effort", async ({ page }) => {
+  await open(page, "/simple-view", bob);
+  await expect(page.locator("#model-line")).toHaveText("Bob chooses its model and effort");
+});
+
+for (const scheme of ["light", "dark"] as const)
+  for (const url of ["/choose-hive", "/relays"])
+    test(`${url} with Bob fits a small window and is accessible, ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await open(page, url, bob);
+      await expect(itself(page)).toBeVisible();
+      // Its label is beside those of the boxes, and looks like them.
+      const top = (selector: string) =>
+        page.locator(selector).evaluate((el) => el.getBoundingClientRect().top);
+      const style = (selector: string) =>
+        page.locator(selector).evaluate((el) => {
+          const { color, fontSize, fontWeight } = getComputedStyle(el);
+          return [color, fontSize, fontWeight];
+        });
+      expect(await top("#model-itself")).toBeCloseTo(
+        await top(".labelled:has(> .select #tool)"),
+        0,
+      );
+      expect(await style("#model-itself > :first-child")).toEqual(await style('label[for="tool"]'));
+      await page.setViewportSize(SMALLEST);
+      const wide = await page.evaluate(() => {
+        const main = document.querySelector("main") as HTMLElement;
+        return main.scrollWidth - main.clientWidth;
+      });
+      expect(wide).toBe(0);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map((v) => v.id)).toEqual([]);
+    });
+
 test("an address that is refused is said, and the saved one is back", async ({ page }) => {
   const saved = { ...litellm, tool_addresses: { litellm: "https://old.example" } };
   await open(page, "/preferences", saved, { refuse: "Leave out the password (TOOL_KEY)" });
@@ -323,7 +441,7 @@ test("the line beside Continue on Welcome names what is missing", async ({ page 
 for (const scheme of ["light", "dark"] as const) {
   test(`the boxes fit a small window and are accessible, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const state of [openrouter, withKey, litellm, llmd, vllm]) {
+    for (const state of [openrouter, withKey, litellm, llmd, vllm, bob]) {
       await open(page, "/preferences", state, { size: SMALLEST });
       await expect(page.getByText("API key", { exact: true })).toBeVisible();
       const wide = await page.evaluate(() => {

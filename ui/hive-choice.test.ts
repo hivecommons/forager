@@ -227,6 +227,8 @@ test("a refused setup shows why and cannot start", () => {
 
 test("an accepted setup with consent can start", () => {
   assert.equal(startBlockedReason("bees", "Ok", accepted), null);
+  // Without a model to choose, only the answer of the hive is waited for.
+  assert.match(startBlockedReason("bees", "Ok", null, false, "bob") ?? "", /^Asking the hive/);
 });
 
 test("without a joined hive nothing can start", () => {
@@ -334,6 +336,8 @@ test("the note about the Model list says when it is not the whole answer", () =>
   assert.match(modelsNote(none, [patternAnswer]), /^This hive accepts none of/);
   // A model the hive lists by name is a choice too.
   assert.equal(modelsNote(none, [nameAnswer]), "");
+  // Bob has no Model list to say anything about.
+  assert.equal(modelsNote(null, [null], "bob"), "");
 });
 
 test("the rules line can leave out a hive's patterns and keeps its minimum effort", () => {

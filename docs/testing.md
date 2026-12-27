@@ -113,6 +113,14 @@ computer.
 
 ## Report what you find
 
+The **Feedback** page, in Forager's sidebar, is the quickest way. It looks for
+the same problem in the open issues, can add the versions, the build and the
+last lines of the log, and shows all of it before anything is sent. To add a
+screenshot, open the issue afterwards and drag the picture in. See
+[Sending feedback](getting-started.md#sending-feedback).
+
+When Forager does not open, or you would rather use the browser:
+
 1. Look in the [open issues](https://github.com/hivecommons/forager/issues)
    for the same problem. If it is there, add what you saw as a comment.
 2. If not, open a [bug report or an

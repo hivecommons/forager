@@ -116,6 +116,33 @@ async fn an_http_hive_added_with_hivectl_starts_only_once_that_is_accepted() {
     assert_eq!(hive.relay_starts().len(), 1);
 }
 
+/// hivectl adds a hive at localhost, and its relay would look for the hive
+/// inside its own container. Only Pi's container has this computer's network.
+#[tokio::test]
+async fn a_hive_on_localhost_added_with_hivectl_is_not_started() {
+    for here in ["ws://localhost:3001/contribute", "wss://127.0.0.1/contribute"] {
+        let dir = tempfile::tempdir().unwrap();
+        let hive = Arc::new(FakeHiveClient::new());
+        hive.add_joined_externally("home", here);
+        let mut sm = service(&hive, dir.path()).await;
+        send(&mut sm, agree()).await;
+        send(&mut sm, accept(here)).await;
+        for start in [json!({"type": "Start"}), json!({"type": "Start", "relay": "second"})] {
+            let (_, refused) = send(&mut sm, start).await;
+            let (refused_as, text) = refused.unwrap_or_else(|| panic!("{here} is refused"));
+            assert_eq!(refused_as, "ADDRESS_REFUSED");
+            assert!(text.starts_with("Forager cannot use localhost here."), "{text}");
+            assert!(text.contains("hivectl hives remove home"), "{text}");
+        }
+        assert!(hive.relay_starts().is_empty());
+
+        send(&mut sm, json!({"type": "SetTool", "tool": "pi"})).await;
+        send(&mut sm, agree()).await;
+        assert_eq!(send(&mut sm, json!({"type": "Start"})).await.1, None);
+        assert_eq!(hive.relay_starts().len(), 1);
+    }
+}
+
 #[tokio::test]
 async fn it_is_remembered_after_a_restart_until_the_address_changes() {
     let dir = tempfile::tempdir().unwrap();

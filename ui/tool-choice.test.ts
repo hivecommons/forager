@@ -10,8 +10,38 @@ test("Claude Code is the tool of a state that names none", () => {
   assert.equal(toolOf({ tool: "agy" }), "agy");
   assert.deepEqual(
     TOOLS.map((tool) => tool.name),
-    ["claude", "agy", "codex", "litellm", "llm-d", "openrouter", "pi", "vllm"],
+    [
+      "claude",
+      "agy",
+      "bob",
+      "cline",
+      "codex",
+      "copilot",
+      "goose",
+      "litellm",
+      "llm-d",
+      "omp",
+      "openhands",
+      "openrouter",
+      "pi",
+      "vllm",
+    ],
   );
+});
+
+test("Copilot has its own names for the models of others", () => {
+  const lists = {
+    can_start: false,
+    why: null,
+    accepted_models: ["claude-opus-5-5", "claude-opus-5.5", "claude-opus-5", "gpt-6.2-sol"],
+    min_effort: null,
+  };
+  // Copilot takes claude-opus-5.5, and does not know claude-opus-5-5.
+  assert.deepEqual(modelOptions({ models: [], all_answered: true }, [lists], [], "copilot"), [
+    "claude-opus-5.5",
+    "claude-opus-5",
+    "gpt-6.2-sol",
+  ]);
 });
 
 test("an agy model's name says its effort", () => {

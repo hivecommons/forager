@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { consoleCommand, controlCommand, watchCommand } from "./session-command.ts";
+import { consoleCommand, controlCommand, logsCommand, watchCommand } from "./session-command.ts";
 
 test("the commands name the container hivectl gives the relay, and its runtime", () => {
   assert.equal(
@@ -14,6 +14,7 @@ test("the commands name the container hivectl gives the relay, and its runtime",
   );
   assert.match(watchCommand("Bees", "docker"), /^docker exec -it hive-contributor-bees sh -c '/);
   assert.equal(consoleCommand("Bees"), "podman attach hive-contributor-bees");
+  assert.equal(logsCommand("Bees"), "hivectl relay logs Bees");
 });
 
 test("the command to watch takes no keys and leaves the AI's screen its size", () => {

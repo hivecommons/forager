@@ -1,0 +1,1913 @@
+diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
+index e13205dd..c1607fd4 100644
+--- a/crates/forager-core/src/protocol.rs
++++ b/crates/forager-core/src/protocol.rs
+@@ -82,6 +82,9 @@ pub enum Command {
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         relay: Option<String>,
+     },
++    /// Take the relay `relay`, which ended by itself, off the list of those
++    /// that need the contributor. hivectl keeps it saved.
++    Dismiss { relay: String },
+     /// Take back a `Quit` or an `Exit` that waits for its task: every relay
+     /// it drained takes tasks again.
+     KeepContributing,
+@@ -295,6 +298,7 @@ mod tests {
+             after_task: None,
+             starting: None,
+             relay_roles: Default::default(),
++            ended: Default::default(),
+             default_model: Default::default(),
+             hive_model: Default::default(),
+             default_limits: Default::default(),
+diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
+index 8a8e0666..9ddbd51f 100644
+--- a/crates/forager-core/src/service/mod.rs
++++ b/crates/forager-core/src/service/mod.rs
+@@ -37,6 +37,10 @@ pub enum ServiceCommand {
+     Quit {
+         finish_first: bool,
+     },
++    /// Take a named relay that ended off the list.
++    Dismiss {
++        name: String,
++    },
+     /// Take back a quit that waits for its task.
+     KeepContributing,
+     /// Stop every relay, then end the service.
+@@ -176,6 +180,7 @@ impl From<Command> for ServiceCommand {
+                 finish_first,
+                 relay: None,
+             } => ServiceCommand::Quit { finish_first },
++            Command::Dismiss { relay } => ServiceCommand::Dismiss { name: relay },
+             Command::KeepContributing => ServiceCommand::KeepContributing,
+             Command::Exit {
+                 finish_first,
+diff --git a/crates/forager-core/src/service/notify.rs b/crates/forager-core/src/service/notify.rs
+index 7756d877..fe93fd19 100644
+--- a/crates/forager-core/src/service/notify.rs
++++ b/crates/forager-core/src/service/notify.rs
+@@ -81,6 +81,11 @@ pub fn is_hand_back_notice(notice: &str) -> bool {
+     notice.starts_with(HAND_BACK_PREFIX)
+ }
+ 
++/// Whether [`LoginExpiryNotifier`] sends a notice for `reason`.
++pub fn needs_sign_in(reason: &Reason) -> bool {
++    LoginExpiryNotifier::default().observe(Some(reason)).is_some()
++}
++
+ /// Whether `notice` is a login-expiry notice from [`LoginExpiryNotifier`].
+ pub fn is_login_notice(notice: &str) -> bool {
+     notice.starts_with(PREFIX)
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 48132e86..fa84668e 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -681,6 +681,7 @@ impl ServiceStateMachine {
+             update_check_last_ok: None,
+             relays: Vec::new(),
+             relay_roles: Default::default(),
++            ended: Default::default(),
+             http_unaccepted: false,
+             http_accepted: Default::default(),
+             default_model: Default::default(),
+@@ -748,6 +749,10 @@ impl ServiceStateMachine {
+             ServiceCommand::StopForShutdown => {
+                 self.handle_quit(false, Some("its service is ending")).await?;
+             }
++            ServiceCommand::Dismiss { name } => {
++                self.forget_ended(&name);
++                self.broadcast_state().await;
++            }
+             ServiceCommand::KeepContributing => {
+                 self.handle_keep_contributing().await;
+             }
+@@ -971,6 +976,8 @@ impl ServiceStateMachine {
+             return;
+         }
+         self.settings.chosen_hive = Some(hive.to_string());
++        // Those are relays of the hive before.
++        self.state.ended.clear();
+         if let Err(e) = self.save_settings() {
+             warn!("Cannot save which hive is chosen: {}", e);
+         }
+@@ -1492,6 +1499,7 @@ impl ServiceStateMachine {
+             task: observation.task,
+             quota: observation.quota,
+             role: relay.role().map(str::to_string),
++            after_task: None,
+         };
+         let hold_deadline = observation.hold_deadline;
+         self.named.retain(|entry| entry.name != name);
+@@ -1907,13 +1915,16 @@ impl ServiceStateMachine {
+                 reason,
+                 relay_stopped,
+             }))) => {
+-                self.named[position].quitting = false;
++                let asked = std::mem::take(&mut self.named[position].quitting);
+                 self.named[position].poll_failures = 0;
+                 if relay_stopped {
+                     log_stopped_by_check(Some(name), &reason);
+                     // The relay stopped: it is no longer supervised, and its
+                     // row goes with it. Restarting it is a Start naming it.
+-                    self.named.remove(position);
++                    let entry = self.named.remove(position);
++                    if !asked {
++                        self.record_ended(entry, Mode::NeedsAttention, reason);
++                    }
+                 } else {
+                     // A relay whose stop failed may still take work: it stays
+                     // supervised, so the next poll holds or stops it again.
+@@ -2142,6 +2153,7 @@ impl ServiceStateMachine {
+             if stopped {
+                 let entry = self.named.remove(position);
+                 log_stopped_by_check(Some(&entry.name), &Reason::handed_back());
++                self.record_ended(entry, Mode::Idle, Reason::handed_back());
+             } else {
+                 // A relay whose stop failed may still run: it stays
+                 // supervised.
+@@ -2160,9 +2172,36 @@ impl ServiceStateMachine {
+         }
+     }
+ 
+-    /// Queue a notice when a login has newly expired.
++    /// Keep that the named relay `entry` ended, and why. One that took its new
++    /// tasks ended as it should.
++    fn record_ended(&mut self, entry: NamedRelay, mode: Mode, reason: Reason) {
++        if matches!(reason, Reason::TasksTaken { .. }) {
++            return;
++        }
++        self.forget_ended(&entry.name);
++        self.state.ended.push(RelaySummary {
++            mode,
++            reason: Some(reason),
++            relay: None,
++            task: None,
++            quota: None,
++            after_task: None,
++            ..entry.view
++        });
++    }
++
++    /// Say no longer that the relay `name` ended.
++    fn forget_ended(&mut self, name: &str) {
++        self.state.ended.retain(|row| !row.name.eq_ignore_ascii_case(name));
++    }
++
++    /// Queue a notice when a login has newly expired, for the hive's own relay
++    /// or one beside it.
+     fn announce_expired_login(&mut self) {
+-        if let Some(reason) = self.login_notifier.observe(self.state.reason.as_ref()) {
++        let named = self.named.iter().map(|entry| entry.view.reason.as_ref());
++        let mut reasons = std::iter::once(self.state.reason.as_ref()).chain(named).flatten();
++        let expired = reasons.find(|reason| notify::needs_sign_in(reason));
++        if let Some(reason) = self.login_notifier.observe(expired) {
+             self.outbox.push(Event::Notice { reason });
+         }
+     }
+@@ -3382,6 +3421,8 @@ impl ServiceStateMachine {
+                 }
+             }
+         };
++        // Whoever removes a relay has seen that it ended.
++        self.forget_ended(&name);
+         let remove_name = name.clone();
+         let removed =
+             tokio::task::spawn_blocking(move || client.hive_remove_relay(&remove_name)).await;
+@@ -4059,6 +4100,8 @@ impl ServiceStateMachine {
+     /// then one row per named relay. Called before the state is shown, so
+     /// the list never disagrees with the fields beside it.
+     fn sync_relay_summaries(&mut self) {
++        let after_task = self.after_task();
++        let own = self.relay.is_some() || self.relay_backup.is_some();
+         let mut rows: Vec<RelaySummary> = Vec::new();
+         if let (Some(hive), Some(relay)) = (&self.state.hive, &self.state.relay) {
+             rows.push(RelaySummary {
+@@ -4069,12 +4112,21 @@ impl ServiceStateMachine {
+                 reason: self.state.reason.clone(),
+                 quota: self.state.quota.clone(),
+                 role: relay.role.clone(),
++                after_task: after_task.filter(|_| own && self.quitting),
+             });
+         }
+         for entry in &self.named {
+-            rows.push(entry.view.clone());
++            rows.push(RelaySummary {
++                after_task: after_task.filter(|_| entry.quitting),
++                ..entry.view.clone()
++            });
+         }
+         self.state.relays = rows;
++        // One that runs again has a row of its own.
++        let named = &self.named;
++        self.state.ended.retain(|row| {
++            !named.iter().any(|entry| entry.name.eq_ignore_ascii_case(&row.name))
++        });
+         self.state.after_task = self.after_task();
+         self.state.relay_roles = self.settings.relay_roles.clone();
+         self.state.default_limits = self.settings.default_limits;
+diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
+index 100adb74..4e7a87ae 100644
+--- a/crates/forager-core/src/state.rs
++++ b/crates/forager-core/src/state.rs
+@@ -119,6 +119,10 @@ pub struct ForagerState {
+     /// no entry.
+     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+     pub relay_roles: HashMap<String, String>,
++    /// The named relays that ended without being asked to, each with the reason,
++    /// until it is started or removed, or the contributor dismisses it.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub ended: Vec<RelaySummary>,
+     /// Deadline for handing back a paused task.
+     #[serde(skip)]
+     pub hold_deadline: Option<Instant>,
+@@ -247,6 +251,10 @@ pub struct RelaySummary {
+     /// any.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub role: Option<String>,
++    /// What Forager does once this relay's task is done, as
++    /// [`ForagerState::after_task`]. Missing for a relay that goes on.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub after_task: Option<AfterTask>,
+ }
+ 
+ /// View of the current task.
+diff --git a/crates/forager-core/src/status.rs b/crates/forager-core/src/status.rs
+index 31e6bfd3..e3ca4552 100644
+--- a/crates/forager-core/src/status.rs
++++ b/crates/forager-core/src/status.rs
+@@ -57,6 +57,80 @@ pub fn mode_label(mode: Mode) -> &'static str {
+     }
+ }
+ 
++/// A relay in [`several`]: its name, what it is doing and why.
++struct Doing<'a> {
++    name: &'a str,
++    kind: StatusKind,
++    reason: Option<&'a Reason>,
++}
++
++/// What each relay is doing, the hive's own first, while a named one runs or
++/// has ended by itself.
++/// Empty when there is only the hive's own. The foot of the sidebar counts the
++/// same (`severalKinds` in `ui/simple-view-model.ts`).
++fn several(state: &ForagerState) -> Vec<Doing<'_>> {
++    let Some(hive) = &state.hive else {
++        return Vec::new();
++    };
++    let own = hive.hive_name.as_str();
++    let named = state.relays.iter().chain(&state.ended).filter(|row| row.name != own).map(|row| Doing {
++        name: &row.name,
++        kind: StatusKind::of(row.mode, row.task.is_some()),
++        reason: row.reason.as_ref(),
++    });
++    let starts = state.starting.as_ref().is_some_and(|starting| starting.relay == own);
++    let kind = match starts {
++        true => StatusKind::Working,
++        false => StatusKind::of(state.mode, state.task.is_some()),
++    };
++    let own = Doing { name: own, kind, reason: state.reason.as_ref() };
++    let all: Vec<_> = std::iter::once(own).chain(named).collect();
++    if all.len() > 1 { all } else { Vec::new() }
++}
++
++/// The kind of the relay that counts first of `relays`: one that needs
++/// something, or else one that works.
++fn first_kind(relays: &[Doing<'_>]) -> Option<StatusKind> {
++    [StatusKind::NeedsAttention, StatusKind::Working, StatusKind::Paused, StatusKind::Idle]
++        .into_iter()
++        .find(|kind| relays.iter().any(|relay| relay.kind == *kind))
++}
++
++/// The kind of `state`, of all its relays together.
++fn kind_of(state: &ForagerState) -> StatusKind {
++    first_kind(&several(state))
++        .unwrap_or_else(|| StatusKind::of(state.mode, state.task.is_some()))
++}
++
++/// What the surfaces say of several relays: the first that needs something, or
++/// else how many work.
++fn several_surface(state: &ForagerState, relays: &[Doing<'_>]) -> StatusSurface {
++    let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
++    let working = relays.iter().filter(|relay| relay.kind == StatusKind::Working).count();
++    let (label, why) = match needs {
++        Some(relay) => (format!("{} needs attention", relay.name), relay.reason),
++        None => (format!("{working} of {} relays working", relays.len()), None),
++    };
++    // A quit waits for the tasks, or for a relay that could not be stopped.
++    let quits = state.after_task == Some(AfterTask::Quit);
++    let stuck = quits && needs.is_some() && matches!(why, None | Some(Reason::RelayStopFailed { .. }));
++    let mut summary = format!("Forager: {label}");
++    if let Some(reason) = why.filter(|_| !stuck) {
++        summary.push_str(&format!(": {}", reason.text()));
++    }
++    if stuck {
++        summary.push_str(" (cannot quit: a relay did not stop)");
++    } else if quits {
++        summary.push_str(" (quitting when the task is done)");
++    }
++    StatusSurface {
++        kind: kind_of(state),
++        title: format!("Forager — {label}"),
++        summary,
++        relays: relay_lines(state),
++    }
++}
++
+ /// What every status surface shows for one state snapshot.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct StatusSurface {
+@@ -69,12 +143,20 @@ pub struct StatusSurface {
+     /// One line per named relay beside the hive's own — name, role and what
+     /// it is doing — for the surfaces that have room for more than one line
+     /// (the tray tooltip). Empty while only the hive's own relay runs, whose
+-    /// state the summary already carries.
++    /// state the summary already carries. With named relays the summary is
++    /// about all of them.
+     pub relays: Vec<String>,
+ }
+ 
+ /// The status surfaces for a state snapshot.
+ pub fn surface(state: &ForagerState) -> StatusSurface {
++    let relays = several(state);
++    // A quit that waits for the task of the hive's own relay names that task.
++    let quits = state.after_task == Some(AfterTask::Quit) && state.task.is_some();
++    let needs = first_kind(&relays) == Some(StatusKind::NeedsAttention);
++    if !relays.is_empty() && (needs || !quits) {
++        return several_surface(state, &relays);
++    }
+     let kind = StatusKind::of(state.mode, state.task.is_some());
+     let label = mode_label(state.mode);
+     let relay_stopped = state
+@@ -141,6 +223,7 @@ fn relay_lines(state: &ForagerState) -> Vec<String> {
+     state
+         .relays
+         .iter()
++        .chain(&state.ended)
+         .filter(|row| state.hive.as_ref().is_none_or(|hive| hive.hive_name != row.name))
+         .map(|row| {
+             let mut line = format!("{}: {}", row.name, mode_label(row.mode));
+@@ -152,7 +235,12 @@ fn relay_lines(state: &ForagerState) -> Vec<String> {
+                     line.push_str(&format!(" — {} {}", task.repository, task.issue_or_pr));
+                 }
+                 _ => {
+-                    if let Some(reason) = &row.reason {
++                    // Not why a relay takes nothing new that finishes its task.
++                    let finishes = row.mode == Mode::Draining;
++                    let reason = row.reason.as_ref();
++                    if let Some(reason) =
++                        reason.filter(|r| !(finishes && matches!(r, Reason::NoWork { .. })))
++                    {
+                         line.push_str(&format!(" — {}", reason.text()));
+                     }
+                 }
+@@ -183,21 +271,28 @@ pub struct Notice {
+ 
+ /// The notification to raise when there is no tray icon to show the state:
+ /// one when Forager comes to need attention, none while it stays there and
+-/// none for the first state seen, which the opening window already shows.
++/// none for the first state seen, which the opening window already shows. With
++/// several relays it is about the first that needs something.
+ ///
+ /// `previous` is the kind of the last state read from the service.
+ /// `Disconnected` says nothing about that state, so it counts as no
+ /// previous state: coming back to needs-attention after a lost connection
+ /// is not news.
+ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Option<Notice> {
+-    let entered = StatusKind::of(state.mode, state.task.is_some()) == StatusKind::NeedsAttention
++    let entered = kind_of(state) == StatusKind::NeedsAttention
+         && previous.is_some_and(|kind| {
+             kind != StatusKind::NeedsAttention && kind != StatusKind::Disconnected
+         });
+     if !entered {
+         return None;
+     }
+-    let body = match &state.reason {
++    let relays = several(state);
++    let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
++    let (name, reason) = match needs {
++        Some(relay) => (relay.name, relay.reason),
++        None => ("Forager", state.reason.as_ref()),
++    };
++    let body = match reason {
+         Some(reason) => match reason.action() {
+             Some(action) if !action.is_empty() => format!("{}. {}.", reason.text(), action),
+             _ => format!("{}.", reason.text()),
+@@ -205,7 +300,7 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
+         None => "Open Forager to see what it needs.".to_string(),
+     };
+     Some(Notice {
+-        title: "Forager needs attention".to_string(),
++        title: format!("{name} needs attention"),
+         body,
+     })
+ }
+diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
+index 38b978db..dd207dcd 100644
+--- a/crates/forager-core/tests/protocol.rs
++++ b/crates/forager-core/tests/protocol.rs
+@@ -34,6 +34,7 @@ fn minimal_state() -> ForagerState {
+         after_task: None,
+         starting: None,
+         relay_roles: Default::default(),
++        ended: Default::default(),
+         default_model: Default::default(),
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+diff --git a/crates/forager-core/tests/state.rs b/crates/forager-core/tests/state.rs
+index ef3a6f4c..81958522 100644
+--- a/crates/forager-core/tests/state.rs
++++ b/crates/forager-core/tests/state.rs
+@@ -268,6 +268,7 @@ fn forager_state_serialization() {
+         after_task: None,
+         starting: None,
+         relay_roles: Default::default(),
++        ended: Default::default(),
+         default_model: Default::default(),
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+diff --git a/crates/forager-core/tests/status.rs b/crates/forager-core/tests/status.rs
+index 2706b04d..754118cb 100644
+--- a/crates/forager-core/tests/status.rs
++++ b/crates/forager-core/tests/status.rs
+@@ -253,6 +253,7 @@ fn the_surface_carries_one_line_per_named_relay() {
+             reason: None,
+             quota: None,
+             role: Some("reviewer".to_string()),
++            after_task: None,
+         },
+         forager_core::state::RelaySummary {
+             name: "example-hive-scan".to_string(),
+@@ -267,6 +268,7 @@ fn the_surface_carries_one_line_per_named_relay() {
+             reason: None,
+             quota: None,
+             role: Some("scanner".to_string()),
++            after_task: None,
+         },
+         forager_core::state::RelaySummary {
+             name: "example-hive-ci".to_string(),
+@@ -276,6 +278,7 @@ fn the_surface_carries_one_line_per_named_relay() {
+             reason: Some(Reason::paused()),
+             quota: None,
+             role: None,
++            after_task: None,
+         },
+     ];
+     let surfaced = surface(&working);
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 7a49ef58..70a479f4 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -474,6 +474,13 @@ does not stop is adopted, so that its quota is watched, and shown as
+ `NeedsAttention` with the reason `RELAY_STOP_FAILED`, which the polls keep; a named one stays on the
+ list for the next service. A start takes its relay off the list.
+ 
++**A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
++and the hand-back of a paused task move its row from `relays` to `ended`, with the
++reason, so the window and the tray can say so. A start of that relay, its removal,
++`Dismiss` and another hive take it out. It is not saved: a service started later
++does not know it. A relay that took its new tasks ended as it should, and is not
++there.
++
+ **The named relays come back after a restart too.** While they run, the service
+ keeps their names and AI tools in its settings (`named_running`). After a crash,
+ `adopt_named_relays` supervises the ones that still run, with the checks of the
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 9d6b01b7..7dab465b 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -235,7 +235,8 @@ added, each with its role, state and task. To add one, give it a name, a
+ model and effort, and an agent role if you want one, then choose **Add
+ relay**. Adding does not start it: choose **Start** on its row. You can
+ pause, resume and stop each relay on its own, and remove one that is not
+-running. While a relay has a task, choose **Finish the task, then stop** or
++running. While one you added runs, [the Status page](#the-status-page) shows
++all of them too. While a relay has a task, choose **Finish the task, then stop** or
+ **Hand the task back and stop**. To change a relay's role, model or effort,
+ remove it and add it again.
+ 
+@@ -255,7 +256,8 @@ your hivectl is too old for the tool: see
+ stops taking tasks at your quota reserve. A tool that does not say how much is
+ left has no reserve: each start of its relay stops after the number of new
+ tasks saved for that tool (**Stop after** in **Preferences**), and then the
+-relay is listed as "Not started by Forager" again.
++relay is listed as "Not started by Forager" again. One that stopped by itself
++says why instead.
+ 
+ ## Watching the AI at work
+ 
+@@ -389,12 +391,26 @@ What else is on the page:
+   [Signing in to agy](#signing-in-to-agy).
+ - **Hive** and **AI tool**: what the relay works for, and the model and effort
+   it was started with. "From the next start" is a choice you saved since then.
+-- **Other relays**: the relays you added yourself. See
+-  [Running more than one relay](#running-more-than-one-relay).
+ - **Recent work**: your last three tasks on this hive. **See all** opens
+   [Activity](#seeing-what-you-have-done).
+ - **Details**: the role, the container and the quota in words.
+ 
++While a relay you added runs too, the page is about all of them:
++
++- **All relays** lists each relay with its task, or why it has none, and with
++  its own buttons. The usage on it is of the AI tool of the hive's own relay.
++  **Stop all** stops every relay. **Add a relay** opens
++  [Your relays](#running-more-than-one-relay), which also has the relays that
++  do not run.
++- A relay's name leads to its own page, in the list and under **Status** in
++  the sidebar. Everything above is there for that relay alone, **No new tasks**
++  and **Open session** too. **Stop this relay** leaves the others running.
++- A relay that you added and that stopped by itself, or in a terminal, stays in
++  the list and says why. **Start** starts it again. **Dismiss** takes it off the
++  list; it stays on [Your relays](#running-more-than-one-relay).
++- The foot of the sidebar counts them, such as "2 of 3 working". It is red when
++  one of them needs you.
++
+ ## Seeing what you have done
+ 
+ The **Activity** page, in the sidebar, lists the tasks you finished on the
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index dc4b0cce..0ecd7c17 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -4,7 +4,8 @@ Forager reports most problems as a **needs attention** state with a reason:
+ the window shows the state and its reason, the tray icon and window title
+ carry the state (`Forager — Needs attention`), and, on a desktop with no
+ tray, a desktop notification says when Forager comes to need attention
+-(with a tray, the icon changes and no notification fires). This page is
++(with a tray, the icon changes and no notification fires). With several relays
++these name the first one that needs something. This page is
+ the runbook for those reasons: what each one means, what to try first, and
+ what to attach to a bug report when nothing here fixes it.
+ 
+diff --git a/docs/using-forager.md b/docs/using-forager.md
+index c8ce9bdc..2978f38e 100644
+--- a/docs/using-forager.md
++++ b/docs/using-forager.md
+@@ -197,7 +197,8 @@ refuses to start, or stops, a relay when:
+   from a terminal. A relay that took all the new tasks it was started for ends
+   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
+ 
+-The window shows the reason in each case; the
++The window shows the reason in each case, also for a relay you added, until you
++start it again or choose **Dismiss** in the list of all relays; the
+ [troubleshooting page](troubleshooting.md) explains what each reason
+ means and what to do about it.
+ 
+@@ -375,7 +376,9 @@ contributing" are unavailable until a relay runs again.
+ Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
+ with an AppIndicator extension), Forager shows the same states as a tray
+ icon, and closing the window leaves the icon running; its menu reopens the
+-window, hides the icon or quits Forager. If the background service connection
++window, hides the icon or quits Forager. With several relays the menu and the
++window title say how many work, such as "2 of 3 relays working", or name the first
++that needs something, such as "docs-scan needs attention". If the background service connection
+ is lost, the tray and the window title say "Not connected": the window process starts the
+ service again on its own, up to five times with a growing pause between
+ tries, and the tray menu and the disconnected window both offer a "Restart
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index 04212e21..47f44d40 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -787,6 +787,12 @@ fn exit_step(answer: &Result<ForagerState, String>, anyway: bool) -> ExitStep {
+     }
+ }
+ 
++/// Take a named relay that ended by itself off the list of all relays.
++#[tauri::command]
++pub async fn dismiss_relay(relay: String) -> Result<ForagerState, String> {
++    send_command(Command::Dismiss { relay }).await
++}
++
+ /// Take back a quit that waits for its task, so Forager takes tasks again.
+ #[tauri::command]
+ pub async fn keep_contributing() -> Result<ForagerState, String> {
+diff --git a/src-tauri/src/main.rs b/src-tauri/src/main.rs
+index ed7e17d4..437db50e 100644
+--- a/src-tauri/src/main.rs
++++ b/src-tauri/src/main.rs
+@@ -95,6 +95,7 @@ fn main() -> tauri::Result<()> {
+             commands::set_no_new_tasks,
+             commands::quit,
+             commands::keep_contributing,
++            commands::dismiss_relay,
+             commands::quit_forager,
+             commands::update_settings,
+             commands::set_relay_role,
+diff --git a/ui/all-relays.ts b/ui/all-relays.ts
+new file mode 100644
+index 00000000..c45c34a8
+--- /dev/null
++++ b/ui/all-relays.ts
+@@ -0,0 +1,176 @@
++// The list of all relays on the Status page, and their names under Status in the
++// sidebar.
++
++import type { AllRow } from "./several-relays.ts";
++import { KIND_ICON } from "./simple-view-model.ts";
++import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
++
++export type RowAction = "pause" | "resume" | "stop" | "start" | "dismiss";
++
++/// Where a relay has its own page.
++export const relayAddress = (name: string): string => `#relay=${encodeURIComponent(name)}`;
++
++/// The relay the address of the page names, if it names one.
++export function relayInAddress(): string | null {
++  const name = /^#relay=(.+)$/.exec(window.location.hash)?.[1];
++  try {
++    return name === undefined ? null : decodeURIComponent(name);
++  } catch {
++    return null;
++  }
++}
++
++function drawing(kind: StatusKind): HTMLElement {
++  const box = document.createElement("span");
++  box.className = "status-banner-icon";
++  box.setAttribute("aria-hidden", "true");
++  box.innerHTML = '<svg class="icon" width="18" height="18" viewBox="0 0 20 20"><path /></svg>';
++  box.querySelector("path")!.setAttribute("d", KIND_ICON[kind].banner);
++  return box;
++}
++
++const line = (...parts: (string | Node)[]): HTMLElement => {
++  const text = document.createElement("p");
++  text.className = "row-desc";
++  text.append(...parts);
++  return text;
++};
++
++/// Returns what fills `list`. It is rebuilt only when something in it changed,
++/// and the keyboard focus stays on the same control of the same relay, or goes
++/// to the relay's name.
++export function relayList(
++  list: HTMLElement,
++  act: (action: RowAction, relay: string) => void,
++  open: (event: Event, task: GitHubTask) => void,
++): (rows: AllRow[]) => void {
++  let shown = "";
++  return (rows) => {
++    const next = JSON.stringify(rows);
++    if (next === shown) return;
++    shown = next;
++    const focused = list.contains(document.activeElement)
++      ? (document.activeElement as HTMLElement)
++      : null;
++    const relay = focused?.closest("li")?.dataset.relay;
++    const control = focused?.dataset.control;
++
++    list.replaceChildren(
++      ...rows.map((row) => {
++        const item = document.createElement("li");
++        item.className = "row";
++        item.dataset.relay = row.name;
++        item.dataset.kind = row.kind;
++
++        const name = document.createElement("a");
++        name.href = relayAddress(row.name);
++        name.textContent = row.name;
++        name.dataset.control = "name";
++        const label = document.createElement("h3");
++        label.className = "row-label";
++        label.append(name, ` · ${row.label}`);
++        const text = document.createElement("div");
++        text.className = "row-text";
++        text.append(label);
++        if (row.task) {
++          const { task } = row;
++          const link = document.createElement("a");
++          link.href = task.address;
++          link.textContent = row.detail;
++          link.dataset.control = "task";
++          link.setAttribute("aria-label", `${row.detail} on GitHub, opens in your browser`);
++          link.addEventListener("click", (event) => open(event, task));
++          text.append(line(link));
++        } else if (row.detail) text.append(line(row.detail));
++        if (row.note) text.append(line(row.note));
++
++        const actions = document.createElement("div");
++        actions.className = "row-actions";
++        const button = (words: string, action: RowAction, wait = false): void => {
++          const press = document.createElement("button");
++          press.type = "button";
++          press.className = "btn";
++          press.textContent = words;
++          press.dataset.control = action === "resume" ? "pause" : action;
++          // The rows have the same buttons: say which relay each one is for.
++          press.setAttribute("aria-label", `${words}: ${row.name}`);
++          // Not `disabled`, which would lose the keyboard focus.
++          if (wait) press.setAttribute("aria-disabled", "true");
++          press.addEventListener("click", () => {
++            if (!wait) act(action, row.name);
++          });
++          actions.append(press);
++        };
++        if (row.step) {
++          const link = document.createElement("a");
++          link.className = "btn";
++          link.href = row.step.href;
++          link.textContent = row.step.words;
++          link.dataset.control = "step";
++          actions.append(link);
++        }
++        if (row.start) button(row.start, "start", row.wait);
++        if (row.pause) button(row.pause, row.pause === "Pause" ? "pause" : "resume");
++        if (row.stop) button("Stop", "stop");
++        if (row.dismiss) button("Dismiss", "dismiss");
++        item.append(drawing(row.kind), text, actions);
++        return item;
++      }),
++    );
++    if (!focused) return;
++    const item = [...list.children].find((each) => (each as HTMLElement).dataset.relay === relay);
++    const same = item?.querySelector<HTMLElement>(`[data-control="${control}"]`);
++    (same ?? item?.querySelector<HTMLElement>("a") ?? list.querySelector("a"))?.focus();
++  };
++}
++
++/// Returns what puts "All relays" and the relays under `status`, the link to
++/// this page in the sidebar, and marks `current`, null for all of them. Without
++/// rows there is only the link.
++export function relayMenu(
++  status: HTMLElement,
++): (rows: { name: string; kind: StatusKind }[], current: string | null) => void {
++  const menu = document.createElement("ul");
++  menu.className = "nav-relays";
++  menu.setAttribute("role", "list");
++  let shown = "";
++  return (rows, current) => {
++    const next = JSON.stringify([rows, current]);
++    if (next === shown) return;
++    shown = next;
++    const focused = menu.contains(document.activeElement)
++      ? document.activeElement?.getAttribute("href")
++      : null;
++    // The page is one of those below it, not this link itself.
++    status.setAttribute("aria-current", rows.length > 0 ? "true" : "page");
++    if (rows.length === 0) menu.remove();
++    else if (!menu.isConnected) status.after(menu);
++    const entry = (href: string, words: string, marked: boolean, kind?: StatusKind) => {
++      const item = document.createElement("li");
++      const link = document.createElement("a");
++      link.className = "nav-item";
++      link.href = href;
++      link.title = words;
++      if (marked) link.setAttribute("aria-current", "page");
++      if (kind) {
++        const dot = document.createElement("span");
++        dot.className = "nav-dot";
++        dot.dataset.kind = kind;
++        link.append(dot);
++      }
++      const text = document.createElement("span");
++      text.className = "nav-relay-name";
++      text.textContent = words;
++      link.append(text);
++      item.append(link);
++      return item;
++    };
++    menu.replaceChildren(
++      entry("#all", "All relays", current === null),
++      ...rows.map((row) => entry(relayAddress(row.name), row.name, row.name === current, row.kind)),
++    );
++    if (focused === null) return;
++    const same = [...menu.querySelectorAll("a")].find((a) => a.getAttribute("href") === focused);
++    (same ?? status).focus();
++  };
++}
+diff --git a/ui/app.css b/ui/app.css
+index f0c3333e..5bb4e5f1 100644
+--- a/ui/app.css
++++ b/ui/app.css
+@@ -622,6 +622,11 @@ summary:focus-visible {
+   border-block-start: 1px solid var(--border);
+ }
+ 
++/* The first row shown has the card's own line above it. */
++.row[hidden]:first-child + .row {
++  border-block-start: 0;
++}
++
+ .row-text {
+   flex: 1;
+   min-inline-size: 0;
+diff --git a/ui/relay-status.ts b/ui/relay-status.ts
+index 59236774..09d019b3 100644
+--- a/ui/relay-status.ts
++++ b/ui/relay-status.ts
+@@ -76,17 +76,21 @@ export interface RelayState {
+ export interface RelaySummary {
+   name: string;
+   mode: RelayState["mode"];
+-  relay: { isolation: string; role?: string | null } | null;
+-  task: { repository: string; issue_or_pr: string } | null;
++  relay: RelayState["relay"];
++  task: { repository: string; issue_or_pr: string; elapsed_seconds?: number } | null;
+   reason: Reason | null;
+   quota: QuotaView | null;
+   role?: string | null;
++  // What Forager does once this relay's task is done.
++  after_task?: "Stop" | "Quit" | null;
+ }
+ 
+ /// The state's list of relays, when the service sends one.
+ export interface RelaysState extends RelayState {
+   hive?: { hive_name: string } | null;
+   relays?: RelaySummary[];
++  /// The named relays that ended by themselves.
++  ended?: RelaySummary[];
+ }
+ 
+ // The same sentences as Reason::text in forager-core.
+@@ -253,12 +257,21 @@ const MODE_LABEL: Record<RelayState["mode"], string> = {
+ };
+ 
+ /// What one relay is doing, with its role and task, in one line.
++/// Why a relay beside the hive's own ended, and what it means.
++export function endedText(reason: Reason | null): string {
++  if (reason === null) return "";
++  return reason.RelayStopped
++    ? "The relay stopped by itself or in a terminal. It takes no tasks until you start it again."
++    : reasonText(reason);
++}
++
+ export function relayLine(row: RelaySummary): string {
+   let line = MODE_LABEL[row.mode];
+   if (row.role) line += ` (role: ${row.role})`;
+   if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
+     line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
+-  } else if (row.reason) {
++  } else if (row.reason && !(row.mode === "Draining" && row.reason.NoWork)) {
++    // That there is no work is not why a relay that finishes takes nothing new.
+     line += ` — ${reasonText(row.reason)}`;
+   }
+   return line;
+diff --git a/ui/relays-model.ts b/ui/relays-model.ts
+index a7f155ef..dfc5502f 100644
+--- a/ui/relays-model.ts
++++ b/ui/relays-model.ts
+@@ -3,7 +3,7 @@
+ 
+ import type { JoinedHive } from "./hive-choice.ts";
+ import { TOOLS } from "./ai-tool.ts";
+-import { relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
++import { endedText, relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
+ import type { RelaysState } from "./relay-status.ts";
+ 
+ /// What the page can ask of a named relay.
+@@ -52,6 +52,18 @@ function toolPrefix(name: string, profile: JoinedHive | undefined): string {
+ 
+ const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+ 
++/// The AI tool of the relay `name`, when hivectl says so. Two tools can have one
++/// name there: `added`, by relay in lower case, has the one Forager added such a
++/// relay with. A service that does not know such tools sends none.
++export function savedTool(
++  name: string,
++  profile: JoinedHive | undefined,
++  added: Record<string, string> = {},
++): string | undefined {
++  const saved = Object.entries(profile?.relay_tools ?? {}).find(([relay]) => sameName(relay, name));
++  return saved && (added[name.toLowerCase()] ?? saved[1]);
++}
++
+ /// One row per relay of the chosen hive: its own relay first, then the named
+ /// relays Forager runs, then those hivectl has saved that Forager does not
+ /// run. Empty while no hive is chosen.
+@@ -98,7 +110,9 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
+     const role = state.relay_roles?.[name.toLowerCase()];
+     // One started with hivectl in a terminal may be running: the page only
+     // knows that Forager does not run it.
+-    const text = role ? `Not started by Forager (role: ${role})` : "Not started by Forager";
++    const ended = state.ended?.find((row) => sameName(row.name, name));
++    const why = ended ? endedText(ended.reason) : "Not started by Forager";
++    const text = role ? `${why} (role: ${role})` : why;
+     rows.push({
+       name,
+       own: false,
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+new file mode 100644
+index 00000000..544f06f9
+--- /dev/null
++++ b/ui/several-relays.ts
+@@ -0,0 +1,215 @@
++// What the Status page shows while more than one relay runs: all of them, or one
++// on its own. Kept free of the DOM for tests.
++
++import type { JoinedHive } from "./hive-choice.ts";
++import { afterTaskText, endedText, reasonText, relayStopped } from "./relay-status.ts";
++import type { Reason, RelaySummary } from "./relay-status.ts";
++import { savedTool } from "./relays-model.ts";
++import {
++  firstStep,
++  formatElapsed,
++  modeLabel,
++  pauseControl,
++  relayRunning,
++  startOffer,
++  statusKind,
++  taskOnGitHub,
++  taskText,
++  whyLine,
++  withToolName,
++} from "./simple-view-model.ts";
++import type { GitHubTask, SimpleState, StatusKind } from "./simple-view-model.ts";
++
++/// The state as the service sends it, with what the page needs of every relay.
++export interface AllState extends SimpleState {
++  /// The role saved for each relay, by name in lower case.
++  relay_roles?: Record<string, string>;
++  /// The AI tool of a relay, where hivectl's own record does not say it.
++  relay_tools?: Record<string, string>;
++}
++
++const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
++
++/// The relays beside the hive's own that run, and those that ended by themselves.
++const beside = (state: SimpleState): RelaySummary[] =>
++  [...(state.relays ?? []), ...(state.ended ?? [])].filter((row) => row.name !== ownName(state));
++
++/// The names of the relays the page has a part for: the hive's own, each named
++/// one that runs, and each that ended by itself. Empty while there is no named
++/// one: then the page is about the hive's own relay alone.
++export function relayNames(state: SimpleState | null): string[] {
++  const own = state && ownName(state);
++  if (!state || own === null) return [];
++  const named = beside(state);
++  return named.length === 0 ? [] : [own, ...named.map((row) => row.name)];
++}
++
++/// `state` as if the relay `name` were the only one, so that the page shows it
++/// as it shows the hive's own. `joined` says which AI tool it has.
++export function viewOf(state: AllState, name: string, joined: JoinedHive[]): SimpleState {
++  const rows = [...(state.relays ?? []), ...(state.ended ?? [])];
++  const row = rows.find((each) => each.name === name) as RelaySummary & SimpleState;
++  if (name === ownName(state))
++    return { ...state, relays: [], ended: [], after_task: row?.after_task ?? null };
++  const tasks = row.relay?.tasks;
++  const profile = joined.find((hive) => hive.name === ownName(state));
++  return withToolName({
++    ...state,
++    mode: row.mode,
++    relay: row.relay,
++    task: row.task,
++    reason: row.reason,
++    quota: row.quota,
++    after_task: row.after_task ?? null,
++    starting: null,
++    relays: [],
++    ended: [],
++    relay_role: row.role ?? null,
++    // hivectl keeps the model it was added with: there is no other for later.
++    relay_model: null,
++    tool: savedTool(name, profile, state.relay_tools) ?? row.quota?.tool,
++    task_limit: tasks?.limit,
++  });
++}
++
++/// Why the relay shown does what it does, when others run beside it.
++export function whyRelay(view: SimpleState): string {
++  return view.after_task === "Stop"
++    ? "This relay stops when its task is done. To go on instead, choose Keep contributing."
++    : whyLine(view);
++}
++
++/// Why a relay that does not run ended: nothing for one that was stopped. What
++/// to do is left out, since its row has the button Start.
++function whyIdle(reason: Reason | null): string {
++  const [code, detail] = Object.entries(reason ?? {})[0] ?? [];
++  return code === undefined || code === "NoWork"
++    ? ""
++    : reasonText({ [code]: { ...detail, action: "" } });
++}
++
++/// One relay in the list of all.
++export interface AllRow {
++  name: string;
++  kind: StatusKind;
++  label: string;
++  /// The task, or why there is none.
++  detail: string;
++  task: GitHubTask | null;
++  /// It has a task, also one that is not on GitHub.
++  busy: boolean;
++  note: string;
++  /// The buttons it has.
++  pause: "Pause" | "Resume" | null;
++  stop: boolean;
++  start: "Start" | "Resume lending" | null;
++  /// It ended by itself, and the list says so until told not to.
++  dismiss: boolean;
++  /// Another relay starts now, and the service starts one at a time.
++  wait: boolean;
++  /// What comes before a start: where it is done.
++  step: { href: string; words: string } | null;
++}
++
++/// `sinceSnapshot` is how many seconds have passed since the state arrived, and
++/// `pressed` the relay whose start has no answer yet.
++export function allRows(
++  state: AllState,
++  sinceSnapshot = 0,
++  pressed: string | null = null,
++): AllRow[] {
++  return relayNames(state).map((name) => {
++    const view = viewOf(state, name, []);
++    const { task } = view;
++    const runs = relayRunning(view);
++    const pause = pauseControl(view);
++    const role = view.relay?.role ?? view.relay_role;
++    const time = view.mode === "Paused" ? 0 : sinceSnapshot;
++    // The button Start is beside it: no line has to name it.
++    const idle = !runs && view.mode === "Idle";
++    const starts = !runs && (pressed === name || state.starting?.relay === name);
++    return {
++      name,
++      kind: starts ? "working" : statusKind(view.mode, task !== null),
++      label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
++      detail: task
++        ? `${task.repository} · ${taskText(task)}`
++        : starts
++          ? ""
++          : idle
++            ? whyIdle(view.reason)
++            : view.reason?.RelayStopped && name !== ownName(state)
++              ? endedText(view.reason)
++              : whyRelay(view),
++      task: task && taskOnGitHub(task),
++      busy: task !== null,
++      note: [
++        task ? `Running for ${formatElapsed(task.elapsed_seconds + time)}` : "",
++        role ? `Role: ${role}` : "",
++      ]
++        .filter(Boolean)
++        .join(" · "),
++      pause: pause.disabled ? null : pause.label,
++      stop: runs && state.after_task !== "Quit",
++      start: starts
++        ? null
++        : view.reason?.LendingPausedAfterRestart
++          ? "Resume lending"
++          : startOffer(view) === "start"
++            ? "Start"
++            : null,
++      dismiss: !starts && Boolean(state.ended?.some((row) => row.name === name)),
++      wait: pressed !== null || Boolean(state.starting),
++      step: starts ? null : firstStep(view),
++    };
++  });
++}
++
++const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
++
++/// What "Stop all" does, or that a stop waits already.
++export function stopAllText(state: SimpleState): string {
++  const waits = afterTaskText(state);
++  if (waits !== null) {
++    const running = (state.relays ?? []).filter((row) => row.relay?.status !== "stopped");
++    const some = running.filter((row) => row.after_task).length;
++    if (state.after_task === "Quit" || some === 0 || some === running.length) return waits;
++    return some === 1
++      ? "One relay stops when its task is done. The others keep going."
++      : `${some} relays stop when their tasks are done. The others keep going.`;
++  }
++  const own = state.relay !== null && !relayStopped(state) ? 1 : 0;
++  const named = (state.relays ?? []).filter((row) => row.name !== ownName(state));
++  const count = named.length + own;
++  if (count === 0) return "No relay runs.";
++  const which =
++    count === 1
++      ? "the relay that runs"
++      : count === 2
++        ? "both relays"
++        : `all ${NUMBERS[count] ?? count} relays`;
++  return `Stop ${which}. You choose whether running tasks finish first.`;
++}
++
++/// The words of the question before a stop: of the relay `name`, of all, or of
++/// the hive's own relay when it runs `alone`.
++export function stopQuestion(
++  name: string | null,
++  tasks: number,
++  alone = false,
++): { heading: string; what: string; note: string; finish: string; handBack: string } {
++  const several = tasks > 1;
++  return {
++    heading: alone ? "Stop contributing?" : name === null ? "Stop all relays?" : `Stop ${name}?`,
++    what: alone
++      ? "Forager stops the relay and takes no more tasks from the hive. This window stays open, and Forager's background service keeps running without a relay. To contribute again, choose Start contributing on this page."
++      : name === null
++        ? "Forager stops every relay and takes no more tasks from the hive. This window stays open. To contribute again, choose Start contributing on this page."
++        : "Forager stops this relay, and it takes no more tasks. The other relays keep going.",
++    note: several
++      ? "Tasks are running. Choose whether Forager finishes them first or hands them back to the hive now."
++      : "A task is running. Choose whether Forager finishes it first or hands it back to the hive now.",
++    finish: several ? "Finish the current tasks, then stop" : "Finish the current task, then stop",
++    handBack: several ? "Hand the tasks back and stop now" : "Hand the task back and stop now",
++  };
++}
+diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
+index 34d83c5b..52f5e753 100644
+--- a/ui/simple-view-model.ts
++++ b/ui/simple-view-model.ts
+@@ -88,6 +88,23 @@ export function modeLabel(mode: Mode): string {
+ interface MaybeStarting {
+   hive?: { hive_name: string } | null;
+   starting?: SlowStart | null;
++  task?: object | null;
++  relays?: { name: string; mode: Mode; task: object | null }[];
++  ended?: { name: string; mode: Mode; task: object | null }[];
++}
++
++/// What each relay is doing, the hive's own first, when a named one runs or has
++/// ended by itself.
++/// Empty when there is only the hive's own.
++function severalKinds(state: MaybeStarting & { mode: Mode }, taskRunning: boolean): StatusKind[] {
++  const named = [...(state.relays ?? []), ...(state.ended ?? [])].filter(
++    (row) => row.name !== state.hive?.hive_name,
++  );
++  if (named.length === 0) return [];
++  return [
++    ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning),
++    ...named.map((row) => statusKind(row.mode, row.task !== null)),
++  ];
+ }
+ 
+ export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
+@@ -95,8 +112,13 @@ export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
+ }
+ 
+ /// The words at the foot of the sidebar: the mode's, or that the hive's own
+-/// relay is still being started.
++/// relay is still being started. With more than one relay, how many work.
+ export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
++  const kinds = severalKinds(state, Boolean(state.task));
++  if (kinds.length > 0) {
++    const working = kinds.filter((kind) => kind === "working");
++    return `${working.length} of ${kinds.length} working`;
++  }
+   if (!ownRelayStarts(state)) return modeLabel(state.mode);
+   return state.starting?.downloading ? "Downloading…" : "Starting…";
+ }
+@@ -107,6 +129,12 @@ export function sidebarKind(
+   state: MaybeStarting & { mode: Mode },
+   taskRunning: boolean,
+ ): StatusKind {
++  // Of several relays, the one that needs something counts first.
++  const kinds = severalKinds(state, taskRunning);
++  const first = (["attention", "working", "paused", "idle"] as const).find((kind) =>
++    kinds.includes(kind),
++  );
++  if (first) return first;
+   return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
+ }
+ 
+@@ -342,6 +370,17 @@ export function startOffer(state: SimpleState): "start" | "choose" | "consent" |
+   return consentMissing(state) ? "consent" : "start";
+ }
+ 
++/// Where a relay that cannot take tasks sends the contributor first, if anywhere.
++export function firstStep(state: SimpleState): { href: string; words: string } | null {
++  const reason = state.mode === "NeedsAttention" ? state.reason : null;
++  if (reason?.ConsentNeeded || startOffer(state) === "consent")
++    return { href: "consent.html", words: "Review consent" };
++  if (reason?.SetupIncomplete || reason?.LoginExpired)
++    return { href: "first-run.html", words: "Open setup checklist" };
++  if (reason?.ToolKeyRefused) return { href: "preferences.html", words: "Open Preferences" };
++  return null;
++}
++
+ /// Whether the Pause control resumes, and whether it can be used at all. The
+ /// service refuses a pause while a stop waits for its task: a paused task
+ /// never finishes.
+diff --git a/ui/simple-view.css b/ui/simple-view.css
+index 8c08a184..e1f62938 100644
+--- a/ui/simple-view.css
++++ b/ui/simple-view.css
+@@ -48,6 +48,12 @@
+   overflow-wrap: anywhere;
+ }
+ 
++/* With the list of all relays nothing may be left in here: then it takes no
++   place of its own between the cards. */
++.now:has(> #state[hidden]):not(:has(#slow-start > .card, > .page-alert:not(:empty))) {
++  position: absolute;
++}
++
+ /* How to sign in to agy. The command is one long word to the layout. */
+ .sign-in-steps {
+   display: grid;
+@@ -58,12 +64,119 @@
+   list-style: decimal;
+ }
+ 
+-/* One line for each named relay. */
+-.relays {
++/* The title can be a relay's name, and the question before a stop has it too. */
++.page-heading,
++#stop-heading {
++  min-inline-size: 0;
++  overflow-wrap: anywhere;
++}
++
++/* The list of all relays. A long name goes over more lines, and the buttons go
++   under the words when both do not fit on one line. */
++.all-relays .row {
++  flex-wrap: wrap;
++  padding-block: 0.625rem;
++}
++
++.all-relays .row-text {
++  flex-basis: 14rem;
++  overflow-wrap: anywhere;
++}
++
++.all-relays .status-banner-icon {
++  inline-size: 2rem;
++  block-size: 2rem;
++}
++
++.all-relays [data-kind="idle"] .status-banner-icon {
++  background-color: var(--success-surface);
++  color: var(--success);
++}
++
++.all-relays [data-kind="working"] .status-banner-icon {
++  background-color: var(--info-surface);
++  color: var(--info);
++}
++
++.all-relays [data-kind="paused"] .status-banner-icon {
++  background-color: var(--warning-surface);
++  color: var(--warning);
++}
++
++.all-relays [data-kind="attention"] .status-banner-icon {
++  background-color: var(--danger-surface);
++  color: var(--danger);
++}
++
++.row-actions {
++  display: flex;
++  flex: none;
++  gap: 0.5rem;
++}
++
++.all-relays-hint {
++  margin-block-start: 0.375rem;
++}
++
++/* The relays under Status in the sidebar. */
++.nav-relays {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++  margin-block: 2px;
+   list-style: none;
++}
++
++.nav-relays .nav-item {
++  gap: 0.5rem;
++  min-block-size: 1.875rem;
++  padding-inline-start: 1.75rem;
+   font-size: 0.8125rem;
+-  line-height: 1.25rem;
+-  overflow-wrap: anywhere;
++}
++
++.nav-relay-name {
++  min-inline-size: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.nav-dot {
++  flex: none;
++  inline-size: 0.5625rem;
++  block-size: 0.5625rem;
++  border: 2px solid var(--success);
++  border-radius: 50%;
++}
++
++.nav-dot[data-kind="working"] {
++  border-color: var(--info);
++  background-color: var(--info);
++}
++
++.nav-dot[data-kind="paused"] {
++  border-color: var(--warning);
++  border-radius: 2px;
++  background-color: var(--warning);
++}
++
++.nav-dot[data-kind="attention"] {
++  border-color: var(--danger);
++  background-color: var(--danger);
++}
++
++/* The page shown is one of those below it. */
++@media (min-width: 720px) {
++  .nav-item:has(+ .nav-relays):not(:hover) {
++    background-color: transparent;
++  }
++}
++
++/* A narrow sidebar has no room for names: All relays leads to each. */
++@media (max-width: 719px) {
++  .nav-relays {
++    display: none;
++  }
+ }
+ 
+ .ask-dialog {
+diff --git a/ui/simple-view.html b/ui/simple-view.html
+index 5f37aca7..3a104541 100644
+--- a/ui/simple-view.html
++++ b/ui/simple-view.html
+@@ -104,8 +104,11 @@
+ 
+     <main class="main">
+       <header class="page-header">
+-        <div class="page-heading"><h1 class="page-title">Status</h1></div>
++        <div class="page-heading">
++          <h1 class="page-title" id="page-title" tabindex="-1">Status</h1>
++        </div>
+         <div class="page-tools">
++          <a class="btn btn-primary" id="add-relay" href="relays.html" hidden>Add a relay</a>
+           <button class="btn" id="btn-session" type="button" disabled>Open session</button>
+           <button
+             class="btn"
+@@ -126,7 +129,7 @@
+       <!-- Says each change of state once, for screen readers. -->
+       <p id="announce" class="visually-hidden" role="status" aria-live="polite"></p>
+ 
+-      <div>
++      <div class="now">
+         <div id="slow-start"></div>
+         <section class="card status-banner" id="state" aria-labelledby="state-label">
+           <span class="status-banner-icon" id="state-mark" aria-hidden="true">
+@@ -241,7 +244,15 @@
+         <p class="hint" id="usage-note"></p>
+       </section>
+ 
+-      <dl class="stat-row">
++      <!-- In place of what is about one relay while more than one runs: see renderAll. -->
++      <section aria-labelledby="page-title" id="all-relays" hidden>
++        <ul class="row-list all-relays" id="relay-rows" role="list"></ul>
++        <p class="hint all-relays-hint">
++          A relay you added that does not run is on <a href="relays.html">Your relays</a>.
++        </p>
++      </section>
++
++      <dl class="stat-row" id="stat-row">
+         <div class="card stat">
+           <dt class="stat-label">Hive</dt>
+           <dd class="stat-value" data-field="hive">—</dd>
+@@ -257,14 +268,8 @@
+         </div>
+       </dl>
+ 
+-      <section aria-labelledby="relays-heading" id="relays-section" hidden>
+-        <h2 class="section-title" id="relays-heading">Other relays</h2>
+-        <ul class="card relays" id="relays" role="list"></ul>
+-        <p class="hint"><a href="relays.html">Manage your relays</a></p>
+-      </section>
+-
+       <div class="row-list">
+-        <div class="row">
++        <div class="row" id="no-new-tasks-row">
+           <div class="row-text">
+             <label class="row-label" for="no-new-tasks">No new tasks</label>
+             <p class="row-desc" id="no-new-tasks-hint">
+@@ -282,18 +287,19 @@
+         </div>
+         <div class="row">
+           <div class="row-text">
+-            <p class="row-label">Stop contributing</p>
++            <p class="row-label" id="stop-label">Stop contributing</p>
+             <p class="row-desc" id="stop-hint">
+               Stop the relay and take no more tasks. Forager stays open.
+             </p>
+           </div>
++          <button class="btn" id="btn-keep-all" type="button" hidden>Keep contributing</button>
+           <button class="btn" id="btn-stop" type="button" aria-describedby="stop-hint" disabled>
+             Stop contributing
+           </button>
+         </div>
+       </div>
+ 
+-      <section aria-labelledby="recent-heading">
++      <section aria-labelledby="recent-heading" id="recent-section">
+         <div class="work-head">
+           <h2 class="section-title" id="recent-heading" tabindex="-1">Recent work</h2>
+           <a href="activity.html" aria-label="See all recent work">See all</a>
+diff --git a/ui/simple-view.ts b/ui/simple-view.ts
+index 3261f765..7a0da3c4 100644
+--- a/ui/simple-view.ts
++++ b/ui/simple-view.ts
+@@ -7,6 +7,7 @@ import {
+   KIND_ICON,
+   announcement,
+   fields,
++  firstStep,
+   modelText,
+   ownRelayStarts,
+   pauseControl,
+@@ -24,13 +25,19 @@ import {
+   tasksText,
+ } from "./simple-view-model.ts";
+ import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
++import { failureText, quitBlocked, startCancelled, startFailure } from "./relay-status.ts";
++import { relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
++import type { RowAction } from "./all-relays.ts";
++import type { JoinedHive } from "./hive-choice.ts";
+ import {
+-  failureText,
+-  quitBlocked,
+-  relayRows,
+-  startCancelled,
+-  startFailure,
+-} from "./relay-status.ts";
++  allRows,
++  relayNames,
++  stopAllText,
++  stopQuestion,
++  viewOf,
++  whyRelay,
++} from "./several-relays.ts";
++import type { AllState } from "./several-relays.ts";
+ import { recentWork } from "./recent-work.ts";
+ import { slowStartCard } from "./slow-start.ts";
+ import { invoke, listen } from "./tauri.ts";
+@@ -50,12 +57,21 @@ const nextControl = (): HTMLElement =>
+ 
+ const showSlowStart = slowStartCard(nextControl);
+ 
++// What the page shows: with more than one relay, the one it is about.
+ let state: SimpleState | null = null;
++// The state as the service sent it.
++let all: AllState | null = null;
++// The relay the page is about while more than one runs: null for all of them.
++let relay: string | null = null;
++// What hivectl says about each relay, asked for once a named one is shown.
++let joined: JoinedHive[] | null = null;
+ let shown: SimpleState | null = null;
+ // When the state arrived, so the running time counts on between snapshots.
+ let receivedAt = Date.now();
+ // Whether a start pressed on this page has no answer yet.
+ let starting = false;
++// The relay that press was for, while more than one runs.
++let startOf: string | null = null;
+ 
+ const STARTING = "Starting the relay. This can take a minute.";
+ 
+@@ -125,8 +141,8 @@ function renderTask(): void {
+ }
+ 
+ // Open the task in the browser. The app checks and builds the address itself.
+-async function openTask(event: Event): Promise<void> {
+-  const found = state?.task && taskOnGitHub(state.task);
++async function openTask(event: Event, task = state?.task && taskOnGitHub(state.task)) {
++  const found = task;
+   if (!found) return;
+   event.preventDefault();
+   byId("error").textContent = "";
+@@ -152,8 +168,9 @@ function renderUsage(): void {
+   bar.high = 100 - quota.reserve_percent;
+   bar.value = 100 - quota.percent_remaining;
+   byId("usage-meter").style.setProperty("--reserve", `${quota.reserve_percent}%`);
+-  byId("usage-note").textContent =
+-    `Forager stops taking tasks when ${quota.reserve_percent}% is left, so the rest stays yours.`;
++  byId("usage-note").textContent = several()
++    ? `The relays with this AI tool share it. Each stops taking tasks when ${quota.reserve_percent}% is left.`
++    : `Forager stops taking tasks when ${quota.reserve_percent}% is left, so the rest stays yours.`;
+ }
+ 
+ // How to sign in to agy, while the relay waits for that.
+@@ -194,11 +211,28 @@ function renderTool(): void {
+   byId("tasks-line").textContent = tasks ?? "";
+ }
+ 
++// Which relay the stop dialog asks about: null for all of them.
++let stopping: string | null = null;
++
+ // The stop dialog's choices: with a task running, finish it first or hand
+ // it back now; with none there is nothing to choose, so one Stop. They
+ // follow the state, so a dialog left open stays true.
+ function renderStop(): void {
+-  const running = state !== null && state.task !== null;
++  if (stopping !== null && !relayNames(all).includes(stopping)) {
++    // The relay it asks about ended, or the hive's own is the only one left.
++    if (stopping !== all?.hive?.hive_name) byId<HTMLDialogElement>("stop-dialog").close();
++    stopping = null;
++  }
++  const tasks = several()
++    ? allRowsNow().filter((row) => row.busy && (stopping === null || row.name === stopping)).length
++    : Number(Boolean(state?.task));
++  const running = tasks > 0;
++  const words = stopQuestion(stopping, tasks, !several());
++  byId("stop-heading").textContent = words.heading;
++  byId("stop-what").textContent = words.what;
++  byId("stop-task-note").textContent = words.note;
++  byId("stop-finish").textContent = words.finish;
++  byId("stop-hand-back").textContent = words.handBack;
+   byId("stop-task-note").hidden = !running;
+   byId("stop-finish").hidden = !running;
+   byId("stop-hand-back").hidden = !running;
+@@ -212,24 +246,24 @@ let quitting = false;
+ // The quit dialog follows the state too, a lost connection included. Quitting
+ // anyway is offered once Forager cannot quit as asked.
+ function renderQuit(): void {
+-  const running = state !== null && taskRunning(state);
+-  const waiting = state?.after_task === "Quit";
++  const running = all !== null && taskRunning(all);
++  const waiting = all?.after_task === "Quit";
+   const lost = byId("state").dataset.kind === "disconnected";
+   const problem =
+     quitFailure ??
+-    (state === null
++    (all === null
+       ? lost
+         ? "it cannot reach its background service, which stops the relay"
+         : null
+-      : quitBlocked(state)
++      : quitBlocked(all)
+         ? "a relay did not stop"
+         : null);
+   byId("quit-task-note").hidden = !running;
+   byId("quit-finish").hidden = !running || waiting;
+   byId("quit-hand-back").hidden = !running;
+-  byId("quit-now").hidden = running || state === null;
++  byId("quit-now").hidden = running || all === null;
+   byId("quit-anyway").hidden = problem === null;
+-  byId("quit-problem").textContent = problem === null ? "" : quitProblem(problem, state);
++  byId("quit-problem").textContent = problem === null ? "" : quitProblem(problem, all);
+   byId("quit-busy").textContent = quitting ? "Stopping the relay. This can take a minute." : "";
+   for (const button of byId("quit").querySelectorAll("button")) button.disabled = quitting;
+ }
+@@ -245,7 +279,9 @@ function openQuit(): void {
+ // #quit. The hash goes at once, so that the next time is a change again.
+ function openQuitAtHash(): void {
+   if (window.location.hash !== "#quit") return;
+-  history.replaceState(null, "", window.location.pathname);
++  // Back to the relay it was about.
++  const before = relay === null ? "" : relayAddress(relay);
++  history.replaceState(null, "", window.location.pathname + before);
+   byId<HTMLDialogElement>("stop-dialog").close();
+   openQuit();
+ }
+@@ -272,16 +308,125 @@ async function quitForager(finishFirst: boolean, anyway: boolean): Promise<void>
+   }
+ }
+ 
++const several = (): boolean => relayNames(all).length > 0;
++
++const showRows = relayList(
++  byId("relay-rows"),
++  (action, name) => actOn(action, name),
++  (event, task) => void openTask(event, task),
++);
++const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
++
++const allRowsNow = () =>
++  all ? allRows(all, Math.floor((Date.now() - receivedAt) / 1000), starting ? startOf : null) : [];
++
++// While more than one relay runs the page has a part for all of them, and one
++// for each: what the address names. Everything about one relay is as it is when
++// that relay is the only one.
++function renderAll(): void {
++  const names = relayNames(all);
++  const rows = allRowsNow();
++  const focused = document.activeElement;
++  const overview = names.length > 0 && relay === null;
++  byId("page-title").textContent = names.length === 0 ? "Status" : (relay ?? "All relays");
++  const add = byId("add-relay");
++  add.hidden = !overview;
++  // To take a stop back is the one thing to do while it waits.
++  add.classList.toggle("btn-primary", !all?.after_task);
++  byId("btn-session").hidden = overview;
++  byId("all-relays").hidden = !overview;
++  if (overview) byId("state").hidden = true;
++  byId("stat-row").hidden = overview;
++  byId("no-new-tasks-row").hidden = overview;
++  byId("recent-section").hidden = relay !== null;
++  if (overview) byId("details-card").hidden = true;
++  if (overview) byId("agy-sign-in").hidden = true;
++  if (relay !== null) byId("usage").hidden = true;
++
++  const keep = byId("btn-keep-all");
++  keep.hidden = !overview || !all?.after_task;
++  keep.classList.add("btn-primary");
++  const stop = byId<HTMLButtonElement>("btn-stop");
++  byId("stop-label").textContent = relay === null ? "Stop contributing" : "Stop this relay";
++  stop.textContent = overview ? "Stop all" : relay === null ? "Stop contributing" : "Stop";
++  byId("stop-hint").textContent = overview
++    ? stopAllText(all!)
++    : relay === null
++      ? "Stop the relay and take no more tasks. Forager stays open."
++      : "The other relays keep going.";
++  if (overview) stop.disabled = all?.after_task === "Quit" || rows.every((row) => !row.stop);
++
++  showRows(overview ? rows : []);
++  showMenu(rows, relay);
++  // What had the keyboard focus belongs to the part that is gone.
++  const now = document.activeElement;
++  if (focused !== document.body && (now === document.body || !now?.checkVisibility()))
++    byId("page-title").focus();
++}
++
++// Show the relay the address names, or all of them when it names none that
++// runs. A new part of the page begins at its title.
++function choose(): void {
++  if (!all) return;
++  const names = relayNames(all);
++  const asked = relayInAddress();
++  const before = relay;
++  relay = asked !== null && names.includes(asked) ? asked : null;
++  if (before !== relay) shown = null;
++  // An error is about the relay that was shown.
++  if (before !== relay) byId("error").textContent = "";
++  const own = all.hive?.hive_name;
++  state = names.length === 0 || !own ? all : viewOf(all, relay ?? own, joined ?? []);
++  if (relay !== null && relay !== own && joined === null) void askJoined();
++}
++
++// Which AI tool a named relay has is hivectl's to say.
++async function askJoined(): Promise<void> {
++  joined = [];
++  joined = await invoke<JoinedHive[]>("joined_hives").catch(() => []);
++  choose();
++  render();
++}
++
++// A button of the list of all relays.
++function actOn(action: RowAction, name: string): void {
++  if (action === "stop") askStop(name);
++  else if (action === "start") void startContributing(name);
++  else if (action === "dismiss") void send("dismiss_relay", { relay: name });
++  else void send(action, forRelay(name));
++}
++
++function askStop(name: string | null): void {
++  stopping = name;
++  renderStop();
++  byId<HTMLDialogElement>("stop-dialog").showModal();
++}
++
++// The relay a command of this page is for. The hive's own relay has no name to
++// a command when it is the only one.
++const ofRelay = () => forRelay(relay);
++
++// The service knows the hive's own relay as the one without a name.
++function forRelay(name: string | null): { relay?: string } {
++  return name === null || name === all?.hive?.hive_name ? {} : { relay: name };
++}
++
+ function render(): void {
+-  if (!state) return;
++  if (!state || !all) return;
+   const running = state.task !== null;
+   // A start pressed here is on its way before the service's state says so.
+-  const begins = starting && !relayRunning(state);
++  const begins = starting && !relayRunning(state) && (startOf ?? relay) === relay;
+   const kind = begins ? "working" : sidebarKind(state, running);
+   const label = begins && !ownRelayStarts(state) ? "Starting…" : sidebarLabel(state);
+   showInBanner(kind, label, begins);
+-  showInSidebar(kind, label, state.hive?.hive_name ?? "");
+-  document.title = windowTitle(state.mode, label);
++  if (several()) {
++    const foot = sidebarLabel(all);
++    showInSidebar(sidebarKind(all, running), foot, all.hive?.hive_name ?? "");
++    document.title = windowTitle(state.mode, relay === null ? foot : `${relay}: ${label}`);
++  } else {
++    showInSidebar(kind, label, state.hive?.hive_name ?? "");
++    document.title = windowTitle(state.mode, label);
++  }
+ 
+   renderDetails();
+   byId("details-card").hidden = false;
+@@ -289,9 +434,11 @@ function render(): void {
+   renderUsage();
+   renderTool();
+   renderAgySignIn();
+-  renderRelays();
++  // The container has the name of the relay shown.
++  if (relay !== null && state.relay)
++    byId("agy-command").textContent = signInCommand(relay, state.relay.isolation);
+   // While a start is on its way, why nothing ran before it is not news.
+-  byId("why").textContent = begins ? STARTING : whyLine(state);
++  byId("why").textContent = begins ? STARTING : relay === null ? whyLine(state) : whyRelay(state);
+ 
+   const pause = pauseControl(state);
+   const button = byId<HTMLButtonElement>("btn-pause");
+@@ -345,13 +492,10 @@ function render(): void {
+   // The other attention reasons navigate; the resume action runs a command,
+   // so any handler a previous state left must not stay.
+   action.onclick = null;
+-  if (reason?.ConsentNeeded || offer === "consent") {
+-    action.href = "consent.html";
+-    action.textContent = "Review consent";
+-    action.hidden = false;
+-  } else if (reason?.SetupIncomplete || reason?.LoginExpired) {
+-    action.href = "first-run.html";
+-    action.textContent = "Open setup checklist";
++  const step = firstStep(state);
++  if (step) {
++    action.href = step.href;
++    action.textContent = step.words;
+     action.hidden = false;
+   } else if (reason?.LendingPausedAfterRestart) {
+     // The one action that resumes a lending a restart paused: the same
+@@ -371,8 +515,9 @@ function render(): void {
+   // must not cancel the start.
+   const banner = byId("state");
+   banner.hidden = ownRelayStarts(state);
+-  showSlowStart(state);
+-  if (banner.hidden && banner.contains(focused)) {
++  showSlowStart(all);
++  renderAll();
++  if (banner.hidden && !byId("all-relays").checkVisibility() && banner.contains(focused)) {
+     const title = byId("slow-start-title");
+     title.tabIndex = -1;
+     title.focus();
+@@ -388,25 +533,24 @@ function render(): void {
+ 
+   // The outcome of a start is said once it is known.
+   if (starting) return;
+-  const said = announcement(shown, state);
++  const said = several() && relay === null ? announceAll() : announcement(shown, state);
+   if (said !== null) byId("announce").textContent = said;
+   shown = state;
+ }
+ 
+-// One line per named relay beside the hive's own, so a contributor running
+-// two relays under one login can tell them apart at a glance.
+-function renderRelays(): void {
+-  if (!state) return;
+-  const list = byId<HTMLUListElement>("relays");
+-  const rows = relayRows(state);
+-  list.replaceChildren(
+-    ...rows.map((row) => {
+-      const item = document.createElement("li");
+-      item.textContent = row;
+-      return item;
+-    }),
+-  );
+-  byId("relays-section").hidden = rows.length === 0;
++// What each relay did when the list of all was last said.
++const saidOf = new Map<string, string>();
++
++// What changed in the list of all relays, for a screen reader: only what a
++// relay does, not how long it has done it.
++function announceAll(): string | null {
++  const news = allRowsNow().flatMap((row) => {
++    const now = [row.label, row.detail].filter(Boolean).join(". ");
++    const before = saidOf.get(row.name);
++    saidOf.set(row.name, now);
++    return before === now ? [] : [`${row.name}: ${now}.`.replace("..", ".")];
++  });
++  return news.length === 0 ? null : news.join(" ");
+ }
+ 
+ const followWork = recentWork(byId("recent-work"), byId("recent-heading"), byId("recent-said"));
+@@ -416,10 +560,11 @@ function receive(next: SimpleState): void {
+   const restart = byId<HTMLButtonElement>("btn-restart-service");
+   restart.hidden = true;
+   restart.disabled = false;
+-  state = withToolName(next);
++  all = withToolName(next);
+   receivedAt = Date.now();
++  choose();
+   render();
+-  followWork(state);
++  followWork(all);
+ }
+ 
+ function showDisconnected(message: string): void {
+@@ -444,12 +589,16 @@ function disconnect(): void {
+     return;
+   }
+   state = null;
++  all = null;
++  relay = null;
++  joined = null;
+   shown = null;
++  saidOf.clear();
+   followWork(null);
++  renderAll();
+   byId("details").replaceChildren();
+-  byId("relays").replaceChildren();
+   for (const value of document.querySelectorAll("dd[data-field]")) value.textContent = "—";
+-  for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in", "relays-section"])
++  for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in"])
+     byId(id).hidden = true;
+   byId("choose-hive-link").textContent = "Choose a hive";
+   const start = byId("btn-start");
+@@ -491,11 +640,11 @@ async function restartService(): Promise<void> {
+   }
+ }
+ 
+-// Open the window with the session of the hive's own relay.
++// Open the window with the session of the relay shown.
+ async function openSession(): Promise<void> {
+   byId("error").textContent = "";
+   try {
+-    await invoke("open_session");
++    await invoke("open_session", relay === null ? {} : { relay });
+   } catch (err) {
+     byId("error").textContent = `Forager could not open the session: ${err}`;
+   }
+@@ -530,19 +679,22 @@ async function send(
+ 
+ // Start the hive's own relay with what is saved for it, as Start on the Choose
+ // a hive page does. One press gives one start.
+-async function startContributing(): Promise<void> {
+-  if (byId("btn-start").getAttribute("aria-disabled") === "true") return;
++async function startContributing(name = relay): Promise<void> {
++  if (starting || all?.starting) return;
+   starting = true;
++  startOf = name;
+   // So that the outcome is said also when it is the same as before.
+   shown = null;
+   render();
+   byId("announce").textContent = STARTING;
+-  await send("start_contributing", undefined, "Could not start");
++  // The hive's own relay is the one started without a name.
++  const named = name !== null && name !== all?.hive?.hive_name;
++  await send("start_contributing", named ? { relay: name } : undefined, "Could not start");
+ }
+ 
+ document.addEventListener("DOMContentLoaded", async () => {
+   byId("btn-pause").addEventListener("click", () => {
+-    void send(state?.mode === "Paused" ? "resume" : "pause");
++    void send(state?.mode === "Paused" ? "resume" : "pause", ofRelay());
+   });
+   byId("btn-start").addEventListener("click", () => void startContributing());
+   byId("btn-copy").addEventListener("click", () => void copyCommand());
+@@ -550,23 +702,31 @@ document.addEventListener("DOMContentLoaded", async () => {
+   byId("btn-restart-service").addEventListener("click", () => {
+     void restartService();
+   });
+-  byId("btn-keep").addEventListener("click", () => {
+-    void send("keep_contributing");
+-  });
++  for (const id of ["btn-keep", "btn-keep-all"])
++    byId(id).addEventListener("click", () => void send("keep_contributing"));
+   byId("task-link").addEventListener("click", (event) => void openTask(event));
+   const checkbox = byId<HTMLInputElement>("no-new-tasks");
+   checkbox.addEventListener("change", async () => {
+-    await send("set_no_new_tasks", { enabled: checkbox.checked });
++    await send("set_no_new_tasks", { enabled: checkbox.checked, ...ofRelay() });
+     checkbox.checked = state?.mode === "Draining";
+   });
+   // Stop asks first. The dialog is modal: the browser keeps the keyboard
+   // inside it, Escape cancels it, and closing it returns to the button.
+   const stopDialog = byId<HTMLDialogElement>("stop-dialog");
+-  byId("btn-stop").addEventListener("click", () => stopDialog.showModal());
++  byId("btn-stop").addEventListener("click", () => askStop(relay));
+   byId("stop-cancel").addEventListener("click", () => stopDialog.close());
++  // The list may have been made again behind it, with the button that opened it.
++  stopDialog.addEventListener("close", () => {
++    if (document.activeElement?.checkVisibility() && document.activeElement !== document.body)
++      return;
++    const stop = [...document.querySelectorAll<HTMLElement>("#relay-rows li")]
++      .find((item) => item.dataset.relay === stopping)
++      ?.querySelector<HTMLElement>('[data-control="stop"]');
++    (stop ?? byId("page-title")).focus();
++  });
+   const stop = (finishFirst: boolean) => () => {
+     stopDialog.close();
+-    void send("quit", { finishFirst });
++    void send("quit", { finishFirst, ...(stopping === null ? {} : { relay: stopping }) });
+   };
+   byId("stop-finish").addEventListener("click", stop(true));
+   byId("stop-hand-back").addEventListener("click", stop(false));
+@@ -588,7 +748,16 @@ document.addEventListener("DOMContentLoaded", async () => {
+   byId("quit-hand-back").addEventListener("click", () => void quitForager(false, false));
+   byId("quit-now").addEventListener("click", () => void quitForager(false, false));
+   byId("quit-anyway").addEventListener("click", () => void quitForager(false, true));
+-  window.addEventListener("hashchange", openQuitAtHash);
++  window.addEventListener("hashchange", () => {
++    openQuitAtHash();
++    const before = relay;
++    choose();
++    render();
++    if (relay !== before) {
++      document.querySelector(".main")!.scrollTop = 0;
++      byId("page-title").focus();
++    }
++  });
+   openQuitAtHash();
+ 
+   try {
+@@ -605,5 +774,8 @@ document.addEventListener("DOMContentLoaded", async () => {
+     if (!state) showDisconnected(`Forager's background service is not answering: ${err}`);
+   }
+   // Keep the running time current; the service sends a state only on change.
+-  setInterval(renderDetails, 15_000);
++  setInterval(() => {
++    renderDetails();
++    if (several() && relay === null) showRows(allRowsNow());
++  }, 15_000);
+ });

@@ -126,9 +126,11 @@ export function relayList(
 
 /// Returns what puts "All relays" and the relays under `status`, the link to
 /// this page in the sidebar, and marks `current`, null for all of them. Without
-/// rows there is only the link.
+/// rows there is only the link. `page` is the file of the Status page, on
+/// another page than that one.
 export function relayMenu(
   status: HTMLElement,
+  page = "",
 ): (rows: { name: string; kind: StatusKind }[], current: string | null) => void {
   const menu = document.createElement("ul");
   menu.className = "nav-relays";
@@ -142,14 +144,14 @@ export function relayMenu(
       ? document.activeElement?.getAttribute("href")
       : null;
     // The page is one of those below it, not this link itself.
-    status.setAttribute("aria-current", rows.length > 0 ? "true" : "page");
+    status.setAttribute("aria-current", rows.length > 0 || page !== "" ? "true" : "page");
     if (rows.length === 0) menu.remove();
     else if (!menu.isConnected) status.after(menu);
     const entry = (href: string, words: string, marked: boolean, kind?: StatusKind) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.className = "nav-item";
-      link.href = href;
+      link.href = page + href;
       link.title = words;
       if (marked) link.setAttribute("aria-current", "page");
       if (kind) {

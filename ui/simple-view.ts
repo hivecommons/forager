@@ -28,6 +28,7 @@ import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
 import { failureText, quitBlocked, startCancelled, startFailure } from "./relay-status.ts";
 import { relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
 import type { RowAction } from "./all-relays.ts";
+import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import {
   allRows,
@@ -205,7 +206,9 @@ async function copyCommand(): Promise<void> {
 function renderTool(): void {
   const model = state ? modelText(state) : null;
   const tasks = state ? tasksText(state) : null;
-  byId("tool-card").hidden = !state?.quota && model === null && tasks === null;
+  // A named relay can have another tool than the hive, so it is named always.
+  const named = relay !== null && relay !== all?.hive?.hive_name && state?.tool !== undefined;
+  byId("tool-card").hidden = !named && !state?.quota && model === null && tasks === null;
   byId("model-line").textContent = model ?? "";
   byId("tasks-line").hidden = tasks === null;
   byId("tasks-line").textContent = tasks ?? "";
@@ -339,6 +342,7 @@ function renderAll(): void {
   byId("stat-row").hidden = overview;
   byId("no-new-tasks-row").hidden = overview;
   byId("recent-section").hidden = relay !== null;
+  renderSettings(overview);
   if (overview) byId("details-card").hidden = true;
   if (overview) byId("agy-sign-in").hidden = true;
   if (relay !== null) byId("usage").hidden = true;
@@ -362,6 +366,19 @@ function renderAll(): void {
   const now = document.activeElement;
   if (focused !== document.body && (now === document.body || !now?.checkVisibility()))
     byId("page-title").focus();
+}
+
+// The way to the settings of the relay shown, and its limits.
+function renderSettings(overview: boolean): void {
+  const name = relay ?? all?.hive?.hive_name ?? null;
+  const link = byId<HTMLAnchorElement>("settings-link");
+  link.hidden = overview || name === null;
+  if (name !== null) link.href = `relay-settings.html#${encodeURIComponent(name)}`;
+  const limits = all && name !== null && !overview ? limitsCard(all, name) : null;
+  byId("limits-card").hidden = limits === null;
+  byId("limits-memory").textContent = limits?.memory ?? "";
+  byId("limits-cpus").textContent = limits?.cpus ?? "";
+  byId("limits-next").textContent = limits?.next ?? "";
 }
 
 // Show the relay the address names, or all of them when it names none that

@@ -37,6 +37,8 @@ fn minimal_state() -> ForagerState {
         starting: None,
         relay_roles: Default::default(),
         ended: Default::default(),
+        relay_limits: Default::default(),
+        started_limits: Default::default(),
         default_model: Default::default(),
         hive_model: Default::default(),
         default_limits: Default::default(),

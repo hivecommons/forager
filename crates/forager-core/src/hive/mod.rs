@@ -67,6 +67,10 @@ pub struct JoinedHive {
     /// Forager's name for it, or hivectl's for one Forager cannot lend.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_tools: HashMap<String, String>,
+    /// The model and effort hivectl has saved for each of `relays`, by relay
+    /// name. An older hivectl does not report them.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_models: HashMap<String, crate::settings::SavedModel>,
 }
 
 impl JoinedHive {
@@ -395,6 +399,16 @@ pub trait Hive: Send + Sync {
         Err(HiveError::CapabilityMissing {
             capability: "hives.add.relay".to_string(),
             fallback: "run the second relay with hivectl in a shell".to_string(),
+        })
+    }
+
+    /// Change the model and effort saved for the named relay `name`, which runs
+    /// `tool`. A relay that runs keeps its own until its next start.
+    fn hive_edit_relay(&self, name: &str, tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {
+        let _ = (name, tool, model);
+        Err(HiveError::CapabilityMissing {
+            capability: "hives.relay_edit".to_string(),
+            fallback: "remove the relay and add it again".to_string(),
         })
     }
 

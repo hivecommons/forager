@@ -110,6 +110,7 @@
         <div class="page-tools">
           <a class="btn btn-primary" id="add-relay" href="relays.html" hidden>Add a relay</a>
           <button class="btn" id="btn-session" type="button" disabled>Open session</button>
+          <a class="btn" id="settings-link" href="relay-settings.html" hidden>Settings</a>
           <button
             class="btn"
             type="button"
@@ -265,6 +266,12 @@
           <dd class="stat-value" data-field="tool"></dd>
           <dd class="stat-note" id="model-line"></dd>
           <dd class="stat-note" id="tasks-line" hidden></dd>
+        </div>
+        <div class="card stat" id="limits-card" hidden>
+          <dt class="stat-label">Limits</dt>
+          <dd class="stat-value" id="limits-memory"></dd>
+          <dd class="stat-note" id="limits-cpus"></dd>
+          <dd class="stat-note" id="limits-next"></dd>
         </div>
       </dl>
 

@@ -133,6 +133,22 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<String>,
     },
+    /// Save all that can be changed of the relay `name`, used from its next
+    /// start: the joined hive's own, or a named one saved for it. An empty
+    /// model and effort follow the defaults for the hive's own relay, and
+    /// leave a named one what hivectl has saved. A limit that is left out
+    /// follows the defaults, or the hive.
+    EditRelay {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<String>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        model: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        effort: String,
+        #[serde(default)]
+        limits: crate::settings::RelayLimits,
+    },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay { name: String },
     /// Set quota reserve percentage.
@@ -307,6 +323,8 @@ mod tests {
             starting: None,
             relay_roles: Default::default(),
             ended: Default::default(),
+            relay_limits: Default::default(),
+            started_limits: Default::default(),
             default_model: Default::default(),
             hive_model: Default::default(),
             default_limits: Default::default(),

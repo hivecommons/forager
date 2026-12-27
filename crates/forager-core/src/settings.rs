@@ -82,6 +82,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub hive_limits: HashMap<String, RelayLimits>,
 
+    /// The limits a named relay has of its own: relay name in lower case ->
+    /// limits. What is not set here comes from its hive.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_limits: HashMap<String, RelayLimits>,
+
     /// When a check for a newer Forager release last got an answer, as
     /// seconds since the Unix epoch, so a service restarted while the
     /// check keeps failing does not forget how stale the update channel's
@@ -360,6 +365,28 @@ impl Settings {
         }
     }
 
+    /// The limits the relay saved as `relay` for `hive` is started with: its
+    /// own, and its hive's for what it has none for. The hive's own relay is
+    /// saved under the hive's name, and has the hive's limits.
+    pub fn limits_for_relay(&self, hive: &str, relay: &str) -> RelayLimits {
+        let hive = self.limits_for(hive);
+        let own = self.relay_limits.get(&relay.to_lowercase()).copied().unwrap_or_default();
+        RelayLimits {
+            memory_gb: own.memory_gb.or(hive.memory_gb),
+            cpus: own.cpus.or(hive.cpus),
+        }
+    }
+
+    /// Set the limits the named relay `relay` has of its own.
+    pub fn set_relay_limits(&mut self, relay: &str, limits: RelayLimits) {
+        let relay = relay.to_lowercase();
+        if limits.is_empty() {
+            self.relay_limits.remove(&relay);
+        } else {
+            self.relay_limits.insert(relay, limits);
+        }
+    }
+
     /// Set the limits `hive` has of its own, or the defaults without one.
     pub fn set_limits(&mut self, hive: Option<&str>, limits: RelayLimits) {
         match hive {
@@ -420,6 +447,11 @@ impl Settings {
     /// [`Self::relay_model`] for a relay that runs `tool`.
     pub fn relay_model_for(&self, relay: &str, tool: &str) -> Option<&SavedModel> {
         self.relay_models.get(&Self::model_key(relay, tool))
+    }
+
+    /// Forget the model and effort kept here for `relay` under `tool`.
+    pub fn forget_relay_model(&mut self, relay: &str, tool: &str) {
+        self.relay_models.remove(&Self::model_key(relay, tool));
     }
 
     /// Save the model and effort the relay saved as `relay` is started

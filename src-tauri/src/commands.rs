@@ -822,6 +822,25 @@ pub async fn add_relay(
     .await
 }
 
+/// Save the role, model, effort and limits of a relay, for its next start.
+#[tauri::command]
+pub async fn edit_relay(
+    name: String,
+    role: Option<String>,
+    model: String,
+    effort: String,
+    limits: forager_core::settings::RelayLimits,
+) -> Result<ForagerState, String> {
+    send_command(Command::EditRelay {
+        name,
+        role,
+        model,
+        effort,
+        limits,
+    })
+    .await
+}
+
 /// Remove the relay saved as `name`, stopping it first if Forager runs it.
 #[tauri::command]
 pub async fn remove_relay(name: String) -> Result<ForagerState, String> {

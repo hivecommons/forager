@@ -17,6 +17,7 @@
     "ui/session.ts",
     "ui/simple-view.ts",
     "ui/relays.ts",
+    "ui/relay-settings.ts",
     "ui/preferences.ts",
     "ui/help-link.ts",
     "ui/help.ts",

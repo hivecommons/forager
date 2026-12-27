@@ -368,6 +368,7 @@ impl FakeHiveClient {
             disabled: false,
             relays: Vec::new(),
             relay_tools: HashMap::new(),
+            relay_models: HashMap::new(),
         });
     }
 
@@ -532,6 +533,13 @@ impl Default for FakeHiveClient {
     }
 }
 
+fn saved_model(model: RelayModel<'_>) -> crate::settings::SavedModel {
+    crate::settings::SavedModel {
+        model: model.model.to_string(),
+        effort: model.effort.to_string(),
+    }
+}
+
 impl Hive for FakeHiveClient {
     fn tool_keys(&self) -> Option<Arc<crate::keys::ToolKeys>> {
         self.inner.lock().unwrap().tool_keys.clone()
@@ -615,6 +623,7 @@ impl Hive for FakeHiveClient {
                 disabled: false,
                 relays: Vec::new(),
                 relay_tools: HashMap::new(),
+                relay_models: HashMap::new(),
             });
         }
         Ok(hive_ref)
@@ -824,6 +833,7 @@ impl Hive for FakeHiveClient {
                 // As hivectl does, by its own name for the tool.
                 let backend = crate::tools::backend_of(tool);
                 joined.relay_tools.insert(name.to_string(), backend.to_string());
+                joined.relay_models.insert(name.to_string(), saved_model(model));
                 Ok(())
             }
             Some(_) => Err(HiveError::Other(format!(
@@ -833,6 +843,19 @@ impl Hive for FakeHiveClient {
                 "{hive} is not one of your hives in hivectl"
             ))),
         }
+    }
+
+    fn hive_edit_relay(&self, name: &str, _tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {
+        let mut state = self.inner.lock().unwrap();
+        if let Some(err) = state.should_fail.get("hive_edit_relay") {
+            return Err(err.clone());
+        }
+        let joined = state.joined.iter_mut().find(|j| j.relays.iter().any(|r| r == name));
+        let Some(joined) = joined else {
+            return Err(HiveError::Other(format!("no relay named {name} is saved")));
+        };
+        joined.relay_models.insert(name.to_string(), saved_model(model));
+        Ok(())
     }
 
     fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
@@ -847,6 +870,7 @@ impl Hive for FakeHiveClient {
                 joined.relays.iter().any(|r| r == name).then(|| {
                     joined.relays.retain(|r| r != name);
                     joined.relay_tools.remove(name);
+                    joined.relay_models.remove(name);
                 })
             })
             .is_some();

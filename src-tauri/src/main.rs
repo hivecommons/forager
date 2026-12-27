@@ -110,6 +110,7 @@ fn main() -> tauri::Result<()> {
             commands::remove_tool_key,
             commands::set_tool_address,
             commands::add_relay,
+            commands::edit_relay,
             commands::remove_relay,
             commands::join_hive,
             commands::give_consent,

@@ -130,6 +130,14 @@ pub struct ForagerState {
     /// until it is started or removed, or the contributor dismisses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ended: Vec<RelaySummary>,
+    /// The limits each named relay has of its own, by relay name in lower
+    /// case. What is not here comes from its hive.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_limits: HashMap<String, crate::settings::RelayLimits>,
+    /// The limits this service last started each relay with, by relay name in
+    /// lower case. A relay it found running has none here.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub started_limits: HashMap<String, crate::settings::RelayLimits>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

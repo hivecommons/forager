@@ -125,6 +125,7 @@ impl Shared {
                 | ServiceCommand::KeepContributing
                 | ServiceCommand::Exit { finish_first: true, anyway: false }
                 | ServiceCommand::AddRelay { .. }
+                | ServiceCommand::EditRelay { .. }
                 | ServiceCommand::RemoveRelay { .. }
                 | ServiceCommand::SetTool { .. }
         );

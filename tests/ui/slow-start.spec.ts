@@ -216,6 +216,11 @@ test("the Status page shows the download in place of the idle banner", async ({ 
   await expect(page.locator("#sidebar-state")).toHaveText("Idle");
 });
 
+test("the card names a copy as the pages do", async ({ page }) => {
+  await open(page, "/relays", { ...idle, starting: { ...downloading.starting, relay: "docs.2" } });
+  await expect(card(page, "Downloading what the relay docs 2 needs")).toBeVisible();
+});
+
 test("a relay that is being downloaded cannot be started or removed", async ({ page }) => {
   await open(page, "/relays", named);
   const row = page.locator('#relays li[data-relay="docs"]');

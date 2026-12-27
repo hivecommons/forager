@@ -114,6 +114,16 @@ test("the window shows what the session shows, and follows it", async ({ page })
   expect((await app(page)).calls.filter((call) => call !== "session_view")).toEqual([]);
 });
 
+test("a copy has the name the pages show, and its commands have hivectl's", async ({ page }) => {
+  await open(page, { ...live("ready"), relay: "Bees.2" });
+  await expect(page.getByRole("heading", { name: "Bees 2", exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("Forager — Session of Bees 2");
+  await expect(page.getByRole("region", { name: "Session of Bees 2" })).toContainText("ready");
+  await expect(page.locator("#watch-command")).toContainText("hive-contributor-bees.2 ");
+  await next(page, { ...stopped, relay: "Bees.2" });
+  await expect(seen(page)).toHaveText(/^Bees 2 is not running\./);
+});
+
 test("nothing typed in the window goes anywhere", async ({ page }) => {
   await open(page, live("ready"));
   await expect(session(page)).toContainText("ready");

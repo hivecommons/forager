@@ -133,8 +133,12 @@ resets. The Status page shows where you stand — `58% left · stops at your
 the two holds; and when the quota cannot be read at all, Forager refuses to
 start work rather than spend quota it cannot measure.
 
-To change the reserve, choose a share under **Keep for myself** on the
-**Preferences** page, in **For all hives together**. It is saved at once. With
+An AI tool that does not say how much is left, such as Pi, has no reserve. Its
+relay stops after a number of new tasks instead: **Stop after** takes the place
+of **Keep for myself**, with 3 new tasks unless you choose another number.
+
+To change either, choose it in **Preferences**, under **For all hives
+together**. It is saved at once. With **Keep for myself** at
 0%, a relay takes tasks until none of the quota is left; the quota is still
 checked, so new work then waits for the reset.
 

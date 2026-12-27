@@ -128,7 +128,8 @@
         <p>
           A relay takes tasks from your hive and works on them, one at a time. Add more relays to
           work on several tasks at once, each in its own agent role if you like. Relays with the
-          same AI tool share one account, and each stops taking tasks at your quota reserve.
+          same AI tool share one account, and each stops taking tasks at your quota reserve, or
+          after a number of new tasks if its tool does not say how much is left.
         </p>
         <p id="status" class="page-news" role="status" aria-live="polite"></p>
         <p id="error" class="page-news text-danger" role="alert"></p>
@@ -198,6 +199,7 @@
             </div>
           </div>
           <div id="tool-sign-in" class="tool-note card-hint" hidden></div>
+          <p id="tasks-hint" class="hint card-hint" hidden></p>
           <p id="name-hint" class="hint card-hint">
             The name is yours to choose, in letters, digits, "-" and "_". It cannot be the name of
             one of your hives.

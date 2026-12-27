@@ -6,9 +6,8 @@ import {
   ANOTHER_MODEL,
   EFFORT_LEVELS,
   cleanRole,
+  keepChoice,
   modelOptions,
-  reserveOptions,
-  reserveSavedText,
   roleSavedText,
 } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
@@ -116,22 +115,28 @@ async function saveTool(): Promise<void> {
 }
 
 function renderReserve(): void {
-  const saved = state?.quota_reserve_percent;
-  if (saves.reserve > 0 || saved === undefined) return;
+  const keep = keepChoice(state);
+  if (saves.reserve > 0 || keep === null) return;
   const box = byId<HTMLSelectElement>("reserve");
   box.disabled = false;
-  fill(box, reserveOptions(saved).map(String), (value) => `${value}%`);
-  box.value = String(saved);
+  // What was said about the other choice went with it.
+  if (byId("reserve-label").textContent !== keep.label) say("reserve-status", "");
+  byId("reserve-label").textContent = keep.label;
+  byId("reserve-desc").textContent = keep.hint;
+  fill(box, keep.values.map(String), (value) => keep.text(Number(value)));
+  box.value = String(keep.saved);
 }
 
 async function saveReserve(): Promise<void> {
-  const percent = Number(byId<HTMLSelectElement>("reserve").value);
+  const keep = keepChoice(state);
+  if (keep === null) return;
+  const value = Number(byId<HTMLSelectElement>("reserve").value);
   saves.reserve++;
   try {
-    state = await invoke<PreferencesState>("update_settings", { quotaReservePercent: percent });
-    say("reserve-status", reserveSavedText(percent, relayRuns()));
+    state = await invoke<PreferencesState>(...keep.save(value));
+    say("reserve-status", keep.savedText(value, relayRuns()));
   } catch (err) {
-    say("reserve-status", `Could not save what to keep for yourself: ${err}`, true);
+    say("reserve-status", `${keep.failed}: ${err}`, true);
   }
   saves.reserve--;
   render();

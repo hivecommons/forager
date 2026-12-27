@@ -692,6 +692,9 @@ impl ServiceStateMachine {
             ServiceCommand::SetLimits { hive, limits } => {
                 self.handle_set_limits(hive, limits).await?;
             }
+            ServiceCommand::SetTaskLimit { tool, limit } => {
+                self.handle_set_task_limit(&tool, limit).await?;
+            }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;
             }
@@ -3496,6 +3499,38 @@ impl ServiceStateMachine {
             self.state.mode = Mode::Idle;
             self.state.reason = None;
         }
+        self.broadcast_state().await;
+        Ok(())
+    }
+
+    /// Save after how many new tasks a relay of `tool` ends. A relay that runs
+    /// keeps the limit it was started with.
+    async fn handle_set_task_limit(&mut self, tool: &str, limit: u32) -> Result<()> {
+        let refused = if crate::tools::find(tool).is_none() {
+            Some(("UNKNOWN_TOOL", format!("Forager does not know the AI tool {tool:?}")))
+        } else if crate::tools::usage_is_readable(tool) {
+            Some(("NO_TASK_LIMIT", format!("{tool} keeps a share of your usage, not a number of tasks")))
+        } else if limit > crate::settings::MAX_TASK_LIMIT {
+            let most = crate::settings::MAX_TASK_LIMIT;
+            Some(("INVALID_TASK_LIMIT", format!("The most new tasks to choose is {most}")))
+        } else {
+            None
+        };
+        if let Some((code, text)) = refused {
+            let code = code.to_string();
+            self.outbox.push(Event::Error { code, text });
+            return Ok(());
+        }
+        // Saved first: a limit that cannot be saved is not used.
+        let before = self.settings.task_limits.insert(tool.to_string(), limit);
+        if let Err(e) = self.save_settings() {
+            match before {
+                Some(before) => self.settings.task_limits.insert(tool.to_string(), before),
+                None => self.settings.task_limits.remove(tool),
+            };
+            return Err(e);
+        }
+        self.state.task_limit = self.settings.task_limit(self.settings.tool());
         self.broadcast_state().await;
         Ok(())
     }

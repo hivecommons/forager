@@ -21,6 +21,7 @@ import {
   withToolName,
   taskOnGitHub,
   taskText,
+  tasksText,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
 import {
@@ -182,8 +183,11 @@ async function copyCommand(): Promise<void> {
 // effort the running relay was started with or, without one, the saved ones.
 function renderTool(): void {
   const model = state ? modelText(state) : null;
-  byId("tool-card").hidden = !state?.quota && model === null;
+  const tasks = state ? tasksText(state) : null;
+  byId("tool-card").hidden = !state?.quota && model === null && tasks === null;
   byId("model-line").textContent = model ?? "";
+  byId("tasks-line").hidden = tasks === null;
+  byId("tasks-line").textContent = tasks ?? "";
 }
 
 // The stop dialog's choices: with a task running, finish it first or hand

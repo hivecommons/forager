@@ -71,6 +71,10 @@ pub enum ServiceCommand {
         hive: Option<String>,
         limits: crate::settings::RelayLimits,
     },
+    SetTaskLimit {
+        tool: String,
+        limit: u32,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -206,6 +210,7 @@ impl From<Command> for ServiceCommand {
             Command::SetTool { tool } => ServiceCommand::SetTool { tool },
             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
+            Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },
             Command::GiveConsent { statement } => ServiceCommand::GiveConsent { statement },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

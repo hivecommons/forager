@@ -241,6 +241,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `SetReserve` | Set the quota reserve percentage. |
+| `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
 | `SetDefaultModel` | Save the model and effort, for the chosen AI tool, of every hive without its own; an empty one is not chosen. |
@@ -517,7 +518,7 @@ that cannot be saved changes nothing.
 `Usage::NotReadable` in `tools.rs` there is no reserve. A missing reading does
 not hold or stop its relay, and the window shows no usage. `Start` sets
 `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, and
-`HIVE_MAX_NEW_TASKS` to the number saved for the tool in `task_limits` (3
+`HIVE_MAX_NEW_TASKS` to the number saved for the tool with `SetTaskLimit` (3
 when none is, not set for no limit), which the snapshot carries as
 `task_limit`. The relay counts, not Forager: hivectl reports the count as
 `batch`, which the snapshot carries as `relay.tasks` and the `TASKS_TAKEN`

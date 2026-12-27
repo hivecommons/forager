@@ -224,9 +224,11 @@ by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
 Each relay you add has its own **AI tool**, chosen when you add it. hivectl
-adds one only for a tool that is installed on this computer. Relays with the
-same AI tool share one account, and each stops taking tasks at your quota
-reserve.
+adds one only for a tool that is installed on this computer. Relays with the same AI tool share one account, and each
+stops taking tasks at your quota reserve. A tool that does not say how much is
+left has no reserve: each start of its relay stops after the number of new
+tasks saved for that tool (**Stop after** in **Preferences**), and then the
+relay is listed as "Not started by Forager" again.
 
 ## Watching the AI at work
 
@@ -283,6 +285,12 @@ says why and shows the saved value again.
   stops taking tasks when this much is left. It starts at 20% and is the same
   for all hives together. With 0%, Forager takes tasks until none of your usage
   is left, then waits for it to reset.
+- **Stop after**: takes the place of **Keep for myself** for an AI tool that
+  does not say how much is left, such as Pi. A relay takes this many new tasks,
+  3 unless you change it, then fixes only its own pull requests, and stops.
+  Each start allows the same number again. Forager counts tasks, not money:
+  one big task can still use much of your plan or cost a lot. If your provider
+  has a spending limit, set one there too. The number is saved for each tool.
 - **Setup checks**: whether the four checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
@@ -407,7 +415,11 @@ Report a security problem privately instead, as
 A relay of an AI tool that does not say how much is left, such as Pi, takes a
 number of new tasks and then ends by itself. The **Status** page then says, for
 example, "Took its 3 new tasks". That is no error: choose **Start contributing**
-to let a relay take as many again.
+to let a relay take as many again. While the relay runs, the page counts them,
+such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
+number is **Stop after** in [Preferences](#preferences).
+
+More about using Forager:
 
 - [The quota reserve](using-forager.md#the-quota-reserve): how much of your AI
   subscription Forager keeps for you.

@@ -880,6 +880,13 @@ pub fn computer() -> forager_core::computer::Computer {
     forager_core::computer::read()
 }
 
+/// Choose after how many new tasks a relay of `tool` ends, 0 for no limit, for
+/// a tool whose usage hive cannot read. A running relay keeps its own limit.
+#[tauri::command]
+pub async fn set_task_limit(tool: String, limit: u32) -> Result<ForagerState, String> {
+    send_command(Command::SetTaskLimit { tool, limit }).await
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]

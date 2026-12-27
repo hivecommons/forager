@@ -3,7 +3,7 @@
 // sets the window title and the tray icon from the same state.
 
 import { toolInfo } from "./ai-tool.ts";
-import { afterTaskText, relayStopped, stoppedText } from "./relay-status.ts";
+import { afterTaskText, newTasks, relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
 import type { QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
 
@@ -130,6 +130,20 @@ export function quotaText(quota: QuotaView | null): string {
   return `${quota.percent_remaining}% left · stops at your ${quota.reserve_percent}% reserve`;
 }
 
+/// How many new tasks the relay took of those it may take, or the next one may
+/// take. Null for a tool that says how much is left.
+export function tasksText(state: SimpleState): string | null {
+  if (state.task_limit === undefined) return null;
+  const tasks = relayRunning(state) ? state.relay?.tasks : undefined;
+  // hive counts a task late, so the number is right only between two tasks.
+  if (tasks && !tasks.done && state.task) return `Stops after ${newTasks(tasks.limit)}`;
+  if (tasks) return `Took ${tasks.taken} of ${newTasks(tasks.limit)}`;
+  // One that runs without a count has no limit, whatever is saved by now.
+  return state.task_limit === 0 || relayRunning(state)
+    ? "No limit on new tasks"
+    : `Stops after ${newTasks(state.task_limit)}`;
+}
+
 /// The issue or pull request as the relay names it, made readable: a bare
 /// number becomes "#123".
 export function taskText(task: TaskView): string {
@@ -214,7 +228,7 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
         (state.tool && state.tool !== "claude" ? toolInfo(state.tool).short : "—"),
     },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
-    { key: "quota", label: "Quota", value: quotaText(state.quota) },
+    { key: "quota", label: "Quota", value: tasksText(state) ?? quotaText(state.quota) },
   ];
 }
 

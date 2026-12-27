@@ -8,6 +8,7 @@ import {
   modelOptions,
   modelsNote,
   rulesSummary,
+  tasksHint,
 } from "./hive-choice.js";
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
@@ -169,6 +170,9 @@ function render(): void {
   tool ??= toolOf(state);
   showTool(byId<HTMLSelectElement>("tool"), { tool }, false);
   showToolNote(byId("tool-sign-in"), { tool });
+  const tasks = tasksHint(tool);
+  byId("tasks-hint").hidden = tasks === null;
+  byId("tasks-hint").textContent = tasks;
   if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool);
 }
 

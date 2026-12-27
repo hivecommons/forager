@@ -104,6 +104,7 @@ fn main() -> tauri::Result<()> {
             commands::set_tool,
             commands::set_limits,
             commands::computer,
+            commands::set_task_limit,
             commands::add_relay,
             commands::remove_relay,
             commands::join_hive,

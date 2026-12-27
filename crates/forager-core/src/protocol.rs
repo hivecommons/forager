@@ -164,6 +164,9 @@ pub enum Command {
         hive: Option<String>,
         limits: crate::settings::RelayLimits,
     },
+    /// After how many new tasks a relay of `tool` ends, 0 for no limit. Only
+    /// for a tool whose usage hive cannot read. A running relay keeps its own.
+    SetTaskLimit { tool: String, limit: u32 },
     /// Agree to the consent statement with this number, for every hive and AI
     /// tool. Refused when the service has another statement.
     GiveConsent { statement: u32 },

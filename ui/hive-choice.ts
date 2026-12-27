@@ -1,7 +1,8 @@
 // What the choose-hive and consent screens show, kept apart from the page so
 // it can be tested without a window.
 
-import { TOOLS, toolInfo } from "./ai-tool.ts";
+import { TOOLS, toolInfo, toolOf } from "./ai-tool.ts";
+import { newTasks } from "./relay-status.ts";
 
 export { EFFORT_LEVELS } from "./ai-tool.ts";
 
@@ -330,6 +331,71 @@ export function reserveSavedText(percent: number, relayRunning: boolean): string
   return relayRunning
     ? `${saved} The relay running now follows this at once, unless it was started with a higher share: then it keeps that share until it is stopped and started again.`
     : saved;
+}
+
+// After how many new tasks a relay may end, for a tool that does not say how
+// much is left. 0 is no limit, and the last choice.
+const TASK_CHOICES = [1, 3, 5, 10, 20];
+
+// What keeps a relay from using more than the contributor wants, as one row
+// with a list: the share it leaves, or how many new tasks it takes.
+export interface KeepChoice {
+  label: string;
+  hint: string;
+  values: number[];
+  saved: number;
+  text: (value: number) => string;
+  // The command that saves a value, and its arguments.
+  save: (value: number) => [string, Record<string, unknown>];
+  savedText: (value: number, relayRunning: boolean) => string;
+  failed: string;
+}
+
+// The one of the two that is for the chosen tool. Null while the service has
+// not said what is saved.
+export function keepChoice(
+  state: { tool?: string; quota_reserve_percent?: number; task_limit?: number } | null,
+): KeepChoice | null {
+  const limit = state?.task_limit;
+  if (limit !== undefined) {
+    const tool = toolOf(state);
+    const counts = [...new Set([...TASK_CHOICES, limit])].filter((count) => count > 0);
+    return {
+      label: "Stop after",
+      hint: `${toolInfo(tool).short} does not say how much is left, so Forager counts new tasks, not money. After the last one, the relay still fixes its own pull requests, then stops. One big task can still use much of your plan or cost a lot. If your provider has a spending limit, set one there too.`,
+      values: [...counts.sort((a, b) => a - b), 0],
+      saved: limit,
+      text: (count) => (count === 0 ? "No limit" : newTasks(count)),
+      save: (count) => ["set_task_limit", { tool, limit: count }],
+      savedText: (count, relayRunning) => {
+        const running = relayRunning ? " The running relay keeps the limit it has." : "";
+        const next = count === 0 ? "has no limit" : `stops after ${newTasks(count)}`;
+        return `Saved.${running} The next start ${next}.`;
+      },
+      failed: "Could not save after how many tasks to stop",
+    };
+  }
+  const share = state?.quota_reserve_percent;
+  if (share === undefined) return null;
+  return {
+    label: "Keep for myself",
+    hint: "Forager stops taking tasks when this much of your usage is left. With 0%, it takes tasks until none is left, then waits for your usage to reset.",
+    values: reserveOptions(share),
+    saved: share,
+    text: (percent) => `${percent}%`,
+    save: (percent) => ["update_settings", { quotaReservePercent: percent }],
+    savedText: reserveSavedText,
+    failed: "Could not save what to keep for yourself",
+  };
+}
+
+// What the Your relays page says of a tool that counts tasks. The number is on
+// the pages that show the chosen tool, and this one need not be it.
+export function tasksHint(tool: string): string | null {
+  const { countsTasks, short } = toolInfo(tool);
+  return countsTasks
+    ? `${short} does not say how much is left, so each start of this relay stops after a number of new tasks: 3, unless you saved another one for ${short} in Preferences.`
+    : null;
 }
 
 // What a superseded call to a `latestOnly` function resolves to.

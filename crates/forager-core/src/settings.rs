@@ -123,6 +123,9 @@ pub struct Consent {
 /// tool that does not say how much is left.
 pub const DEFAULT_TASK_LIMIT: u32 = 3;
 
+/// The highest number of new tasks that can be chosen.
+pub const MAX_TASK_LIMIT: u32 = 1000;
+
 /// The longest role name Forager passes on. Hive's own role names are far
 /// shorter; the limit only keeps a pasted paragraph out of the environment.
 pub const MAX_ROLE_LENGTH: usize = 64;

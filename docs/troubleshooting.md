@@ -106,9 +106,7 @@ work.
 
 *What to do:* nothing, or choose **Start contributing** to let a relay take the
 same number again. Forager never does that by itself. For more tasks at a time,
-set the AI tool's entry under `task_limits` — for example `"pi": 5` — in
-[Forager's settings file](using-forager.md#the-quota-reserve), which says where
-that file is and how to edit it; the preferences have no row for the number.
+change **Stop after** in Preferences.
 
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 

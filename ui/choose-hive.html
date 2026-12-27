@@ -291,6 +291,18 @@
         </div>
       </section>
 
+      <section aria-labelledby="joined-heading">
+        <h2 class="section-title" id="joined-heading" tabindex="-1">Your hives</h2>
+        <ul id="joined" class="row-list" role="list">
+          <li class="row">Loading hives…</li>
+        </ul>
+        <p id="joined-status" class="hint list-hint" aria-live="polite"></p>
+        <p class="hint list-hint">
+          The hives you have joined. Forager works for the chosen one. A change made with hivectl
+          shows here.
+        </p>
+      </section>
+
       <section aria-labelledby="hives-heading">
         <h2 class="section-title" id="hives-heading" tabindex="-1">Hives on this hub</h2>
         <ul id="hives" class="row-list" role="list">
@@ -320,16 +332,6 @@
           the address.
         </p>
         <div id="found"></div>
-      </section>
-
-      <section aria-labelledby="joined-heading">
-        <h2 class="section-title" id="joined-heading">Your hives</h2>
-        <ul id="joined" class="card joined" role="list">
-          <li>Loading hives…</li>
-        </ul>
-        <p class="hint list-hint">
-          The hives hivectl has for you. A change made with hivectl shows here.
-        </p>
       </section>
     </main>
     <script type="module" src="./choose-hive.js"></script>

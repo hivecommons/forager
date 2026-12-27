@@ -62,7 +62,8 @@ h3:focus-visible {
    screen readers to follow. */
 .news:empty,
 .card-text:empty,
-.card-hint:empty {
+.card-hint:empty,
+.list-hint:empty {
   position: absolute;
 }
 
@@ -152,10 +153,23 @@ h3:focus-visible {
   white-space: normal;
 }
 
-.joined {
-  list-style: none;
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
+/* One of your hives: its name and what there is to know, in one line. */
+.hive-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.hive-head h3 {
+  min-inline-size: 0;
+}
+
+/* Its warning is under it. */
+.hive-asks {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  padding-block-end: 0.3125rem;
 }
 
 .list-hint {

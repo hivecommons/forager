@@ -5,6 +5,9 @@ import { TOOLS, toolInfo } from "./ai-tool.ts";
 
 export { EFFORT_LEVELS } from "./ai-tool.ts";
 
+// What the box of a list of hives says until the list is there.
+export const LOADING = "Loading hives…";
+
 // A hive on the hub, as `list_hub_hives` sends it.
 export interface HubHive {
   name: string;
@@ -132,6 +135,12 @@ export function joinFailureText(hive: string, error: unknown): string {
     return `Waiting for ${hive} to approve your request. Joining works once it is approved.`;
   }
   return `Could not join ${hive}: ${text}`;
+}
+
+// Whether the service refused a hive because its address is without encryption
+// and that is not accepted yet. It says so before anything is sent.
+export function refusedForHttp(failure: string): boolean {
+  return failure.includes("so the connection is not encrypted");
 }
 
 export function openWorkText(count: number | null): string {

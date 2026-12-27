@@ -1,0 +1,1254 @@
+diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
+index 6d49034c..426b2cab 100644
+--- a/crates/forager-core/src/protocol.rs
++++ b/crates/forager-core/src/protocol.rs
+@@ -149,12 +149,18 @@ pub enum Command {
+         model: String,
+         effort: String,
+     },
+-    /// Save the model and effort, for the chosen AI tool, of every hive that
++    /// Save the model and effort, for the default AI tool, of every hive that
+     /// has none of its own. An empty one is not chosen.
+     SetDefaultModel { model: String, effort: String },
+-    /// Choose the AI tool Forager lends, one of [`crate::tools::TOOLS`].
+-    /// Refused while a relay runs.
+-    SetTool { tool: String },
++    /// Choose the AI tool Forager lends to `hive`, one of
++    /// [`crate::tools::TOOLS`], or an empty one for the default; without a
++    /// `hive`, the default itself. `hive` must be the joined hive. Refused
++    /// while a relay runs whose tool that would change.
++    SetTool {
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        hive: Option<String>,
++        tool: String,
++    },
+     /// Set how much of this computer the container of a relay for `hive` may
+     /// use, from its next start; without a `hive`, for every hive that has no
+     /// limits of its own. A limit that is left out is not set: the default, or
+@@ -305,6 +311,8 @@ mod tests {
+             default_limits: Default::default(),
+             hive_limits: Default::default(),
+             hold_deadline: None,
++            hive_tool: None,
++            defaults: None,
+             setup: SetupChecks {
+                 prerequisites: SetupPrerequisites {
+                     container_runtime: CheckResult::Ok,
+diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
+index c2a6c564..14e4119e 100644
+--- a/crates/forager-core/src/service/mod.rs
++++ b/crates/forager-core/src/service/mod.rs
+@@ -65,6 +65,7 @@ pub enum ServiceCommand {
+         effort: String,
+     },
+     SetTool {
++        hive: Option<String>,
+         tool: String,
+     },
+     SetLimits {
+@@ -220,7 +221,7 @@ impl From<Command> for ServiceCommand {
+             Command::SetDefaultModel { model, effort } => {
+                 ServiceCommand::SetDefaultModel { model, effort }
+             }
+-            Command::SetTool { tool } => ServiceCommand::SetTool { tool },
++            Command::SetTool { hive, tool } => ServiceCommand::SetTool { hive, tool },
+             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
+             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
+             Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index d15d4495..e258d6d4 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -662,18 +662,41 @@ impl ServiceStateMachine {
+         // long this run has been up.
+         self.state.update_check_last_ok = self.settings.update_check_last_ok;
+         self.state.relay_roles = self.settings.relay_roles.clone();
+-        self.state.default_model = self.settings.default_model();
+         self.state.default_limits = self.settings.default_limits;
+         self.state.relay_tools = self.settings.relay_tools.clone();
+-        self.state.tool = self.settings.tool().to_string();
+         self.state.setup.consent = self.consent();
+-        self.state.task_limit = self.settings.task_limit(self.settings.tool());
++        self.sync_tool();
+         // The window shows the saved reserve before a relay runs.
+         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
+         self.settings_file = Some(path);
+         self
+     }
+ 
++    /// The AI tool Forager lends to the joined hive, or without one the default.
++    fn tool(&self) -> &str {
++        match &self.state.hive {
++            Some(hive) => self.settings.tool_for(&hive.hive_name),
++            None => self.settings.tool(),
++        }
++    }
++
++    /// Put the AI tool of the joined hive, what is chosen for it, and the
++    /// defaults in the state.
++    fn sync_tool(&mut self) {
++        let tool = self.tool().to_string();
++        let own = self.state.hive.as_ref().and_then(|h| self.settings.own_tool(&h.hive_name));
++        self.state.hive_tool = own.map(str::to_string);
++        self.state.task_limit = self.settings.task_limit(&tool);
++        self.state.default_model = self.settings.default_model_for(&tool);
++        self.state.tool = tool;
++        let default = self.settings.tool();
++        self.state.defaults = Some(crate::state::Defaults {
++            tool: default.to_string(),
++            model: self.settings.default_model(),
++            task_limit: self.settings.task_limit(default),
++        });
++    }
++
+     fn save_settings(&self) -> Result<()> {
+         if let Some(path) = &self.settings_file {
+             if let Some(parent) = path.parent() {
+@@ -728,6 +751,8 @@ impl ServiceStateMachine {
+             after_task: None,
+             starting: None,
+             hold_deadline: None,
++            hive_tool: None,
++            defaults: None,
+             setup: SetupChecks {
+                 prerequisites: SetupPrerequisites {
+                     container_runtime: checking.clone(),
+@@ -811,8 +836,8 @@ impl ServiceStateMachine {
+             ServiceCommand::SetDefaultModel { model, effort } => {
+                 self.handle_set_default_model(model, effort).await?;
+             }
+-            ServiceCommand::SetTool { tool } => {
+-                self.handle_set_tool(tool).await?;
++            ServiceCommand::SetTool { hive, tool } => {
++                self.handle_set_tool(hive, tool).await?;
+             }
+             ServiceCommand::SetLimits { hive, limits } => {
+                 self.handle_set_limits(hive, limits).await?;
+@@ -1142,7 +1167,7 @@ impl ServiceStateMachine {
+ 
+     async fn plan_start(&mut self) -> StartPlan {
+         self.outbox.clear();
+-        if let Some((code, text)) = self.start_gates(self.settings.tool()) {
++        if let Some((code, text)) = self.start_gates(self.tool()) {
+             self.outbox.push(Event::Error {
+                 code: code.into(),
+                 text,
+@@ -1179,9 +1204,9 @@ impl ServiceStateMachine {
+                 profile,
+                 reserve: self.settings.quota_reserve_percent,
+                 role,
+-                tool: self.settings.tool().to_string(),
++                tool: self.tool().to_string(),
+                 model,
+-                max_new_tasks: self.settings.max_new_tasks(self.settings.tool()),
++                max_new_tasks: self.settings.max_new_tasks(self.tool()),
+             };
+         }
+         // A relay Forager already supervises goes back to work: continue
+@@ -1590,7 +1615,7 @@ impl ServiceStateMachine {
+         }
+         let client = self.hive_client.clone()?;
+         self.starting = Some(StartKind::Adoption);
+-        let tool = self.settings.tool().to_string();
++        let tool = self.tool().to_string();
+         Some((client, self.settings.quota_reserve_percent, tool))
+     }
+ 
+@@ -3151,7 +3176,7 @@ impl ServiceStateMachine {
+             self.outbox.push(error);
+             return Ok(());
+         }
+-        let tool = tool.unwrap_or_else(|| self.settings.tool().to_string());
++        let tool = tool.unwrap_or_else(|| self.tool().to_string());
+         if tools::find(&tool).is_none() {
+             self.outbox.push(unknown_tool(&tool));
+             return Ok(());
+@@ -3573,7 +3598,7 @@ impl ServiceStateMachine {
+         Ok(())
+     }
+ 
+-    /// Save the default model and effort for the chosen AI tool. A hive with
++    /// Save the default model and effort for the default AI tool. A hive with
+     /// none of its own follows them from its next start; a relay that is
+     /// running keeps what it started with.
+     async fn handle_set_default_model(&mut self, model: String, effort: String) -> Result<()> {
+@@ -3644,11 +3669,21 @@ impl ServiceStateMachine {
+         }
+     }
+ 
+-    /// Choose the AI tool Forager lends. The model and effort shown become the
+-    /// ones saved for the new tool. Refused while a relay runs, which would go
+-    /// on with the old tool.
+-    async fn handle_set_tool(&mut self, tool: String) -> Result<()> {
+-        if tools::find(&tool).is_none() {
++    /// Choose the AI tool of `hive`, the joined one, or without it the default
++    /// for every hive without its own; an empty `tool` has the hive follow the
++    /// default. The model and effort shown become the ones saved for the new
++    /// tool. Refused while a relay runs that would go on with the old tool.
++    async fn handle_set_tool(&mut self, hive: Option<String>, tool: String) -> Result<()> {
++        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
++        if let Some(name) = hive.as_deref().filter(|name| joined != Some(*name)) {
++            self.outbox.push(Event::Error {
++                code: "TOOL_NOT_JOINED".to_string(),
++                text: format!("Join {name} before choosing an AI tool for it"),
++            });
++            return Ok(());
++        }
++        let follows = hive.is_some() && tool.is_empty();
++        if !follows && tools::find(&tool).is_none() {
+             self.outbox.push(unknown_tool(&tool));
+             return Ok(());
+         }
+@@ -3656,11 +3691,12 @@ impl ServiceStateMachine {
+             self.outbox.push(error);
+             return Ok(());
+         }
+-        if tool == self.settings.tool() {
+-            self.broadcast_state().await;
+-            return Ok(());
+-        }
+-        if self.relay.is_some() || !self.named.is_empty() {
++        let running = self.tool().to_string();
++        let before = (self.settings.tool.clone(), self.settings.hive_tools.clone());
++        self.settings.set_tool(hive.as_deref(), &tool);
++        let changed = self.tool() != running;
++        if changed && (self.relay.is_some() || !self.named.is_empty()) {
++            (self.settings.tool, self.settings.hive_tools) = before;
+             self.outbox.push(Event::Error {
+                 code: "TOOL_WHILE_RUNNING".to_string(),
+                 text: "Stop contributing before you change the AI tool".to_string(),
+@@ -3668,19 +3704,15 @@ impl ServiceStateMachine {
+             return Ok(());
+         }
+         // Saved first: a tool that cannot be saved is not used.
+-        let before = self.settings.tool.clone();
+-        self.settings.set_tool(&tool);
+         if let Err(e) = self.save_settings() {
+-            self.settings.tool = before;
++            (self.settings.tool, self.settings.hive_tools) = before;
+             return Err(e);
+         }
+-        self.state.tool = tool;
+-        self.state.task_limit = self.settings.task_limit(self.settings.tool());
+         if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
+             self.state.relay_model = self.settings.model_for(&hive);
+         }
+         // What stopped the other tool's relay says nothing about this one.
+-        if self.state.mode == Mode::NeedsAttention {
++        if changed && self.state.mode == Mode::NeedsAttention {
+             self.state.mode = Mode::Idle;
+             self.state.reason = None;
+         }
+@@ -3715,7 +3747,6 @@ impl ServiceStateMachine {
+             };
+             return Err(e);
+         }
+-        self.state.task_limit = self.settings.task_limit(self.settings.tool());
+         self.broadcast_state().await;
+         Ok(())
+     }
+@@ -4139,7 +4170,7 @@ impl ServiceStateMachine {
+         self.state.after_task = self.after_task();
+         self.state.relay_roles = self.settings.relay_roles.clone();
+         self.state.default_limits = self.settings.default_limits;
+-        self.state.default_model = self.settings.default_model();
++        self.sync_tool();
+         let hive = self.state.hive.as_ref();
+         self.state.hive_limits =
+             hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
+@@ -5806,7 +5837,7 @@ mod tests {
+         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
+         let mut sm = ready_machine().with_hive(fake.clone());
+         sm.handle_command(join("test-hive")).await.unwrap();
+-        sm.handle_command(ServiceCommand::SetTool { tool: "codex".into() })
++        sm.handle_command(ServiceCommand::SetTool { hive: None, tool: "codex".into() })
+             .await
+             .unwrap();
+         sm.handle_command(ServiceCommand::GiveConsent {
+diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
+index 5a69b180..cb45bbc9 100644
+--- a/crates/forager-core/src/settings.rs
++++ b/crates/forager-core/src/settings.rs
+@@ -19,6 +19,11 @@ pub struct Settings {
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub tool: Option<String>,
+ 
++    /// The AI tool a hive has of its own: hive name -> tool. A hive without
++    /// one has `tool`.
++    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
++    pub hive_tools: HashMap<String, String>,
++
+     /// After how many new tasks a relay ends, for an AI tool whose usage hive
+     /// cannot read: tool -> tasks, 0 for no limit. A tool without an entry
+     /// has [`DEFAULT_TASK_LIMIT`].
+@@ -250,9 +255,29 @@ impl Settings {
+             .unwrap_or(crate::join::DEFAULT_TOOL)
+     }
+ 
+-    /// Choose the AI tool Forager lends.
+-    pub fn set_tool(&mut self, tool: &str) {
+-        self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string());
++    /// The AI tool `hive` has of its own, if Forager still knows it.
++    pub fn own_tool(&self, hive: &str) -> Option<&str> {
++        let tool = self.hive_tools.get(hive)?;
++        crate::tools::find(tool).map(|tool| tool.name)
++    }
++
++    /// The AI tool Forager lends to `hive`: its own, or else the default.
++    pub fn tool_for(&self, hive: &str) -> &str {
++        self.own_tool(hive).unwrap_or_else(|| self.tool())
++    }
++
++    /// Choose the AI tool of `hive`, or without one the default. An empty
++    /// `tool` gives the hive's own up.
++    pub fn set_tool(&mut self, hive: Option<&str>, tool: &str) {
++        match hive {
++            None => self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string()),
++            Some(hive) if tool.is_empty() => {
++                self.hive_tools.remove(hive);
++            }
++            Some(hive) => {
++                self.hive_tools.insert(hive.to_string(), tool.to_string());
++            }
++        }
+     }
+ 
+     /// After how many new tasks a relay of the AI tool `tool` ends, 0 for no
+@@ -372,12 +397,17 @@ impl Settings {
+         }
+     }
+ 
+-    /// The default model and effort for the chosen AI tool.
++    /// The default model and effort for the default AI tool.
+     pub fn default_model(&self) -> SavedModel {
+-        self.default_models.get(self.tool()).cloned().unwrap_or_default()
++        self.default_model_for(self.tool())
++    }
++
++    /// The default model and effort for `tool`.
++    pub fn default_model_for(&self, tool: &str) -> SavedModel {
++        self.default_models.get(tool).cloned().unwrap_or_default()
+     }
+ 
+-    /// Set the default model and effort for the chosen AI tool.
++    /// Set the default model and effort for the default AI tool.
+     pub fn set_default_model(&mut self, model: SavedModel) {
+         let tool = self.tool().to_string();
+         if model == SavedModel::default() {
+@@ -392,7 +422,7 @@ impl Settings {
+     /// that has its effort in its name runs at that one. `None` when there is
+     /// no model.
+     pub fn model_for(&self, hive: &str) -> Option<SavedModel> {
+-        self.model_for_tool(hive, self.tool())
++        self.model_for_tool(hive, self.tool_for(hive))
+     }
+ 
+     /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
+@@ -409,11 +439,11 @@ impl Settings {
+         Some(SavedModel { model, effort })
+     }
+ 
+-    /// The model and effort saved for the relay saved as `relay` and the
+-    /// chosen AI tool, if any. The hive's own relay is started with
++    /// The model and effort saved for the relay saved as `relay` and its
++    /// AI tool, if any. The hive's own relay is started with
+     /// [`Self::model_for`] it.
+     pub fn relay_model(&self, relay: &str) -> Option<&SavedModel> {
+-        self.relay_model_for(relay, self.tool())
++        self.relay_model_for(relay, self.tool_for(relay))
+     }
+ 
+     /// [`Self::relay_model`] for a relay that runs `tool`.
+@@ -422,9 +452,9 @@ impl Settings {
+     }
+ 
+     /// Save the model and effort the relay saved as `relay` is started
+-    /// with under the chosen AI tool; `None` goes back to none saved.
++    /// with under its AI tool; `None` goes back to none saved.
+     pub fn set_relay_model(&mut self, relay: &str, model: Option<SavedModel>) {
+-        let key = Self::model_key(relay, self.tool());
++        let key = Self::model_key(relay, self.tool_for(relay));
+         match model {
+             Some(model) => self.relay_models.insert(key, model),
+             None => self.relay_models.remove(&key),
+diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
+index 3f9bb339..87226a57 100644
+--- a/crates/forager-core/src/state.rs
++++ b/crates/forager-core/src/state.rs
+@@ -36,10 +36,18 @@ pub struct ForagerState {
+     /// it started with, shown on its [`RelayView`].
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub relay_role: Option<String>,
+-    /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. It cannot
++    /// The AI tool Forager lends to the joined hive, one of
++    /// [`crate::tools::TOOLS`]: the hive's own, or else the default. It cannot
+     /// change while a relay runs, so it is also the running relay's.
+     #[serde(default = "default_tool")]
+     pub tool: String,
++    /// The AI tool the joined hive has of its own.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub hive_tool: Option<String>,
++    /// The AI tool of every hive without its own, with what is chosen for it.
++    /// Missing only from a service that does not send it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub defaults: Option<Defaults>,
+     /// The AI tools an API key is saved for, with the variables the keys are
+     /// for. The keys themselves are only in the desktop's password store.
+     #[serde(default, skip_serializing_if = "crate::keys::KeyNames::is_empty")]
+@@ -56,7 +64,7 @@ pub struct ForagerState {
+     /// model. A running relay keeps what it started with.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub relay_model: Option<crate::settings::SavedModel>,
+-    /// The model and effort, for the chosen AI tool, of every hive without its
++    /// The model and effort, for [`Self::tool`], of every hive without its
+     /// own. An empty value is not chosen.
+     #[serde(default)]
+     pub default_model: crate::settings::SavedModel,
+@@ -136,6 +144,19 @@ pub struct ForagerState {
+ }
+ 
+ /// The tool of a service from before there was a choice.
++/// The AI tool of every hive without its own, and what is chosen for it.
++#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
++pub struct Defaults {
++    pub tool: String,
++    /// Its model and effort for a hive without its own. An empty value is not
++    /// chosen.
++    pub model: crate::settings::SavedModel,
++    /// After how many new tasks its relay ends, 0 for no limit, for a tool whose
++    /// usage hive cannot read.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub task_limit: Option<u32>,
++}
++
+ fn default_tool() -> String {
+     crate::join::DEFAULT_TOOL.to_string()
+ }
+diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
+index 6b46de4f..fa951ca4 100644
+--- a/crates/forager-core/tests/protocol.rs
++++ b/crates/forager-core/tests/protocol.rs
+@@ -41,6 +41,8 @@ fn minimal_state() -> ForagerState {
+         default_limits: Default::default(),
+         hive_limits: Default::default(),
+         hold_deadline: None,
++        hive_tool: None,
++        defaults: None,
+         setup: SetupChecks {
+             prerequisites: SetupPrerequisites {
+                 container_runtime: CheckResult::Ok,
+diff --git a/crates/forager-core/tests/state.rs b/crates/forager-core/tests/state.rs
+index 93270393..d5d02ff0 100644
+--- a/crates/forager-core/tests/state.rs
++++ b/crates/forager-core/tests/state.rs
+@@ -272,6 +272,8 @@ fn forager_state_serialization() {
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+         hive_limits: Default::default(),
++        hive_tool: None,
++        defaults: None,
+         tool_keys: Default::default(),
+         tool_addresses: Default::default(),
+         relay_tools: Default::default(),
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 0390c2b0..f468031e 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -245,7 +245,8 @@ streamed on it. A second `Hello` on an authenticated connection gets
+ | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
+ | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
+ | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
+-| `SetDefaultModel` | Save the model and effort, for the chosen AI tool, of every hive without its own; an empty one is not chosen. |
++| `SetDefaultModel` | Save the model and effort, for the default AI tool, of every hive without its own; an empty one is not chosen. |
++| `SetTool` | Choose the AI tool of the joined hive, or the default without a `hive`; an empty tool has the hive follow the default. Refused with `TOOL_WHILE_RUNNING` when a relay runs whose tool that would change. |
+ | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
+ | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
+ | `UpdateSetup` | Report the window's latest host and sign-in checks. |
+@@ -564,8 +565,14 @@ was given none and for an adopted relay, so the two differ after a change
+ until the next start. A profile that saves its own model or effort
+ in hivectl keeps it.
+ 
++`tool` in the settings is the default AI tool, and `hive_tools` has the tool of
++each hive that has its own (`Settings::tool_for`). The snapshot carries the
++joined hive's as `tool`, what it has of its own as `hive_tool`, and the default
++tool with its model and task limit as `defaults`, for the pages that are for
++every hive.
++
+ `default_models` in the settings has the model and effort, by AI tool, of every
+-hive without its own; `SetDefaultModel` saves the chosen tool's. An empty value
++hive without its own; `SetDefaultModel` saves the default tool's. An empty value
+ in `relay_models` is not chosen: the hive's own relay then takes the default
+ (`Settings::model_for`), and effort `high` when there is none. The effort in
+ the name of an agy model wins over both. A tool the effort does not reach
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 98b724e4..af7773bb 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -57,6 +57,10 @@ container runtime."
+   and vLLM have none. For those the step is called, for example, **OpenRouter API key**
+   or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
+   Preferences**, and **Saved** once it is there.
++- **5. Claude Code sign-in**, shown only when you lend another tool, but the
++  hive you work for has Claude Code as its own AI tool, or a relay you added
++  runs it. The step names the hive or the relay. It does not hold **Continue**
++  back, but that relay cannot start before you sign in.
+ 
+ After you do what the open step asks, choose **Recheck setup**: the checks
+ run again and the next step opens. After a Claude Code sign-in that failed or
+@@ -148,7 +152,9 @@ After you join, the **Before you start** section asks for these choices:
+   Each keeps its own model and effort. When the
+   tool still needs an API key or the address of your server, a red line below the
+   choices says so, with the link **Enter it in Preferences**. **Start** does
+-  not start a relay before that.
++  not start a relay before that. Preferences has these boxes for the default
++  tool: make this tool the default there, enter them, and change it back.
++  You cannot change the tool while a relay runs.
+ - **Model**: the model to lend. The list has the models of your AI tool this
+   hive accepts. To use one that is not in the list, choose
+   **Another model…** and type its full name, such as `claude-opus-5-6`. For
+@@ -308,11 +314,12 @@ Each one is saved as soon as you change it, except an API key, which has a
+ **Save** button. If it cannot be saved, its row says why and shows the saved
+ value again.
+ 
+-- **AI tool**: the AI tool Forager lends, the same for every hive.
++- **AI tool**, the first of the **Defaults for every hive**: the AI tool Forager
++  lends to every hive that has none of its own on the **Choose a hive** screen.
+   For another tool than Claude Code,
+   the text below it says how to sign in,
+   or what else it needs.
+-  You cannot change it while a relay runs.
++  You cannot change it while a relay runs, unless the chosen hive has a tool of its own.
+ - **Address**: shown for LiteLLM, llm-d and vLLM. Type where your own server is, without `/v1`
+   at the end, and press Enter or leave the box to save it. Empty the box to
+   remove it. A task runs in a container, so `localhost` does not reach a server
+@@ -340,9 +347,7 @@ value again.
+   not. If the password store cannot remove the key, the old address stays. If
+   you choose **Save** right after an address that is refused, the key is not
+   saved and stays in the box: correct the address first.
+-- **Role**: the agent role that relay asks the hive for. Leave it empty to
+-  take general work.
+-- **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
++- **Model** and **Effort**, also defaults: what a hive uses
+   unless you give it its own on the **Choose a hive** screen. They are for the
+   AI tool chosen now: each tool has its own. The effort is `high` until you
+   choose another. **Effort** is not shown for a tool that keeps the effort of its
+@@ -352,6 +357,8 @@ value again.
+ - **Memory limit** and **CPU limit**, also defaults: how much of this computer
+   each relay may use. A task that needs more memory is stopped. Without a choice
+   a relay gets 4 GB and 2 CPUs.
++- **Role**: the agent role the relay of the hive you work for asks for. Leave it empty to
++  take general work.
+ - **Keep for myself**: the share of your usage Forager leaves for you. It
+   stops taking tasks when this much is left. It starts at 20% and is the same
+   for all hives together. With 0%, Forager takes tasks until none of your usage
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index 66bfef45..476aaf1f 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -869,11 +869,12 @@ pub fn tool_models(tool: String) -> Vec<&'static str> {
+     models_for(&tool).to_vec()
+ }
+ 
+-/// Choose the AI tool Forager lends, one of `forager_core::tools::TOOLS`. Refused while a relay
+-/// runs.
++/// Choose the AI tool Forager lends to `hive`, which must be the joined hive,
++/// one of `forager_core::tools::TOOLS`, or an empty one for the default; without
++/// a `hive`, the default. Refused while a relay runs whose tool that would change.
+ #[tauri::command]
+-pub async fn set_tool(tool: String) -> Result<ForagerState, String> {
+-    send_command(Command::SetTool { tool }).await
++pub async fn set_tool(hive: Option<String>, tool: String) -> Result<ForagerState, String> {
++    send_command(Command::SetTool { hive, tool }).await
+ }
+ 
+ /// Set the limits of the relays of `hive`, which must be the joined hive, from
+diff --git a/ui/ai-tool.ts b/ui/ai-tool.ts
+index 4670bdf5..a1dad580 100644
+--- a/ui/ai-tool.ts
++++ b/ui/ai-tool.ts
+@@ -174,6 +174,19 @@ export interface ToolState {
+   relay: { status?: unknown } | null;
+   // The hive's own relay, by the hive's name, and each relay beside it.
+   relays?: { name: string }[];
++  // The AI tool the chosen hive has of its own.
++  hive_tool?: string;
++  // The one of every other hive, with what is chosen for it. A service from
++  // before a hive could have its own does not send it.
++  defaults?: { tool: string; model: { model: string; effort: string }; task_limit?: number };
++}
++
++/// `state` as the pages for every hive show it: with the default AI tool, and
++/// what is chosen for it, in place of the chosen hive's.
++export function withDefaults<T extends ToolState>(state: T): T {
++  if (state.defaults === undefined) return state;
++  const { tool, model, task_limit } = state.defaults;
++  return { ...state, tool, default_model: model, task_limit };
+ }
+ 
+ /// Why the AI tool cannot be changed: a relay runs, the hive's own or one
+@@ -188,6 +201,11 @@ export function toolLock(state: ToolState | null): string | null {
+     : null;
+ }
+ 
++/// [`toolLock`] for the default AI tool, which a hive with its own does not use.
++export function defaultToolLock(state: ToolState | null): string | null {
++  return state?.hive_tool === undefined ? toolLock(state) : null;
++}
++
+ /// Fill the AI tool list and show the tool of `state`. The list is disabled
+ /// while the tool is `locked`.
+ export function showTool(
+diff --git a/ui/app.css b/ui/app.css
+index f0c3333e..5bb4e5f1 100644
+--- a/ui/app.css
++++ b/ui/app.css
+@@ -622,6 +622,11 @@ summary:focus-visible {
+   border-block-start: 1px solid var(--border);
+ }
+ 
++/* The first row shown has the card's own line above it. */
++.row[hidden]:first-child + .row {
++  border-block-start: 0;
++}
++
+ .row-text {
+   flex: 1;
+   min-inline-size: 0;
+diff --git a/ui/choose-hive-limits.ts b/ui/choose-hive-limits.ts
+index 958bccad..52be56f8 100644
+--- a/ui/choose-hive-limits.ts
++++ b/ui/choose-hive-limits.ts
+@@ -1,12 +1,14 @@
+ // What the chosen hive has of its own on the choose-hive screen, and what
+ // follows the defaults: the memory and CPU limits, and going back to the
+-// defaults for these, the model and the effort.
++// defaults for these, the AI tool, the model and the effort.
+ 
+ import { HIVECTL_LIMITS, limitsSavedText, readComputer } from "./limits.js";
+ import { saveLimits, savingLimits, showLimit } from "./limits.js";
+ import type { Computer, Limit, RelayLimits } from "./limits.js";
+ import { relayStopped } from "./relay-status.js";
+ import { USES_DEFAULTS } from "./default-model.js";
++import { toolLock } from "./ai-tool.js";
++import { saveTool } from "./choose-hive-start.js";
+ import { byId, checkRules, dropAnswer, page, saveChoice, showSavedChoice } from "./choose-hive.js";
+ import type { ForagerState } from "./choose-hive.js";
+ 
+@@ -19,6 +21,7 @@ const ownLimits = (): boolean =>
+   Object.values(page.state?.hive_limits ?? {}).some((value) => value !== undefined);
+ const ownModel = (): boolean =>
+   Boolean(page.state?.hive_model?.model || page.state?.hive_model?.effort);
++const ownTool = (): boolean => page.state?.hive_tool !== undefined;
+ 
+ // Say that the hive follows every default, once it has accepted them, while
+ // there is nothing else to say.
+@@ -28,6 +31,7 @@ function renderUsesDefaults(): void {
+     Boolean(page.state?.default_model?.model) &&
+     !ownLimits() &&
+     !ownModel() &&
++    !ownTool() &&
+     page.rules?.can_start === true;
+   if (uses && line.textContent === "") line.textContent = USES_DEFAULTS;
+   else if (!uses && line.textContent === USES_DEFAULTS) line.textContent = "";
+@@ -48,7 +52,7 @@ export function renderLimits(): void {
+   }
+   const reset = byId("btn-defaults");
+   const focused = document.activeElement === reset;
+-  reset.hidden = !ownLimits() && !ownModel();
++  reset.hidden = !ownLimits() && !ownModel() && !ownTool();
+   if (focused && reset.hidden) byId("memory-limit").focus();
+   renderUsesDefaults();
+ }
+@@ -78,6 +82,9 @@ async function save(change: RelayLimits): Promise<boolean> {
+ async function useDefaults(): Promise<void> {
+   const hive = page.state?.hive?.hive_name;
+   if (!hive) return;
++  // First, so that what the hive has of its own for the default tool goes too.
++  // A running relay keeps its tool: the line about the list says so.
++  if (ownTool() && toolLock(page.state) === null) await saveTool("");
+   const model = ownModel();
+   // Start waits for the hive's answer about the default model.
+   if (model) dropAnswer();
+diff --git a/ui/choose-hive-start.ts b/ui/choose-hive-start.ts
+index c9921a9e..ef1d5339 100644
+--- a/ui/choose-hive-start.ts
++++ b/ui/choose-hive-start.ts
+@@ -7,7 +7,7 @@ import { slowStartCard } from "./slow-start.js";
+ import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+ import type { StatusKind } from "./simple-view-model.js";
+ import { savingLimits } from "./limits.js";
+-import { showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
++import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
+ import { invoke } from "./tauri.js";
+ import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
+ import type { ForagerState } from "./choose-hive.js";
+@@ -58,17 +58,29 @@ export function renderModelKept(): void {
+ // The chosen AI tool, and what choosing it brings.
+ export function renderTool(): void {
+   const lock = toolLock(page.state);
+-  showTool(byId<HTMLSelectElement>("tool"), page.state, lock !== null);
++  const list = byId<HTMLSelectElement>("tool");
++  showTool(list, page.state, lock !== null);
++  const own = page.state?.hive_tool;
++  const defaults = page.state?.defaults;
++  if (defaults) {
++    if (list.options[0].value !== "") list.prepend(document.createElement("option"));
++    list.options[0].value = "";
++    list.options[0].text = `Default (${toolInfo(defaults.tool).label})`;
++    list.value = own ?? "";
++  }
++  byId("tool-own").textContent = own === undefined ? "" : " · own";
+   byId("tool-note").textContent = lock ?? "";
+   showToolNote(byId("tool-sign-in"), page.state);
+ }
+ 
+-// Save the AI tool picked. The service answers with the consent, the model and
+-// the effort it has for that tool, and the hive is asked again.
+-export async function saveTool(): Promise<void> {
+-  const tool = byId<HTMLSelectElement>("tool").value;
++// Save `tool` as the chosen hive's own, or with "" have the hive follow the
++// default. The service answers with the consent, the model and the effort it has
++// for that tool, and the hive is asked again.
++export async function saveTool(tool: string): Promise<void> {
++  // A service from before that has one tool for every hive.
++  const hive = page.state?.defaults ? { hive: page.state.hive?.hive_name } : {};
+   try {
+-    page.state = await invoke<ForagerState>("set_tool", { tool });
++    page.state = await invoke<ForagerState>("set_tool", { ...hive, tool });
+   } catch (err) {
+     renderTool();
+     byId("tool-note").textContent = `Could not change the AI tool: ${err}`;
+diff --git a/ui/choose-hive.html b/ui/choose-hive.html
+index 58176836..191c9fa5 100644
+--- a/ui/choose-hive.html
++++ b/ui/choose-hive.html
+@@ -179,7 +179,7 @@
+           <div class="choice">
+             <div class="field-row">
+               <div class="labelled">
+-                <label for="tool">AI tool</label>
++                <label for="tool">AI tool<span id="tool-own" class="own"></span></label>
+                 <span class="select">
+                   <select id="tool" aria-describedby="tool-note" disabled></select>
+                 </span>
+@@ -278,8 +278,8 @@
+             <p id="limits-status" class="hint card-hint" aria-live="polite"></p>
+             <div class="why-line">
+               <p id="limits-hint" class="hint card-hint">
+-                The <span data-model-choice>model<span data-effort>, effort</span> and </span>limits
+-                you choose here are saved for this hive only. The
++                The AI tool<span data-model-choice>, model<span data-effort>, effort</span></span>
++                and limits you choose here are saved for this hive only. The
+                 <a href="preferences.html">defaults</a> are in Preferences. The limits are for each
+                 relay: a task that needs more memory is stopped.
+               </p>
+diff --git a/ui/choose-hive.ts b/ui/choose-hive.ts
+index a47ef3fc..e074b1d9 100644
+--- a/ui/choose-hive.ts
++++ b/ui/choose-hive.ts
+@@ -83,6 +83,9 @@ export interface ForagerState extends RelayState {
+   // sends neither: the choice is then the hive's, saved by Start.
+   default_model?: ModelEffort;
+   hive_model?: ModelEffort;
++  // The AI tool the chosen hive has of its own, and the one of every other hive.
++  hive_tool?: string;
++  defaults?: { tool: string; model: ModelEffort; task_limit?: number };
+   // The limits of a relay for every hive, and the chosen hive's own.
+   default_limits?: RelayLimits;
+   hive_limits?: RelayLimits;
+@@ -177,7 +180,8 @@ document.addEventListener("DOMContentLoaded", async () => {
+   byId("btn-start").addEventListener("click", start);
+   byId("btn-check-again").addEventListener("click", checkAgain);
+   byId("btn-models-again").addEventListener("click", askModelsAgain);
+-  byId("tool").addEventListener("change", () => void saveTool());
++  const tool = byId<HTMLSelectElement>("tool");
++  tool.addEventListener("change", () => void saveTool(tool.value));
+   byId("model").addEventListener("change", () => {
+     // "Another model…" with nothing typed yet is no question for a hive that
+     // has already said what it accepts.
+diff --git a/ui/first-run.html b/ui/first-run.html
+index 08d121be..985c718c 100644
+--- a/ui/first-run.html
++++ b/ui/first-run.html
+@@ -107,11 +107,24 @@
+             <p class="check-status" aria-live="polite"></p>
+           </li>
+ 
++          <!-- While another tool than Claude Code is chosen. Forager does not check
++               that sign-in: it is made in a terminal. -->
++          <li class="check" id="check-tool" hidden>
++            <span class="check-icon" aria-hidden="true"></span>
++            <div class="check-content">
++              <h2 class="check-title" id="check-tool-title"></h2>
++              <div class="tool-note" id="tool-sign-in" hidden></div>
++            </div>
++            <p class="check-status" id="check-tool-status"></p>
++          </li>
++
++          <!-- In place of the row above while Claude Code is chosen, and below it
++               for a hive or a relay that uses Claude Code all the same. -->
+           <li class="check" id="check-claude-code" data-check="claude_signin">
+             <span class="check-icon" aria-hidden="true"></span>
+             <div class="check-content">
+-              <h2 class="check-title">4. Claude Code sign-in</h2>
+-              <p class="check-desc">
++              <h2 class="check-title" id="claude-title">4. Claude Code sign-in</h2>
++              <p class="check-desc" id="claude-desc">
+                 Needed to run the AI tasks. You need a Claude plan that includes Claude Code; the
+                 free plan does not.
+               </p>
+@@ -124,17 +137,6 @@
+             </div>
+             <p class="check-status" aria-live="polite"></p>
+           </li>
+-
+-          <!-- In place of the row above while another tool is chosen. Forager
+-               does not check that sign-in: it is made in a terminal. -->
+-          <li class="check" id="check-tool" hidden>
+-            <span class="check-icon" aria-hidden="true"></span>
+-            <div class="check-content">
+-              <h2 class="check-title" id="check-tool-title"></h2>
+-              <div class="tool-note" id="tool-sign-in" hidden></div>
+-            </div>
+-            <p class="check-status" id="check-tool-status"></p>
+-          </li>
+         </ul>
+ 
+         <p id="signin-progress" role="status"></p>
+diff --git a/ui/first-run.ts b/ui/first-run.ts
+index 31de7aee..2192ffbb 100644
+--- a/ui/first-run.ts
++++ b/ui/first-run.ts
+@@ -1,10 +1,19 @@
+ // First-run screen logic
+ 
+-import { missingAccess, showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
++import {
++  defaultToolLock,
++  missingAccess,
++  showTool,
++  showToolNote,
++  toolInfo,
++  toolOf,
++  withDefaults,
++} from "./ai-tool.js";
+ import type { ToolState } from "./ai-tool.js";
+-import { CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
++import type { JoinedHive } from "./hive-choice.js";
++import { CHECK_ORDER, claudeFor, failingChecks, fixHint } from "./setup-checks.js";
+ import type { CheckName, SetupChecks } from "./setup-checks.js";
+-import { continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
++import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
+ import type { Help, SetupHelp, Step } from "./setup-steps.js";
+ import { channel, invoke, listen } from "./tauri.js";
+ 
+@@ -26,6 +35,8 @@ let signingIn = false;
+ // the service has answered, and the last answer of the checks.
+ let toolState: ServiceSnapshot | null = null;
+ let lastChecks: SetupView | null = null;
++// What hivectl says about each hive, asked for while Claude Code is signed out.
++let hives: JoinedHive[] | null = null;
+ // What the rows were last drawn from. The service's state arrives often: rows
+ // that would stay the same are left alone, with the focus and the selection
+ // in them.
+@@ -109,8 +120,11 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
+   el.querySelector(".check-status")!.textContent = step.status;
+   const open = step.state === "failing";
+   const box = el.querySelector<HTMLElement>(".check-help")!;
+-  box.hidden = !open;
+-  if (open) showHelp(box, fixHint(checks[name]) ?? "", checks.help?.[name] ?? null);
++  // The row for a hive or a relay says enough with its button.
++  const told =
++    name === "claude_signin" && toolOf(toolState) !== "claude" && checks.claude_browser_signin;
++  box.hidden = !open || told;
++  if (open && !told) showHelp(box, fixHint(checks[name]) ?? "", checks.help?.[name] ?? null);
+   else box.replaceChildren();
+ 
+   const action = el.querySelector<HTMLButtonElement>(".check-action");
+@@ -135,19 +149,24 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
+ function showSteps(checks: SetupView): void {
+   const tool = toolOf(toolState);
+   const missing = missingAccess(toolState) !== null;
+-  const from = JSON.stringify([checks, tool, missing]);
++  const needed = claudeFor(toolState, hives);
++  const from = JSON.stringify([checks, tool, missing, needed]);
+   if (from === drawn) return;
+   drawn = from;
+   for (const [name, step] of Object.entries(setupSteps(checks, tool))) {
+     showStep(name as CheckName, step, checks);
+   }
++  const claude = needed && claudeStep(checks, tool);
++  if (claude) showStep("claude_signin", claude, checks);
+   continueButton.disabled = failingChecks(checks, tool).length > 0;
+   continueButton.textContent = "Continue";
+   const { short, access } = toolInfo(tool);
+   note(
+     missing && !continueButton.disabled
+       ? `One step left: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
+-      : continueNote(checks, checks.help ?? {}, tool),
++      : claude?.state === "failing"
++        ? `One step left for ${needed?.name}: Claude Code sign-in.`
++        : continueNote(checks, checks.help ?? {}, tool),
+   );
+ }
+ 
+@@ -184,7 +203,7 @@ function goOn(): void {
+ // The AI tool list, and the sign-in row of the tool in it. The list waits for
+ // a running sign-in, as the other controls of the checks do.
+ function renderTool(): void {
+-  const lock = toolLock(toolState);
++  const lock = defaultToolLock(toolState);
+   showTool(
+     document.querySelector<HTMLSelectElement>("#tool")!,
+     toolState,
+@@ -195,7 +214,12 @@ function renderTool(): void {
+   why.textContent = lock;
+   const tool = toolInfo(toolOf(toolState));
+   const claude = tool.name === "claude";
+-  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude;
++  const needed = claudeFor(toolState, hives);
++  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude && needed === null;
++  document.querySelector("#claude-title")!.textContent =
++    `${needed === null ? 4 : 5}. Claude Code sign-in`;
++  document.querySelector("#claude-desc")!.textContent =
++    needed === null ? CLAUDE_NEEDS : `The ${needed.kind} ${needed.name} uses Claude Code.`;
+   document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
+   const what = !tool.access ? "sign-in" : tool.access.address ? "address and key" : "API key";
+   document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} ${what}`;
+@@ -210,7 +234,7 @@ async function saveTool(tool: string): Promise<void> {
+   const status = document.querySelector<HTMLElement>("#tool-status")!;
+   status.textContent = "";
+   try {
+-    toolState = await invoke<ServiceSnapshot>("set_tool", { tool });
++    toolState = withDefaults(await invoke<ServiceSnapshot>("set_tool", { tool }));
+   } catch (err) {
+     status.textContent = `Could not change the AI tool: ${err}`;
+   }
+@@ -232,6 +256,10 @@ async function runChecks(): Promise<void> {
+   try {
+     lastChecks = await invoke<SetupView>("run_setup_checks_cmd");
+     showSteps(lastChecks);
++    if (lastChecks.hivectl === "Ok" && lastChecks.claude_signin !== "Ok") {
++      hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
++      renderTool();
++    }
+   } catch (err) {
+     console.error("Failed to run setup checks:", err);
+     // Nothing is being checked any more, and nothing is known.
+@@ -243,6 +271,8 @@ async function runChecks(): Promise<void> {
+   }
+ }
+ 
++// What the row of Claude Code's sign-in says while it is the chosen tool.
++const CLAUDE_NEEDS = document.querySelector("#claude-desc")!.textContent!;
+ const continueButton = document.querySelector<HTMLButtonElement>("#btn-continue")!;
+ const signInStatus = document.querySelector<HTMLElement>("#signin-progress")!;
+ const githubDevice = document.querySelector<HTMLElement>("#github-device")!;
+@@ -450,14 +480,14 @@ async function showSimpleViewLink(): Promise<void> {
+   void listen<ServiceSnapshot>("forager://state", (state) => {
+     heard = true;
+     link.hidden = !leadsToSimpleView(state);
+-    toolState = state;
++    toolState = withDefaults(state);
+     renderTool();
+   });
+   try {
+     const state = await invoke<ServiceSnapshot>("get_state");
+     if (heard) return;
+     link.hidden = !leadsToSimpleView(state);
+-    toolState = state;
++    toolState = withDefaults(state);
+     renderTool();
+   } catch {
+     // The service did not answer: the link stays hidden until a state arrives.
+diff --git a/ui/preferences.html b/ui/preferences.html
+index 4fb5d8c5..1888cf16 100644
+--- a/ui/preferences.html
++++ b/ui/preferences.html
+@@ -124,14 +124,17 @@
+ 
+       <p id="error" class="text-danger" role="alert"></p>
+ 
+-      <section aria-labelledby="contributing-heading">
+-        <h2 class="section-title" id="contributing-heading">Contributing</h2>
++      <section aria-labelledby="defaults-heading">
++        <h2 class="section-title" id="defaults-heading">Defaults for every hive</h2>
++        <p class="hint defaults-hint">
++          A hive uses these unless you give it its own on the Hives page. Used from the next start.
++        </p>
+         <div class="row-list">
+           <div class="row">
+             <div class="row-text">
+               <label class="row-label" for="tool">AI tool</label>
+               <p class="row-desc" id="tool-desc">
+-                What Forager lends to the hive. Each tool keeps its own model and effort.
++                What Forager lends. Each tool has its own default model and effort.
+               </p>
+               <p class="row-desc" id="tool-status" aria-live="polite"></p>
+               <p class="row-desc" id="tool-consent" hidden>
+@@ -191,47 +194,6 @@
+             </button>
+           </div>
+ 
+-          <!-- In place of the row below while no hive is chosen. -->
+-          <div class="row" id="no-hive" hidden>
+-            <div class="row-text">
+-              <p class="row-label" id="no-hive-label">Agent role</p>
+-              <p class="row-desc" id="no-hive-desc">
+-                This is saved for the hive you work for. You have not chosen one yet.
+-              </p>
+-            </div>
+-            <a class="btn" href="choose-hive.html" aria-describedby="no-hive-label no-hive-desc"
+-              >Choose a hive</a
+-            >
+-          </div>
+-
+-          <div class="row" data-of-hive hidden>
+-            <div class="row-text">
+-              <label class="row-label" for="role">Role</label>
+-              <p class="row-desc" id="role-desc">
+-                Leave the role empty to take general work. The hive's owner has to allow a role for
+-                your GitHub login first.
+-              </p>
+-              <p class="row-desc" id="role-status" aria-live="polite"></p>
+-            </div>
+-            <input
+-              class="field"
+-              id="role"
+-              placeholder="None, general work"
+-              autocomplete="off"
+-              autocapitalize="none"
+-              spellcheck="false"
+-              aria-describedby="role-desc"
+-            />
+-          </div>
+-        </div>
+-      </section>
+-
+-      <section aria-labelledby="defaults-heading">
+-        <h2 class="section-title" id="defaults-heading">Defaults for every hive</h2>
+-        <p class="hint defaults-hint">
+-          A hive uses these unless you give it its own on the Hives page. Used from the next start.
+-        </p>
+-        <div class="row-list">
+           <div class="row" data-model-choice>
+             <div class="row-text">
+               <label class="row-label" for="model">Model</label>
+@@ -300,6 +262,44 @@
+         </div>
+       </section>
+ 
++      <section aria-labelledby="contributing-heading">
++        <h2 class="section-title" id="contributing-heading">Contributing</h2>
++        <div class="row-list">
++          <!-- In place of the row below while no hive is chosen. -->
++          <div class="row" id="no-hive" hidden>
++            <div class="row-text">
++              <p class="row-label" id="no-hive-label">Agent role</p>
++              <p class="row-desc" id="no-hive-desc">
++                This is saved for the hive you work for. You have not chosen one yet.
++              </p>
++            </div>
++            <a class="btn" href="choose-hive.html" aria-describedby="no-hive-label no-hive-desc"
++              >Choose a hive</a
++            >
++          </div>
++
++          <div class="row" data-of-hive hidden>
++            <div class="row-text">
++              <label class="row-label" for="role">Role</label>
++              <p class="row-desc" id="role-desc">
++                Leave the role empty to take general work. The hive's owner has to allow a role for
++                your GitHub login first.
++              </p>
++              <p class="row-desc" id="role-status" aria-live="polite"></p>
++            </div>
++            <input
++              class="field"
++              id="role"
++              placeholder="None, general work"
++              autocomplete="off"
++              autocapitalize="none"
++              spellcheck="false"
++              aria-describedby="role-desc"
++            />
++          </div>
++        </div>
++      </section>
++
+       <section aria-labelledby="together-heading">
+         <h2 class="section-title" id="together-heading">For all hives together</h2>
+         <div class="row-list">
+diff --git a/ui/preferences.ts b/ui/preferences.ts
+index 98f116c2..020c2031 100644
+--- a/ui/preferences.ts
++++ b/ui/preferences.ts
+@@ -11,18 +11,19 @@ import {
+   modelsNote,
+   roleSavedText,
+ } from "./hive-choice.js";
++import type { JoinedHive } from "./hive-choice.js";
+ import { FIRST_EFFORT } from "./default-model.js";
+ import type { ModelEffort } from "./default-model.js";
+ import { relayStopped } from "./relay-status.js";
+ import type { RelayState } from "./relay-status.js";
+-import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
++import { CHECK_LABELS, checksFor, claudeFor, failingChecks } from "./setup-checks.js";
+ import type { CheckName, SetupChecks } from "./setup-checks.js";
+ import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+ import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
+ import { saveLimits, savingLimits, showLimit } from "./limits.js";
+ import type { Computer, Limit, RelayLimits } from "./limits.js";
+ import { effortInName, showModelChoice, showTool, showToolNote } from "./ai-tool.js";
+-import { toolInfo, toolLock, toolOf } from "./ai-tool.js";
++import { defaultToolLock, toolInfo, toolOf, withDefaults } from "./ai-tool.js";
+ import { connectAccess, showAccess } from "./tool-access.js";
+ import { invoke, listen } from "./tauri.js";
+ 
+@@ -58,6 +59,8 @@ let modelsFor: string | null = null;
+ let models: string[] = [];
+ // The last answer of the setup checks.
+ let checks: Pick<SetupChecks, CheckName> | null = null;
++// What hivectl says about each hive, asked for while Claude Code is signed out.
++let hives: JoinedHive[] | null = null;
+ let checking = false;
+ // The rows of the default limits, and what this computer has.
+ const LIMITS: Record<Limit, string> = { memory_gb: "memory-limit", cpus: "cpu-limit" };
+@@ -95,7 +98,7 @@ function renderSidebar(): void {
+ 
+ // The chosen AI tool. A running relay keeps its tool.
+ function renderTool(): void {
+-  const lock = toolLock(state);
++  const lock = defaultToolLock(state);
+   showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
+   if (lock !== null) say("tool-status", lock);
+   else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
+@@ -110,7 +113,7 @@ function renderTool(): void {
+ async function saveTool(): Promise<void> {
+   const tool = byId<HTMLSelectElement>("tool").value;
+   try {
+-    state = await invoke<PreferencesState>("set_tool", { tool });
++    state = withDefaults(await invoke<PreferencesState>("set_tool", { tool }));
+     say("tool-status", "Saved.");
+   } catch (err) {
+     say("tool-status", `Could not change the AI tool: ${err}`, true);
+@@ -138,7 +141,7 @@ async function saveReserve(): Promise<void> {
+   const value = Number(byId<HTMLSelectElement>("reserve").value);
+   saves.reserve++;
+   try {
+-    state = await invoke<PreferencesState>(...keep.save(value));
++    state = withDefaults(await invoke<PreferencesState>(...keep.save(value)));
+     say("reserve-status", keep.savedText(value, relayRuns()));
+   } catch (err) {
+     say("reserve-status", `${keep.failed}: ${err}`, true);
+@@ -162,7 +165,7 @@ async function saveLimit(limit: Limit): Promise<void> {
+   const value = Number(byId<HTMLSelectElement>(id).value);
+   try {
+     const saved = state?.default_limits ?? {};
+-    state = await saveLimits<PreferencesState>(null, saved, { [limit]: value });
++    state = withDefaults(await saveLimits<PreferencesState>(null, saved, { [limit]: value }));
+     say(`${id}-status`, limitsSavedText(null, relayRuns()));
+   } catch (err) {
+     say(`${id}-status`, `Could not save the limit: ${err}`, true);
+@@ -224,7 +227,7 @@ async function saveChoice(line: "model-status" | "effort-status"): Promise<void>
+   say("effort-status", "");
+   saves.choice++;
+   try {
+-    state = await invoke<PreferencesState>("set_default_model", { model, effort });
++    state = withDefaults(await invoke<PreferencesState>("set_default_model", { model, effort }));
+     say(line, limitsSavedText(null, relayRuns(), "model and effort"));
+   } catch (err) {
+     say(line, `Could not save the model and effort: ${err}`, true);
+@@ -246,7 +249,7 @@ async function saveRole(): Promise<void> {
+   const role = cleanRole(typed);
+   saves.role++;
+   try {
+-    state = await invoke<PreferencesState>("set_relay_role", { role });
++    state = withDefaults(await invoke<PreferencesState>("set_relay_role", { role }));
+     say("role-status", roleSavedText(role, relayRuns()));
+   } catch (err) {
+     say("role-status", `Could not save the role: ${err}`, true);
+@@ -292,7 +295,7 @@ function render(): void {
+ 
+ function receive(next: PreferencesState): void {
+   const before = toolOf(state);
+-  state = next;
++  state = withDefaults(next);
+   connected = true;
+   byId("error").textContent = "";
+   render();
+@@ -307,6 +310,8 @@ async function runChecks(): Promise<void> {
+   say("checks-desc", "Checking…");
+   try {
+     checks = await invoke<Pick<SetupChecks, CheckName>>("run_setup_checks_cmd");
++    if (checks.hivectl === "Ok" && checks.claude_signin !== "Ok")
++      hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
+     showChecks();
+   } catch (err) {
+     say("checks-desc", `Could not complete setup checks: ${err}`, true);
+@@ -319,8 +324,11 @@ function showChecks(): void {
+   if (checks === null) return;
+   const tool = toolOf(state);
+   const missing = failingChecks(checks, tool).map((name) => CHECK_LABELS[name]);
++  const needed = claudeFor(state, hives);
++  if (needed && checks.claude_signin !== "Ok")
++    missing.push(`${CHECK_LABELS.claude_signin}, for ${needed.name}`);
+   const ready = missing.length === 0;
+-  const all = checksFor(tool).length === 4 ? "All four" : "All three";
++  const all = checksFor(tool).length + (needed ? 1 : 0) === 4 ? "All four" : "All three";
+   say("checks-desc", ready ? `${all} are ready.` : `Not ready: ${missing.join(", ")}.`, !ready);
+   const focused = document.activeElement === byId("btn-recheck");
+   byId("btn-recheck").hidden = !ready;
+diff --git a/ui/setup-checks.ts b/ui/setup-checks.ts
+index 301853d5..2fc28c69 100644
+--- a/ui/setup-checks.ts
++++ b/ui/setup-checks.ts
+@@ -1,5 +1,8 @@
+ // Setup check results as the app sends them, and how the first-run screen
+ // reads them.
++import { toolOf } from "./ai-tool.ts";
++import type { ToolState } from "./ai-tool.ts";
++import type { JoinedHive } from "./hive-choice.ts";
+ 
+ // Rust's CheckResult: "Ok", or { Missing: { fix } }.
+ export type CheckResult = "Ok" | { Missing: { fix: string } };
+@@ -43,3 +46,18 @@ export function checksFor(tool: string): CheckName[] {
+ export function failingChecks(checks: Pick<SetupChecks, CheckName>, tool = "claude"): CheckName[] {
+   return checksFor(tool).filter((name) => checks[name] !== "Ok");
+ }
++
++/// What needs Claude Code's sign-in although `state` has another default AI
++/// tool: the chosen hive with a tool of its own, or else a relay added beside
++/// it, which only hivectl's list `hives` has the tool of. Null when nothing does.
++export function claudeFor(
++  state: ToolState | null,
++  hives: JoinedHive[] | null,
++): { kind: "hive" | "relay"; name: string } | null {
++  const hive = state?.hive?.hive_name;
++  if (hive === undefined || toolOf(state) === "claude") return null;
++  if (state?.hive_tool === "claude") return { kind: "hive", name: hive };
++  const relays = hives?.find(({ name }) => name === hive)?.relay_tools ?? {};
++  const relay = Object.keys(relays).find((name) => relays[name] === "claude");
++  return relay === undefined ? null : { kind: "relay", name: relay };
++}
+diff --git a/ui/setup-steps.ts b/ui/setup-steps.ts
+index f4ab2c44..f15473b6 100644
+--- a/ui/setup-steps.ts
++++ b/ui/setup-steps.ts
+@@ -85,6 +85,16 @@ export function setupSteps(checks: Checks, tool = "claude"): Partial<Record<Chec
+   return steps;
+ }
+ 
++// The step of Claude Code's sign-in below those for `tool`, for a hive or a
++// relay that uses Claude Code. It does not hold Continue back.
++export function claudeStep(checks: Checks, tool: string): Step {
++  if (checks.claude_signin === "Ok") return { state: "ready", status: "Signed in" };
++  if (checks.hivectl !== "Ok") return { state: "waiting", status: "After hivectl" };
++  return checksFor(tool).some((name) => checks[name] !== "Ok")
++    ? { state: "waiting", status: "Next" }
++    : { state: "failing", status: "Not signed in" };
++}
++
+ // The line beside Continue. `doing` replaces what the step is while the
+ // contributor is in the middle of it.
+ export function continueNote(

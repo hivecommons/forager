@@ -237,12 +237,23 @@ pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
-/// Forager's name for the tool hivectl calls `backend`: the same one. Several
-/// tools can share a backend; which of them a relay was added with, hivectl
-/// does not say ([`crate::settings::Settings::relay_tool`]).
+/// Forager's name for the tool hivectl calls `backend`. A backend Forager
+/// cannot lend keeps hivectl's name. Several tools can share a backend; which
+/// of them a relay was added with, hivectl does not say, so Forager records it
+/// ([`crate::settings::Settings::relay_tool`]). A relay without that record was
+/// added when OpenRouter was the only tool with the backend `litellm`.
 pub fn name_of_backend(backend: &str) -> &str {
-    let tool = TOOLS.iter().find(|tool| tool.backend == backend && tool.name == backend);
-    tool.map_or(backend, |tool| tool.name)
+    match backend {
+        "litellm" => "openrouter",
+        _ => TOOLS.iter().find(|tool| tool.backend == backend).map_or(backend, |tool| tool.name),
+    }
+}
+
+/// Whether hivectl has the same name for the tool called `name` and for
+/// another one.
+pub fn shares_backend(name: &str) -> bool {
+    let backend = backend_of(name);
+    TOOLS.iter().any(|tool| tool.backend == backend && tool.name != name)
 }
 
 /// The address of the tool called `name`, if it is always the same one.

@@ -821,9 +821,10 @@ impl Hive for FakeHiveClient {
         match state.joined.iter_mut().find(|j| j.name == hive) {
             Some(joined) if !joined.relays.iter().any(|r| r == name) => {
                 joined.relays.push(name.to_string());
-                // As hivectl does, by its own name for the tool.
-                let backend = crate::tools::backend_of(tool);
-                joined.relay_tools.insert(name.to_string(), backend.to_string());
+                // hivectl saves its own name for the tool, which several tools
+                // can share, and `hives list` is read back from that.
+                let saved = crate::tools::name_of_backend(crate::tools::backend_of(tool));
+                joined.relay_tools.insert(name.to_string(), saved.to_string());
                 Ok(())
             }
             Some(_) => Err(HiveError::Other(format!(

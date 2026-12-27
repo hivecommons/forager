@@ -1356,12 +1356,15 @@ mod tests {
     fn joined_hives_parse_their_named_relays() {
         let rows = r#"[
           {"name":"bees","hub":"wss://bees.example/contribute","active":true,
-           "relays":["bees-review",{"name":"bees-scan","backend":"codex"}]},
+           "relays":["bees-review",{"name":"bees-scan","backend":"codex"},
+             {"name":"bees-docs","backend":"litellm"}]},
           {"name":"wasps","hub":"wss://wasps.example/contribute","active":false}
         ]"#;
         let hives = parse_joined_hives(rows).unwrap();
-        assert_eq!(hives[0].relays, ["bees-review", "bees-scan"]);
+        assert_eq!(hives[0].relays, ["bees-review", "bees-scan", "bees-docs"]);
         assert_eq!(hives[0].relay_tool("Bees-Scan"), Some("codex"));
+        // The first tool Forager had with this backend.
+        assert_eq!(hives[0].relay_tool("bees-docs"), Some("openrouter"));
         assert_eq!(hives[0].relay_tool("bees-review"), None);
         assert_eq!(hives[1].relays, Vec::<String>::new());
         // A row without relays reads the same as before the field existed.

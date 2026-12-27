@@ -252,7 +252,10 @@ remove it and add it again.
 
 A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
-it keeps the role it was started with, which Forager cannot see.
+it keeps the role it was started with, which Forager cannot see. hivectl has
+one name, `litellm`, for OpenRouter, LiteLLM, llm-d and vLLM: a relay with that
+name that Forager has no record of is taken for one of OpenRouter. To use
+another of them, remove the relay and add it in Forager.
 
 Each relay you add has its own **AI tool**, chosen when you add it. hivectl
 adds one only for a tool that is installed on this computer. For OpenRouter,

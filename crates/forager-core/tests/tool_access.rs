@@ -5,7 +5,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::HivectlClient;
-use forager_core::hive::Hive;
+use forager_core::hive::{Hive, RelayModel};
 use forager_core::keys::{FakeSecretStore, Secret, ToolKeys};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
@@ -281,7 +281,7 @@ async fn a_named_relay_keeps_the_tool_it_was_added_with() {
     let (state, refused) = send(&mut sm, add).await;
     assert_eq!(refused, None);
     assert_eq!(state["relay_tools"], json!({"scan": "openrouter"}));
-    assert_eq!(hive.joined_hives().unwrap()[0].relay_tool("scan"), Some("litellm"));
+    assert_eq!(hive.joined_hives().unwrap()[0].relay_tool("scan"), Some("openrouter"));
 
     // Also after a restart of the service, and with its key asked for.
     let mut sm = service(&hive, &store, dir.path()).await;
@@ -295,4 +295,33 @@ async fn a_named_relay_keeps_the_tool_it_was_added_with() {
     send(&mut sm, json!({"type": "Quit", "finish_first": false})).await;
     let (state, refused) = send(&mut sm, json!({"type": "RemoveRelay", "name": "Scan"})).await;
     assert_eq!((refused, state.get("relay_tools")), (None, None));
+}
+
+/// Before LiteLLM, vLLM and llm-d could be lent, OpenRouter was the only tool
+/// hivectl calls litellm, and Forager kept no record of it. Such a relay still
+/// is one of OpenRouter, also beside one that was added with LiteLLM.
+#[tokio::test]
+async fn a_relay_without_a_record_is_still_one_of_openrouter() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    let model = RelayModel { model: "anthropic/claude-sonnet-5.6", effort: "high" };
+    hive.hive_add_relay("bees", "old", "openrouter", model).unwrap();
+    choose(&mut sm, "openrouter").await;
+    choose(&mut sm, "litellm").await;
+    assert_eq!(send(&mut sm, set_address("http://proxy.example:4000")).await.1, None);
+    let add = json!({"type": "AddRelay", "name": "Own", "tool": "litellm",
+        "model": "my-model", "effort": "high"});
+    let (state, refused) = send(&mut sm, add).await;
+    assert_eq!(refused, None);
+    assert_eq!(state["relay_tools"], json!({"own": "litellm"}));
+
+    // The address of LiteLLM is there, but the relay asks for OpenRouter's key.
+    let start = |name: &str| json!({"type": "Start", "relay": name});
+    let refused = send(&mut sm, start("old")).await.1.unwrap_or_default();
+    assert!(refused.contains("API key"), "{refused}");
+    send(&mut sm, set_key("openrouter")).await;
+    assert_eq!(send(&mut sm, start("old")).await.1, None);
+    assert_eq!(send(&mut sm, start("Own")).await.1, None);
+    assert_eq!(hive.relay_start_tools(), ["openrouter", "litellm"]);
 }

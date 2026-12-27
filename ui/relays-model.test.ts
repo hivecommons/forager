@@ -61,6 +61,16 @@ test("two AI tools with one name in hivectl are told apart", () => {
   );
 });
 
+test("a relay without a record keeps the tool the service has for hivectl's name", () => {
+  const [bees] = joined(["old", "Own"]).slice(1);
+  const hives = [{ ...bees, relay_tools: { old: "openrouter", Own: "openrouter" } }];
+  const rows = relayPageRows(state('"relay_tools": { "own": "litellm" }'), hives);
+  assert.deepEqual(
+    rows.slice(1).map((row) => row.text),
+    ["OpenRouter: Not started by Forager", "LiteLLM: Not started by Forager"],
+  );
+});
+
 test("a running relay is listed once, whatever the case hivectl saved its name in", () => {
   const rows = relayPageRows(
     state(`"relays": [${named("bees-scan", "Working", true)}]`),

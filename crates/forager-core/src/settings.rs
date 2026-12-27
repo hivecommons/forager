@@ -270,11 +270,13 @@ impl Settings {
     }
 
     /// The AI tool of the named relay `name`, for which hivectl has saved
-    /// `saved`.
+    /// `saved` ([`crate::tools::name_of_backend`]). That one holds for a relay
+    /// without a record, and for one that has another backend since.
     pub fn relay_tool<'a>(&'a self, name: &str, saved: &'a str) -> &'a str {
+        let backend = crate::tools::backend_of(saved);
         self.relay_tools
             .get(&name.to_lowercase())
-            .filter(|tool| crate::tools::find(tool).is_some_and(|tool| tool.backend == saved))
+            .filter(|tool| crate::tools::find(tool).is_some_and(|tool| tool.backend == backend))
             .map_or(saved, String::as_str)
     }
 
@@ -282,7 +284,7 @@ impl Settings {
     /// that is gone.
     pub fn set_relay_tool(&mut self, name: &str, tool: Option<&str>) {
         let name = name.to_lowercase();
-        match tool.filter(|tool| crate::tools::backend_of(tool) != *tool) {
+        match tool.filter(|tool| crate::tools::shares_backend(tool)) {
             Some(tool) => self.relay_tools.insert(name, tool.to_string()),
             None => self.relay_tools.remove(&name),
         };

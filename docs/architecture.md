@@ -307,7 +307,8 @@ The first start on a computer downloads the relay's container image, about
 2 GB, before the relay can write a status. So `Start` asks
 `hivectl relay start` with `--wait 10s`, and asks again while hivectl
 answers that "its supervisor is still starting it": hivectl then waits for
-the same relay (`wait_for_start` in `service/relay.rs`). After each such
+the same relay (`wait_for_start` in `service/relay.rs`). The environment and
+the API keys it hands on are read once, before the first question. After each such
 answer the snapshot's `starting` says which relay it is, whether its image
 is being downloaded (the last line of hivectl's launch log is
 `Pulling <image>`) and since when. While it is, `starting.pull` has how many

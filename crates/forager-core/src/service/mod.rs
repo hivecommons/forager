@@ -5,6 +5,8 @@ pub mod client;
 pub mod notify;
 pub mod policy;
 pub mod relay;
+#[cfg(test)]
+mod reserve_tests;
 #[cfg(unix)]
 mod runtime;
 #[cfg(unix)]

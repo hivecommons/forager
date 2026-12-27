@@ -18,7 +18,7 @@ The first launch has three steps:
 ## 1. Setup checks
 
 Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
-agy, Codex or Pi. You can change it later, in **Preferences** or on the **Choose a hive**
+agy, Codex, OpenRouter or Pi. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
@@ -54,10 +54,15 @@ container runtime."
   says how to sign in to that one: agy
   [after the first Start](#signing-in-to-agy), Codex by running
   `codex login --device-auth` in a terminal before it, and Pi by
-  running `pi`. Forager does not check those sign-ins.
+  running `pi`. Forager does not check those sign-ins. OpenRouter has none. For
+  it the step is called **OpenRouter API key**. It says that the key is
+  missing, with the link **Enter it in Preferences**, and **Saved** once it is
+  there.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
-run again and the next step opens. You do not have to restart Forager. A
+run again and the next step opens. After a Claude Code sign-in that failed or
+that you cancelled, they run again by themselves.
+You do not have to restart Forager. A
 program can be in `~/.local/bin` while your session does not look there yet;
 the step then asks you to log out and back in. When a sign-in cannot be done
 in the app, the step shows the command-line steps instead. **View Permissions** lists
@@ -65,7 +70,9 @@ what Forager can access and why (also in
 [Permissions](permissions.md)).
 
 **Continue** becomes available once every step has passed. The sign-in
-of another tool than Claude Code never holds it back.
+of another tool than Claude Code never holds it back, and neither does a
+missing API key: the line beside **Continue** then says, for example,
+"One step left: OpenRouter API key. You can enter it in Preferences." No relay starts before that.
 
 ## 2. Consent: what Forager will do
 
@@ -131,7 +138,11 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy, Codex or Pi. Each keeps its own model and effort.
+- **AI tool**: Claude Code, agy, Codex, OpenRouter or Pi. Each keeps its
+  own model and effort. When the
+  tool still needs an API key, a red line below the
+  choices says so, with the link **Enter it in Preferences**. **Start** does
+  not start a relay before that.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`.
@@ -167,7 +178,9 @@ saves it.
 statement. Once you start, Forager opens the Status page,
 which shows what it is working on (see
 [Seeing what Forager is doing](using-forager.md#seeing-what-forager-is-doing)).
-If the relay does not start, the line under **Start** says why.
+If the relay does not start, the line under **Start** says why. When it says
+that the AI tool needs a newer hivectl, see
+[An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl).
 
 The first start on this computer downloads the relay's container image, about
 2 GB. A bar shows how much of it is there. With an older hivectl there is no
@@ -183,8 +196,8 @@ screen.
 agy runs inside the relay's container, and you sign in to Google there, once.
 Forager cannot do it for you yet.
 
-1. Choose **Start**. After a moment the **Status** page says "Waiting for agy"
-   and shows a command. It takes no task while it waits.
+1. Choose **Start**. After a moment the **Status** page says that agy is
+   not signed in, and shows a command. It takes no task while it waits.
 2. Run that command in a terminal, for example
    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
    hive named `bees`. It opens agy in the relay's container. A sign-in
@@ -196,7 +209,13 @@ Forager cannot do it for you yet.
    press q and try again.
 
 Then wait: Forager needs agy's first usage reading, which can take about six
-minutes. Until then the Status page looks the same as before the sign-in.
+minutes. When the hive notices your sign-in (it looks every five minutes), the
+Status page changes: the steps to sign in go away, and it says that there is
+nothing to do. Until then it looks the same as before the sign-in, and with a
+hivectl older than 6.434.0 it looks that way until the first reading comes.
+
+Forager reads agy's usage for the Gemini models only. With a Claude model in agy
+the relay takes no tasks, and the Status page says so.
 
 hivectl saves the sign-in on this
 computer, in its folder for that hive, each time the relay stops normally, and
@@ -225,7 +244,14 @@ by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
 Each relay you add has its own **AI tool**, chosen when you add it. hivectl
-adds one only for a tool that is installed on this computer. Relays with the same AI tool share one account, and each
+adds one only for a tool that is installed on this computer. For OpenRouter
+it looks for `claude`, which runs it, so adding such a relay fails
+where that is not installed. The hive's own relay does not need it. A relay
+uses the API key saved for its tool in **Preferences**: while one is
+missing, a red line in **Add a relay** says so, with the link **Enter it in
+Preferences**, and **Start** is refused. It is also refused when
+your hivectl is too old for the tool: see
+[An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl). Relays with the same AI tool share one account, and each
 stops taking tasks at your quota reserve. A tool that does not say how much is
 left has no reserve: each start of its relay stops after the number of new
 tasks saved for that tool (**Stop after** in **Preferences**), and then the
@@ -267,12 +293,24 @@ it does not hand back a task that waits for a sign-in.
 ## Preferences
 
 The **Preferences** page, in the sidebar, shows the settings Forager keeps.
-Each one is saved as soon as you change it. If it cannot be saved, its row
-says why and shows the saved value again.
+Each one is saved as soon as you change it, except an API key, which has a
+**Save** button. If it cannot be saved, its row says why and shows the saved
+value again.
 
 - **AI tool**: the AI tool Forager lends, the same for every hive. For another
-  tool than Claude Code, the text below it says how to sign in. You cannot
+  tool than Claude Code, the text below it says how to sign in, or what else
+  it needs. You cannot
   change it while a relay runs.
+- **API key**: shown for a tool that has no sign-in, such as OpenRouter. Paste
+  the key and choose **Save**. The box is then emptied, and the row says that
+  the key is saved in your desktop's password store. Forager never shows it
+  again. **Remove** deletes it; to change it, remove it and save the new one.
+  Your desktop may ask you to unlock the password store. If the store is
+  locked or missing, the key is not saved: see
+  [An API key is needed or cannot be saved](troubleshooting.md#tool_key_needed--this-ai-tool-needs-an-api-key).
+  OpenRouter needs hivectl 6.438.2 or newer: see
+  [An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl).
+  A relay that runs already keeps the key it was started with.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
 - **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
@@ -347,7 +385,7 @@ What else is on the page:
   done. Later starts only download what changed.
 - **Usage**: how much of your AI subscription is left, for an AI tool that says
   so. The mark on the bar is the share you keep for yourself.
-- **Sign in to agy, once**: only while agy waits for its sign-in. See
+- **Sign in to agy, once**: only while agy is not signed in. See
   [Signing in to agy](#signing-in-to-agy).
 - **Hive** and **AI tool**: what the relay works for, and the model and effort
   it was started with. "From the next start" is a choice you saved since then.

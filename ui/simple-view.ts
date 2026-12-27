@@ -158,12 +158,16 @@ function renderUsage(): void {
 
 // How to sign in to agy, while the relay waits for that.
 function renderAgySignIn(): void {
-  const waits = Boolean(state?.reason?.AgySignInNeeded) && state?.relay && state.hive;
+  const signedOut = Boolean(state?.reason?.AgyNotSignedIn);
+  const waits =
+    (signedOut || Boolean(state?.reason?.AgySignInNeeded)) && state?.relay && state.hive;
   const card = byId("agy-sign-in");
   // Not said again to someone who has the card open: only a new wait clears it.
   if (card.hidden && waits) byId("copy-status").textContent = "";
   card.hidden = !waits;
   if (!waits || !state?.relay || !state.hive) return;
+  byId("agy-after-sign-in").hidden = !signedOut;
+  byId("agy-maybe-signed-in").hidden = signedOut;
   byId("agy-command").textContent = signInCommand(state.hive.hive_name, state.relay.isolation);
 }
 

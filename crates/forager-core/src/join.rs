@@ -189,14 +189,20 @@ pub fn offered_models(client: &dyn Hive, hive: &str) -> Result<ModelOffer, HiveE
 }
 
 /// Ask the hive which of the models Forager offers for `tool` it accepts.
-/// They are asked for at the highest effort, which meets every minimum, so the
-/// answer is about the model alone and holds whatever effort is chosen.
+/// They are asked for at the highest effort hive knows for the tool, which meets
+/// every minimum, so the answer is about the model alone and holds whatever
+/// effort is chosen.
 pub fn offered_models_for(
     client: &dyn Hive,
     hive: &str,
     tool: &str,
 ) -> Result<ModelOffer, HiveError> {
-    let highest = EFFORT_LEVELS[EFFORT_LEVELS.len() - 1];
+    // hive has no `max` for these tools, and one that refuses an effort it does
+    // not know would refuse every model.
+    let highest = match tool {
+        "codex" => "xhigh",
+        _ => EFFORT_LEVELS[EFFORT_LEVELS.len() - 1],
+    };
     let offered = models_for(tool);
     let accepted = client.check_models(hive, tool, offered, highest)?;
     Ok(ModelOffer {

@@ -64,6 +64,7 @@ struct FakeState {
     /// The limits of every relay start, in order.
     relay_start_limits: Vec<RelayLimits>,
     relay_start_task_limits: Vec<Option<u32>>,
+    tool_keys: Option<Arc<crate::keys::ToolKeys>>,
     relay_started: bool,
     relay_paused: bool,
     github_signed_in: bool,
@@ -190,6 +191,7 @@ impl Default for FakeState {
                 quota: Some(RelayQuota {
                     source: "automatic".to_string(),
                     state: None,
+                    cause: None,
                     left_percent: Some(80),
                     reserve_percent: Some(20),
                     reset_seconds: None,
@@ -202,6 +204,7 @@ impl Default for FakeState {
             relay_starts: Vec::new(),
             relay_start_models: Vec::new(),
             relay_start_tools: Vec::new(),
+            tool_keys: None,
             relay_start_limits: Vec::new(),
             relay_start_task_limits: Vec::new(),
             relay_started: false,
@@ -229,6 +232,11 @@ impl FakeHiveClient {
         Self {
             inner: Arc::new(Mutex::new(FakeState::default())),
         }
+    }
+
+    /// Keep the keys and addresses of AI tools in `keys`.
+    pub fn set_tool_keys(&self, keys: Arc<crate::keys::ToolKeys>) {
+        self.inner.lock().unwrap().tool_keys = Some(keys);
     }
 
     /// Create a fake client with minimal capabilities (for testing fallbacks).
@@ -525,6 +533,10 @@ impl Default for FakeHiveClient {
 }
 
 impl Hive for FakeHiveClient {
+    fn tool_keys(&self) -> Option<Arc<crate::keys::ToolKeys>> {
+        self.inner.lock().unwrap().tool_keys.clone()
+    }
+
     fn capabilities(&self) -> Result<Capabilities, HiveError> {
         if let Some(err) = self.inner.lock().unwrap().should_fail.get("capabilities") {
             return Err(err.clone());

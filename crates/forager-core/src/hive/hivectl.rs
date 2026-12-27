@@ -2,7 +2,7 @@
 
 use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
-    RelayQuota, RelayStatus, RelayTask, TaskCount, MIN_HIVECTL_VERSION,
+    RelayQuota, RelayStatus, RelayTask, Repeat, TaskCount, MIN_HIVECTL_VERSION,
 };
 use crate::keys::{hide, Secret, ToolKeys};
 use crate::host::podman_maps_subordinate_ids;
@@ -83,6 +83,9 @@ const CONTAINER_RUNTIME_ENV: &str = "HIVE_CONTAINER_RUNTIME";
 /// from: the memory with its unit, and the number of CPUs.
 const CONTAINER_MEMORY_ENV: &str = "HIVE_CONTAINER_MEMORY";
 const CONTAINER_CPUS_ENV: &str = "HIVE_CONTAINER_CPUS";
+/// The environment variable hivectl hands the address of an AI tool's server
+/// on in.
+const TOOL_ADDRESS_ENV: &str = "HIVE_LITELLM_ENDPOINT";
 
 /// The environment variables hivectl reads a relay's AI tool, model and
 /// reasoning effort from, for each of the three that the profile it starts
@@ -510,11 +513,13 @@ impl HivectlClient {
             max_new_tasks,
             runtime_chosen,
             run,
+            &mut |ask| ask(),
         )
     }
 
     /// [`Self::relay_start_on_host`] with the time the call may take, and the
-    /// `--wait` it passes.
+    /// `--wait` it passes. `repeat` is given the call and says how often it is
+    /// made; what it hands on is read once, before the first.
     #[allow(clippy::too_many_arguments)]
     fn relay_start_within(
         &self,
@@ -527,6 +532,7 @@ impl HivectlClient {
         max_new_tasks: Option<u32>,
         runtime_chosen: bool,
         run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>,
+        repeat: Repeat<'_>,
     ) -> Result<(), HiveError> {
         // docs/hive-changes/hivectl-relay-control.md: the relay holds new
         // work itself once quota left falls to the reserve. Until hivectl
@@ -565,6 +571,7 @@ impl HivectlClient {
         let cpus = self.limits.cpus.map(|cpus| cpus.to_string());
         env.extend(memory.as_deref().map(|memory| (CONTAINER_MEMORY_ENV, memory)));
         env.extend(cpus.as_deref().map(|cpus| (CONTAINER_CPUS_ENV, cpus)));
+        self.refuse_an_older_hivectl(tool)?;
         self.refuse_another_saved_tool(profile, tool)?;
         // hivectl hands these on to the relay's container by name. They are
         // read for each start, so a key changed since is the one used.
@@ -576,6 +583,9 @@ impl HivectlClient {
             })?,
             None => Vec::new(),
         };
+        if let Some(address) = crate::tools::fixed_address(tool) {
+            env.push((TOOL_ADDRESS_ENV, address));
+        }
         // hivectl picks Docker whenever a `docker` program is installed.
         // Where Docker's daemon does not answer and Podman can run
         // containers, that start fails on a host whose setup check passed,
@@ -584,26 +594,49 @@ impl HivectlClient {
         if !runtime_chosen && only_podman_runs_containers(run) {
             env.push((CONTAINER_RUNTIME_ENV, "podman"));
         }
-        self.run_checked_with_env(
-            limit,
-            &[
-                "relay",
-                "start",
-                profile,
-                "--quota-reserve",
-                &reserve_percent.to_string(),
-                "--wait",
-                wait,
-                "-o",
-                "json",
-            ],
-            &env,
-            &secrets,
-        )
+        repeat(&|| {
+            self.run_checked_with_env(
+                limit,
+                &[
+                    "relay",
+                    "start",
+                    profile,
+                    "--quota-reserve",
+                    &reserve_percent.to_string(),
+                    "--wait",
+                    wait,
+                    "-o",
+                    "json",
+                ],
+                &env,
+                &secrets,
+            )
+        })
     }
 }
 
 impl HivectlClient {
+    /// Refuse to start `tool` with a hivectl from before it could. One that
+    /// does not say its release, such as one built from source, is asked.
+    fn refuse_an_older_hivectl(&self, tool: &str) -> Result<(), HiveError> {
+        let Some(minimum) = crate::tools::min_hivectl(tool) else {
+            return Ok(());
+        };
+        let version: Value = self.run_json(&["version"]).unwrap_or_default();
+        let found = version.get("hivectl_version").and_then(Value::as_str).unwrap_or_default();
+        let released = compare_versions(found, "0.0.0").is_some_and(Ordering::is_gt);
+        if !released || version_at_least(found, minimum) {
+            return Ok(());
+        }
+        Err(HiveError::HivectlFailed {
+            command: "hivectl relay start".to_string(),
+            code: 1,
+            stderr: format!(
+                "Error: this AI tool needs hivectl {minimum} or newer, and this computer has {found}. Update hivectl, then start again"
+            ),
+        })
+    }
+
     /// Refuse to start `profile` with `tool` when hivectl has another AI
     /// tool saved for it. The saved one would win over the one Forager gives,
     /// and the relay would run a tool the contributor did not agree to.
@@ -840,6 +873,20 @@ impl Hive for HivectlClient {
         model: Option<RelayModel<'_>>,
         max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
+        let once: Repeat<'_> = &mut |ask| ask();
+        self.relay_start_steps(profile, reserve_percent, role, tool, model, max_new_tasks, once)
+    }
+
+    fn relay_start_steps(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
+        repeat: Repeat<'_>,
+    ) -> Result<(), HiveError> {
         self.relay_start_within(
             (RELAY_START_STEP_TIMEOUT, RELAY_START_STEP_WAIT),
             profile,
@@ -850,6 +897,7 @@ impl Hive for HivectlClient {
             max_new_tasks,
             runtime_chosen(),
             host_output,
+            repeat,
         )
     }
 

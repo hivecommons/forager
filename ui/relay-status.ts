@@ -94,6 +94,10 @@ const REASON_TEXT: Record<string, string> = {
   Paused: "Paused by you",
   NoWork: "No work available from the hive",
   HandedBack: "Paused too long; the task was handed back to the hive",
+  AgyNotSignedIn: "agy is not signed in",
+  FirstReadingAwaited: "Waiting for agy's first usage reading, which can take about six minutes",
+  ModelUsageUnreadable:
+    "Forager cannot read how much of this model's usage is left, so the relay takes no tasks",
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",
   AgySignInNeeded: "Waiting for agy: its sign-in, or its first usage reading",

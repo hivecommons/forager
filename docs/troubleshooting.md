@@ -70,11 +70,37 @@ unreadable. Codex says how much is left only for a ChatGPT sign-in, not for
 an API key: sign in again with `codex login --device-auth`. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
+### `AGY_NOT_SIGNED_IN` — "agy is not signed in"
+
+agy runs in the relay's container and has no Google sign-in there, or Google
+ended it. The relay takes no task meanwhile.
+
+*What to do:* follow the steps on the Status page (see
+[Signing in to agy](getting-started.md#signing-in-to-agy)). hive looks every
+five minutes, so this can stay for about six minutes after you signed in.
+
+### `FIRST_READING_AWAITED` — "Waiting for agy's first usage reading"
+
+The relay has just started and agy's usage has not been read yet. The relay
+takes no task until Forager knows how much is left.
+
+*What to do:* nothing.
+
+### `MODEL_USAGE_UNREADABLE` — "Forager cannot read how much of this model's usage is left"
+
+agy is signed in, but what it says about its usage has nothing on the model you
+chose. That is so for the Claude models in agy. Forager could not keep your
+share, so the relay takes no task.
+
+*What to do:* choose a Gemini model in **Preferences**. A running relay keeps its
+model: choose **Stop contributing** and then **Start contributing**.
+
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
 
 The relay runs agy, and hivectl has no reading of agy's usage. Either agy is
 not signed in (never, or not any more), or it is and the first reading has not
-come yet: hivectl does not say which. The relay takes no task meanwhile.
+come yet: your hivectl, or the relay, did not say which (that takes hivectl
+6.434.0). The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). If agy already
@@ -96,6 +122,41 @@ again. For Codex it is `codex login --device-auth`.
 hivectl does not notice that Pi is not signed in: its relay runs, and says that
 there is no work. If that lasts, run `pi` in a terminal and check that it
 answers with the model you chose.
+
+### `TOOL_KEY_NEEDED` — "This AI tool needs an API key"
+
+The AI tool you lend has no sign-in. It needs an API key before a relay of it can start.
+
+*What to do:* open **Preferences** and fill in **API key** under the AI
+tool.
+
+If the key cannot be saved, or a start says that the password store cannot be
+used, the row or the message says why:
+
+- **It did not answer:** the store is locked. Unlock it in the window your
+  desktop shows, or in its password program (KWallet or GNOME Keyring). Then
+  paste the key and choose **Save** again: a key that was not saved is not left
+  in the box. After a refused start, choose **Start** again.
+- **`secret-tool` is not installed:** this is only for Forager outside the
+  Flatpak. Install your system's package for it, called libsecret,
+  libsecret-tools or similar.
+- **Any other message:** your desktop may have no password store running. Set up
+  KWallet or GNOME Keyring, sign in to the desktop again, and save the key once
+  more. Forager keeps no key without a password store.
+- **The key is no longer in the store:** enter it again in **Preferences**.
+
+### An AI tool needs a newer hivectl
+
+The reason says which version of hivectl the AI tool needs, and which one this
+computer has. Forager starts nothing with the older one. OpenRouter needs 6.438.2
+or newer: an older hivectl can send your API key to another server, the one that
+hive's own setup (`just contribute-setup litellm`) saved on this computer.
+
+*What to do:* update hivectl the way you installed it, then start again. If
+Forager downloaded it, delete `~/.local/bin/hivectl` and choose **Check again**
+under **Setup checks** in **Preferences**. Then choose **Open setup checklist**
+and **Download and install hivectl**. The other ways are under
+[What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host).
 
 ### `TASKS_TAKEN` — "Took its 3 new tasks"
 

@@ -256,6 +256,10 @@ export function whyLine(state: SimpleState): string {
     return `${stopped}. To contribute again, ${next}.`;
   }
   // The steps for agy are on the Status page itself, right below this line.
+  if (state.reason?.AgyNotSignedIn)
+    return reasonText({
+      AgyNotSignedIn: { action: "The relay takes no tasks until you sign in" },
+    });
   if (state.reason?.AgySignInNeeded) return reasonText({ AgySignInNeeded: { action: "" } });
   if (state.reason && !placeholder) return reasonText(state.reason);
   switch (state.mode) {

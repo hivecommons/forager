@@ -15,12 +15,19 @@ pub enum Reason {
     /// A pause lasted too long, so the paused task was handed back to the
     /// hive before its hold ran out.
     HandedBack { action: String },
+    /// agy is not signed in. The relay runs and takes no task, so the
+    /// contributor can sign in inside its container.
+    AgyNotSignedIn { action: String },
+    /// agy's usage has not been read yet. Nobody has to do anything.
+    FirstReadingAwaited { action: String },
+    /// agy's usage was read, but nothing in it is about the relay's model.
+    ModelUsageUnreadable { action: String },
     /// Quota reserve reached; waiting for reset.
     QuotaReserveReached { action: String },
     /// Quota cannot be measured; not starting work.
     QuotaUnmeasurable { action: String },
     /// agy is not signed in, or its usage has not been read yet. hivectl
-    /// cannot tell the two apart. The relay runs and takes no task, so the
+    /// did not tell which. The relay runs and takes no task, so the
     /// contributor can sign in inside its container.
     AgySignInNeeded { action: String },
     /// The AI tool has to be signed in to on this computer first.
@@ -105,6 +112,9 @@ impl Reason {
             Reason::Paused { .. } => "PAUSED",
             Reason::NoWork { .. } => "NO_WORK",
             Reason::HandedBack { .. } => "HANDED_BACK",
+            Reason::AgyNotSignedIn { .. } => "AGY_NOT_SIGNED_IN",
+            Reason::FirstReadingAwaited { .. } => "FIRST_READING_AWAITED",
+            Reason::ModelUsageUnreadable { .. } => "MODEL_USAGE_UNREADABLE",
             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
             Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
@@ -140,6 +150,13 @@ impl Reason {
             Reason::Paused { .. } => "Paused by you",
             Reason::NoWork { .. } => "No work available from the hive",
             Reason::HandedBack { .. } => "Paused too long; the task was handed back to the hive",
+            Reason::AgyNotSignedIn { .. } => "agy is not signed in",
+            Reason::FirstReadingAwaited { .. } => {
+                "Waiting for agy's first usage reading, which can take about six minutes"
+            }
+            Reason::ModelUsageUnreadable { .. } => {
+                "Forager cannot read how much of this model's usage is left, so the relay takes no tasks"
+            }
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
             Reason::AgySignInNeeded { .. } => "Waiting for agy: its sign-in, or its first usage reading",
@@ -188,6 +205,9 @@ impl Reason {
             Reason::Paused { action } => Some(action),
             Reason::NoWork { action } => Some(action),
             Reason::HandedBack { action } => Some(action),
+            Reason::AgyNotSignedIn { action } => Some(action),
+            Reason::FirstReadingAwaited { action } => Some(action),
+            Reason::ModelUsageUnreadable { action } => Some(action),
             Reason::QuotaReserveReached { action } => Some(action),
             Reason::QuotaUnmeasurable { action } => Some(action),
             Reason::AgySignInNeeded { action } => Some(action),
@@ -230,6 +250,27 @@ impl Reason {
     pub fn handed_back() -> Self {
         Reason::HandedBack {
             action: "Click Start to take a new task".to_string(),
+        }
+    }
+
+    /// Create an AgyNotSignedIn reason with default action.
+    pub fn agy_not_signed_in() -> Self {
+        Reason::AgyNotSignedIn {
+            action: "Follow the steps on the Status page".to_string(),
+        }
+    }
+
+    /// Create a FirstReadingAwaited reason with default action.
+    pub fn first_reading_awaited() -> Self {
+        Reason::FirstReadingAwaited {
+            action: "There is nothing to do".to_string(),
+        }
+    }
+
+    /// Create a ModelUsageUnreadable reason with default action.
+    pub fn model_usage_unreadable() -> Self {
+        Reason::ModelUsageUnreadable {
+            action: "Choose a Gemini model in Preferences".to_string(),
         }
     }
 

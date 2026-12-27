@@ -1,5 +1,5 @@
 diff --git a/crates/forager-core/src/hive/fake.rs b/crates/forager-core/src/hive/fake.rs
-index 4aca45f2..bd39fc5b 100644
+index 4aca45f2..4e75ea5d 100644
 --- a/crates/forager-core/src/hive/fake.rs
 +++ b/crates/forager-core/src/hive/fake.rs
 @@ -66,6 +66,7 @@ struct FakeState {
@@ -26,7 +26,17 @@ index 4aca45f2..bd39fc5b 100644
              relay_paused: false,
              github_signed_in: false,
              should_fail: HashMap::new(),
-@@ -516,6 +519,11 @@ impl FakeHiveClient {
+@@ -342,7 +345,8 @@ impl FakeHiveClient {
+     }
+ 
+     /// Make an operation take `delay` before it answers (`Duration::ZERO`
+-    /// clears it). Only `relay_status` honours it so far.
++    /// clears it). Only `relay_status`, `relay_start` and `free_memory_gb` honour
++    /// it so far.
+     pub fn set_delay(&self, operation: &str, delay: std::time::Duration) {
+         self.inner.lock().unwrap().delays.insert(operation.to_string(), delay);
+     }
+@@ -516,6 +520,11 @@ impl FakeHiveClient {
          self.inner.lock().unwrap().relay_start_task_limits.clone()
      }
  
@@ -38,7 +48,16 @@ index 4aca45f2..bd39fc5b 100644
      /// Check if relay was started.
      pub fn is_relay_started(&self) -> bool {
          self.inner.lock().unwrap().relay_started
-@@ -840,6 +848,12 @@ impl Hive for FakeHiveClient {
+@@ -678,6 +687,8 @@ impl Hive for FakeHiveClient {
+             .unwrap()
+             .relay_starts
+             .push((profile.to_string(), role.map(str::to_string)));
++        let delay = self.inner.lock().unwrap().delays.get("relay_start").copied();
++        std::thread::sleep(delay.unwrap_or_default());
+         if let Some(err) = self.inner.lock().unwrap().should_fail.get("relay_start") {
+             return Err(err.clone());
+         }
+@@ -840,6 +851,12 @@ impl Hive for FakeHiveClient {
          }
      }
  
@@ -52,10 +71,10 @@ index 4aca45f2..bd39fc5b 100644
          let mut state = self.inner.lock().unwrap();
          if let Some(err) = state.should_fail.get("hive_edit_relay") {
 diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
-index d46ac3aa..68b096fe 100644
+index 774ac617..99536baf 100644
 --- a/crates/forager-core/src/hive/hivectl.rs
 +++ b/crates/forager-core/src/hive/hivectl.rs
-@@ -676,6 +676,7 @@ impl HivectlClient {
+@@ -685,6 +685,7 @@ impl HivectlClient {
              Err(e) => return Err(e),
          };
          let rows = listed.get("hives").unwrap_or(&listed);
@@ -63,7 +82,7 @@ index d46ac3aa..68b096fe 100644
          let saved = rows
              .as_array()
              .into_iter()
-@@ -837,6 +838,12 @@ impl Hive for HivectlClient {
+@@ -846,6 +847,12 @@ impl Hive for HivectlClient {
          // `hive` is what a relay is started as: a hive's name, or the name
          // of a relay saved for a hive, which hivectl reads in any case.
          let hives = self.joined_hives()?;
@@ -76,7 +95,7 @@ index d46ac3aa..68b096fe 100644
          let is_relay_of = |j: &&JoinedHive| j.relays.iter().any(|r| r.eq_ignore_ascii_case(hive));
          let profile = hives
              .iter()
-@@ -959,7 +966,14 @@ impl Hive for HivectlClient {
+@@ -968,7 +975,14 @@ impl Hive for HivectlClient {
      }
  
      fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
@@ -92,7 +111,7 @@ index d46ac3aa..68b096fe 100644
      }
  
      fn hive_add_relay(
-@@ -1098,6 +1112,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
+@@ -1109,6 +1123,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
      // relays may still be too old to freeze a task's agent, and a pause it
      // cannot make must be refused, not faked.
      capabilities.hivectl_relay_pause = has("relay.pause");
@@ -100,7 +119,7 @@ index d46ac3aa..68b096fe 100644
      capabilities.hivectl_github_signin = has("github.sign_in_stdin");
      capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
      // hivectl always lists `ai_login.claude`; whether it can run here (the
-@@ -1936,6 +1951,23 @@ mod tests {
+@@ -1947,6 +1962,23 @@ mod tests {
          assert!(refused.to_string().contains("Update hivectl"), "{refused}");
      }
  
@@ -201,9 +220,18 @@ index bc2261db..077e1c8c 100644
              Command::RemoveRelay { name } => ServiceCommand::RemoveRelay { name },
              Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
 diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
-index 3a8a4d03..f871a67d 100644
+index 3a8a4d03..c7c47c0a 100644
 --- a/crates/forager-core/src/service/runtime.rs
 +++ b/crates/forager-core/src/service/runtime.rs
+@@ -13,7 +13,7 @@ use super::{
+ use crate::{
+     hive::{HiveError, hivectl::HivectlClient},
+     protocol::{AuthToken, Command, Event},
+-    settings::{hivectl_path, settings_path},
++    settings::{hivectl_path, settings_path, shown_name},
+     reason::Reason,
+     state::{ForagerState, KnownBadRelease, Mode, StartingRelay},
+ };
 @@ -185,8 +185,23 @@ impl Shared {
              ServiceCommand::JoinHive { hub, address, hive } => {
                  return self.join(hub, address, hive).await;
@@ -242,7 +270,25 @@ index 3a8a4d03..f871a67d 100644
          if let Some(refusal) = self.cancel_slow_start(&cmd).await {
              return refusal;
          }
-@@ -329,6 +349,54 @@ impl Shared {
+@@ -277,7 +297,7 @@ impl Shared {
+         if slow.watch.stop_failed() && !must_end {
+             return Some(Event::Error {
+                 code: "RELAY_STOP_FAILED".into(),
+-                text: format!("The relay {} could not be stopped.", slow.relay),
++                text: format!("The relay {} could not be stopped.", shown_name(&slow.relay)),
+             });
+         }
+         // A start that left no relay was all there was to stop. The hive's
+@@ -313,7 +333,7 @@ impl Shared {
+             log_start_refused(named.as_deref(), "START_IN_PROGRESS");
+             return Event::Error {
+                 code: "START_IN_PROGRESS".into(),
+-                text: format!("Forager is still starting the relay {}.", slow.relay),
++                text: format!("Forager is still starting the relay {}.", shown_name(&slow.relay)),
+             };
+         }
+         // A window may disappear while hivectl is running. The service must
+@@ -329,6 +349,55 @@ impl Shared {
          }
      }
  
@@ -267,6 +313,7 @@ index 3a8a4d03..f871a67d 100644
 +                let taken = if just_started { sm.memory_of(&relay) } else { 0 };
 +                drop(sm);
 +                last = number;
++                let shown = shown_name(&copy);
 +                if room.is_none() {
 +                    let free = tokio::task::spawn_blocking(move || client?.free_memory_gb()).await;
 +                    room = Some(free.ok().flatten().map(|free| free.saturating_sub(taken)));
@@ -274,14 +321,14 @@ index 3a8a4d03..f871a67d 100644
 +                if let Some(Some(room)) = &mut room {
 +                    if *room < memory {
 +                        short = Some(format!(
-+                            "{copy} did not start: it may use {memory} GB of memory, and this computer has room for {room} GB."
++                            "{shown} did not start: it may use {memory} GB of memory, and this computer has room for {room} GB."
 +                        ));
 +                        break;
 +                    }
 +                    *room -= memory;
 +                }
-+                if let Event::Error { text, .. } = shared.start(Some(copy.clone())).await {
-+                    short = Some(format!("{copy} did not start: {text}"));
++                if let Event::Error { text, .. } = shared.start(Some(copy)).await {
++                    short = Some(format!("{shown} did not start: {text}"));
 +                    break;
 +                }
 +            }
@@ -298,10 +345,10 @@ index 3a8a4d03..f871a67d 100644
      /// the address the relay will use. Outside the state lock, as hivectl can
      /// take a while. A list that cannot be read is the start's to report.
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index 6cd63626..4380a46f 100644
+index a2470b33..a21a458b 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
-@@ -87,11 +87,18 @@ pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<
+@@ -87,14 +87,21 @@ pub fn named_start_refusal(client: &dyn Hive, hive: &str, name: &str) -> Option<
              "{name} is the profile of the joined hive {profile}, which hivectl commands instead of a relay"
          ));
      }
@@ -320,7 +367,11 @@ index 6cd63626..4380a46f 100644
 +        .find(|r| r.eq_ignore_ascii_case(relay))
      {
          Some(_) => None,
-         None => Some(format!("{name} is not one of {hive}'s saved relays")),
+-        None => Some(format!("{name} is not one of {hive}'s saved relays")),
++        None => Some(format!("{} is not one of {hive}'s saved relays", crate::settings::shown_name(name))),
+     }
+ }
+ 
 @@ -137,12 +144,14 @@ pub struct PolledRelay {
      extras: Vec<(String, Result<PolledOne, tokio::task::JoinError>)>,
  }
@@ -506,7 +557,16 @@ index 6cd63626..4380a46f 100644
                  let entry = &mut self.named[position];
                  entry.quitting = false;
                  entry.view.mode = Mode::Working;
-@@ -3372,6 +3421,7 @@ impl ServiceStateMachine {
+@@ -2837,7 +2886,7 @@ impl ServiceStateMachine {
+     fn no_relay_error(name: &str) -> Event {
+         Event::Error {
+             code: "NO_RELAY".to_string(),
+-            text: format!("No relay named {name} is running under Forager"),
++            text: format!("No relay named {} is running under Forager", crate::settings::shown_name(name)),
+         }
+     }
+ 
+@@ -3374,6 +3423,7 @@ impl ServiceStateMachine {
          model: String,
          effort: String,
          limits: crate::settings::RelayLimits,
@@ -514,7 +574,7 @@ index 6cd63626..4380a46f 100644
      ) -> Result<()> {
          let refuse = |code: &str, text: String| Event::Error { code: code.to_string(), text };
          let hive = self.state.hive.as_ref().map(|h| h.hive_name.clone());
-@@ -3403,6 +3453,12 @@ impl ServiceStateMachine {
+@@ -3405,6 +3455,12 @@ impl ServiceStateMachine {
              self.outbox.push(refuse("INVALID_LIMITS", "A limit has to be at least 1".to_string()));
              return Ok(());
          }
@@ -527,7 +587,7 @@ index 6cd63626..4380a46f 100644
          // What cannot be saved is not used.
          let before = self.settings.clone();
          if name.eq_ignore_ascii_case(&hive) {
-@@ -3410,9 +3466,11 @@ impl ServiceStateMachine {
+@@ -3412,9 +3468,11 @@ impl ServiceStateMachine {
              self.settings.set_relay_model(&hive, own);
              self.settings.set_relay_role(&hive, role.clone());
              self.settings.set_limits(Some(&hive), limits);
@@ -539,7 +599,7 @@ index 6cd63626..4380a46f 100644
              self.broadcast_state().await;
              return Ok(());
          }
-@@ -3453,6 +3511,7 @@ impl ServiceStateMachine {
+@@ -3455,6 +3513,7 @@ impl ServiceStateMachine {
          }
          self.settings.set_relay_role(&name, role);
          self.settings.set_relay_limits(&name, limits);
@@ -547,7 +607,7 @@ index 6cd63626..4380a46f 100644
          if let Err(e) = self.save_settings() {
              self.settings = before;
              return Err(e);
-@@ -3474,10 +3533,158 @@ impl ServiceStateMachine {
+@@ -3476,10 +3535,158 @@ impl ServiceStateMachine {
                  return self.save_settings();
              }
          }
@@ -634,7 +694,7 @@ index 6cd63626..4380a46f 100644
 +            return;
 +        }
 +        if let Some((relay, _)) = crate::settings::copy_of(name) {
-+            let text = format!("{name} stopped: {}.", reason.text());
++            let text = format!("{} stopped: {}.", crate::settings::shown_name(name), reason.text());
 +            self.state.copies_short.insert(relay.to_lowercase(), text);
 +        }
 +    }
@@ -706,7 +766,7 @@ index 6cd63626..4380a46f 100644
      /// Remove the relay saved as `name`, stopping it first if Forager
      /// supervises it, and take its role setting with it.
      async fn handle_remove_relay(&mut self, name: String) -> Result<()> {
-@@ -3553,6 +3760,19 @@ impl ServiceStateMachine {
+@@ -3555,6 +3762,19 @@ impl ServiceStateMachine {
                  return Ok(());
              }
          }
@@ -726,7 +786,7 @@ index 6cd63626..4380a46f 100644
          let was_supervised = self.named.iter().any(|entry| entry.name == name);
          if let Some(position) = self.named.iter().position(|entry| entry.name == name) {
              // Stop it first, as a quit does; a stop that fails refuses the
-@@ -3612,6 +3832,7 @@ impl ServiceStateMachine {
+@@ -3614,6 +3834,7 @@ impl ServiceStateMachine {
              Ok(Ok(())) => {
                  self.settings.set_relay_tool(&name, None);
                  self.settings.set_relay_limits(&name, Default::default());
@@ -734,7 +794,7 @@ index 6cd63626..4380a46f 100644
                  self.state.relay_tools = self.settings.relay_tools.clone();
                  // `name` has the case hivectl saved it in; the role is kept
                  // under the lowercase name.
-@@ -3976,6 +4197,15 @@ impl ServiceStateMachine {
+@@ -3978,6 +4199,15 @@ impl ServiceStateMachine {
  
      /// `name` as a relay name, or `None` after queueing why it is not one.
      fn checked_relay_name(&mut self, name: &str) -> Option<String> {
@@ -750,7 +810,7 @@ index 6cd63626..4380a46f 100644
          let text = match crate::settings::normalize_role(name) {
              // A leading '-' would read as a flag to hivectl (`hives remove
              // -scan`), so it is refused here instead of being saved and
-@@ -4321,8 +4551,16 @@ impl ServiceStateMachine {
+@@ -4323,8 +4553,16 @@ impl ServiceStateMachine {
              !named.iter().any(|entry| entry.name.eq_ignore_ascii_case(&row.name))
          });
          self.state.after_task = self.after_task();
@@ -768,7 +828,7 @@ index 6cd63626..4380a46f 100644
          self.state.default_model = self.settings.default_model();
          let hive = self.state.hive.as_ref();
 diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
-index dbe81078..4ee62f9d 100644
+index 4d9eb797..ca391ec5 100644
 --- a/crates/forager-core/src/settings.rs
 +++ b/crates/forager-core/src/settings.rs
 @@ -87,6 +87,11 @@ pub struct Settings {
@@ -783,7 +843,7 @@ index dbe81078..4ee62f9d 100644
      /// When a check for a newer Forager release last got an answer, as
      /// seconds since the Unix epoch, so a service restarted while the
      /// check keeps failing does not forget how stale the update channel's
-@@ -141,6 +146,30 @@ pub const MAX_TASK_LIMIT: u32 = 1000;
+@@ -141,6 +146,37 @@ pub const MAX_TASK_LIMIT: u32 = 1000;
  /// shorter; the limit only keeps a pasted paragraph out of the environment.
  pub const MAX_ROLE_LENGTH: usize = 64;
  
@@ -811,10 +871,17 @@ index dbe81078..4ee62f9d 100644
 +    (real && !relay.is_empty()).then_some((relay, number))
 +}
 +
++/// The name of a relay for people: "docs 2" for the copy `docs.2`, as
++/// `shownName` in `ui/relay-copies.ts` has it. Commands, addresses, settings and
++/// the log keep hivectl's name.
++pub fn shown_name(name: &str) -> String {
++    copy_of(name).map_or_else(|| name.to_string(), |(relay, number)| format!("{relay} {number}"))
++}
++
  /// A role as the contributor typed it, in the form the hive compares:
  /// trimmed and lower-case. Empty text is `None`, no role. A name with
  /// anything but letters, digits, `-` and `_` is refused, with the sentence
-@@ -386,6 +415,21 @@ impl Settings {
+@@ -386,6 +422,21 @@ impl Settings {
          }
      }
  
@@ -865,6 +932,47 @@ index 95b8f7d4..6c856e66 100644
      /// hivectl supports machine-readable output for mutating commands.
      pub hivectl_json_output: bool,
      /// hivectl includes relays in its listings.
+diff --git a/crates/forager-core/src/status.rs b/crates/forager-core/src/status.rs
+index e3ca4552..7ee51f6e 100644
+--- a/crates/forager-core/src/status.rs
++++ b/crates/forager-core/src/status.rs
+@@ -3,6 +3,7 @@
+ //! does not. Kept free of any toolkit so the mapping can be tested.
+ 
+ use crate::reason::Reason;
++use crate::settings::shown_name;
+ use crate::state::{AfterTask, ForagerState, Mode};
+ 
+ /// The states a contributor can tell apart on every status surface. The
+@@ -108,7 +109,7 @@ fn several_surface(state: &ForagerState, relays: &[Doing<'_>]) -> StatusSurface
+     let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
+     let working = relays.iter().filter(|relay| relay.kind == StatusKind::Working).count();
+     let (label, why) = match needs {
+-        Some(relay) => (format!("{} needs attention", relay.name), relay.reason),
++        Some(relay) => (format!("{} needs attention", shown_name(relay.name)), relay.reason),
+         None => (format!("{working} of {} relays working", relays.len()), None),
+     };
+     // A quit waits for the tasks, or for a relay that could not be stopped.
+@@ -226,7 +227,7 @@ fn relay_lines(state: &ForagerState) -> Vec<String> {
+         .chain(&state.ended)
+         .filter(|row| state.hive.as_ref().is_none_or(|hive| hive.hive_name != row.name))
+         .map(|row| {
+-            let mut line = format!("{}: {}", row.name, mode_label(row.mode));
++            let mut line = format!("{}: {}", shown_name(&row.name), mode_label(row.mode));
+             if let Some(role) = &row.role {
+                 line.push_str(&format!(" (role: {role})"));
+             }
+@@ -289,8 +290,8 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
+     let relays = several(state);
+     let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
+     let (name, reason) = match needs {
+-        Some(relay) => (relay.name, relay.reason),
+-        None => ("Forager", state.reason.as_ref()),
++        Some(relay) => (shown_name(relay.name), relay.reason),
++        None => ("Forager".to_string(), state.reason.as_ref()),
+     };
+     let body = match reason {
+         Some(reason) => match reason.action() {
 diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
 index 627777cc..5ef3fa24 100644
 --- a/crates/forager-core/tests/protocol.rs
@@ -892,7 +1000,7 @@ index cb43aba5..de81ab98 100644
          hive_model: Default::default(),
          default_limits: Default::default(),
 diff --git a/docs/architecture.md b/docs/architecture.md
-index f993493b..639e1b7b 100644
+index f993493b..f70c57f0 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -241,7 +241,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
@@ -904,7 +1012,7 @@ index f993493b..639e1b7b 100644
  | `SetReserve` | Set the quota reserve percentage. |
  | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
  | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
-@@ -476,12 +476,25 @@ does not stop is adopted, so that its quota is watched, and shown as
+@@ -476,12 +476,28 @@ does not stop is adopted, so that its quota is watched, and shown as
  `NeedsAttention` with the reason `RELAY_STOP_FAILED`, which the polls keep; a named one stays on the
  list for the next service. A start takes its relay off the list.
  
@@ -920,6 +1028,9 @@ index f993493b..639e1b7b 100644
 +first one, and each takes off what it may use. A smaller number ends the last copies,
 +each after its task. `relay stop` is given `--only`, because hivectl stops the
 +copies of a relay with it otherwise.
++What people read has the name `docs 2`, made by `shown_name` in `settings.rs` and
++`shownName` in `ui/relay-copies.ts`. hivectl's name stays in commands, addresses,
++the state, the settings, the log and the report of the Feedback page.
 +
  **A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
  and the hand-back of a paused task move its row from `relays` to `ended`, with the
@@ -946,10 +1057,10 @@ index 6d7050ab..63604c66 100644
  | none               | Preferences                       | New page. It takes the place of `settings.html`, which the `show_settings` command opens in a 600 x 500 window of its own but which was never written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
  | `relays.html`      | Your relays, with the sidebar     | Done (#399, for #391). No prototype: the page came after the mock-up (#363). It belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index f43a84d0..9b8f7f0c 100644
+index 9c5527ef..d42e6728 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
-@@ -251,6 +251,11 @@ all of them too. While a relay has a task, choose **Finish the task, then stop**
+@@ -317,6 +317,11 @@ all of them too. While a relay has a task, choose **Finish the task, then stop**
  **Hand the task back and stop**. **Settings** changes its role, model, effort
  and limits: see [Settings for one relay](#settings-for-one-relay).
  
@@ -961,7 +1072,7 @@ index f43a84d0..9b8f7f0c 100644
  A relay you saved with hivectl in a terminal is listed too, as "Not started
  by Forager". If it is already running, **Start** makes Forager supervise it;
  it keeps the role it was started with, which Forager cannot see.
-@@ -275,6 +280,12 @@ says why instead.
+@@ -345,6 +350,12 @@ says why instead.
  **Settings** on the Status page and on a relay's row on **Your relays** opens
  what is saved for that relay:
  
@@ -974,7 +1085,7 @@ index f43a84d0..9b8f7f0c 100644
  - **Model** and **Effort**: what the AI tool runs with. For the hive's own relay
    the first entry of each list follows the default in **Preferences**. A tool that chooses
    its model itself has neither, and one that keeps the effort of its own setup,
-@@ -285,13 +296,13 @@ what is saved for that relay:
+@@ -355,13 +366,13 @@ what is saved for that relay:
    task that needs more memory than this is stopped. "Default" is what the hive
    has on the **Hives** page, or else what is in **Preferences**.
  
@@ -991,7 +1102,7 @@ index f43a84d0..9b8f7f0c 100644
  
  ## Watching the AI at work
  
-@@ -471,6 +482,9 @@ While a relay you added runs too, the page is about all of them:
+@@ -548,6 +559,9 @@ While a relay you added runs too, the page is about all of them:
  - A relay that you added and that stopped by itself, or in a terminal, stays in
    the list and says why. **Start** starts it again. **Dismiss** takes it off the
    list; it stays on [Your relays](#running-more-than-one-relay).
@@ -1021,6 +1132,75 @@ index 2fbaca13..3fe26cbe 100644
      })
      .await
  }
+diff --git a/src-tauri/src/session.rs b/src-tauri/src/session.rs
+index 7da8f587..72f2dc4b 100644
+--- a/src-tauri/src/session.rs
++++ b/src-tauri/src/session.rs
+@@ -10,6 +10,7 @@
+ use crate::core::{
+     join::validate_hive_name,
+     session::{Control, MOST_KEYS, PATIENCE, RENEW, Session, Snapshot, Watch},
++    settings::shown_name,
+     state::{ForagerState, RelayStatus, RelayView},
+ };
+ use crate::service::get_service_state;
+@@ -57,6 +58,15 @@ fn label(relay: &str) -> String {
+     format!("{LABEL}{}", relay.to_ascii_lowercase().replace('.', ":"))
+ }
+ 
++/// The title of the window for `relay`.
++fn title(relay: &str) -> String {
++    format!("Forager: Session of {}", shown_name(relay))
++}
++
++fn not_running(relay: &str) -> String {
++    format!("{} is not running.", shown_name(relay))
++}
++
+ /// The open session windows, by label.
+ #[derive(Default)]
+ pub struct Sessions(Mutex<HashMap<String, Arc<Watched>>>);
+@@ -199,7 +209,7 @@ pub async fn open_session(
+             .map_err(|e| format!("Failed to focus the session window: {e}"));
+     }
+     if running(&state, &relay).is_none() {
+-        return Err(format!("{relay} is not running."));
++        return Err(not_running(&relay));
+     }
+ 
+     let watched = Watched {
+@@ -214,7 +224,7 @@ pub async fn open_session(
+         .insert(label.clone(), Arc::new(watched));
+     let window =
+         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("session.html".into()))
+-            .title(format!("Forager: Session of {relay}"))
++            .title(title(&relay))
+             .inner_size(1200.0, 720.0)
+             .min_inner_size(600.0, 400.0)
+             .resizable(true)
+@@ -253,7 +263,7 @@ pub async fn take_control(
+     }
+     let state = get_service_state().await?;
+     let relay = running(&state, &watched.relay)
+-        .ok_or_else(|| format!("{} is not running.", watched.relay))?;
++        .ok_or_else(|| not_running(&watched.relay))?;
+     let session = Session::of(&watched.relay, &relay.isolation)
+         .ok_or("Forager cannot open this session.")?;
+     let line = Control::start(move || session.control_command(), RENEW)
+@@ -370,6 +380,13 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_session_window_names_a_copy_as_the_pages_do() {
++        assert_eq!(title("bees.2"), "Forager: Session of bees 2");
++        assert_eq!(not_running("bees.2"), "bees 2 is not running.");
++        assert_eq!(title("bees"), "Forager: Session of bees");
++    }
++
+     #[test]
+     fn a_session_window_has_no_permission_for_tauri_or_its_plugins() {
+         let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
 diff --git a/ui/all-relays.ts b/ui/all-relays.ts
 index d397ed0a..ef297709 100644
 --- a/ui/all-relays.ts
@@ -1420,7 +1600,7 @@ index 3014cc76..4f3f7048 100644
      });
    }
 diff --git a/ui/relays.ts b/ui/relays.ts
-index 666939b4..ef53b9d9 100644
+index ee910f0c..d59d790a 100644
 --- a/ui/relays.ts
 +++ b/ui/relays.ts
 @@ -1,6 +1,7 @@
@@ -1469,6 +1649,85 @@ index 666939b4..ef53b9d9 100644
        if (row.name === focusedRow && focusedAction === "settings") target = settings;
        actions.append(settings);
        item.append(actions);
+@@ -337,32 +338,33 @@ function act(action: RelayAction, relay: string): void {
+     return;
+   }
+   const send = (command: string, args = {}) => invoke<RelaysPageState>(command, { relay, ...args });
++  const shown = shownName(relay);
+   switch (action) {
+     case "start":
+-      void run(`Starting ${relay}…`, `Started ${relay}.`, `Could not start ${relay}`, () =>
++      void run(`Starting ${shown}…`, `Started ${shown}.`, `Could not start ${shown}`, () =>
+         send("start_contributing"),
+       );
+       break;
+     case "pause":
+-      void run(`Pausing ${relay}…`, `Paused ${relay}.`, `Could not pause ${relay}`, () =>
++      void run(`Pausing ${shown}…`, `Paused ${shown}.`, `Could not pause ${shown}`, () =>
+         send("pause"),
+       );
+       break;
+     case "resume":
+-      void run(`Resuming ${relay}…`, `Resumed ${relay}.`, `Could not resume ${relay}`, () =>
++      void run(`Resuming ${shown}…`, `Resumed ${shown}.`, `Could not resume ${shown}`, () =>
+         send("resume"),
+       );
+       break;
+     case "finish":
+       void run(
+-        `Asking ${relay} to finish…`,
+-        `${relay} stops when its task is done.`,
+-        `Could not stop ${relay}`,
++        `Asking ${shown} to finish…`,
++        `${shown} stops when its task is done.`,
++        `Could not stop ${shown}`,
+         () => send("quit", { finishFirst: true }),
+       );
+       break;
+     case "stop":
+-      void run(`Stopping ${relay}…`, `Stopped ${relay}.`, `Could not stop ${relay}`, () =>
++      void run(`Stopping ${shown}…`, `Stopped ${shown}.`, `Could not stop ${shown}`, () =>
+         send("quit", { finishFirst: false }),
+       );
+       break;
+@@ -376,7 +378,7 @@ async function openSession(relay: string): Promise<void> {
+   try {
+     await invoke("open_session", { relay });
+   } catch (err) {
+-    fail(`Could not open the session of ${relay}: ${err}`);
++    fail(`Could not open the session of ${shownName(relay)}: ${err}`);
+   }
+ }
+ 
+diff --git a/ui/session.ts b/ui/session.ts
+index 46443584..8356b2fa 100644
+--- a/ui/session.ts
++++ b/ui/session.ts
+@@ -2,6 +2,7 @@
+ // while the window can be seen, and more often while the contributor is in
+ // control. Only then do keys go to the AI.
+ 
++import { shownName } from "./relay-copies.js";
+ import { consoleCommand, controlCommand, logsCommand, watchCommand } from "./session-command.js";
+ import { LEAVE_KEY, LONGEST_PASTE, keyText, pasteText } from "./session-keys.js";
+ import { readScreen } from "./session-screen.js";
+@@ -165,14 +166,14 @@ function showControl(next: boolean, canTake: boolean): void {
+ }
+ 
+ function show(view: SessionView): void {
+-  const { relay } = view;
++  const relay = shownName(view.relay);
+   const waits = view.state === "no_answer" && failures < PATIENCE;
+   setText("relay", relay);
+   document.title = `Forager — Session of ${relay}`;
+   byId("screen").setAttribute("aria-label", `Session of ${relay}`);
+   isolation = view.isolation ?? isolation;
+   if (view.state === "live" || view.state === "no_screen") noScreen = view.state === "no_screen";
+-  showCommands(relay, isolation === "krun");
++  showCommands(view.relay, isolation === "krun");
+ 
+   if (view.snapshot) {
+     drawScreen(view.snapshot);
 diff --git a/ui/several-relays.ts b/ui/several-relays.ts
 index bc80ea39..9b9b2e70 100644
 --- a/ui/several-relays.ts
@@ -1572,7 +1831,7 @@ index 0bc8e9a8..71c15b72 100644
          <div class="card stat">
            <dt class="stat-label">Hive</dt>
 diff --git a/ui/simple-view.ts b/ui/simple-view.ts
-index 3c4d22b9..d1ddab79 100644
+index 3c4d22b9..f4df2478 100644
 --- a/ui/simple-view.ts
 +++ b/ui/simple-view.ts
 @@ -28,6 +28,7 @@ import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
@@ -1618,3 +1877,33 @@ index 3c4d22b9..d1ddab79 100644
    } else {
      showInSidebar(kind, label, state.hive?.hive_name ?? "");
      document.title = windowTitle(state.mode, label);
+@@ -565,7 +574,7 @@ function announceAll(): string | null {
+     const now = [row.label, row.detail].filter(Boolean).join(". ");
+     const before = saidOf.get(row.name);
+     saidOf.set(row.name, now);
+-    return before === now ? [] : [`${row.name}: ${now}.`.replace("..", ".")];
++    return before === now ? [] : [`${row.shown}: ${now}.`.replace("..", ".")];
+   });
+   return news.length === 0 ? null : news.join(" ");
+ }
+diff --git a/ui/slow-start.ts b/ui/slow-start.ts
+index 9de5be2f..5a91b8c5 100644
+--- a/ui/slow-start.ts
++++ b/ui/slow-start.ts
+@@ -3,6 +3,7 @@
+ // image is downloaded first. The card has a bar when hivectl says how much of
+ // it is done; an older hivectl does not.
+ 
++import { shownName } from "./relay-copies.ts";
+ import type { SlowStart } from "./relay-status.ts";
+ import { formatElapsed, ownRelayStarts } from "./simple-view-model.ts";
+ import { invoke } from "./tauri.ts";
+@@ -39,7 +40,7 @@ interface StartingState {
+ 
+ // The hive's own relay needs no name; another one has it.
+ const titleText = (state: StartingState, start: SlowStart): string => {
+-  const relay = ownRelayStarts(state) ? "the relay" : `the relay ${start.relay}`;
++  const relay = ownRelayStarts(state) ? "the relay" : `the relay ${shownName(start.relay)}`;
+   return start.downloading ? `Downloading what ${relay} needs` : `Starting ${relay}`;
+ };
+ 

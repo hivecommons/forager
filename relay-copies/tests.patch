@@ -1,6 +1,6 @@
 diff --git a/crates/forager-core/tests/copies_follow_choices.rs b/crates/forager-core/tests/copies_follow_choices.rs
 new file mode 100644
-index 00000000..9def38b4
+index 00000000..69e79c58
 --- /dev/null
 +++ b/crates/forager-core/tests/copies_follow_choices.rs
 @@ -0,0 +1,207 @@
@@ -193,7 +193,7 @@ index 00000000..9def38b4
 +    for _ in 0..2 {
 +        sm.poll_relay().await;
 +        let state = serde_json::to_value(sm.current_state()).unwrap();
-+        assert_eq!(state["copies_short"], json!({"bees": "bees.2 stopped: The relay stopped."}));
++        assert_eq!(state["copies_short"], json!({"bees": "bees 2 stopped: The relay stopped."}));
 +        assert_eq!(state.get("ended"), None, "a copy is told at its relay only");
 +    }
 +}
@@ -225,10 +225,10 @@ index 9a322161..b1cd48af 100644
          hivectl_version_caps: true,
 diff --git a/crates/forager-core/tests/relay_copies.rs b/crates/forager-core/tests/relay_copies.rs
 new file mode 100644
-index 00000000..98ff18b3
+index 00000000..6ed57c11
 --- /dev/null
 +++ b/crates/forager-core/tests/relay_copies.rs
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,376 @@
 +//! Copies of one relay: each works on its own task, with the settings of the
 +//! relay. The service starts and ends them when the number changes.
 +
@@ -238,6 +238,8 @@ index 00000000..98ff18b3
 +use forager_core::protocol::{AuthToken, Command};
 +use forager_core::service::socket::SocketConfig;
 +use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
++use forager_core::service::state_machine::named_start_refusal;
++use forager_core::settings::shown_name;
 +use serde_json::{Value, json};
 +use std::path::Path;
 +use std::sync::Arc;
@@ -419,7 +421,7 @@ index 00000000..98ff18b3
 +    let now = wait_for_relays(&service, &["docs"]).await;
 +    assert_eq!(
 +        now["copies_short"]["docs"],
-+        "docs.2 did not start: it may use 4 GB of memory, and this computer has room for 3 GB."
++        "docs 2 did not start: it may use 4 GB of memory, and this computer has room for 3 GB."
 +    );
 +    // With room, saving again starts them.
 +    hive.set_free_memory_gb(24);
@@ -443,7 +445,7 @@ index 00000000..98ff18b3
 +    let now = wait_for_relays(&service, &["docs", "docs.2", "docs.3"]).await;
 +    assert_eq!(
 +        now["copies_short"]["docs"],
-+        "docs.4 did not start: it may use 7 GB of memory, and this computer has room for 3 GB."
++        "docs 4 did not start: it may use 7 GB of memory, and this computer has room for 3 GB."
 +    );
 +    // It runs and has its memory already, so there is room for three copies.
 +    send(&service, json!({"type": "Quit", "finish_first": false})).await.unwrap();
@@ -547,11 +549,84 @@ index 00000000..98ff18b3
 +        }
 +    });
 +    let short = short.await.expect("the state does not say why");
-+    assert!(short.starts_with("docs.2 did not start: "), "{short}");
++    assert!(short.starts_with("docs 2 did not start: "), "{short}");
 +    assert_eq!(started(&hive).len(), 2, "the third was tried too");
 +}
++
++#[test]
++fn only_a_copy_is_shown_with_a_space() {
++    assert_eq!(shown_name("docs.2"), "docs 2");
++    assert_eq!(shown_name("docs.32"), "docs 32");
++    for name in ["docs", "docs.1", "docs.02", "docs.33", "docs-2", ".2", "docs.x"] {
++        assert_eq!(shown_name(name), name);
++    }
++}
++
++#[tokio::test]
++async fn what_is_refused_names_a_copy_as_the_pages_do() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let service = service(&hive, dir.path()).await;
++    send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
++    wait_for_relays(&service, &["docs"]).await;
++    let refused = send(&service, json!({"type": "Pause", "relay": "docs.3"})).await.unwrap_err();
++    assert!(refused.contains("No relay named docs 3 is running under Forager"), "{refused}");
++    let refused = named_start_refusal(hive.as_ref(), "bees", "scan.2").unwrap();
++    assert_eq!(refused, "scan 2 is not one of bees's saved relays");
++
++    // The start of the copy takes long, because an image is downloaded first.
++    hive.set_delay("relay_start", Duration::from_millis(100));
++    let stderr = "Error: start relay docs.2: the relay wrote no status within 10s; \
++        its supervisor is still starting it; see relay-launch.log\n\
++        Pulling ghcr.io/hivecommons/hive-contributor:candidate (podman)...\n";
++    hive.set_fail(
++        "relay_start",
++        HiveError::HivectlFailed {
++            command: "hivectl relay start docs.2".into(),
++            code: 1,
++            stderr: stderr.into(),
++        },
++    );
++    send(&service, copies("docs", 2)).await.unwrap();
++    let starts = timeout(Duration::from_secs(10), async {
++        while state(&service).await["starting"]["relay"] != "docs.2" {
++            tokio::time::sleep(Duration::from_millis(10)).await;
++        }
++    });
++    starts.await.expect("the copy never starts");
++    let direct = |command: Value| {
++        let command: Command = serde_json::from_value(command).unwrap();
++        service.send_command(ServiceCommand::from(command))
++    };
++    let refused = direct(json!({"type": "Start", "relay": "docs"})).await.unwrap_err().to_string();
++    assert!(refused.contains("Forager is still starting the relay docs 2."), "{refused}");
++    hive.set_fail("relay_stop", HiveError::Other("the relay does not stop".into()));
++    let stop = json!({"type": "Quit", "relay": "docs.2", "finish_first": false});
++    let refused = direct(stop).await.unwrap_err().to_string();
++    assert!(refused.contains("The relay docs 2 could not be stopped."), "{refused}");
++}
+diff --git a/crates/forager-core/tests/several_status.rs b/crates/forager-core/tests/several_status.rs
+index f68ade19..9f3d118d 100644
+--- a/crates/forager-core/tests/several_status.rs
++++ b/crates/forager-core/tests/several_status.rs
+@@ -118,3 +118,15 @@ async fn an_expired_sign_in_of_a_named_relay_is_notified_once() {
+     assert_eq!(notices.len(), 1, "{notices:?}");
+     assert!(notices[0].contains("your GitHub login has expired"), "{notices:?}");
+ }
++
++/// hivectl names the second copy of `docs` `docs.2`; the pages show "docs 2".
++#[test]
++fn a_copy_of_a_relay_has_the_name_the_pages_show() {
++    let needs = row("docs.2", "NeedsAttention", false, Some(Reason::agy_sign_in_needed()));
++    let (before, after) =
++        (state(&[row("docs.2", "Working", true, None)]), state(std::slice::from_ref(&needs)));
++    assert_eq!(surface(&before).relays, ["docs 2: Working — example/repo #1"]);
++    assert_eq!(surface(&after).title, "Forager — docs 2 needs attention");
++    let notice = fallback_notice(Some(surface(&before).kind), &after).expect("a notification");
++    assert_eq!(notice.title, "docs 2 needs attention");
++}
 diff --git a/tests/ui/relay-settings.spec.ts b/tests/ui/relay-settings.spec.ts
-index e4c0bd5e..cf0e0202 100644
+index e4c0bd5e..9edbed2a 100644
 --- a/tests/ui/relay-settings.spec.ts
 +++ b/tests/ui/relay-settings.spec.ts
 @@ -134,7 +134,9 @@ test("the page of a relay shows its limits and leads to its settings", async ({
@@ -591,7 +666,7 @@ index e4c0bd5e..cf0e0202 100644
    ]);
  });
  
-@@ -263,6 +266,67 @@ test("news of the relay leaves what is typed, and an unknown name is said", asyn
+@@ -263,6 +266,85 @@ test("news of the relay leaves what is typed, and an unknown name is said", asyn
    await expect(page.locator("#form")).toBeHidden();
  });
  
@@ -599,7 +674,7 @@ index e4c0bd5e..cf0e0202 100644
 +  ...state,
 +  relays: [row("bees"), row("docs"), row("bees.2"), { ...row("docs.2"), role: "reviewer" }],
 +  relay_copies: { bees: 2, docs: 3 },
-+  copies_short: { docs: "docs.3 did not start: it may use 7 GB of memory." },
++  copies_short: { docs: "docs 3 did not start: it may use 7 GB of memory." },
 +};
 +
 +test("the copies stand behind their relay, and lead to its settings", async ({ page }) => {
@@ -612,7 +687,7 @@ index e4c0bd5e..cf0e0202 100644
 +    "docs 2",
 +  ]);
 +  await expect(page.getByRole("button", { name: "Stop: docs 2" })).toBeVisible();
-+  await expect(page.locator('li[data-relay="docs"]')).toContainText("docs.3 did not start");
++  await expect(page.locator('li[data-relay="docs"]')).toContainText("docs 3 did not start");
 +  await page.locator(".nav-relays").getByRole("link", { name: "docs 2" }).click();
 +  await expect(title(page)).toHaveText("docs 2");
 +  await expect(page.locator("#tool-card")).toContainText("claude-sonnet-5-5 · effort low");
@@ -621,7 +696,7 @@ index e4c0bd5e..cf0e0202 100644
 +  await expect(title(page)).toHaveText("Settings for docs");
 +  await expect(box(page, "Copies")).toHaveValue("3");
 +  await page.getByRole("link", { name: "Back to docs" }).click();
-+  await expect(page.locator("#copies-short")).toContainText("docs.3 did not start");
++  await expect(page.locator("#copies-short")).toContainText("docs 3 did not start");
 +});
 +
 +test("Copies adds up the memory, says when it does not fit, and is saved", async ({ page }) => {
@@ -654,11 +729,66 @@ index e4c0bd5e..cf0e0202 100644
 +  );
 +  const settings = page.getByRole("link", { name: "Settings: docs 2" });
 +  await expect(settings).toHaveAttribute("href", "relay-settings.html#docs");
++  // A press names it as the row does, and the service gets hivectl's name.
++  await page.getByRole("button", { name: "Pause: docs 2" }).click();
++  await expect(page.locator("#error")).toContainText("Could not pause docs 2");
++  await page.getByRole("button", { name: "Open session: docs 2" }).click();
++  await expect(page.locator("#error")).toContainText("Could not open the session of docs 2");
++});
++
++test("a screen reader hears of a copy by the name the page shows", async ({ page }) => {
++  await open(page, "/simple-view", { first: three });
++  await expect(page.locator('li[data-relay="docs.2"]')).toBeVisible();
++  const paused = three.relays.map((each) =>
++    each.name === "docs.2" ? { ...each, mode: "Paused", reason: "Paused" } : each,
++  );
++  await page.evaluate((next) => (window as unknown as Scripted).push(next), {
++    ...three,
++    relays: paused,
++  });
++  await expect(page.locator("#announce")).toHaveText(/^docs 2: Paused/);
 +});
 +
  for (const colorScheme of ["light", "dark"] as const) {
    test(`the settings fit the smallest window and are accessible, ${colorScheme}`, async ({
      page,
+diff --git a/tests/ui/session.spec.ts b/tests/ui/session.spec.ts
+index 91498b1e..b4dfba18 100644
+--- a/tests/ui/session.spec.ts
++++ b/tests/ui/session.spec.ts
+@@ -114,6 +114,16 @@ test("the window shows what the session shows, and follows it", async ({ page })
+   expect((await app(page)).calls.filter((call) => call !== "session_view")).toEqual([]);
+ });
+ 
++test("a copy has the name the pages show, and its commands have hivectl's", async ({ page }) => {
++  await open(page, { ...live("ready"), relay: "Bees.2" });
++  await expect(page.getByRole("heading", { name: "Bees 2", exact: true })).toBeVisible();
++  await expect(page).toHaveTitle("Forager — Session of Bees 2");
++  await expect(page.getByRole("region", { name: "Session of Bees 2" })).toContainText("ready");
++  await expect(page.locator("#watch-command")).toContainText("hive-contributor-bees.2 ");
++  await next(page, { ...stopped, relay: "Bees.2" });
++  await expect(seen(page)).toHaveText(/^Bees 2 is not running\./);
++});
++
+ test("nothing typed in the window goes anywhere", async ({ page }) => {
+   await open(page, live("ready"));
+   await expect(session(page)).toContainText("ready");
+diff --git a/tests/ui/slow-start.spec.ts b/tests/ui/slow-start.spec.ts
+index db7963f6..d83ab64c 100644
+--- a/tests/ui/slow-start.spec.ts
++++ b/tests/ui/slow-start.spec.ts
+@@ -216,6 +216,11 @@ test("the Status page shows the download in place of the idle banner", async ({
+   await expect(page.locator("#sidebar-state")).toHaveText("Idle");
+ });
+ 
++test("the card names a copy as the pages do", async ({ page }) => {
++  await open(page, "/relays", { ...idle, starting: { ...downloading.starting, relay: "docs.2" } });
++  await expect(card(page, "Downloading what the relay docs 2 needs")).toBeVisible();
++});
++
+ test("a relay that is being downloaded cannot be started or removed", async ({ page }) => {
+   await open(page, "/relays", named);
+   const row = page.locator('#relays li[data-relay="docs"]');
 diff --git a/ui/relay-copies.test.ts b/ui/relay-copies.test.ts
 new file mode 100644
 index 00000000..4531a4cf

@@ -2851,14 +2851,15 @@ pub(super) mod tests {
                 };
                 let config = SocketConfig::in_dir(dir.path(), AuthToken::new());
                 let service = ForagerService::start_with(config, options).await.unwrap();
+                let events = service.subscribe();
                 settle_startup_adoption(&service).await;
-                service
+                (service, events)
             };
             let runs = |name: &str| {
                 crate::hive::Hive::relay_status(hive.as_ref(), name).unwrap().status != "stopped"
             };
 
-            let service = start().await;
+            let (service, _) = start().await;
             for cmd in [
                 ServiceCommand::UpdateSetup {
                     checks: passed_checks(),
@@ -2903,7 +2904,7 @@ pub(super) mod tests {
             if stops {
                 hive.clear_fail("relay_stop");
             }
-            let again = start().await;
+            let (again, mut events) = start().await;
             // The first poll can come before the state below is read.
             again.shared.poll_relay().await;
             let state = again.get_state().await;
@@ -2915,13 +2916,19 @@ pub(super) mod tests {
                 // Its quota has to be watched, and it is not shown as work the
                 // contributor asked for.
                 assert!(state.relay.is_some());
-                assert_eq!(state.mode, crate::state::Mode::NeedsAttention);
+                // Read from what the service published: the poll has replaced
+                // that state with what the relay does.
+                let shown = std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+                    matches!(event, Event::State(state) if state.relay.is_some()
+                        && state.mode == crate::state::Mode::NeedsAttention)
+                });
+                assert!(shown, "no window was told that the relay needs attention");
 
                 // The named one is stopped by the first service that can.
                 hive.clear_fail("relay_stop");
                 again.shutdown_gracefully().await.unwrap();
                 assert!(runs("test-hive-review"));
-                let last = start().await;
+                let (last, _) = start().await;
                 assert!(!runs("test-hive-review"));
                 // Nor is that logout an interruption of anything.
                 assert_eq!(last.get_state().await.reason, None);

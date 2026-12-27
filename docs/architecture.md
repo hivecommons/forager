@@ -156,8 +156,9 @@ token files.
 `state_machine.rs`, `Shared::leave` in `runtime.rs`):
 
 1. Every relay is stopped, the hive's own and the named ones. With
-   `finish_first`, a relay with a task is drained instead, the state carries
-   `after_task: "Quit"`, and the poll stops the relay once its task is done.
+   `finish_first`, a relay with a task or a repair is drained instead, the
+   state carries `after_task: "Quit"`, and the poll stops the relay once it
+   does neither.
    This needs no window: the service ends by itself.
 2. A relay that cannot be stopped keeps the service, which is the only thing
    watching it. An immediate `Exit` is answered with `RELAY_STOP_FAILED`; one
@@ -242,7 +243,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
-| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
+| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub, or at its own address. |
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
@@ -301,8 +302,8 @@ run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
 (container launch, first status read, and up to 20 s for the relay's first
 quota reading — 20 one-second looks, each a hivectl call, with a pause
 asked for and given back at every sixth look; plus two hours for the
-download of the relay's container image, see [below](#a-relay-start-that-takes-long)), 180 s for `Quit` and `Exit`
-(hivectl's own 60 s limit for each relay stopped), 30 s for `Pause` (stopping the
+download of the relay's container image, see [below](#a-relay-start-that-takes-long)), 180 s for `Quit`, `Exit` and `KeepContributing`
+(hivectl's own 60 s limit for each relay asked), 30 s for `Pause` (stopping the
 task's agent within its ten-second limit), and 120 s for `AddRelay`,
 `EditRelay` and `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
 first when removing). `JoinHive` and `Start` run off the service's state
@@ -554,6 +555,20 @@ seconds late, so "paused" within 5 s of Forager's own resume is not taken
 for a new pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
 
+**What a relay does beside its task.** A relay repairs the contributor's own
+pull requests in sessions of their own, beside its task or without one, and looks
+at the open ones for comments. The running ones of the `tasks` in `hivectl relay
+status` other than the `primary` go to the window as `relay.beside`. The relay
+counts as working then, so a stop that waits for its task waits for them too, and
+no other hive can be chosen. A drain does not refuse new repairs, which is what
+"No new tasks" and a pause promise. A stop that waits (`Relay::finish`) does: it
+also runs `hivectl relay intake <name> --stop`, when hivectl has `relay.intake`,
+and `KeepContributing` runs it with `--resume`. hivectl answers once the relay
+does it, within 15 s. The request is for one run of the relay, so a new start is
+free of it. A relay that a lost service left so is told to take repairs again
+when the next one adopts it, if it is also drained or paused: without that, the
+contributor did it in a terminal.
+
 **Named relays.** Beside the joined hive's own relay — named after the
 hive's hivectl profile — the machine supervises any number of named
 relays (`hivectl hives add <hive> --relay <name>`, saved and started
@@ -566,7 +581,7 @@ the start and the removal alike, covering relays saved with hivectl in a
 shell too. The 15 s poll checks every
 supervised relay, each in a blocking task of its own; a quit stops them
 all, and a hive switch is refused while any of them is working or paused,
-or has a task in flight.
+or has a task or a repair in flight.
 The quota reserve stays one setting for all of them: the relays share one
 AI account, so each is held at the same threshold. The snapshot carries the
 saved one as `quota_reserve_percent`, with or without a relay, so the window

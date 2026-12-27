@@ -14,7 +14,7 @@ import {
 import type { JoinedHive } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
 import type { ModelEffort } from "./default-model.js";
-import { relayStopped } from "./relay-status.js";
+import { relayStopped, works } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, claudeFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
@@ -96,7 +96,7 @@ function fill(select: HTMLSelectElement, values: string[], text: (value: string)
 // the Status page has for it.
 function renderSidebar(): void {
   const now = connected ? state : null;
-  const kind = now ? sidebarKind(now, Boolean(now.task)) : "disconnected";
+  const kind = now ? sidebarKind(now, works(now)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";

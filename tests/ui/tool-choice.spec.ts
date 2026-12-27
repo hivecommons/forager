@@ -263,6 +263,7 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
       "Claude Code",
       "agy (Google Antigravity)",
       "Codex (OpenAI)",
+      "Pi",
     ]);
     await expect(tool(page).locator("optgroup")).toHaveCount(0);
     const box = page.locator("#tool-sign-in");

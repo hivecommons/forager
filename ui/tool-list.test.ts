@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { TOOLS, toolInfo } from "./ai-tool.ts";
 
-// The service's own list of tools: the name of each entry, and the command
-// that signs in to it.
+// The service's own list of tools: the name of each entry, the command that
+// signs in to it, and whether its relays stop after a number of tasks.
 const source = readFileSync(
   new URL("../crates/forager-core/src/tools.rs", import.meta.url),
   "utf8",
@@ -19,14 +19,15 @@ const entries = source
     return {
       name: text ?? constant(name),
       signIn: entry.match(/command: "(.*?)"/)?.[1] ?? null,
+      countsTasks: entry.includes("Usage::NotReadable"),
       models: [...(entry.split("models: &[")[1] ?? "").matchAll(/"(.*?)"/g)].map((m) => m[1]),
     };
   });
 
 test("the window and the service have the same AI tools, in the same order", () => {
   assert.deepEqual(
-    TOOLS.map(({ name, signIn }) => ({ name, signIn })),
-    entries.map(({ name, signIn }) => ({ name, signIn })),
+    TOOLS.map(({ name, signIn, countsTasks }) => ({ name, signIn, countsTasks: !!countsTasks })),
+    entries.map(({ name, signIn, countsTasks }) => ({ name, signIn, countsTasks })),
   );
 });
 

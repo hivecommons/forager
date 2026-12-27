@@ -399,6 +399,7 @@ suggested action:
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
 | `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
+| `TOOL_KEY_REFUSED` | The server of the AI tool refused the API key saved in Preferences, or asks for one and none is saved. |
 | `TASKS_TAKEN` | The relay took as many new tasks as it was started with. It ends by itself, or has ended. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
@@ -576,7 +577,8 @@ in hivectl keeps it.
 hive without its own; `SetDefaultModel` saves the chosen tool's. An empty value
 in `relay_models` is not chosen: the hive's own relay then takes the default
 (`Settings::model_for`), and effort `high` when there is none. The effort in
-the name of an agy model wins over both. The snapshot carries the two as
+the name of an agy model wins over both. A tool the effort does not reach
+(`tools::takes_effort`) always has `high`, and the window shows no effort for it. The snapshot carries the two as
 `default_model` and `hive_model`, for the window to show which value is the
 hive's own. A named relay does not follow the defaults: hivectl keeps the model
 it was added with. Whether the hive accepts the default is for the window to

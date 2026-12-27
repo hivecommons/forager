@@ -11,6 +11,8 @@ use forager_core::state::{
 fn minimal_state() -> ForagerState {
     ForagerState {
         tool_keys: Default::default(),
+        tool_addresses: Default::default(),
+        relay_tools: Default::default(),
         protocol: PROTOCOL_VERSION,
         mode: Mode::Idle,
         hive: None,

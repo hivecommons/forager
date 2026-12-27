@@ -44,6 +44,13 @@ pub struct ForagerState {
     /// for. The keys themselves are only in the desktop's password store.
     #[serde(default, skip_serializing_if = "crate::keys::KeyNames::is_empty")]
     pub tool_keys: crate::keys::KeyNames,
+    /// The addresses of the contributor's own servers, by AI tool.
+    #[serde(default, skip_serializing_if = "crate::keys::Addresses::is_empty")]
+    pub tool_addresses: crate::keys::Addresses,
+    /// The AI tool each named relay was added with, by the relay's name in
+    /// lower case, where hivectl's own record does not say it.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub relay_tools: std::collections::HashMap<String, String>,
     /// The model and effort the joined hive's relay is given the next time
     /// it starts: its own, or else the defaults. Missing when there is no
     /// model. A running relay keeps what it started with.

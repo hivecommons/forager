@@ -146,7 +146,26 @@
           <div class="row" id="tool-sign-in-row" hidden>
             <div class="row-text tool-note" id="tool-sign-in" hidden></div>
           </div>
-          <!-- For a tool that is given a key, not signed in to. -->
+          <!-- For a tool that is given an address or a key, not signed in to. -->
+          <div class="row" id="tool-address-row" hidden>
+            <div class="row-text">
+              <label class="row-label" for="tool-address">Address</label>
+              <p class="row-desc" id="tool-address-desc">
+                Where your server is, without /v1 at the end. It is saved when you press Enter or
+                leave the box.
+              </p>
+              <p class="row-desc" id="tool-address-status" aria-live="polite"></p>
+            </div>
+            <input
+              class="field"
+              id="tool-address"
+              type="url"
+              placeholder="https://litellm.example.com"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="tool-address-desc"
+            />
+          </div>
           <div class="row" id="tool-key-row" hidden>
             <div class="row-text">
               <label class="row-label" for="tool-key">API key</label>
@@ -213,13 +232,14 @@
           A hive uses these unless you give it its own on the Hives page. Used from the next start.
         </p>
         <div class="row-list">
-          <div class="row">
+          <div class="row" data-model-choice>
             <div class="row-text">
               <label class="row-label" for="model">Model</label>
+              <p class="row-desc" id="model-note"></p>
               <p class="row-desc" id="model-status" aria-live="polite"></p>
             </div>
             <span class="select">
-              <select id="model" aria-describedby="model-status" disabled></select>
+              <select id="model" aria-describedby="model-note model-status" disabled></select>
             </span>
           </div>
           <div class="row" id="model-name-row" hidden>
@@ -238,7 +258,7 @@
               aria-describedby="model-name-desc"
             />
           </div>
-          <div class="row">
+          <div class="row" data-effort>
             <div class="row-text">
               <label class="row-label" for="effort">Effort</label>
               <p class="row-desc" id="effort-status" aria-live="polite"></p>

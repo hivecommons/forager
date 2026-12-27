@@ -7,6 +7,7 @@ import {
   KIND_ICON,
   announcement,
   fields,
+  firstStep,
   modelText,
   ownRelayStarts,
   pauseControl,
@@ -356,13 +357,10 @@ function render(): void {
   // The other attention reasons navigate; the resume action runs a command,
   // so any handler a previous state left must not stay.
   action.onclick = null;
-  if (reason?.ConsentNeeded || offer === "consent") {
-    action.href = "consent.html";
-    action.textContent = "Review consent";
-    action.hidden = false;
-  } else if (reason?.SetupIncomplete || reason?.LoginExpired) {
-    action.href = "first-run.html";
-    action.textContent = "Open setup checklist";
+  const step = firstStep(state);
+  if (step) {
+    action.href = step.href;
+    action.textContent = step.words;
     action.hidden = false;
   } else if (reason?.LendingPausedAfterRestart) {
     // The one action that resumes a lending a restart paused: a Start of

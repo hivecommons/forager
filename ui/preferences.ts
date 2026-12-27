@@ -8,6 +8,7 @@ import {
   cleanRole,
   keepChoice,
   modelOptions,
+  modelsNote,
   roleSavedText,
 } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
@@ -20,7 +21,8 @@ import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
 import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
-import { effortInName, showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
+import { effortInName, showModelChoice, showTool, showToolNote } from "./ai-tool.js";
+import { toolInfo, toolLock, toolOf } from "./ai-tool.js";
 import { connectAccess, showAccess } from "./tool-access.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -98,6 +100,7 @@ function renderTool(): void {
   if (lock !== null) say("tool-status", lock);
   else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
   showToolNote(byId("tool-sign-in"), state);
+  showModelChoice(toolOf(state));
   byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
   showAccess(state);
   const consent = state?.setup?.consent ?? "Ok";
@@ -180,6 +183,9 @@ function showModel(model: string): void {
     value === "" ? "Choose a model" : value === ANOTHER_MODEL ? "Another model…" : value,
   );
   select.value = model;
+  // The names on a server of one's own are not in the list.
+  const ownServer = toolInfo(toolOf(state)).access?.address === true;
+  byId("model-note").textContent = ownServer ? modelsNote(null, [], toolOf(state)) : "";
   // A box that goes gives the keyboard focus back to the list.
   if (document.activeElement === byId("model-name") && model !== ANOTHER_MODEL) select.focus();
   byId("model-name-row").hidden = model !== ANOTHER_MODEL;

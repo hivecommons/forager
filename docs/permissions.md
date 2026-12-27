@@ -36,7 +36,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - When agy is the AI tool, Forager adds `AGENT_BACKEND=agy` and `HIVE_AGY_PERSIST_AUTH=1` to the environment of the `hivectl relay start` call, also without a model. The second has hivectl keep the Google sign-in you make inside the relay's container in its own folder on this computer, and give it to the next one. Forager never reads it
 - When Codex is the AI tool, Forager adds `AGENT_BACKEND=codex` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Codex folder on this computer (`~/.codex`, or `CODEX_HOME`), with the sign-in in it, for the relay's container. Forager never reads it
 - When Pi is the AI tool, Forager adds `AGENT_BACKEND=pi` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Pi folder on this computer (`~/.pi`), with the sign-in of the chosen model's provider in it, for the relay's container. Forager never reads it. hivectl gives a Pi container this computer's network, so it can reach programs that listen on this computer
-- When OpenRouter is the AI tool, Forager adds `AGENT_BACKEND=litellm` to the environment of the `hivectl relay start` call, also without a model, and the address Claude Code talks to as `HIVE_LITELLM_ENDPOINT`, always `https://openrouter.ai/api`. Forager reads `hivectl version` before that call. hive runs Claude Code with that address in place of Anthropic's
+- When OpenRouter, LiteLLM, llm-d or vLLM is the AI tool, Forager adds `AGENT_BACKEND=litellm` to the environment of the `hivectl relay start` call, also without a model, and the address Claude Code talks to as `HIVE_LITELLM_ENDPOINT`: always `https://openrouter.ai/api` for OpenRouter, and the one you gave in Preferences for LiteLLM, llm-d and vLLM. Forager reads `hivectl version` before that call. hive runs Claude Code with that address in place of Anthropic's. When no key is saved for your own server, Forager adds `ANTHROPIC_API_KEY=unused`, because Claude Code sends nothing without a key. A key saved for llm-d or vLLM goes in `ANTHROPIC_AUTH_TOKEN`; for the others it goes in `ANTHROPIC_API_KEY`. Forager empties the other of the two, and `HIVE_LITELLM_API_KEY`, so a key in your own environment does not go to this server
 - For an AI tool that does not say how much is left, such as Pi, Forager adds `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a usage reading, and `HIVE_MAX_NEW_TASKS=<number>`, unless you chose no limit. It adds neither for any other tool
 - Before each `hivectl relay start`, Forager runs `docker info` on the host, and `podman info` when Docker's daemon does not answer. When Docker's daemon does not answer and Podman can run containers, it adds `HIVE_CONTAINER_RUNTIME=podman` to the environment of that one call, so hivectl does not start the relay under a Docker that cannot run it; when Docker answers it adds nothing, and when `HIVE_CONTAINER_RUNTIME` is already set in Forager's own environment it runs neither and adds nothing
 - When a memory or CPU limit has been chosen for a relay's hive, Forager adds `HIVE_CONTAINER_MEMORY=<memory>` (a number of GB, as `6g`) and `HIVE_CONTAINER_CPUS=<cpus>` to the environment of the one `hivectl relay start` call for that relay: the hive's own limit, or else the one chosen for every hive, and each of the two only when it was chosen; a limit nobody chose is not passed, so hivectl's own applies. A relay that is already running keeps the limits it was started with, and the hive's named relays get the same limits
@@ -116,6 +116,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 **Details:**
 - GitHub login expired
 - Claude Code login expired
+- API key refused by the server of the AI tool
 - Paused task handed back
 - Forager needs attention, when the desktop has no tray to show it
 - Talks to org.freedesktop.Notifications on the session bus
@@ -161,7 +162,9 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - Inside the Flatpak, libsecret keeps the keys in Forager's own folder, encrypted with a key from the desktop's Secret portal. Every Flatpak app may ask that portal, so no permission is requested, and Forager cannot read other programs' passwords
 - Outside the Flatpak, libsecret uses the desktop's Secret Service, such as KWallet or GNOME Keyring
 - `tool-keys.json` beside Forager's settings says which tools have a key, never the key
+- The key saved for your own server is removed when its address becomes that of another server or is emptied, so no server is sent the key of another one
 - A running relay has its key in the environment of its container, so `podman inspect` or `docker inspect` shows it to anyone who can run them as you. Forager itself never shows a saved key again, writes it to no log, and does not put it in a feedback report
+- The address of a server is no secret: it is in `tool-addresses.json` beside Forager's settings. Forager refuses an address with a user name or password in it
 - **Remove** in Preferences deletes the key from the store. A relay that runs keeps the key it was started with until it stops
 - Without a working password store, saving a key is refused and nothing is kept
 

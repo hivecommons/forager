@@ -291,6 +291,22 @@ pub(super) async fn change_tool_key(
     .unwrap_or_else(|e| Err(KeyError::Store(e.to_string())))
 }
 
+/// Save the address of the server `tool` uses, or forget it when it is empty.
+/// For another server the key saved for the last one is removed, so this can
+/// take as long as [`change_tool_key`].
+pub(super) async fn change_tool_address(
+    keys: Option<Arc<ToolKeys>>,
+    tool: String,
+    address: String,
+) -> std::result::Result<(), KeyError> {
+    let Some(keys) = keys else {
+        return Err(KeyError::Refused("This service keeps no addresses".into()));
+    };
+    tokio::task::spawn_blocking(move || keys.save_address(&tool, &address))
+        .await
+        .unwrap_or_else(|e| Err(KeyError::Store(e.to_string())))
+}
+
 /// [`start_relay_watched`] for a start that runs under the state lock, where
 /// nobody can see or cancel it.
 async fn start_relay(
@@ -564,29 +580,41 @@ impl ServiceStateMachine {
     /// Join hives through `client`, so they are hivectl's profiles.
     pub fn with_hive(mut self, client: Arc<dyn Hive>) -> Self {
         self.tool_keys = client.tool_keys();
-        self.state.tool_keys = self.tool_keys.as_ref().map(|keys| keys.names()).unwrap_or_default();
+        self.show_tool_keys();
         self.hive_client = Some(client);
         self
     }
 
-    /// Where AI tools' API keys are kept, for [`change_tool_key`].
+    /// Where AI tools' API keys are kept, for [`change_tool_key`]
+    /// and [`change_tool_address`].
     pub(super) fn tool_keys(&self) -> Option<Arc<ToolKeys>> {
         self.tool_keys.clone()
+    }
+
+    fn show_tool_keys(&mut self) {
+        if let Some(keys) = &self.tool_keys {
+            self.state.tool_keys = keys.names();
+            self.state.tool_addresses = keys.addresses();
+        }
     }
 
     /// What the contributor still has to give in Preferences before a relay
     /// of `tool` can start.
     fn missing_in_preferences(&self, tool: &str) -> Option<&'static str> {
-        let key = tools::required_key(tool)?;
-        let saved = self.state.tool_keys.get(tool).is_some_and(|saved| saved.contains(key));
-        (!saved).then_some("This AI tool needs an API key. Enter it in Preferences")
+        let saved = self.state.tool_keys.get(tool);
+        if tools::asks_address(tool) && !self.state.tool_addresses.contains_key(tool) {
+            Some("This AI tool needs the address of your server. Enter it in Preferences")
+        } else if tools::required_key(tool).is_some_and(|key| !saved.is_some_and(|s| s.contains(key)))
+        {
+            Some("This AI tool needs an API key. Enter it in Preferences")
+        } else {
+            None
+        }
     }
 
-    /// Show what became of a change of an API key.
+    /// Show what became of a change of an API key or an address.
     async fn tool_key_changed(&mut self, changed: std::result::Result<(), KeyError>) {
-        if let Some(keys) = &self.tool_keys {
-            self.state.tool_keys = keys.names();
-        }
+        self.show_tool_keys();
         if let Err(e) = changed {
             self.outbox.push(Event::Error {
                 code: "TOOL_KEY".to_string(),
@@ -648,6 +676,7 @@ impl ServiceStateMachine {
         self.state.relay_roles = self.settings.relay_roles.clone();
         self.state.default_model = self.settings.default_model();
         self.state.default_limits = self.settings.default_limits;
+        self.state.relay_tools = self.settings.relay_tools.clone();
         self.state.tool = self.settings.tool().to_string();
         self.state.setup.consent = self.consent();
         self.state.task_limit = self.settings.task_limit(self.settings.tool());
@@ -694,6 +723,8 @@ impl ServiceStateMachine {
             relay_model: None,
             tool: DEFAULT_TOOL.to_string(),
             tool_keys: Default::default(),
+            tool_addresses: Default::default(),
+            relay_tools: Default::default(),
             quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
             task_limit: None,
             update_check_failing: false,
@@ -825,6 +856,10 @@ impl ServiceStateMachine {
             }
             ServiceCommand::RemoveToolKey { tool, name } => {
                 let changed = change_tool_key(self.tool_keys(), tool, name, None).await;
+                self.tool_key_changed(changed).await;
+            }
+            ServiceCommand::SetToolAddress { tool, address } => {
+                let changed = change_tool_address(self.tool_keys(), tool, address).await;
                 self.tool_key_changed(changed).await;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
@@ -1445,7 +1480,7 @@ impl ServiceStateMachine {
             .map_err(|e| refused(e.to_string()))?;
         // An older hivectl does not say which tool it has saved.
         let saved = hives.iter().find_map(|hive| hive.relay_tool(name));
-        let saved = saved.unwrap_or(DEFAULT_TOOL);
+        let saved = self.settings.relay_tool(name, saved.unwrap_or(DEFAULT_TOOL));
         match tools::find(saved) {
             Some(tool) => Ok(tool.name.to_string()),
             None => Err(unknown_tool(saved)),
@@ -3404,6 +3439,7 @@ impl ServiceStateMachine {
             });
             return Ok(());
         }
+        let added_with = tool.clone();
         let added = tokio::task::spawn_blocking(move || {
             let given = crate::hive::RelayModel {
                 model: &model.model,
@@ -3415,6 +3451,8 @@ impl ServiceStateMachine {
         match added {
             Ok(Ok(name)) => {
                 self.settings.set_relay_role(&name, role);
+                self.settings.set_relay_tool(&name, Some(&added_with));
+                self.state.relay_tools = self.settings.relay_tools.clone();
                 self.save_settings()?;
                 self.broadcast_state().await;
             }
@@ -3566,6 +3604,8 @@ impl ServiceStateMachine {
         }
         match removed {
             Ok(Ok(())) => {
+                self.settings.set_relay_tool(&name, None);
+                self.state.relay_tools = self.settings.relay_tools.clone();
                 // `name` has the case hivectl saved it in; the role is kept
                 // under the lowercase name.
                 self.settings.set_relay_role(&name.to_lowercase(), None);

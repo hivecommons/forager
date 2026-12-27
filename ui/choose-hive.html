@@ -184,7 +184,7 @@
                   <select id="tool" aria-describedby="tool-note" disabled></select>
                 </span>
               </div>
-              <div class="labelled">
+              <div class="labelled" data-model-choice>
                 <label for="model">Model<span id="model-own" class="own"></span></label>
                 <span class="select">
                   <select id="model" aria-describedby="model-note"></select>
@@ -200,7 +200,7 @@
                   spellcheck="false"
                 />
               </div>
-              <div class="labelled">
+              <div class="labelled" data-effort>
                 <label for="effort">Effort<span id="effort-own" class="own"></span></label>
                 <span class="select"><select id="effort"></select></span>
               </div>
@@ -278,7 +278,8 @@
             <p id="limits-status" class="hint card-hint" aria-live="polite"></p>
             <div class="why-line">
               <p id="limits-hint" class="hint card-hint">
-                The model, effort and limits you choose here are saved for this hive only. The
+                The <span data-model-choice>model<span data-effort>, effort</span> and </span>limits
+                you choose here are saved for this hive only. The
                 <a href="preferences.html">defaults</a> are in Preferences. The limits are for each
                 relay: a task that needs more memory is stopped.
               </p>

@@ -26,6 +26,7 @@ const entries = source
               name: entry.match(/name: "([A-Z_]+)"/)?.[1],
               required: entry.includes("required: true"),
             },
+            address: entry.includes("Address::Asked"),
           }
         : null,
       models: [...(entry.split("models: &[")[1] ?? "").matchAll(/"(.*?)"/g)].map((m) => m[1]),
@@ -45,8 +46,9 @@ test("the window and the service have the same AI tools, in the same order", () 
 });
 
 test("each model the service offers is one the Model list takes for its tool", () => {
-  for (const { name, models } of entries) {
-    assert.ok(models.length > 0, `no models found for ${name}`);
+  for (const { name, models, access } of entries) {
+    // The models of the contributor's own server are not known here.
+    assert.equal(models.length > 0, !access?.address, `the models of ${name}`);
     for (const model of models) assert.match(model, toolInfo(name ?? "").modelName);
   }
 });

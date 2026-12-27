@@ -17,17 +17,19 @@ pub struct LoginExpiryNotifier {
 /// Which sign-in a notice was already sent for: one of the logins, or the
 /// AI tool's own sign-in on this computer. A tool like that shows up as
 /// [`Reason::ToolSignInNeeded`] instead of [`Reason::LoginExpired`], because
-/// `for_tool` puts its sign-in command in the reason.
+/// `for_tool` puts its sign-in command in the reason. A tool with an API key
+/// shows up as [`Reason::ToolKeyRefused`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Expired {
     Login(LoginType),
     Tool,
+    Key,
 }
 
 impl LoginExpiryNotifier {
     /// Look at the current reason. Returns the notice text the first time a
-    /// login is seen expired or a tool seen as not signed in; signing in
-    /// again (any other reason) re-arms it.
+    /// login is seen expired, a tool seen as not signed in or its key seen
+    /// refused; signing in again (any other reason) re-arms it.
     pub fn observe(&mut self, reason: Option<&Reason>) -> Option<String> {
         match reason {
             Some(Reason::LoginExpired { which, action }) => {
@@ -43,6 +45,13 @@ impl LoginExpiryNotifier {
                 }
                 self.announced = Some(Expired::Tool);
                 Some(format!("{PREFIX}the AI tool is not signed in. {action}."))
+            }
+            Some(Reason::ToolKeyRefused { action }) => {
+                if self.announced == Some(Expired::Key) {
+                    return None;
+                }
+                self.announced = Some(Expired::Key);
+                Some(format!("{PREFIX}the AI server refused the API key. {action}."))
             }
             _ => {
                 self.announced = None;

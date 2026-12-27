@@ -273,6 +273,8 @@ fn forager_state_serialization() {
         default_limits: Default::default(),
         hive_limits: Default::default(),
         tool_keys: Default::default(),
+        tool_addresses: Default::default(),
+        relay_tools: Default::default(),
         hold_deadline: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {

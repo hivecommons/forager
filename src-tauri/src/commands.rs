@@ -919,6 +919,13 @@ pub async fn remove_tool_key(tool: String, name: String) -> Result<ForagerState,
     send_command(Command::RemoveToolKey { tool, name }).await
 }
 
+/// Save the address of the contributor's own server for an AI tool, or forget
+/// it when it is empty.
+#[tauri::command]
+pub async fn set_tool_address(tool: String, address: String) -> Result<ForagerState, String> {
+    send_command(Command::SetToolAddress { tool, address }).await
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]

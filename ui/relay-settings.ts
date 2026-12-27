@@ -14,7 +14,9 @@ import {
 } from "./hive-choice.js";
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
-import { fillList, memoryRoomText, readComputer, showLimit } from "./limits.js";
+import { fillList, readComputer, showLimit } from "./limits.js";
+import type { Computer } from "./limits.js";
+import { MAX_COPIES, copiesSum } from "./relay-copies.js";
 import { appliesText, noModelText, settingsOf, settingsSavedText } from "./relay-settings-model.js";
 import type { RelaySettings, SettingsState } from "./relay-settings-model.js";
 import { allRows, relayNames } from "./several-relays.js";
@@ -28,6 +30,7 @@ const byId = <T extends HTMLElement>(id: string): T => {
 };
 const model = byId<HTMLSelectElement>("model");
 const modelName = byId<HTMLInputElement>("model-name");
+const copies = byId<HTMLInputElement>("copies");
 const effort = byId<HTMLSelectElement>("effort");
 const role = byId<HTMLInputElement>("role");
 const memory = byId<HTMLSelectElement>("memory");
@@ -42,6 +45,7 @@ let accepts: RulesCheck | null = null;
 let saving = false;
 // Whether the settings could not be read.
 let failed = false;
+let computer: Computer | null = null;
 
 const showMenu = relayMenu(
   document.querySelector<HTMLElement>('.nav-item[title="Status"]')!,
@@ -115,6 +119,20 @@ function renderModels(): void {
   byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, tool) : "";
 }
 
+// What the copies need together, for the number and the limit picked now.
+function renderSum(): void {
+  if (!settings) return;
+  const wanted = Math.min(MAX_COPIES, Math.max(1, Math.floor(copies.valueAsNumber) || 1));
+  const memoryEach = memory.value === "" ? settings.base.memory_gb : Number(memory.value);
+  const free = computer?.free_memory_gb ?? null;
+  const { text, tooMany } = copiesSum(wanted, memoryEach, free, settings.copiesNow);
+  const sum = byId("copies-sum");
+  sum.textContent = text;
+  sum.classList.toggle("text-danger", tooMany);
+  // The limits are folded away: a number that does not fit unfolds them.
+  if (tooMany) byId<HTMLDetailsElement>("advanced").open = true;
+}
+
 // Ask the hive what it accepts, and which of the models Forager offers.
 async function askHive(hive: string, tool: string): Promise<void> {
   void invoke<ModelOffer>("offered_models", { hive, tool })
@@ -156,10 +174,11 @@ async function fill(): Promise<void> {
   renderModels();
   role.value = settings.role;
   byId("applies").textContent = appliesText(settings.running);
-  const computer = await readComputer();
-  byId("room").textContent = memoryRoomText(computer);
+  copies.value = String(settings.copies);
+  computer = await readComputer();
   showLimit(memory, "memory_gb", limits.memory_gb, computer, base.memory_gb);
   showLimit(cpus, "cpus", limits.cpus, computer, base.cpus);
+  renderSum();
 }
 
 async function save(): Promise<void> {
@@ -181,6 +200,7 @@ async function save(): Promise<void> {
       model: chosen,
       effort: settings.own ? (none ? "" : own) : chosen === "" ? "" : effort.value,
       limits: { memory_gb: limit(memory), cpus: limit(cpus) },
+      copies: copies.valueAsNumber,
     });
     joined = await invoke<JoinedHive[]>("joined_hives").catch(() => joined);
     await fill();
@@ -209,6 +229,8 @@ async function init(): Promise<void> {
     if (model.value === ANOTHER_MODEL) modelName.focus();
   });
   modelName.addEventListener("input", renderModels);
+  copies.addEventListener("input", renderSum);
+  memory.addEventListener("change", renderSum);
   byId("form").addEventListener("submit", (event) => {
     event.preventDefault();
     void save();

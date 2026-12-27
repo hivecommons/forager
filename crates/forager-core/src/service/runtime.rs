@@ -185,8 +185,23 @@ impl Shared {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 return self.join(hub, address, hive).await;
             }
-            ServiceCommand::Start => return self.start(None).await,
-            ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
+            ServiceCommand::Start => {
+                let reply = self.start(None).await;
+                let own = self.state_machine.lock().await.joined_hive_name();
+                self.start_copies(&reply, own, true);
+                return reply;
+            }
+            ServiceCommand::StartNamed { name } => {
+                let reply = self.start(Some(name.clone())).await;
+                self.start_copies(&reply, Some(name), true);
+                return reply;
+            }
+            ServiceCommand::EditRelay { ref name, .. } => {
+                let name = name.clone();
+                let reply = self.handle_now(cmd).await;
+                self.start_copies(&reply, Some(name), false);
+                return reply;
+            }
             ServiceCommand::SetToolKey { tool, name, key } => {
                 return self.change_tool_key(tool, name, Some(key)).await;
             }
@@ -200,6 +215,11 @@ impl Shared {
             }
             other => other,
         };
+        self.handle_now(cmd).await
+    }
+
+    /// Handle a command that the state machine answers by itself.
+    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
         if let Some(refusal) = self.cancel_slow_start(&cmd).await {
             return refusal;
         }
@@ -327,6 +347,54 @@ impl Shared {
                 text: e.to_string(),
             },
         }
+    }
+
+    /// Start the copies of `relay` that should run and do not, one after
+    /// another, once the command answered with `reply` was done. Nobody waits
+    /// for them: a container can take minutes. The first one that does not
+    /// start ends it, and the state says why.
+    ///
+    /// How much memory is free is read once, before the first copy: a container
+    /// that has just started uses little of what it may use. Each copy takes its
+    /// share of that, and so does the relay itself when it was `just_started`.
+    fn start_copies(self: &Arc<Self>, reply: &Event, relay: Option<String>, just_started: bool) {
+        let Some(relay) = relay.filter(|_| !matches!(reply, Event::Error { .. })) else { return };
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            let (mut last, mut short) = (1, None);
+            let mut room: Option<Option<u64>> = None;
+            loop {
+                let sm = shared.state_machine.lock().await;
+                let Some((copy, number, memory)) = sm.missing_copy(&relay, last) else { break };
+                let client = sm.hive_client();
+                let taken = if just_started { sm.memory_of(&relay) } else { 0 };
+                drop(sm);
+                last = number;
+                if room.is_none() {
+                    let free = tokio::task::spawn_blocking(move || client?.free_memory_gb()).await;
+                    room = Some(free.ok().flatten().map(|free| free.saturating_sub(taken)));
+                }
+                if let Some(Some(room)) = &mut room {
+                    if *room < memory {
+                        short = Some(format!(
+                            "{copy} did not start: it may use {memory} GB of memory, and this computer has room for {room} GB."
+                        ));
+                        break;
+                    }
+                    *room -= memory;
+                }
+                if let Event::Error { text, .. } = shared.start(Some(copy.clone())).await {
+                    short = Some(format!("{copy} did not start: {text}"));
+                    break;
+                }
+            }
+            // Without a copy to start there was nothing to be short of.
+            if last > 1 {
+                let mut sm = shared.state_machine.lock().await;
+                let events = sm.copies_started(&relay, last, short).await;
+                shared.publish(&sm, events);
+            }
+        });
     }
 
     /// Read the joined hive's address from hivectl, so that a start is held to

@@ -1,6 +1,7 @@
 // Your relays: the relays of the chosen hive, each with its role, state and
 // task, and adding, starting, pausing, stopping and removing the named ones.
 
+import { copyOf, shownName } from "./relay-copies.js";
 import {
   ANOTHER_MODEL,
   EFFORT_LEVELS,
@@ -115,7 +116,7 @@ function renderList(): void {
       about.className = "row-text";
       const name = document.createElement("h3");
       name.className = "row-label row-label-strong";
-      name.textContent = row.name;
+      name.textContent = shownName(row.name);
       name.tabIndex = -1;
       const text = document.createElement("p");
       text.className = "row-desc";
@@ -140,7 +141,7 @@ function renderList(): void {
         button.dataset.action = action;
         button.textContent = row.labels[i];
         // The rows have the same buttons: say which relay each one is for.
-        button.setAttribute("aria-label", `${row.labels[i]}: ${row.name}`);
+        button.setAttribute("aria-label", `${row.labels[i]}: ${shownName(row.name)}`);
         button.addEventListener("click", () => act(action, row.name));
         if (row.name === focusedRow && action === focusedAction) target = button;
         actions.append(button);
@@ -152,7 +153,7 @@ function renderList(): void {
         button.className = "btn";
         button.dataset.action = "session";
         button.textContent = "Open session";
-        button.setAttribute("aria-label", `Open session: ${row.name}`);
+        button.setAttribute("aria-label", `Open session: ${shownName(row.name)}`);
         button.addEventListener("click", () => void openSession(row.name));
         if (row.name === focusedRow && focusedAction === "session") target = button;
         actions.append(button);
@@ -161,8 +162,8 @@ function renderList(): void {
       settings.className = "btn";
       settings.dataset.action = "settings";
       settings.textContent = "Settings";
-      settings.href = `relay-settings.html#${encodeURIComponent(row.name)}`;
-      settings.setAttribute("aria-label", `Settings: ${row.name}`);
+      settings.href = `relay-settings.html#${encodeURIComponent(copyOf(row.name).relay)}`;
+      settings.setAttribute("aria-label", `Settings: ${shownName(row.name)}`);
       if (row.name === focusedRow && focusedAction === "settings") target = settings;
       actions.append(settings);
       item.append(actions);

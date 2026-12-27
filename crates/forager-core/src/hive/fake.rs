@@ -66,6 +66,7 @@ struct FakeState {
     relay_start_task_limits: Vec<Option<u32>>,
     tool_keys: Option<Arc<crate::keys::ToolKeys>>,
     relay_started: bool,
+    free_memory_gb: Option<u64>,
     relay_paused: bool,
     github_signed_in: bool,
     should_fail: HashMap<String, HiveError>, // operation -> error
@@ -142,6 +143,7 @@ impl Default for FakeState {
             capabilities: Capabilities {
                 hivectl_relay_control: true,
                 hivectl_relay_pause: true,
+                hivectl_relay_copies: true,
                 hivectl_json_output: true,
                 hivectl_relays_in_list: true,
                 hivectl_version_caps: true,
@@ -208,6 +210,7 @@ impl Default for FakeState {
             relay_start_limits: Vec::new(),
             relay_start_task_limits: Vec::new(),
             relay_started: false,
+            free_memory_gb: None,
             relay_paused: false,
             github_signed_in: false,
             should_fail: HashMap::new(),
@@ -514,6 +517,11 @@ impl FakeHiveClient {
     /// the order of [`Self::relay_starts`] (for test assertions).
     pub fn relay_start_task_limits(&self) -> Vec<Option<u32>> {
         self.inner.lock().unwrap().relay_start_task_limits.clone()
+    }
+
+    /// Set the memory this computer has free, in GB.
+    pub fn set_free_memory_gb(&self, free: u64) {
+        self.inner.lock().unwrap().free_memory_gb = Some(free);
     }
 
     /// Check if relay was started.
@@ -838,6 +846,12 @@ impl Hive for FakeHiveClient {
                 "{hive} is not one of your hives in hivectl"
             ))),
         }
+    }
+
+    fn free_memory_gb(&self) -> Option<u64> {
+        let delay = self.inner.lock().unwrap().delays.get("free_memory_gb").copied();
+        std::thread::sleep(delay.unwrap_or_default());
+        self.inner.lock().unwrap().free_memory_gb
     }
 
     fn hive_edit_relay(&self, name: &str, _tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {

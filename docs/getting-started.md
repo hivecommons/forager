@@ -251,6 +251,11 @@ all of them too. While a relay has a task, choose **Finish the task, then stop**
 **Hand the task back and stop**. **Settings** changes its role, model, effort
 and limits: see [Settings for one relay](#settings-for-one-relay).
 
+To run the same relay more than once, you do not add it again: set **Copies** in
+its **Settings**. A copy that runs has a row here too, such as "docs 2", with
+buttons of its own; its **Settings** are those of its relay. Stopping one copy
+leaves the others running.
+
 A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
@@ -275,6 +280,12 @@ says why instead.
 **Settings** on the Status page and on a relay's row on **Your relays** opens
 what is saved for that relay:
 
+- **Copies**: how many of this relay run at once. Each is a relay of its own on
+  the Status page, such as "docs 2", and works on its own task with the same
+  settings. All of them share your AI usage. The number changes when you save:
+  new copies start one after another, and a copy you take away finishes its task
+  first. The limits below are for each copy, and the page adds them up. A copy
+  that has no room in memory does not start, and the relay's page says so.
 - **Model** and **Effort**: what the AI tool runs with. For the hive's own relay
   the first entry of each list follows the default in **Preferences**. A tool that chooses
   its model itself has neither, and one that keeps the effort of its own setup,
@@ -285,13 +296,13 @@ what is saved for that relay:
   task that needs more memory than this is stopped. "Default" is what the hive
   has on the **Hives** page, or else what is in **Preferences**.
 
-**Save** saves all of it. A relay that runs keeps what it was started with until
-you stop it and start it again. The limits of the hive's own relay are the
+**Save** saves all of it. Except for the number of copies, a relay that runs keeps
+what it was started with until you stop it and start it again. The limits of the hive's own relay are the
 hive's: its other relays have them too, unless you give them their own.
 
 A relay you added keeps its AI tool. To give it another, remove it and add it
 again. If Forager says that hivectl cannot change the model of a saved relay,
-update hivectl.
+or cannot run copies, update hivectl.
 
 ## Watching the AI at work
 
@@ -471,6 +482,9 @@ While a relay you added runs too, the page is about all of them:
 - A relay that you added and that stopped by itself, or in a terminal, stays in
   the list and says why. **Start** starts it again. **Dismiss** takes it off the
   list; it stays on [Your relays](#running-more-than-one-relay).
+- A [copy](#settings-for-one-relay) of a relay is listed behind it with a number,
+  such as "docs 2". When fewer copies run than you asked for, the relay's row and
+  its page say why.
 - The foot of the sidebar counts them, such as "2 of 3 working". It is red when
   one of them needs you.
 

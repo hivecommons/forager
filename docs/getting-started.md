@@ -18,11 +18,13 @@ The first launch has three steps:
 
 Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
 agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM. You can change it later, in **Preferences** or on the **Choose a hive**
-screen, while no relay runs.
+screen, while no relay runs. The default in **Preferences** can also change while
+one runs, if the chosen hive has a tool of its own.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
 steps: four of them, or three when you lend another tool
-than Claude Code. Only the first step that
+than Claude Code. One more, for Claude Code, is below them when the hive you
+work for or a relay you added needs its sign-in. Only the first step that
 fails is open and says what to do; the steps after it say what they wait for,
 and a step that passed stays passed, also below one that fails. The line
 beside **Continue** names the step to do, such as "Step 1 of 4: install a
@@ -376,7 +378,10 @@ value again.
   3 unless you change it, then fixes only its own pull requests, and stops.
   Each start allows the same number again. Forager counts tasks, not money:
   one big task can still use much of your plan or cost a lot. If your provider
-  has a spending limit, set one there too. The number is saved for each tool.
+  has a spending limit, set one there too. The number is saved for each tool,
+  and the row is for the default tool. To change it for a tool that only the
+  chosen hive has, make that tool the default, change the number, and choose
+  the old default again: the number stays saved.
 - **Setup checks**: whether the checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.

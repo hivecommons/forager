@@ -161,7 +161,7 @@ pub enum Command {
     /// Choose the AI tool Forager lends to `hive`, one of
     /// [`crate::tools::TOOLS`], or an empty one for the default; without a
     /// `hive`, the default itself. `hive` must be the joined hive. Refused
-    /// while a relay runs whose tool that would change.
+    /// while any relay runs, when that would change the joined hive's tool.
     SetTool {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hive: Option<String>,

@@ -70,7 +70,8 @@ walks through that screen, the consent statement and joining a hive.
 
 - **Claude Code**, installed on the host, to sign in to Claude Code; see
   [Browser sign-in](#browser-sign-in). Only needed when Claude Code is the AI
-  tool you lend. agy is not installed on the host: it runs in
+  tool you lend, by default, for the hive you work for or with a relay you
+  added. agy is not installed on the host: it runs in
   the relay's container, where you
   [sign in to it](getting-started.md#signing-in-to-agy) after the first
   Start. Codex has to be installed on the host and signed in to there, with
@@ -141,7 +142,9 @@ relay stops after a number of new tasks instead: **Stop after** takes the place
 of **Keep for myself**, with 3 new tasks unless you choose another number.
 
 To change either, choose it in **Preferences**, under **For all hives
-together**. It is saved at once. With **Keep for myself** at
+together**. It is saved at once. The row is for the default AI tool: for one that
+only the chosen hive has, see **Stop after** in
+[Preferences](getting-started.md#preferences). With **Keep for myself** at
 0%, a relay takes tasks until none of the quota is left; the quota is still
 checked, so new work then waits for the reset.
 

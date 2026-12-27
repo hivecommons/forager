@@ -212,7 +212,9 @@ work.
 
 *What to do:* nothing, or choose **Start contributing** to let a relay take the
 same number again. Forager never does that by itself. For more tasks at a time,
-change **Stop after** in Preferences.
+change **Stop after** in Preferences. That row is for the default AI tool: for one
+that only the chosen hive has, see
+[Preferences](getting-started.md#preferences).
 
 ### `LOGIN_EXPIRED` — "GitHub login expired" / "Claude Code login expired"
 

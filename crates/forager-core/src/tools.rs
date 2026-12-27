@@ -45,6 +45,26 @@ pub enum SignIn {
         /// What to run in a terminal.
         command: &'static str,
     },
+    /// With a key, given in Preferences before the start. There is no sign-in:
+    /// whoever runs the server bills the key.
+    Preferences { key: Key, address: Address },
+}
+
+/// The API key a tool is given.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Key {
+    /// The variable it is for, one of [`crate::keys::KEY_NAMES`].
+    pub name: &'static str,
+    /// Whether the tool cannot work without one.
+    pub required: bool,
+}
+
+/// The address of the server a tool uses, which hivectl reads from
+/// `HIVE_LITELLM_ENDPOINT`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Address {
+    /// It is always the same one.
+    Fixed(&'static str),
 }
 
 /// Whether hive can read how much of a tool's usage is left.
@@ -121,6 +141,26 @@ pub const TOOLS: &[Tool] = &[
         ],
         effort_in_name: false,
     },
+    // Claude Code with OpenRouter in place of Anthropic. Claude Code adds
+    // /v1/messages to the address itself.
+    Tool {
+        name: "openrouter",
+        backend: "litellm",
+        sign_in: SignIn::Preferences {
+            key: Key {
+                name: "ANTHROPIC_API_KEY",
+                required: true,
+            },
+            address: Address::Fixed("https://openrouter.ai/api"),
+        },
+        usage: Usage::NotReadable,
+        models: &[
+            "anthropic/claude-opus-5.6",
+            "anthropic/claude-sonnet-5.6",
+            "openai/gpt-6.2-sol",
+        ],
+        effort_in_name: false,
+    },
     // Pi takes a model as provider/model, and does not start without one.
     Tool {
         name: "pi",
@@ -146,6 +186,34 @@ pub fn find(name: &str) -> Option<&'static Tool> {
 /// cannot lend keeps hivectl's name.
 pub fn name_of_backend(backend: &str) -> &str {
     TOOLS.iter().find(|tool| tool.backend == backend).map_or(backend, |tool| tool.name)
+}
+
+/// The address of the tool called `name`, if it is always the same one.
+pub fn fixed_address(name: &str) -> Option<&'static str> {
+    match find(name)?.sign_in {
+        SignIn::Preferences { address: Address::Fixed(address), .. } => Some(address),
+        _ => None,
+    }
+}
+
+/// The variable of the key the tool called `name` cannot work without.
+pub fn required_key(name: &str) -> Option<&'static str> {
+    match &find(name)?.sign_in {
+        SignIn::Preferences { key, .. } if key.required => Some(key.name),
+        _ => None,
+    }
+}
+
+/// The first hivectl that starts the tool called `name` as it has to, for one
+/// that needs a later release than the others.
+pub fn min_hivectl(name: &str) -> Option<&'static str> {
+    match backend_of(name) {
+        // From this one on hivectl uses the address it is given at a start. An
+        // older one puts an address that hive's own setup saved on this computer
+        // before it, and would send the API key there.
+        "litellm" => Some("6.438.2"),
+        _ => None,
+    }
 }
 
 /// The models Forager offers for the tool called `name`.

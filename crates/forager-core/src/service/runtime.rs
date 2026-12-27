@@ -107,15 +107,17 @@ impl Shared {
 
     /// Whether `cmd` has to wait for the startup work, because what it does
     /// depends on the relay that work may find, or on a start that waits for
-    /// it too. The rest is handled at once: a start waits by itself, a named
-    /// relay to pause cannot be there yet, and nothing holds up the end of the
-    /// service, whose startup work then stops what it finds.
+    /// it too. The rest is handled at once: a start waits by itself, and
+    /// nothing holds up the end of the service, whose startup work then stops
+    /// what it finds.
     pub(super) fn waits_for_startup(&self, cmd: &ServiceCommand) -> bool {
         let needs_the_relay = matches!(
             cmd,
             ServiceCommand::JoinHive { .. }
                 | ServiceCommand::Pause
                 | ServiceCommand::Resume
+                | ServiceCommand::PauseNamed { .. }
+                | ServiceCommand::ResumeNamed { .. }
                 | ServiceCommand::SetNoNewTasks { .. }
                 | ServiceCommand::SetNoNewTasksNamed { .. }
                 | ServiceCommand::Quit { .. }

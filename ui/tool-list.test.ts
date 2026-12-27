@@ -20,14 +20,27 @@ const entries = source
       name: text ?? constant(name),
       signIn: entry.match(/command: "(.*?)"/)?.[1] ?? null,
       countsTasks: entry.includes("Usage::NotReadable"),
+      access: entry.includes("SignIn::Preferences")
+        ? {
+            key: {
+              name: entry.match(/name: "([A-Z_]+)"/)?.[1],
+              required: entry.includes("required: true"),
+            },
+          }
+        : null,
       models: [...(entry.split("models: &[")[1] ?? "").matchAll(/"(.*?)"/g)].map((m) => m[1]),
     };
   });
 
 test("the window and the service have the same AI tools, in the same order", () => {
   assert.deepEqual(
-    TOOLS.map(({ name, signIn, countsTasks }) => ({ name, signIn, countsTasks: !!countsTasks })),
-    entries.map(({ name, signIn, countsTasks }) => ({ name, signIn, countsTasks })),
+    TOOLS.map(({ name, signIn, countsTasks, access }) => ({
+      name,
+      signIn,
+      countsTasks: !!countsTasks,
+      access: access ?? null,
+    })),
+    entries.map(({ name, signIn, countsTasks, access }) => ({ name, signIn, countsTasks, access })),
   );
 });
 

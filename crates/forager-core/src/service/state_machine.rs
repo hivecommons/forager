@@ -562,6 +562,14 @@ impl ServiceStateMachine {
         self.tool_keys.clone()
     }
 
+    /// What the contributor still has to give in Preferences before a relay
+    /// of `tool` can start.
+    fn missing_in_preferences(&self, tool: &str) -> Option<&'static str> {
+        let key = tools::required_key(tool)?;
+        let saved = self.state.tool_keys.get(tool).is_some_and(|saved| saved.contains(key));
+        (!saved).then_some("This AI tool needs an API key. Enter it in Preferences")
+    }
+
     /// Show what became of a change of an API key.
     async fn tool_key_changed(&mut self, changed: std::result::Result<(), KeyError>) {
         if let Some(keys) = &self.tool_keys {
@@ -1021,6 +1029,7 @@ impl ServiceStateMachine {
         } else {
             let hive = self.state.hive.as_ref()?;
             self.http_not_accepted(&hive.hive_name, &hive.hub_url)
+                .or_else(|| self.missing_in_preferences(tool).map(|text| ("TOOL_KEY_NEEDED", text.into())))
         }
     }
 

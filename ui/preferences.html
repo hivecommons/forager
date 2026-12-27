@@ -146,6 +146,31 @@
           <div class="row" id="tool-sign-in-row" hidden>
             <div class="row-text tool-note" id="tool-sign-in" hidden></div>
           </div>
+          <!-- For a tool that is given a key, not signed in to. -->
+          <div class="row" id="tool-key-row" hidden>
+            <div class="row-text">
+              <label class="row-label" for="tool-key">API key</label>
+              <p class="row-desc" id="tool-key-desc"></p>
+              <p class="row-desc" id="tool-key-status" aria-live="polite"></p>
+            </div>
+            <form class="key-form" id="tool-key-form">
+              <input
+                class="field"
+                id="tool-key"
+                type="password"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="tool-key-desc"
+              />
+              <button class="btn" type="submit">
+                Save<span class="visually-hidden"> the API key</span>
+              </button>
+            </form>
+            <button class="btn" id="btn-remove-key" type="button" hidden>
+              Remove<span class="visually-hidden"> the API key</span>
+            </button>
+          </div>
 
           <!-- In place of the row below while no hive is chosen. -->
           <div class="row" id="no-hive" hidden>

@@ -122,6 +122,8 @@ export const page = {
   // Counts rules checks, so an answer for an earlier model or effort is
   // dropped.
   rulesRequest: 0,
+  // Which of them the hive is asked, or was last asked.
+  rulesAsked: -1,
   // Whether a start is on its way: Start was pressed and has no answer yet.
   starting: false,
   // The last change of the limits: whether it was saved.

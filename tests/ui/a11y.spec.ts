@@ -4,6 +4,9 @@ import AxeBuilder from "@axe-core/playwright";
 test.describe("Accessibility Gate Prototype", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/prototype/a11y-gate.html");
+    // While a colour or the dialog fades, axe measures text blended with what is
+    // behind it and reports bogus color-contrast ratios. So nothing fades here.
+    await page.addStyleTag({ content: "* { transition: none !important; }" });
   });
 
   test("has no accessibility violations on initial load", async ({ page }) => {
@@ -29,9 +32,7 @@ test.describe("Accessibility Gate Prototype", () => {
   test("has no accessibility violations with dialog open", async ({ page }) => {
     await page.click("#open-dialog-btn");
     await expect(page.locator(".dialog-overlay")).toBeVisible();
-    // Wait for the open transition to finish: while the overlay is still
-    // fading in, axe blends the dialog text with the page behind it and
-    // reports bogus color-contrast ratios.
+    // The open dialog is shown in full, not half faded, before axe measures it.
     await expect(page.locator(".dialog-overlay")).toHaveCSS("opacity", "1");
     const accessibilityScanResults = await new AxeBuilder({ page }).analyze();
     expect(accessibilityScanResults.violations).toEqual([]);

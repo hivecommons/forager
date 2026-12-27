@@ -1,10 +1,9 @@
 # Getting started: what Forager asks of you
 
 Forager lends your AI tool to a hive: a project that takes help from
-contributors' AI tools. The tool is Claude Code, or if you choose it
-Codex, Pi, or agy (Google's Antigravity CLI). This page describes what you see the first time you
-start Forager, and what you agree to before any work runs, so you can decide
-before you install it.
+contributors' AI tools. The tool is Claude Code or another one you choose.
+This page describes what you see the first time you start Forager, and what
+you agree to before any work runs, so you can decide before you install it.
 
 The first launch has three steps:
 
@@ -18,7 +17,7 @@ The first launch has three steps:
 ## 1. Setup checks
 
 Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
-agy, Codex or Pi. You can change it later, in **Preferences** or on the **Choose a hive**
+agy, Codex, OpenRouter or Pi. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
@@ -54,7 +53,10 @@ container runtime."
   says how to sign in to that one: agy
   [after the first Start](#signing-in-to-agy), Codex by running
   `codex login --device-auth` in a terminal before it, and Pi by
-  running `pi`. Forager does not check those sign-ins.
+  running `pi`. Forager does not check those sign-ins. OpenRouter has none. For
+  it the step is called **OpenRouter API key**. It says that the key is
+  missing, with the link **Enter it in Preferences**, and **Saved** once it is
+  there.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. After a Claude Code sign-in that failed or
@@ -67,7 +69,9 @@ what Forager can access and why (also in
 [Permissions](permissions.md)).
 
 **Continue** becomes available once every step has passed. The sign-in
-of another tool than Claude Code never holds it back.
+of another tool than Claude Code never holds it back, and neither does a
+missing API key: the line beside **Continue** then says, for example,
+"One step left: OpenRouter API key. You can enter it in Preferences." No relay starts before that.
 
 ## 2. Consent: what Forager will do
 
@@ -133,7 +137,11 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy, Codex or Pi. Each keeps its own model and effort.
+- **AI tool**: Claude Code, agy, Codex, OpenRouter or Pi. Each keeps its
+  own model and effort. When the
+  tool still needs an API key, a red line below the
+  choices says so, with the link **Enter it in Preferences**. **Start** does
+  not start a relay before that.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`.
@@ -152,7 +160,8 @@ and shows what the hive accepts, such as its models and its minimum effort.
 If the hive does not accept your choice, the screen says why, and **Start**
 stays unavailable until you pick a model and effort it accepts. A hive that
 does not accept your default model says so, and needs one of its own: Forager
-never picks another for you.
+never picks another for you. While the hive is being asked, the line under
+**Start** says that.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,
@@ -169,7 +178,9 @@ saves it.
 statement. Once you start, Forager opens the Status page,
 which shows what it is working on (see
 [Seeing what Forager is doing](using-forager.md#seeing-what-forager-is-doing)).
-If the relay does not start, the line under **Start** says why.
+If the relay does not start, the line under **Start** says why. When it says
+that the AI tool needs a newer hivectl, see
+[An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl).
 
 The first start on this computer downloads the relay's container image, about
 2 GB. A bar shows how much of it is there. With an older hivectl there is no
@@ -233,7 +244,14 @@ by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
 Each relay you add has its own **AI tool**, chosen when you add it. hivectl
-adds one only for a tool that is installed on this computer. Relays with the same AI tool share one account, and each
+adds one only for a tool that is installed on this computer. For OpenRouter
+it looks for `claude`, which runs it, so adding such a relay fails
+where that is not installed. The hive's own relay does not need it. A relay
+uses the API key saved for its tool in **Preferences**: while one is
+missing, a red line in **Add a relay** says so, with the link **Enter it in
+Preferences**, and **Start** is refused. It is also refused when
+your hivectl is too old for the tool: see
+[An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl). Relays with the same AI tool share one account, and each
 stops taking tasks at your quota reserve. A tool that does not say how much is
 left has no reserve: each start of its relay stops after the number of new
 tasks saved for that tool (**Stop after** in **Preferences**), and then the
@@ -275,12 +293,24 @@ it does not hand back a task that waits for a sign-in.
 ## Preferences
 
 The **Preferences** page, in the sidebar, shows the settings Forager keeps.
-Each one is saved as soon as you change it. If it cannot be saved, its row
-says why and shows the saved value again.
+Each one is saved as soon as you change it, except an API key, which has a
+**Save** button. If it cannot be saved, its row says why and shows the saved
+value again.
 
 - **AI tool**: the AI tool Forager lends, the same for every hive. For another
-  tool than Claude Code, the text below it says how to sign in. You cannot
+  tool than Claude Code, the text below it says how to sign in, or what else
+  it needs. You cannot
   change it while a relay runs.
+- **API key**: shown for a tool that has no sign-in, such as OpenRouter. Paste
+  the key and choose **Save**. The box is then emptied, and the row says that
+  the key is saved in your desktop's password store. Forager never shows it
+  again. **Remove** deletes it; to change it, remove it and save the new one.
+  Your desktop may ask you to unlock the password store. If the store is
+  locked or missing, the key is not saved: see
+  [An API key is needed or cannot be saved](troubleshooting.md#tool_key_needed--this-ai-tool-needs-an-api-key).
+  OpenRouter needs hivectl 6.438.2 or newer: see
+  [An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl).
+  A relay that runs already keeps the key it was started with.
 - **Role**: the agent role that relay asks the hive for. Leave it empty to
   take general work.
 - **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
@@ -300,7 +330,7 @@ says why and shows the saved value again.
   Each start allows the same number again. Forager counts tasks, not money:
   one big task can still use much of your plan or cost a lot. If your provider
   has a spending limit, set one there too. The number is saved for each tool.
-- **Setup checks**: whether the four checks of the Welcome screen pass.
+- **Setup checks**: whether the checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
 - **Permissions**: **View** lists what Forager can access and why.

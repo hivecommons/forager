@@ -31,6 +31,7 @@ starts it, and collects what a bug report needs.
 - An AI tool: **Claude Code**, installed on your computer, or a Google account
   that can use **agy** (Antigravity). agy itself needs no installation. Or
   **Codex**, installed on your computer and signed in with a ChatGPT account.
+  Or an API key of **OpenRouter**, which charges you for each task.
 - About 5 GB of free disk space. The first start downloads about 2 GB.
 
 ## Set it up, once
@@ -148,8 +149,8 @@ For questions, use the [Discord](https://hivecommons.dev/discord).
   quota.
 - **The first start takes long**: it downloads about 2 GB. The Status page
   says so, and later starts are quick.
-- **Forager shows a code** such as `HIVE_UNREACHABLE`: see
-  [Troubleshooting](troubleshooting.md).
+- **Forager needs attention**: the Status page says why. Search for that
+  sentence in [Troubleshooting](troubleshooting.md), which says what to do.
 
 ## Remove it
 

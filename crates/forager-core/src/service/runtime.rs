@@ -2904,6 +2904,8 @@ pub(super) mod tests {
                 hive.clear_fail("relay_stop");
             }
             let again = start().await;
+            // The first poll can come before the state below is read.
+            again.shared.poll_relay().await;
             let state = again.get_state().await;
             if stops {
                 assert!(!runs("test-hive") && !runs("test-hive-review"));

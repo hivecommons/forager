@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -18,7 +27,8 @@ const folders: string[] = [];
 after(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
 
 // A computer with nothing installed. `run` calls the script and gives what it
-// printed; `has` says whether a file is there; `put` writes one.
+// printed; `has` says whether a file is there; `put` writes one. After
+// `hivectlIn` the script finds no hivectl but the one there, if there is one.
 function computer({
   signedIn = true,
   arch = "x86_64",
@@ -26,6 +36,7 @@ function computer({
 }: { signedIn?: boolean; arch?: string; osRelease?: string } = {}) {
   const home = mkdtempSync(join(tmpdir(), "forager-test-"));
   folders.push(home);
+  let path = process.env.PATH;
   const put = (name: string, text = "") => writeFileSync(join(home, name), text);
   if (osRelease !== undefined) put("os-release", osRelease);
   const program = (name: string, script: string) => {
@@ -48,7 +59,7 @@ esac`,
     "gh",
     `case "$*" in
   "auth status"*) exit ${signedIn ? 0 : 1} ;;
-  *actions/artifacts*) echo "51 ${NEW} 2026-12-26T10:56:56Z" ;;
+  *actions/artifacts*) cat bundles ;;
   *commits/main*) echo ${NEW} ;;
   *compare/*) echo "  feat: something new" ;;
   "run download"*) folder="\${@: -1}"
@@ -60,19 +71,30 @@ esac`,
   program(
     "hivectl",
     `case "$*" in
-  "hives list -o json") echo '{"hives":[{"name":"bees"},{"name":"wasps"}]}' ;;
-  "relay status wasps -o json") echo "{\\"state\\":\\"$(cat relay)\\"}" ;;
+  version) echo "hivectl 6.438.2" ;;
+  "hives list -o json") [ ! -f hives-error ] || { cat hives-error >&2; exit 1; }
+    echo '{"hives":[{"name":"bees"},{"name":"wasps"}]}' ;;
+  "relay status bees -o json") echo '{"state":"stopped"}' ;;
+  "relay status wasps -o json") [ -s relay ] || exit 1
+    echo "{\\"state\\":\\"$(cat relay)\\"}" ;;
   *) exit 1 ;;
 esac`,
   );
   put("relay", "stopped");
+  put("bundles", `51 ${NEW} 2026-12-26T10:56:56Z\n`);
   return {
     put,
     has: (name: string) => existsSync(join(home, name)),
+    hivectlIn(folder?: string) {
+      path = "/usr/bin:/bin";
+      if (folder === undefined) return rmSync(join(home, "hivectl"));
+      mkdirSync(join(home, folder), { recursive: true });
+      renameSync(join(home, "hivectl"), join(home, folder, "hivectl"));
+    },
     calls: () => (existsSync(join(home, "calls")) ? readFileSync(join(home, "calls"), "utf8") : ""),
     run(...args: string[]) {
       const env = {
-        PATH: `${home}:${process.env.PATH}`,
+        PATH: `${home}:${path}`,
         HOME: home,
         ...(osRelease === undefined ? {} : { OS_RELEASE: join(home, "os-release") }),
       };
@@ -122,6 +144,63 @@ test("forager-test: Forager is not stopped while a relay runs", () => {
   pc.put("relay", "working");
   assert.equal(pc.run("stop", "--force").status, 0);
   assert.equal(pc.has("running"), false);
+});
+
+test("forager-test: hivectl is found where Forager installs it", () => {
+  const pc = computer();
+  pc.put("running");
+  pc.put("relay", "working");
+  pc.hivectlIn(".local/bin");
+  assert.match(pc.run("stop").text, /a relay is still running.*\nwasps working\n/);
+  assert.equal(pc.has("running"), true);
+  assert.match(pc.run("info").text, /^hivectl: hivectl 6\.438\.2$/m);
+});
+
+test("forager-test: Forager is not stopped when hivectl cannot say what runs", () => {
+  for (const [name, text] of [
+    ["relay", ""],
+    ["hives-error", "profiles.yml: permission denied"],
+  ]) {
+    const pc = computer();
+    pc.put("running");
+    pc.put("installed");
+    pc.put(name, text);
+    for (const command of ["stop", "update"]) {
+      const refused = pc.run(command);
+      assert.equal(refused.status, 1, `${command} with ${name}`);
+      assert.match(refused.text, /^forager-test: .*hivectl.*relay[^]*Quit Forager[^]*--force/m);
+      assert.equal(pc.has("running"), true);
+    }
+    assert.doesNotMatch(pc.calls(), /^(kill|install) /m);
+
+    assert.equal(pc.run("stop", "--force").status, 0);
+    assert.equal(pc.has("running"), false);
+    pc.put("running");
+    assert.match(pc.run("update", "--force").text, /Installed Forager e193e9d9\./);
+    assert.equal(pc.has("running"), false);
+  }
+});
+
+test("forager-test: without a hive or without hivectl no relay can run, so Forager is stopped", () => {
+  const noHive = computer();
+  noHive.put("hives-error", "no hives configured yet — run 'hivectl hives add <name> --hub <url>'");
+  const noHivectl = computer();
+  noHivectl.hivectlIn();
+  for (const pc of [noHive, noHivectl]) {
+    pc.put("running");
+    assert.equal(pc.run("stop").status, 0);
+    assert.equal(pc.has("running"), false);
+  }
+});
+
+// GitHub's list is not in the order of the commits. Here, as on 27 December
+// 2026, the build of the older commit is the first line.
+test("forager-test: the newest build is that of the newest run, not the first in the list", () => {
+  const pc = computer();
+  const older = NEW.replaceAll("e", "a");
+  pc.put("bundles", `51 ${older} 2026-12-27T10:45:54Z\n52 ${NEW} 2026-12-27T10:46:13Z\n`);
+  assert.match(pc.run("status").text, /^Newest bundle: +e193e9d9 .*run 52\)$/m);
+  assert.match(pc.run("update").text, /Installed Forager e193e9d9\./);
 });
 
 test("forager-test: it says what is missing", () => {

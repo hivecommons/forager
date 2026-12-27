@@ -13,6 +13,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Made up.
 const KEY: &str = "made-up-key-0123456789";
@@ -84,7 +85,15 @@ esac
     );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path.display().to_string()
+    // A forking test thread can make exec fail briefly with "text file busy".
+    // Without arguments the script does nothing.
+    for _ in 0..500 {
+        if std::process::Command::new(&path).status().is_ok() {
+            return path.display().to_string();
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{} cannot run", path.display());
 }
 
 /// Start a relay of Pi with a saved key. The store can be read `reads` times.

@@ -164,11 +164,11 @@ test("the wait for agy's first reading and a model without one show no steps", a
   );
   await expect(help(page)).toBeHidden();
 
-  const action = "Choose a Gemini model in Preferences";
+  const action = "Choose a Gemini model for this relay";
   await send(page, { ...waiting, reason: { ModelUsageUnreadable: { action } } });
   await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
   await expect(why(page)).toHaveText(
-    "Forager cannot read how much of this model's usage is left, so the relay takes no tasks. Choose a Gemini model in Preferences.",
+    "Forager cannot read how much of this model's usage is left, so the relay takes no tasks. Choose a Gemini model for this relay.",
   );
   await expect(help(page)).toBeHidden();
 });

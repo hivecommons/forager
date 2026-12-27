@@ -2,7 +2,7 @@
 //! service the way the window does, in the protocol's JSON.
 
 use forager_core::hive::fake::FakeHiveClient;
-use forager_core::join::{CONSENT_CONFIRMATION, CONSENT_STATEMENT};
+use forager_core::join::{CONSENT_CONFIRMATION, CONSENT_STATEMENT, CONSENT_STATEMENT_NUMBER};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::reason::Reason;
@@ -48,7 +48,7 @@ fn join(hive: &str) -> Value {
 async fn one_agreement_before_the_first_hive_covers_every_hive_and_tool() {
     let dir = tempfile::tempdir().unwrap();
     let mut sm = service(dir.path()).await;
-    let (consent, refused) = send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    let (consent, refused) = send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
     assert_eq!((consent, refused), (json!("Ok"), None));
 
     for command in [
@@ -82,9 +82,9 @@ async fn an_agreement_for_one_hive_from_an_earlier_version_is_asked_for_again() 
     assert_eq!(refused.as_deref(), Some("CONSENT_NEEDED"));
 
     // The old record stays for going back to that version.
-    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    assert_eq!(saved["consent"]["statement"], 1);
+    assert_eq!(saved["consent"]["statement"], CONSENT_STATEMENT_NUMBER);
     assert_eq!(saved["consent_records"]["bees/claude"], true);
 }
 
@@ -102,7 +102,7 @@ async fn lending_that_an_update_interrupted_asks_for_the_agreement_and_then_to_r
     assert_eq!(sm.current_state().mode, Mode::NeedsAttention);
     assert_eq!(sm.current_state().reason, Some(Reason::consent_needed()));
 
-    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
     assert_eq!(sm.current_state().mode, Mode::NeedsAttention);
     let paused = Reason::lending_paused_after_restart();
     assert_eq!(sm.current_state().reason, Some(paused));
@@ -116,7 +116,7 @@ async fn an_agreement_that_cannot_be_saved_is_not_written_by_a_later_save() {
     let blocker = dir.path().join("settings.json.tmp");
     std::fs::create_dir(&blocker).unwrap();
 
-    let give = serde_json::from_value::<Command>(json!({"type": "GiveConsent", "statement": 1}));
+    let give = serde_json::from_value::<Command>(json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER}));
     let given = sm.handle_command(ServiceCommand::from(give.unwrap())).await;
     assert!(given.is_err());
     assert_ne!(serde_json::to_value(sm.current_state()).unwrap()["setup"]["consent"], "Ok");
@@ -138,7 +138,7 @@ async fn the_state_says_when_the_contributor_agreed() {
     };
     let mut sm = service(dir.path()).await.with_wall_clock(Arc::new(|| 1_798_000_000));
     assert_eq!(given_at(&sm), Value::Null);
-    send(&mut sm, json!({"type": "GiveConsent", "statement": 1})).await;
+    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
     assert_eq!(given_at(&sm), 1_798_000_000);
 
     // The next service has it from the settings.

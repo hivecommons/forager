@@ -25,6 +25,18 @@ pub struct Observation {
     pub hold_deadline: Option<Instant>,
 }
 
+/// The words hivectl uses when it could not read what a relay does. Its answer
+/// then has no task and no quota, whatever the relay has.
+const NOT_READ: [&str; 4] =
+    ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
+
+impl Observation {
+    /// Whether hivectl answered without knowing what the relay does.
+    pub fn knows_nothing(&self) -> bool {
+        matches!(&self.relay.status, state::RelayStatus::Error(why) if NOT_READ.contains(&why.as_str()))
+    }
+}
+
 /// How long before the hive's hold deadline Forager hands a paused task
 /// back, so the hive never has to take it back itself
 /// (docs/hive-changes/paused-state-and-hand-back.md, "Fallback until it
@@ -95,6 +107,9 @@ pub struct Relay {
     /// and Forager started it itself.
     model: Option<crate::settings::SavedModel>,
     reserve_percent: u8,
+    /// A sign-in that hivectl said has expired, while the relay is held and has
+    /// no quota reading.
+    expired_login: Option<Reason>,
     /// Forager drained the relay itself because the quota allows no new
     /// task, and resumes it once the quota allows one again.
     held_for_quota: bool,
@@ -115,6 +130,9 @@ pub struct Relay {
     reached_limit: Option<u32>,
     /// The task that is running, as it was first read.
     first_seen_task: Option<FirstSeenTask>,
+    /// The version of the relay's hive could not be read when the relay was
+    /// found running, so it is still to be checked.
+    version_unchecked: bool,
 }
 
 /// A running task and the count of new tasks first read with it, which tells
@@ -143,12 +161,14 @@ impl Relay {
             tool: tool.to_string(),
             model: None,
             reserve_percent: reserve_percent.min(100),
+            expired_login: None,
             held_for_quota: false,
             contributor_held: false,
             contributor_paused: false,
             can_pause: capabilities.hivectl_relay_pause,
             reached_limit: None,
             first_seen_task: None,
+            version_unchecked: false,
         }
     }
 
@@ -156,7 +176,7 @@ impl Relay {
     /// adoption both make: it runs in a container, its quota can be read,
     /// and it is held to the reserve. A relay that fails a check is
     /// stopped — before it takes a task — so no relay runs that Forager
-    /// does not supervise. An `adopted` relay that reports itself draining
+    /// does not supervise. An `adopted` relay that reports itself drained
     /// was drained before the service was lost, and hivectl does not say
     /// by whom: a drain the quota reading explains — the quota allowed no
     /// new task, so Forager's own poll held the relay — is kept as
@@ -174,9 +194,14 @@ impl Relay {
     ) -> Result<Observation, Reason> {
         let mut status = match hive.relay_status(&self.profile) {
             Ok(status) => status,
+            // The next check asks again, and does not end the task meanwhile.
+            Err(e) if adopted => return Err(e.to_reason()),
             Err(e) => return Err(self.stop_reason(hive, e.to_reason(), None)),
         };
-        if adopted && status.status == "draining" {
+        // hivectl says `draining` only while a drained relay finishes a task.
+        let drained =
+            status.status == "draining" || status.idle_reason.as_deref() == Some("drained");
+        if adopted && drained {
             if self.verdict(&status).allows_new_task() {
                 self.contributor_held = true;
             } else {
@@ -354,9 +379,9 @@ impl Relay {
     /// shows no running relay for the profile, cannot be read, or hivectl
     /// lacks the relay control verbs: no relay was found, so nothing is
     /// adopted or stopped. A relay that is found but cannot be supervised —
-    /// a hive below the version floor, a status that cannot be read on the
-    /// first observation, outside a container, quota unreadable — is
-    /// stopped, the way a failed start is. `tool` is the AI tool Forager
+    /// a hive below the version floor, outside a container, quota unreadable —
+    /// is stopped, the way a failed start is. A question that fails stops
+    /// nothing: the version of the hive is asked for again at each check. `tool` is the AI tool Forager
     /// lends, since hivectl's status does not name the relay's: an agy relay
     /// whose quota is unreadable is kept, held, until it is signed in.
     pub fn adopt(
@@ -541,8 +566,18 @@ impl Relay {
                 quota.tool = self.tool.clone();
             }
         }
+        let cause = status.quota.as_ref().and_then(|quota| quota.cause.as_deref());
+        if matches!(observation.reason, Some(Reason::QuotaUnmeasurable { .. })) {
+            if self.expired_login.is_some() {
+                observation.reason = self.expired_login.clone();
+            } else if self.tool == crate::join::DEFAULT_TOOL && cause == Some("probe_failed") {
+                observation.reason = Some(Reason::claude_reading_failed());
+            }
+        }
         if tools::signs_in_in_container(&self.tool) {
-            let cause = status.quota.as_ref().and_then(|quota| quota.cause.as_deref());
+            // A relay with an error does not only wait for its first reading.
+            let failed = matches!(observation.relay.status, state::RelayStatus::Error(_));
+            let cause = cause.filter(|cause| !failed || *cause != "awaiting_first_reading");
             observation.reason = observation.reason.map(|reason| for_agy(reason, cause));
             // Nobody has to act on a wait.
             if observation.mode == Mode::NeedsAttention
@@ -746,6 +781,14 @@ impl Relay {
                 .map_or_else(Reason::relay_stopped, |limit| Reason::tasks_taken(limit, true));
             return self.stop_for(hive, reason, status.quota.as_ref());
         }
+        if self.version_unchecked {
+            if let Ok(version) = hive.hive_version(&self.profile) {
+                self.version_unchecked = false;
+                if let Err(reason) = policy::check_hive_version(version.as_deref()) {
+                    return self.stop_for(hive, reason, status.quota.as_ref());
+                }
+            }
+        }
         // The relay writes its status just before it counts the task it has
         // taken, and may end between two polls once that one is finished. So
         // the last task is told by the one that is running. A count that rose
@@ -769,7 +812,9 @@ impl Relay {
             .tasks
             .filter(|tasks| tasks.done || last_task_is_running(tasks))
             .map(|tasks| tasks.limit);
-        if policy::isolation(&status).is_none() {
+        let not_read = status.status == "error"
+            && status.idle_reason.as_deref().is_some_and(|why| NOT_READ.contains(&why));
+        if policy::isolation(&status).is_none() && !not_read {
             return self.stop_for(hive, Reason::runtime_missing(), status.quota.as_ref());
         }
         // A pause the relay reports is one Resume must undo, even when
@@ -800,6 +845,13 @@ impl Relay {
                 Ok(()) => self.held_for_quota = false,
                 Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
             }
+        }
+        // hivectl names a hold before the sign-in, so it no longer says that a
+        // sign-in expired once Forager holds the relay.
+        let expired = status_reason(&status).filter(|why| matches!(why, Reason::LoginExpired { .. }));
+        let hidden = verdict == QuotaVerdict::Unreadable && status.idle_reason.as_deref() == Some("drained");
+        if expired.is_some() || !hidden {
+            self.expired_login = expired;
         }
         Poll::Running(self.observe(&status, verdict))
     }
@@ -1063,13 +1115,26 @@ fn relay_runs_for(capabilities: &Capabilities, hive: &dyn Hive, profile: &str) -
     if !capabilities.hivectl_relay_control {
         return false;
     }
-    match hive.relay_status(profile) {
-        Ok(status) => status.status != "stopped",
-        Err(e) => {
-            log_warning(&format!("could not read the relay status for {profile}: {e}"));
-            false
+    runs(hive, profile) == Some(true)
+}
+
+/// Whether the relay `profile` runs. None when hivectl gives no answer, or one
+/// that says it could not find out.
+pub fn runs(hive: &dyn Hive, profile: &str) -> Option<bool> {
+    const UNKNOWN: [&str; 4] =
+        ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
+    let unknown = match hive.relay_status(profile) {
+        Ok(status) => {
+            let why = status.idle_reason.filter(|why| UNKNOWN.contains(&why.as_str()));
+            match why {
+                Some(why) if status.status == "error" => why,
+                _ => return Some(status.status != "stopped"),
+            }
         }
-    }
+        Err(e) => e.to_string(),
+    };
+    log_warning(&format!("could not read the relay status for {profile}: {unknown}"));
+    None
 }
 
 /// Supervise the relay that runs for `profile`: refuse a hive below the
@@ -1085,14 +1150,19 @@ fn adopt_profile(
     // hivectl's listing does not say which role a running relay asked for,
     // so an adopted relay carries none.
     let mut relay = Relay::new(capabilities, profile, reserve_percent, None, tool);
-    let version = match hive.hive_version(profile) {
-        Ok(version) => version,
-        Err(e) => return Err(relay.stop_reason(hive, e.to_reason(), None)),
-    };
-    if let Err(reason) = policy::check_hive_version(version.as_deref()) {
-        return Err(relay.stop_reason(hive, reason, None));
+    let version = hive.hive_version(profile);
+    match &version {
+        Ok(version) => {
+            if let Err(reason) = policy::check_hive_version(version.as_deref()) {
+                return Err(relay.stop_reason(hive, reason, None));
+            }
+        }
+        Err(e) => log_warning(&format!(
+            "could not read the version of the hive of {profile}, asked again at the next check: {e}"
+        )),
     }
     let observation = relay.first_observation(hive, true)?;
+    relay.version_unchecked = version.is_err();
     Ok((relay, observation))
 }
 
@@ -1191,33 +1261,48 @@ pub fn adopt_running(
 
 /// Supervise the named relays `relays`, each with its AI tool, that a service
 /// lost since then had started: the ones that still run, with the checks of
-/// [`adopt_running`]. One that fails them is stopped. Nothing is started.
+/// [`adopt_running`]. One that fails them is stopped. Nothing is started. The
+/// second list has the ones that may run without supervision: hivectl gave no
+/// answer about them, or did not stop them.
 pub fn adopt_named(
     hive: &dyn Hive,
     reserve_percent: u8,
     relays: std::collections::BTreeMap<String, String>,
-) -> Vec<(Relay, Observation)> {
+) -> (Vec<(Relay, Observation)>, std::collections::BTreeMap<String, String>) {
     if relays.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
     let capabilities = match hive.capabilities() {
         Ok(capabilities) => capabilities,
         Err(e) => {
             log_warning(&format!("could not read hivectl's capabilities: {e}"));
-            return Vec::new();
+            return (Vec::new(), relays);
         }
     };
-    let supervised = |(name, tool): (String, String)| {
-        if !relay_runs_for(&capabilities, hive, &name) {
-            return None;
+    if !capabilities.hivectl_relay_control {
+        return Default::default();
+    }
+    let mut found = Vec::new();
+    let mut unanswered = std::collections::BTreeMap::new();
+    for (name, tool) in relays {
+        let mut still_runs = runs(hive, &name);
+        if still_runs == Some(true) {
+            match adopt_profile(hive, &capabilities, &name, reserve_percent, &tool) {
+                Ok(supervised) => {
+                    found.push(supervised);
+                    continue;
+                }
+                Err(reason) => {
+                    log_warning(&format!("did not adopt the relay {name}: {}", reason.code()));
+                    still_runs = runs(hive, &name);
+                }
+            }
         }
-        adopt_profile(hive, &capabilities, &name, reserve_percent, &tool)
-            .inspect_err(|reason| {
-                log_warning(&format!("stopped the relay {name}, found running: {}", reason.code()))
-            })
-            .ok()
-    };
-    relays.into_iter().filter_map(supervised).collect()
+        if still_runs != Some(false) {
+            unanswered.insert(name, tool);
+        }
+    }
+    (found, unanswered)
 }
 
 /// Stop the relays called `names`, which the contributor quit and which did
@@ -2039,7 +2124,7 @@ mod tests {
     }
 
     #[test]
-    fn a_relay_whose_hive_version_cannot_be_checked_is_stopped_not_adopted() {
+    fn a_relay_whose_hive_version_cannot_be_read_is_adopted_and_checked_later() {
         let hive = FakeHiveClient::new();
         hive.join("https://hub.example.com", "test-hive").unwrap();
         hive.start_relay_externally("test-hive");
@@ -2052,7 +2137,12 @@ mod tests {
             },
         );
         let caps = hive.capabilities().unwrap();
-        assert!(Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL).is_err());
+        let found = Relay::adopt(&hive, &caps, "test-hive", 20, DEFAULT_TOOL);
+        let (mut relay, _) = found.unwrap().expect("the relay is adopted");
+        assert!(matches!(relay.poll(&hive).unwrap(), Poll::Running(_)));
+        hive.set_hive_version(Some("0.9.0"));
+        hive.clear_fail("hive_version");
+        assert!(matches!(relay.poll(&hive).unwrap(), Poll::Stopped { relay_stopped: true, .. }));
         assert_eq!(hive.get_relay_status().status, "stopped");
     }
 

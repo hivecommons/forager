@@ -3,6 +3,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{Hive, RelayModel, RelayTask};
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::AuthToken;
 use forager_core::service::socket::SocketConfig;
 use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
@@ -29,7 +30,8 @@ async fn service(hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
     let settings = dir.join("settings.json");
     if !settings.exists() {
         let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
-            "consent":{"statement":1,"given_at":1798000000}}"#;
+            "consent":{"statement":NUMBER,"given_at":1798000000}}"#
+            .replace("NUMBER", &CONSENT_STATEMENT_NUMBER.to_string());
         std::fs::write(&settings, saved).unwrap();
     }
     let options = ServiceOptions { hive: Some(hive.clone()), settings_file: Some(settings) };

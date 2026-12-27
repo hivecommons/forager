@@ -48,6 +48,21 @@ test("the permissions say what the setup checks run on the computer", () => {
   }
 });
 
+test("the permissions name only the notifications that Forager sends", () => {
+  const files = ["permissions.ts", "../docs/permissions.md", "prototype/app-permissions.html"];
+  for (const file of files) {
+    const text = readFileSync(new URL(file, ui), "utf8").replace(/\s+/g, " ");
+    assert.ok(
+      text.includes("when a sign-in has ended and when a paused task is handed back to the hive"),
+      `${file} does not say when Forager shows a notification`,
+    );
+    assert.doesNotMatch(
+      text,
+      /quota reserve reached|task completion|Task completed|Update available/i,
+    );
+  }
+});
+
 test("the prototype of the permissions does not say that all traffic is HTTPS", () => {
   const page = readFileSync(new URL("prototype/app-permissions.html", ui), "utf8");
   assert.doesNotMatch(page, /All traffic is HTTPS|HTTPS only/);

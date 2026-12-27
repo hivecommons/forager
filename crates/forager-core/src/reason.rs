@@ -270,7 +270,7 @@ impl Reason {
     /// Create a ModelUsageUnreadable reason with default action.
     pub fn model_usage_unreadable() -> Self {
         Reason::ModelUsageUnreadable {
-            action: "Choose a Gemini model in Preferences".to_string(),
+            action: "Choose a Gemini model for this relay".to_string(),
         }
     }
 
@@ -285,6 +285,15 @@ impl Reason {
     pub fn quota_unmeasurable() -> Self {
         Reason::QuotaUnmeasurable {
             action: "Use an AI tool with measurable quota, or check your subscription".to_string(),
+        }
+    }
+
+    /// [`Self::quota_unmeasurable`] for a Claude Code relay whose usage reading
+    /// failed. Only Claude Code on this computer renews the sign-in that such a
+    /// relay has; a failed connection has the same cause.
+    pub fn claude_reading_failed() -> Self {
+        Reason::QuotaUnmeasurable {
+            action: "Claude Code's sign-in may have run out. Start claude once on this computer; Forager then goes on by itself".to_string(),
         }
     }
 
@@ -479,6 +488,18 @@ impl Reason {
     pub fn lending_paused_after_restart() -> Self {
         Reason::LendingPausedAfterRestart {
             action: "Choose Resume lending on the Status page".to_string(),
+        }
+    }
+
+    /// [`Self::lending_paused_after_restart`] naming the relays that will be
+    /// started again.
+    pub fn lending_paused_for(relays: &[String]) -> Self {
+        let relays = match relays {
+            [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+            _ => relays.concat(),
+        };
+        Reason::LendingPausedAfterRestart {
+            action: format!("Resume lending on the Status page starts {relays} again"),
         }
     }
 

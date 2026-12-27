@@ -4,6 +4,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{Hive, HiveError};
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::reason::Reason;
 use forager_core::service::ServiceCommand;
@@ -35,7 +36,7 @@ async fn with_two_relays(hive: &Arc<FakeHiveClient>, dir: &Path) -> ServiceState
             "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": "Ok",
         }}),
         json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "bees"}),
-        json!({"type": "GiveConsent", "statement": 1}),
+        json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER}),
         json!({"type": "Start"}),
         json!({"type": "AddRelay", "name": "bees-review", "model": "claude-opus-5-5", "effort": "high"}),
         json!({"type": "Start", "relay": "bees-review"}),

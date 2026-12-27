@@ -1452,6 +1452,7 @@ impl ServiceStateMachine {
             self.state.mode = Mode::Draining;
             self.state.reason = Some(Reason::no_work());
         }
+        self.paused_at = None;
         let has_deadline = observation.hold_deadline.is_some();
         self.apply_observation(observation);
         // A relay that comes back paused was paused at an unknown time:
@@ -1758,6 +1759,10 @@ impl ServiceStateMachine {
                 // relay is stopped and the service goes idle.
                 let quit_done = self.quitting && observation.task.is_none();
                 self.poll_failures = 0;
+                if self.state.mode == Mode::Paused && !relay.is_paused() {
+                    // The pause was ended in a terminal.
+                    self.state.mode = observation.mode;
+                }
                 self.apply_observation(observation);
                 // A mode the contributor chose was kept while the status
                 // could not be read (see `status_unreadable`), and
@@ -1882,6 +1887,10 @@ impl ServiceStateMachine {
                 entry.view.task = observation.task;
                 entry.view.quota = observation.quota;
                 entry.view.relay = Some(observation.relay);
+                if entry.view.mode == Mode::Paused && !entry.relay.is_paused() {
+                    // The pause was ended in a terminal.
+                    entry.view.mode = observation.mode;
+                }
                 // A mode the contributor chose — a pause, a "no new tasks"
                 // drain, a quit that finishes first — is kept, as
                 // `apply_observation` keeps it for the hive's own relay.
@@ -2023,12 +2032,12 @@ impl ServiceStateMachine {
     /// tells the contributor. A hand-back that fails entirely keeps the
     /// pause, and the next poll tries again.
     async fn hand_back_if_due(&mut self) {
-        let Some(paused_at) = self.paused_at else {
-            return;
-        };
         if !self.relay.as_ref().is_some_and(Relay::is_paused) {
+            self.paused_at = None;
             return;
         }
+        // A pause made in a terminal counts from when Forager first sees it.
+        let paused_at = *self.paused_at.get_or_insert_with(|| (self.clock)());
         // A paused relay that holds no task has nothing to hand back: it
         // stays paused, taking no new work, until Resume.
         if self.state.task.is_none() {
@@ -2095,13 +2104,11 @@ impl ServiceStateMachine {
             None => return,
         };
         for position in (0..self.named.len()).rev() {
-            let Some(paused_at) = self.named[position].paused_at else {
-                continue;
-            };
             if !self.named[position].relay.is_paused() {
                 self.named[position].paused_at = None;
                 continue;
             }
+            let paused_at = *self.named[position].paused_at.get_or_insert_with(|| (self.clock)());
             // A paused relay that holds no task has nothing to hand back: it
             // stays paused, taking no new work, until Resume.
             if self.named[position].view.task.is_none() {

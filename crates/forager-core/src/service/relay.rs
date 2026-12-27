@@ -48,6 +48,10 @@ const FIRST_READING_CHECKS: u32 = 20;
 /// relay repeats a quota reading for 5 s before it reads the quota again.
 const FIRST_READING_RENEWAL: u32 = 6;
 
+/// How long after a resume a relay's status can still say "paused": hivectl
+/// only writes the resume down, and the relay reads that every two seconds.
+const RESUME_SEEN: Duration = Duration::from_secs(5);
+
 /// Whether a task paused at `paused_at` must be handed back at `now`: a
 /// margin before the hive's `hold_deadline` when it reports one, otherwise
 /// once the pause has lasted [`UNHELD_PAUSE_LIMIT`].
@@ -107,6 +111,8 @@ pub struct Relay {
     /// Forager's poll neither drains nor resumes a relay while it lasts;
     /// only the contributor's choice does, through [`Relay::resume`].
     contributor_paused: bool,
+    /// When Forager last ended a pause, one of its own or the contributor's.
+    pause_ended: Option<Instant>,
     /// hivectl advertised `relay.pause`, so the agent can be frozen.
     can_pause: bool,
     /// The number of new tasks the relay was limited to, once it has taken
@@ -146,6 +152,7 @@ impl Relay {
             held_for_quota: false,
             contributor_held: false,
             contributor_paused: false,
+            pause_ended: None,
             can_pause: capabilities.hivectl_relay_pause,
             reached_limit: None,
             first_seen_task: None,
@@ -434,7 +441,7 @@ impl Relay {
                     }
                 }
             }
-            let read = hive.relay_status(&self.profile);
+            let read = self.read_status(hive);
             status = match read {
                 Ok(status) => status,
                 Err(e) => return Err(self.stop_reason(hive, e.to_reason(), None)),
@@ -461,9 +468,7 @@ impl Relay {
                     // The status was read under Forager's own pause, which
                     // is given back by now: it must not be taken for one the
                     // contributor made.
-                    let state = if status.current_task.is_some() { "working" } else { "idle" };
-                    status.status = state.to_string();
-                    status.idle_reason = None;
+                    without_pause(&mut status);
                 }
                 return Ok(status);
             }
@@ -490,7 +495,7 @@ impl Relay {
         hive: &dyn Hive,
         status: &RelayStatus,
     ) -> Result<(), Reason> {
-        if let Err(e) = hive.relay_resume(&self.profile) {
+        if let Err(e) = self.end_pause(hive) {
             log_warning(&format!("could not give back the pause asked for the status: {e}"));
             let reason = Reason::relay_start_failed(&format!(
                 "could not take back the relay pause asked for its quota reading: {e}"
@@ -619,6 +624,7 @@ impl Relay {
             return Err(e);
         }
         self.contributor_paused = true;
+        self.pause_ended = None;
         let status = match hive.relay_status(&self.profile) {
             Ok(status) => status,
             Err(e) => {
@@ -636,7 +642,7 @@ impl Relay {
     /// relay resume` withdraws it. It also clears a drain, so Forager's own
     /// quota hold is put back.
     fn withdraw_pause(&mut self, hive: &dyn Hive) {
-        if let Err(e) = hive.relay_resume(&self.profile) {
+        if let Err(e) = self.end_pause(hive) {
             log_warning(&format!("could not withdraw the pause request: {e}"));
             return;
         }
@@ -651,6 +657,26 @@ impl Relay {
                 }
             };
         }
+    }
+
+    /// End a pause. The relay does it up to two seconds later.
+    fn end_pause(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        hive.relay_resume(&self.profile)?;
+        self.pause_ended = Some(hive.now());
+        Ok(())
+    }
+
+    /// Read the relay's status. A pause that Forager ended a moment ago, and
+    /// that the relay still reports, is left out: it is over.
+    fn read_status(&self, hive: &dyn Hive) -> Result<RelayStatus, HiveError> {
+        let just_ended = self
+            .pause_ended
+            .is_some_and(|ended| hive.now().duration_since(ended) < RESUME_SEEN);
+        let mut status = hive.relay_status(&self.profile)?;
+        if just_ended && status.status == "paused" {
+            without_pause(&mut status);
+        }
+        Ok(status)
     }
 
     /// Whether the contributor's pause holds the task's agent frozen.
@@ -694,7 +720,7 @@ impl Relay {
         if !self.contributor_paused {
             return Ok(());
         }
-        hive.relay_resume(&self.profile)?;
+        self.end_pause(hive)?;
         self.contributor_paused = false;
         if self.held_for_quota {
             // Resume clears the drain too. If restoring it fails, let the
@@ -729,7 +755,7 @@ impl Relay {
     /// [`Relay::hold`], always stays), and stop a relay that ended by itself
     /// or left its container.
     pub fn poll(&mut self, hive: &dyn Hive) -> Result<Poll, HiveError> {
-        let status = hive.relay_status(&self.profile)?;
+        let status = self.read_status(hive)?;
         Ok(self.supervise(hive, status))
     }
 
@@ -774,9 +800,19 @@ impl Relay {
         }
         // A pause the relay reports is one Resume must undo, even when
         // Forager did not record it: one made with hivectl directly, or a
-        // failed pause whose request could not be withdrawn.
-        if status.status == "paused" {
-            self.contributor_paused = true;
+        // failed pause whose request could not be withdrawn. One it no longer
+        // reports was ended in a terminal, and Forager's own hold with it. A
+        // status that could not be read does not say so, nor does a pause that
+        // was asked for and has not begun.
+        let pending = status.idle_reason.as_deref() == Some("pause_pending");
+        match status.status.as_str() {
+            "paused" => self.contributor_paused = true,
+            "error" | "unknown" => {}
+            _ if pending || !self.contributor_paused => {}
+            _ => {
+                self.contributor_paused = false;
+                self.held_for_quota = false;
+            }
         }
         let verdict = self.verdict(&status);
         if !verdict.allows_new_task() && !self.held_for_quota && !self.contributor_paused {
@@ -856,6 +892,13 @@ impl Relay {
             Poll::Running(_) => unreachable!("stop_for always stops the relay"),
         }
     }
+}
+
+/// Have `status` say what the relay does without the pause it reports.
+fn without_pause(status: &mut RelayStatus) {
+    let state = if status.current_task.is_some() { "working" } else { "idle" };
+    status.status = state.to_string();
+    status.idle_reason = None;
 }
 
 /// How long one [`Hive::relay_start_step`] waits for the relay, in seconds,

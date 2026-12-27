@@ -54,9 +54,19 @@ fn a_relay_without_a_session_to_open_and_a_name_that_is_none_are_refused() {
     assert!(Session::of("bees", "docker").is_some());
 }
 
+/// For one run: the program at `path` stays open for writing for a moment.
+fn hold_open(path: &std::path::Path) {
+    let file = std::fs::File::create(path).unwrap();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(file);
+    });
+}
+
 /// The command of a watched relay, run here instead of in a container, with
 /// `script` as its tmux.
 fn with_tmux(folder: &tempfile::TempDir, script: &str) -> Command {
+    hold_open(&folder.path().join("tmux"));
     let tmux = folder.path().join("tmux");
     fs::write(&tmux, format!("#!/bin/sh\n{script}")).unwrap();
     fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();

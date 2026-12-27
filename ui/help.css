@@ -90,3 +90,8 @@
   font-size: 0.75rem;
   line-height: 1rem;
 }
+
+/* For one run: the Help window takes a moment to get to a section. */
+.window-body {
+  scroll-behavior: smooth;
+}

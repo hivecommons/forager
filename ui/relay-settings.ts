@@ -17,6 +17,7 @@ import { FIRST_EFFORT } from "./default-model.js";
 import { fillList, readComputer, showLimit } from "./limits.js";
 import type { Computer } from "./limits.js";
 import { MAX_COPIES, copiesSum } from "./relay-copies.js";
+import { works } from "./relay-status.js";
 import { appliesText, noModelText, settingsOf, settingsSavedText } from "./relay-settings-model.js";
 import type { RelaySettings, SettingsState } from "./relay-settings-model.js";
 import { allRows, relayNames } from "./several-relays.js";
@@ -62,7 +63,7 @@ function named(): string {
 
 function renderSidebar(connected: boolean): void {
   const now = connected ? state : null;
-  const kind = now ? sidebarKind(now, Boolean(now.task)) : "disconnected";
+  const kind = now ? sidebarKind(now, works(now)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";

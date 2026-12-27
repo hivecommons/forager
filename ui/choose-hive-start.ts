@@ -2,7 +2,13 @@
 // line, the AI tool, the role, and starting to work for the chosen hive.
 
 import { cleanRole, modelKeptText, roleSavedText } from "./hive-choice.js";
-import { failureText, relayStatusLines, relayStopped, startFailure } from "./relay-status.js";
+import {
+  failureText,
+  relayStatusLines,
+  relayStopped,
+  startFailure,
+  works,
+} from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
@@ -24,7 +30,7 @@ export function showInSidebar(kind: StatusKind, label: string, hive: string): vo
 
 export function renderSidebar(): void {
   if (page.state === null) return showInSidebar("disconnected", "Not connected", "");
-  const kind = sidebarKind(page.state, Boolean(page.state.task));
+  const kind = sidebarKind(page.state, works(page.state));
   showInSidebar(kind, sidebarLabel(page.state), page.state.hive?.hive_name ?? "");
 }
 

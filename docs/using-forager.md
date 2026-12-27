@@ -355,7 +355,8 @@ Activity page with the last 24 hours, 7 days or 30 days, from the list the
 hive keeps.
 
 "Stop contributing", on the same page, stops the relay. It asks first: with a
-task running you choose between finishing that task and handing it back to
+task or a repair of your own pull request running you choose between finishing
+that and handing it back to
 the hive now; either way Forager then stops the relay and takes no more
 tasks. The window stays open and the background service keeps running
 without a relay. "Start contributing", in the place of Pause, begins again.

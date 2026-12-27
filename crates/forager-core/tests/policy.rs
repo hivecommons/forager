@@ -36,6 +36,8 @@ fn status(state: &str, quota: Option<RelayQuota>) -> RelayStatus {
         version: Some("1.2.0".into()),
         quota,
         tasks: None,
+        beside: Vec::new(),
+        intake_stopped: false,
     }
 }
 

@@ -226,6 +226,7 @@ fn the_summary_names_the_relays_role_when_it_has_one() {
         role: Some("reviewer".to_string()),
         model: None,
         tasks: None,
+        beside: Vec::new(),
     });
     assert_eq!(
         surface(&working).summary,

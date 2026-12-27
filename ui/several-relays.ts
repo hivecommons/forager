@@ -3,10 +3,11 @@
 
 import type { JoinedHive } from "./hive-choice.ts";
 import { copyOf, shownName, withCopies } from "./relay-copies.ts";
-import { afterTaskText, endedText, reasonText, relayStopped } from "./relay-status.ts";
+import { afterTaskText, endedText, reasonText, relayStopped, works } from "./relay-status.ts";
 import type { Reason, RelaySummary } from "./relay-status.ts";
 import { savedTool } from "./relays-model.ts";
 import {
+  besideLines,
   firstStep,
   formatElapsed,
   modeLabel,
@@ -19,7 +20,7 @@ import {
   whyLine,
   withToolName,
 } from "./simple-view-model.ts";
-import type { GitHubTask, SimpleState, StatusKind } from "./simple-view-model.ts";
+import type { BesideLine, GitHubTask, SimpleState, StatusKind } from "./simple-view-model.ts";
 
 /// The state as the service sends it, with what the page needs of every relay.
 export interface AllState extends SimpleState {
@@ -105,6 +106,7 @@ export interface AllRow {
   /// The task, or why there is none.
   detail: string;
   task: GitHubTask | null;
+  beside: BesideLine[];
   /// It has a task, also one that is not on GitHub.
   busy: boolean;
   note: string;
@@ -140,7 +142,7 @@ export function allRows(
     return {
       name,
       shown: shownName(name),
-      kind: starts ? "working" : statusKind(view.mode, task !== null),
+      kind: starts ? "working" : statusKind(view.mode, works(view)),
       label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
       detail: task
         ? `${task.repository} · ${taskText(task)}`
@@ -152,9 +154,12 @@ export function allRows(
               ? endedText(view.reason)
               : whyRelay(view),
       task: task && taskOnGitHub(task),
-      busy: task !== null,
+      beside: besideLines(view, sinceSnapshot),
+      busy: works(view),
       note: [
-        task ? `Running for ${formatElapsed(task.elapsed_seconds + time)}` : "",
+        task
+          ? `Running for ${formatElapsed(task.elapsed_seconds + time)}`
+          : (besideLines(view, sinceSnapshot)[0]?.time ?? ""),
         role ? `Role: ${role}` : "",
         state.copies_short?.[name.toLowerCase()] ?? "",
       ]

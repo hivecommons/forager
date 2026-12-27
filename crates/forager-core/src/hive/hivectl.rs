@@ -8,7 +8,7 @@ use crate::keys::{hide, Secret, ToolKeys};
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
 use crate::settings::RelayLimits;
-use crate::state::ImagePull;
+use crate::state::{BesideKind, ImagePull};
 use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -970,6 +970,11 @@ impl Hive for HivectlClient {
         self.run_checked(&["relay", "drain", name, "-o", "json"])
     }
 
+    fn relay_intake(&self, name: &str, stop: bool) -> Result<(), HiveError> {
+        let verb = if stop { "--stop" } else { "--resume" };
+        self.run_checked(&["relay", "intake", name, verb, "-o", "json"])
+    }
+
     fn relay_hand_back(&self, name: &str) -> Result<(), HiveError> {
         self.run_checked(&["relay", "hand-back", name, "-o", "json"])
     }
@@ -1124,6 +1129,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
     // cannot make must be refused, not faked.
     capabilities.hivectl_relay_pause = has("relay.pause");
     capabilities.hivectl_relay_copies = has("relay.copies");
+    capabilities.hivectl_relay_intake = has("relay.intake");
     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
     // hivectl always lists `ai_login.claude`; whether it can run here (the
@@ -1159,22 +1165,36 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
         })
         .unwrap_or_default();
 
+    let relay_task = |task: &Value| {
+        let field = |keys: &[&str]| keys.iter().find_map(|key| text(task.get(*key))).unwrap_or_default();
+        let issue_or_pr = match task.get("number").and_then(Value::as_u64) {
+            Some(number) => format!("#{number}"),
+            None => field(&["issue_or_pr"]),
+        };
+        RelayTask {
+            repository: field(&["repository", "repo"]),
+            issue_or_pr,
+            started_at: field(&["started_at"]),
+            hold_deadline: text(task.get("hold_deadline")),
+        }
+    };
     let current_task = ["current_task", "task"]
         .iter()
-        .find_map(|key| data.get(*key).and_then(Value::as_object))
-        .map(|task| {
-            let field = |keys: &[&str]| keys.iter().find_map(|key| text(task.get(*key))).unwrap_or_default();
-            let issue_or_pr = match task.get("number").and_then(Value::as_u64) {
-                Some(number) => format!("#{number}"),
-                None => field(&["issue_or_pr"]),
+        .find_map(|key| data.get(*key).filter(|task| task.is_object()))
+        .map(relay_task);
+    // hivectl lists the current task here too, as `primary`.
+    let beside = data.get("tasks").and_then(Value::as_array).into_iter().flatten();
+    let beside = beside
+        .filter(|task| task.get("state").and_then(Value::as_str) == Some("running"))
+        .filter_map(|task| {
+            let kind = match task.get("role")?.as_str()? {
+                "parallel_fix" => BesideKind::Repair,
+                "review_round" => BesideKind::Review,
+                _ => return None,
             };
-            RelayTask {
-                repository: field(&["repository", "repo"]),
-                issue_or_pr,
-                started_at: field(&["started_at"]),
-                hold_deadline: text(task.get("hold_deadline")),
-            }
-        });
+            Some((kind, relay_task(task)))
+        })
+        .collect();
 
     let quota = data
         .get("quota")
@@ -1203,6 +1223,8 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
         version: first(&["version"]),
         quota,
         tasks,
+        beside,
+        intake_stopped: data.pointer("/intake/all").and_then(Value::as_bool) == Some(true),
     }
 }
 

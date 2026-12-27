@@ -6,6 +6,7 @@ import { signInCommand } from "./ai-tool.ts";
 import {
   KIND_ICON,
   announcement,
+  besideLines,
   fields,
   firstStep,
   modelText,
@@ -25,8 +26,8 @@ import {
   tasksText,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
-import { failureText, quitBlocked, startCancelled, startFailure } from "./relay-status.ts";
-import { relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
+import { failureText, quitBlocked, startCancelled, startFailure, works } from "./relay-status.ts";
+import { linkToGitHub, relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
 import type { RowAction } from "./all-relays.ts";
 import { copyOf, shownName } from "./relay-copies.ts";
 import { limitsCard } from "./relay-settings-model.ts";
@@ -142,6 +143,34 @@ function renderTask(): void {
   );
 }
 
+// What runs beside the task, or without one, below it in the banner. Only the
+// time changes while the same runs, so that a link keeps the keyboard focus.
+let besideShown = "";
+function renderBeside(): void {
+  const lines = state ? besideLines(state, Math.floor((Date.now() - receivedAt) / 1000)) : [];
+  const next = JSON.stringify(lines.map(({ words, name }) => [words, name]));
+  if (next !== besideShown) {
+    besideShown = next;
+    byId("beside").replaceChildren(
+      ...lines.map(({ words, name, link }) => {
+        const box = document.createElement("div");
+        const what = document.createElement("p");
+        what.className = "status-banner-detail";
+        what.append(words);
+        if (name) what.append(" ", linkToGitHub(name, link, openTask));
+        const time = document.createElement("p");
+        time.className = "status-banner-note";
+        box.append(what, time);
+        return box;
+      }),
+    );
+  }
+  const times = document.querySelectorAll("#beside .status-banner-note");
+  lines.forEach(({ time }, index) => {
+    if (times[index].textContent !== time) times[index].textContent = time;
+  });
+}
+
 // Open the task in the browser. The app checks and builds the address itself.
 async function openTask(event: Event, task = state?.task && taskOnGitHub(state.task)) {
   const found = task;
@@ -242,7 +271,7 @@ function renderStop(): void {
   }
   const tasks = several()
     ? allRowsNow().filter((row) => row.busy && (stopping === null || row.name === stopping)).length
-    : Number(Boolean(state?.task));
+    : Number(state !== null && works(state));
   const running = tasks > 0;
   const words = stopQuestion(stopping, tasks, !several());
   byId("stop-heading").textContent = words.heading;
@@ -449,7 +478,7 @@ function forRelay(name: string | null): { relay?: string } {
 
 function render(): void {
   if (!state || !all) return;
-  const running = state.task !== null;
+  const running = works(state);
   // A start pressed here is on its way before the service's state says so.
   const begins = starting && !relayRunning(state) && (startOf ?? relay) === relay;
   const kind = begins ? "working" : sidebarKind(state, running);
@@ -470,6 +499,7 @@ function render(): void {
   renderDetails();
   byId("details-card").hidden = false;
   renderTask();
+  renderBeside();
   renderUsage();
   renderTool();
   renderAgySignIn();
@@ -815,6 +845,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Keep the running time current; the service sends a state only on change.
   setInterval(() => {
     renderDetails();
+    renderBeside();
     if (several() && relay === null) showRows(allRowsNow());
   }, 15_000);
 });

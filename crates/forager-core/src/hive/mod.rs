@@ -155,6 +155,10 @@ pub struct RelayQuota {
     /// `stale`.
     #[serde(default)]
     pub state: Option<String>,
+    /// Why there is no `left_percent`, in hive's word for it. None from a
+    /// hivectl before 6.434.0.
+    #[serde(default)]
+    pub cause: Option<String>,
     /// Quota left in the tightest window, in percent.
     #[serde(default, deserialize_with = "percent_rounded_down")]
     pub left_percent: Option<u8>,

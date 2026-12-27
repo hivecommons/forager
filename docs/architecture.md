@@ -384,6 +384,9 @@ suggested action:
 | `PAUSED` | User explicitly paused. |
 | `NO_WORK` | No work available from the hive. |
 | `HANDED_BACK` | A pause lasted too long; the task was handed back to the hive. |
+| `AGY_NOT_SIGNED_IN` | agy is not signed in, or the sign-in has not been noticed yet. |
+| `FIRST_READING_AWAITED` | agy's usage has not been read yet; nobody has to act. |
+| `MODEL_USAGE_UNREADABLE` | agy's usage was read, but nothing in it is about the relay's model. |
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |

@@ -36,11 +36,14 @@ test("the page has parts only while a named relay runs", () => {
 });
 
 test("a named relay is shown with what is its own, not the hive's", () => {
-  const joined = [{ name: "bees", relay_tools: { docs: "codex" } }] as never;
+  const saved = { model: "gpt-6.2-sol", effort: "medium" };
+  const hive = { name: "bees", relay_tools: { docs: "codex" }, relay_models: { docs: saved } };
+  const joined = [hive] as never;
   const view = viewOf(state, "docs", joined);
   assert.equal(view.mode, "Idle");
   assert.equal(view.task, null);
-  assert.equal(view.relay_model, null);
+  assert.deepEqual(view.relay_model, saved);
+  assert.equal(viewOf(state, "docs", []).relay_model, null);
   assert.equal(view.relay_role, "scanner");
   assert.equal((view as { tool?: string }).tool, "codex");
   assert.deepEqual(view.relays, []);

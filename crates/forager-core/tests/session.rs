@@ -58,8 +58,15 @@ fn a_relay_without_a_session_to_open_and_a_name_that_is_none_are_refused() {
 /// `script` as its tmux.
 fn with_tmux(folder: &tempfile::TempDir, script: &str) -> Command {
     let tmux = folder.path().join("tmux");
-    fs::write(&tmux, format!("#!/bin/sh\n{script}")).unwrap();
+    fs::write(&tmux, format!("#!/bin/sh\n[ \"$1\" = --probe ] && exit 0\n{script}")).unwrap();
     fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();
+    // A forking test thread can make exec fail briefly with "text file busy".
+    for _ in 0..500 {
+        if Command::new(&tmux).arg("--probe").status().is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let session = Session::of("bees", "docker").expect("bees has a session");
     let watch = session.watch_command();
     // Without `docker exec -i <container>`.

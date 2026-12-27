@@ -426,6 +426,32 @@ that relay too, and does not go on contributing with it.
 
 If Forager starts at login, it starts again at the next login.
 
+## Forager forgot your settings
+
+Forager asks for your consent again, and the reserve, the AI tool, models,
+limits, roles and the hive you chose are back to their defaults. When the
+background service starts and cannot load its settings file, it starts with
+the defaults and renames the file to `settings.json.unreadable`, in the same
+folder. The window does not say so; the log has a WARN line that starts
+`Ignoring unreadable settings` and ends with where the file went. Saved API
+keys are not in that file and are kept.
+
+*What to do:* first copy `settings.json.unreadable` somewhere else, because
+the next file that cannot be loaded replaces it. Then check for relays that
+still run. Forager finds the hive's own relay again, but the list of your
+other running relays was in the settings, so it no longer supervises them and
+they can go on using your quota. For each hive, choose it on the **Choose a hive** screen, then **Run more than one
+relay**, which opens **Your relays**:
+such a relay is listed as "Not started by Forager". Choose **Start** to have
+Forager supervise it, or run `hivectl relay stop <name>` in a terminal to
+stop it.
+
+To get your settings back, choose **Quit Forager**, correct the copy (the log
+line says what could not be read), save it as `settings.json` in the folder of
+the renamed file, and start Forager again. The folder and what the file must
+contain are under
+[The quota reserve](using-forager.md#the-quota-reserve).
+
 ## "Forager … has a known problem"
 
 The maintainers withdrew the version you are running. The window says

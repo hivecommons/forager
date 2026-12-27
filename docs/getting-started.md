@@ -57,6 +57,10 @@ container runtime."
   and vLLM have none. For those the step is called, for example, **OpenRouter API key**
   or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
   Preferences**, and **Saved** once it is there.
+- **5. Claude Code sign-in**, shown only when you lend another tool, but the
+  hive you work for has Claude Code as its own AI tool, or a relay you added
+  runs it. The step names the hive or the relay. It does not hold **Continue**
+  back, but that relay cannot start before you sign in.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
 run again and the next step opens. After a Claude Code sign-in that failed or
@@ -148,7 +152,9 @@ After you join, the **Before you start** section asks for these choices:
   Each keeps its own model and effort. When the
   tool still needs an API key or the address of your server, a red line below the
   choices says so, with the link **Enter it in Preferences**. **Start** does
-  not start a relay before that.
+  not start a relay before that. Preferences has these boxes for the default
+  tool: make this tool the default there, enter them, and change it back.
+  You cannot change the tool while a relay runs.
 - **Model**: the model to lend. The list has the models of your AI tool this
   hive accepts. To use one that is not in the list, choose
   **Another model…** and type its full name, such as `claude-opus-5-6`. For
@@ -308,11 +314,12 @@ Each one is saved as soon as you change it, except an API key, which has a
 **Save** button. If it cannot be saved, its row says why and shows the saved
 value again.
 
-- **AI tool**: the AI tool Forager lends, the same for every hive.
+- **AI tool**, the first of the **Defaults for every hive**: the AI tool Forager
+  lends to every hive that has none of its own on the **Choose a hive** screen.
   For another tool than Claude Code,
   the text below it says how to sign in,
   or what else it needs.
-  You cannot change it while a relay runs.
+  You cannot change it while a relay runs, unless the chosen hive has a tool of its own.
 - **Address**: shown for LiteLLM, llm-d and vLLM. Type where your own server is, without `/v1`
   at the end, and press Enter or leave the box to save it. Empty the box to
   remove it. A task runs in a container, so `localhost` does not reach a server
@@ -340,9 +347,7 @@ value again.
   not. If the password store cannot remove the key, the old address stays. If
   you choose **Save** right after an address that is refused, the key is not
   saved and stays in the box: correct the address first.
-- **Role**: the agent role that relay asks the hive for. Leave it empty to
-  take general work.
-- **Model** and **Effort**, under **Defaults for every hive**: what a hive uses
+- **Model** and **Effort**, also defaults: what a hive uses
   unless you give it its own on the **Choose a hive** screen. They are for the
   AI tool chosen now: each tool has its own. The effort is `high` until you
   choose another. **Effort** is not shown for a tool that keeps the effort of its
@@ -352,6 +357,8 @@ value again.
 - **Memory limit** and **CPU limit**, also defaults: how much of this computer
   each relay may use. A task that needs more memory is stopped. Without a choice
   a relay gets 4 GB and 2 CPUs.
+- **Role**: the agent role the relay of the hive you work for asks for. Leave it empty to
+  take general work.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20% and is the same
   for all hives together. With 0%, Forager takes tasks until none of your usage

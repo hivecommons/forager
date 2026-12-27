@@ -11,18 +11,19 @@ import {
   modelsNote,
   roleSavedText,
 } from "./hive-choice.js";
+import type { JoinedHive } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
 import type { ModelEffort } from "./default-model.js";
 import { relayStopped } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
-import { CHECK_LABELS, checksFor, failingChecks } from "./setup-checks.js";
+import { CHECK_LABELS, checksFor, claudeFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
 import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
 import { effortInName, showModelChoice, showTool, showToolNote } from "./ai-tool.js";
-import { toolInfo, toolLock, toolOf } from "./ai-tool.js";
+import { defaultToolLock, toolInfo, toolOf, withDefaults } from "./ai-tool.js";
 import { connectAccess, showAccess } from "./tool-access.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -58,6 +59,8 @@ let modelsFor: string | null = null;
 let models: string[] = [];
 // The last answer of the setup checks.
 let checks: Pick<SetupChecks, CheckName> | null = null;
+// What hivectl says about each hive, asked for while Claude Code is signed out.
+let hives: JoinedHive[] | null = null;
 let checking = false;
 // The rows of the default limits, and what this computer has.
 const LIMITS: Record<Limit, string> = { memory_gb: "memory-limit", cpus: "cpu-limit" };
@@ -95,7 +98,7 @@ function renderSidebar(): void {
 
 // The chosen AI tool. A running relay keeps its tool.
 function renderTool(): void {
-  const lock = toolLock(state);
+  const lock = defaultToolLock(state);
   showTool(byId<HTMLSelectElement>("tool"), state, lock !== null);
   if (lock !== null) say("tool-status", lock);
   else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
@@ -110,7 +113,7 @@ function renderTool(): void {
 async function saveTool(): Promise<void> {
   const tool = byId<HTMLSelectElement>("tool").value;
   try {
-    state = await invoke<PreferencesState>("set_tool", { tool });
+    state = withDefaults(await invoke<PreferencesState>("set_tool", { tool }));
     say("tool-status", "Saved.");
   } catch (err) {
     say("tool-status", `Could not change the AI tool: ${err}`, true);
@@ -138,7 +141,7 @@ async function saveReserve(): Promise<void> {
   const value = Number(byId<HTMLSelectElement>("reserve").value);
   saves.reserve++;
   try {
-    state = await invoke<PreferencesState>(...keep.save(value));
+    state = withDefaults(await invoke<PreferencesState>(...keep.save(value)));
     say("reserve-status", keep.savedText(value, relayRuns()));
   } catch (err) {
     say("reserve-status", `${keep.failed}: ${err}`, true);
@@ -162,7 +165,7 @@ async function saveLimit(limit: Limit): Promise<void> {
   const value = Number(byId<HTMLSelectElement>(id).value);
   try {
     const saved = state?.default_limits ?? {};
-    state = await saveLimits<PreferencesState>(null, saved, { [limit]: value });
+    state = withDefaults(await saveLimits<PreferencesState>(null, saved, { [limit]: value }));
     say(`${id}-status`, limitsSavedText(null, relayRuns()));
   } catch (err) {
     say(`${id}-status`, `Could not save the limit: ${err}`, true);
@@ -224,7 +227,7 @@ async function saveChoice(line: "model-status" | "effort-status"): Promise<void>
   say("effort-status", "");
   saves.choice++;
   try {
-    state = await invoke<PreferencesState>("set_default_model", { model, effort });
+    state = withDefaults(await invoke<PreferencesState>("set_default_model", { model, effort }));
     say(line, limitsSavedText(null, relayRuns(), "model and effort"));
   } catch (err) {
     say(line, `Could not save the model and effort: ${err}`, true);
@@ -246,7 +249,7 @@ async function saveRole(): Promise<void> {
   const role = cleanRole(typed);
   saves.role++;
   try {
-    state = await invoke<PreferencesState>("set_relay_role", { role });
+    state = withDefaults(await invoke<PreferencesState>("set_relay_role", { role }));
     say("role-status", roleSavedText(role, relayRuns()));
   } catch (err) {
     say("role-status", `Could not save the role: ${err}`, true);
@@ -292,7 +295,7 @@ function render(): void {
 
 function receive(next: PreferencesState): void {
   const before = toolOf(state);
-  state = next;
+  state = withDefaults(next);
   connected = true;
   byId("error").textContent = "";
   render();
@@ -307,6 +310,8 @@ async function runChecks(): Promise<void> {
   say("checks-desc", "Checking…");
   try {
     checks = await invoke<Pick<SetupChecks, CheckName>>("run_setup_checks_cmd");
+    if (checks.hivectl === "Ok" && checks.claude_signin !== "Ok")
+      hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
     showChecks();
   } catch (err) {
     say("checks-desc", `Could not complete setup checks: ${err}`, true);
@@ -319,8 +324,11 @@ function showChecks(): void {
   if (checks === null) return;
   const tool = toolOf(state);
   const missing = failingChecks(checks, tool).map((name) => CHECK_LABELS[name]);
+  const needed = claudeFor(state, hives);
+  if (needed && checks.claude_signin !== "Ok")
+    missing.push(`${CHECK_LABELS.claude_signin}, for ${needed.name}`);
   const ready = missing.length === 0;
-  const all = checksFor(tool).length === 4 ? "All four" : "All three";
+  const all = checksFor(tool).length + (needed ? 1 : 0) === 4 ? "All four" : "All three";
   say("checks-desc", ready ? `${all} are ready.` : `Not ready: ${missing.join(", ")}.`, !ready);
   const focused = document.activeElement === byId("btn-recheck");
   byId("btn-recheck").hidden = !ready;

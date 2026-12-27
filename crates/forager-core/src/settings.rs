@@ -19,6 +19,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
 
+    /// The AI tool a hive has of its own: hive name -> tool. A hive without
+    /// one has `tool`.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub hive_tools: HashMap<String, String>,
+
     /// After how many new tasks a relay ends, for an AI tool whose usage hive
     /// cannot read: tool -> tasks, 0 for no limit. A tool without an entry
     /// has [`DEFAULT_TASK_LIMIT`].
@@ -250,9 +255,29 @@ impl Settings {
             .unwrap_or(crate::join::DEFAULT_TOOL)
     }
 
-    /// Choose the AI tool Forager lends.
-    pub fn set_tool(&mut self, tool: &str) {
-        self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string());
+    /// The AI tool `hive` has of its own, if Forager still knows it.
+    pub fn own_tool(&self, hive: &str) -> Option<&str> {
+        let tool = self.hive_tools.get(hive)?;
+        crate::tools::find(tool).map(|tool| tool.name)
+    }
+
+    /// The AI tool Forager lends to `hive`: its own, or else the default.
+    pub fn tool_for(&self, hive: &str) -> &str {
+        self.own_tool(hive).unwrap_or_else(|| self.tool())
+    }
+
+    /// Choose the AI tool of `hive`, or without one the default. An empty
+    /// `tool` gives the hive's own up.
+    pub fn set_tool(&mut self, hive: Option<&str>, tool: &str) {
+        match hive {
+            None => self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string()),
+            Some(hive) if tool.is_empty() => {
+                self.hive_tools.remove(hive);
+            }
+            Some(hive) => {
+                self.hive_tools.insert(hive.to_string(), tool.to_string());
+            }
+        }
     }
 
     /// After how many new tasks a relay of the AI tool `tool` ends, 0 for no
@@ -372,12 +397,17 @@ impl Settings {
         }
     }
 
-    /// The default model and effort for the chosen AI tool.
+    /// The default model and effort for the default AI tool.
     pub fn default_model(&self) -> SavedModel {
-        self.default_models.get(self.tool()).cloned().unwrap_or_default()
+        self.default_model_for(self.tool())
     }
 
-    /// Set the default model and effort for the chosen AI tool.
+    /// The default model and effort for `tool`.
+    pub fn default_model_for(&self, tool: &str) -> SavedModel {
+        self.default_models.get(tool).cloned().unwrap_or_default()
+    }
+
+    /// Set the default model and effort for the default AI tool.
     pub fn set_default_model(&mut self, model: SavedModel) {
         let tool = self.tool().to_string();
         if model == SavedModel::default() {
@@ -392,7 +422,7 @@ impl Settings {
     /// that has its effort in its name runs at that one. `None` when there is
     /// no model.
     pub fn model_for(&self, hive: &str) -> Option<SavedModel> {
-        self.model_for_tool(hive, self.tool())
+        self.model_for_tool(hive, self.tool_for(hive))
     }
 
     /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
@@ -409,11 +439,11 @@ impl Settings {
         Some(SavedModel { model, effort })
     }
 
-    /// The model and effort saved for the relay saved as `relay` and the
-    /// chosen AI tool, if any. The hive's own relay is started with
+    /// The model and effort saved for the relay saved as `relay` and its
+    /// AI tool, if any. The hive's own relay is started with
     /// [`Self::model_for`] it.
     pub fn relay_model(&self, relay: &str) -> Option<&SavedModel> {
-        self.relay_model_for(relay, self.tool())
+        self.relay_model_for(relay, self.tool_for(relay))
     }
 
     /// [`Self::relay_model`] for a relay that runs `tool`.
@@ -422,9 +452,9 @@ impl Settings {
     }
 
     /// Save the model and effort the relay saved as `relay` is started
-    /// with under the chosen AI tool; `None` goes back to none saved.
+    /// with under its AI tool; `None` goes back to none saved.
     pub fn set_relay_model(&mut self, relay: &str, model: Option<SavedModel>) {
-        let key = Self::model_key(relay, self.tool());
+        let key = Self::model_key(relay, self.tool_for(relay));
         match model {
             Some(model) => self.relay_models.insert(key, model),
             None => self.relay_models.remove(&key),

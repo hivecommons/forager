@@ -149,12 +149,18 @@ pub enum Command {
         model: String,
         effort: String,
     },
-    /// Save the model and effort, for the chosen AI tool, of every hive that
+    /// Save the model and effort, for the default AI tool, of every hive that
     /// has none of its own. An empty one is not chosen.
     SetDefaultModel { model: String, effort: String },
-    /// Choose the AI tool Forager lends, one of [`crate::tools::TOOLS`].
-    /// Refused while a relay runs.
-    SetTool { tool: String },
+    /// Choose the AI tool Forager lends to `hive`, one of
+    /// [`crate::tools::TOOLS`], or an empty one for the default; without a
+    /// `hive`, the default itself. `hive` must be the joined hive. Refused
+    /// while a relay runs whose tool that would change.
+    SetTool {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hive: Option<String>,
+        tool: String,
+    },
     /// Set how much of this computer the container of a relay for `hive` may
     /// use, from its next start; without a `hive`, for every hive that has no
     /// limits of its own. A limit that is left out is not set: the default, or
@@ -305,6 +311,8 @@ mod tests {
             default_limits: Default::default(),
             hive_limits: Default::default(),
             hold_deadline: None,
+            hive_tool: None,
+            defaults: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
                     container_runtime: CheckResult::Ok,

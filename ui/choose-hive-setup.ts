@@ -20,9 +20,11 @@ import {
   byId,
   page,
   renderChosen,
+  renderChosenAddress,
   renderLimits,
   renderModelKept,
   renderRelay,
+  startWaitsForHttp,
 } from "./choose-hive.js";
 import type { Answer, ForagerState } from "./choose-hive.js";
 
@@ -136,6 +138,7 @@ export function renderSetup(): void {
   section.hidden = hive === null;
   if (hive === null) return;
   renderChosen(hive);
+  renderChosenAddress();
 
   const consent = page.state?.setup.consent ?? { Missing: { fix: "" } };
   byId("consent-status").textContent =
@@ -160,7 +163,7 @@ export function renderSetup(): void {
 
   // While a start is on its way, Start is unavailable and needs no reason.
   const busy = page.starting || Boolean(page.state?.starting);
-  const blocked = startBlockedReason(hive, consent, page.rules);
+  const blocked = startBlockedReason(hive, consent, page.rules, startWaitsForHttp());
   const refused = consent === "Ok" ? refusedDefault() : null;
   const why = busy ? "" : (refused ?? blocked);
   byId("start-why").textContent = why ?? "";

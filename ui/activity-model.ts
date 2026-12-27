@@ -29,7 +29,7 @@ export interface FinishedTask {
 
 export type Activity =
   | { state: "tasks"; hive: string; tasks: FinishedTask[]; more: boolean }
-  | { state: "signed_out" | "sign_in_unverified" | "no_answer"; hive: string }
+  | { state: "signed_out" | "sign_in_unverified" | "http_not_accepted" | "no_answer"; hive: string }
   /// `no_service` is the page's own: the background service did not answer.
   | { state: "no_hive" | "no_service" };
 
@@ -204,6 +204,12 @@ export function noList(
         title: "GitHub did not confirm your sign-in, so Forager does not know whose work to show.",
         retry: true,
         link: SETUP,
+      };
+    case "http_not_accepted":
+      return {
+        title: `The connection to this hive is not encrypted, so Forager has not sent it your GitHub name to ask for your ${what}.`,
+        hint: "Accept the connection on the Hives page first.",
+        link: { text: "Open Hives", href: "choose-hive.html" },
       };
     case "no_service":
       return {

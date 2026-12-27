@@ -158,6 +158,17 @@ export async function start(): Promise<void> {
     byId("status").textContent = "Starting…";
   });
   byId("status").scrollIntoView({ block: "nearest" });
+  // The warning was accepted: saved before anything is sent to the hive.
+  const { hive, http_unaccepted: unaccepted } = page.state ?? {};
+  if (unaccepted && hive) {
+    const accepted = { hive: hive.hive_name, address: hive.hub_url };
+    try {
+      page.state = await invoke<ForagerState>("accept_http", accepted);
+    } catch (err) {
+      startFailed(`Could not save that you accept this connection: ${err}`, focused);
+      return;
+    }
+  }
   // What the hive's rules were checked for when Start was clicked, whatever
   // is typed into the boxes while the start is on its way.
   const choice = page.choice;

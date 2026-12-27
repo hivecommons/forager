@@ -34,6 +34,37 @@ export interface JoinedHive {
   relays?: string[];
 }
 
+// The hive that answers at an address the contributor typed (`find_hive`).
+export interface FoundHive {
+  // The name hivectl has for the hive, or the one it will get.
+  name: string;
+  // The address to show, and the one to join the hive at.
+  shown: string;
+  address: string;
+  // The address is without encryption, and whether that is accepted.
+  http: boolean;
+  accepted: boolean;
+  joined: boolean;
+  // The name another hive already has, when this one gets another for it.
+  name_taken: string | null;
+  open_work: number | null;
+  description: string | null;
+}
+
+// What to know about a hive found by its address before joining it.
+export function foundNotes(found: FoundHive, listed: boolean | null): string[] {
+  const notes = [];
+  if (!listed)
+    notes.push(
+      "This hive is not listed on the hub. It will give work to an AI agent on this computer, so join it only if you know who runs it.",
+    );
+  if (found.name_taken !== null)
+    notes.push(
+      `You already have a hive named ${found.name_taken} at another address, so this one is named ${found.name}.`,
+    );
+  return notes;
+}
+
 // The hive's rules set against the contributor's choice (`check_hive_rules`).
 export interface RulesCheck {
   can_start: boolean;
@@ -234,9 +265,11 @@ export function startBlockedReason(
   joinedHive: string | null,
   consent: CheckResult,
   check: RulesCheck | null,
+  unencrypted = false,
 ): string | null {
   if (!joinedHive) return "Join a hive first.";
   if (consent !== "Ok") return "Read and agree to the statement about what Forager will do first.";
+  if (unencrypted) return "Tick the box above to accept the unencrypted connection first.";
   if (!check) return "Choose a model and effort to check them against the hive's rules.";
   if (!check.can_start) return check.why ?? "This hive does not accept this setup.";
   return null;

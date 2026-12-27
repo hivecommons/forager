@@ -160,9 +160,12 @@
             <!-- Not a heading: the list below has the hive's heading. -->
             <p class="card-title" id="chosen-name"></p>
             <span class="chip chip-success">Chosen</span>
+            <span id="chosen-chips"></span>
             <p class="card-meta" id="chosen-work"></p>
           </div>
+          <p class="card-text"><code id="chosen-address"></code></p>
           <p class="card-text" id="chosen-description"></p>
+          <div id="chosen-warning"></div>
 
           <div class="consent-line">
             <p class="card-text" id="consent-status"></p>
@@ -293,6 +296,30 @@
         <ul id="hives" class="row-list" role="list">
           <li class="row">Loading hives…</li>
         </ul>
+      </section>
+
+      <section aria-labelledby="address-heading">
+        <h2 class="section-title" id="address-heading">Join a hive by its address</h2>
+        <form id="address-form" class="toolbar">
+          <label class="toolbar-label" for="hive-address">Address</label>
+          <input
+            class="field hub-field"
+            id="hive-address"
+            required
+            inputmode="url"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="https://hive.example.org"
+            aria-describedby="address-note"
+          />
+          <button class="btn" type="submit">Find hive</button>
+        </form>
+        <p id="address-note" class="hint address-note" aria-live="polite">
+          For a hive that is not on the hub, such as one you run yourself. Its owner can give you
+          the address.
+        </p>
+        <div id="found"></div>
       </section>
 
       <section aria-labelledby="joined-heading">

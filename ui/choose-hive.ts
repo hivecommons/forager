@@ -1,10 +1,11 @@
 // Choose-hive screen: the hub's hives, joining through hivectl, and the
 // chosen hive's rules set against the contributor's model and effort.
 //
-// The screen is split into four files: this one holds what the parts of the
+// The screen is split into five files: this one holds what the parts of the
 // screen share — the state the service reports, in one `page` object, and
 // the helpers every part calls — and wires the page's controls;
 // choose-hive-list.ts holds the hub's list of hives and joining;
+// choose-hive-address.ts joining a hive by its own address;
 // choose-hive-setup.ts the chosen hive's rules and the model and effort
 // checked against them; choose-hive-start.ts the relay, the role, the share
 // to keep and Start. The parts import nothing of the screen but this
@@ -16,6 +17,7 @@ import type { RelayState } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
+import { wireAddress } from "./choose-hive-address.js";
 import { loadHives, refreshJoined, renderHives, renderJoined } from "./choose-hive-list.js";
 import {
   askModelsAgain,
@@ -43,8 +45,9 @@ import {
 
 // The parts of the screen reach each other's renders and checks through this
 // module, so that no part imports another part.
+export { renderChosenAddress, startWaitsForHttp } from "./choose-hive-address.js";
 export { renderLimits } from "./choose-hive-limits.js";
-export { renderChosen } from "./choose-hive-list.js";
+export { isListed, join, renderChosen } from "./choose-hive-list.js";
 export {
   checkRules,
   dropAnswer,
@@ -61,6 +64,8 @@ export interface ForagerState extends RelayState {
   // The running task, if there is one. This page only asks whether there is.
   task?: object | null;
   setup: { consent: CheckResult };
+  // The chosen hive's address is without encryption and that is not accepted.
+  http_unaccepted?: boolean;
   // The model and effort of every hive without its own, and the chosen hive's
   // own; an empty one is not chosen. A service from before there were defaults
   // sends neither: the choice is then the hive's, saved by Start.
@@ -151,6 +156,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     showNewsAfter("hub-form");
     loadHives();
   });
+  wireAddress();
   byId("btn-consent").addEventListener("click", () => {
     window.location.href = "consent.html";
   });

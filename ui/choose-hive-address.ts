@@ -1,0 +1,177 @@
+// The choose-hive screen's box for a hive's own address, for a hive that is
+// not on the hub: asking what answers there, and joining it. Also what the
+// chosen hive's card says about such a hive.
+
+import { foundNotes, latestOnly, openWorkText, STALE } from "./hive-choice.js";
+import type { FoundHive } from "./hive-choice.js";
+import { HTTP_REMEMBERED, httpWarning } from "./http-warning.js";
+import { invoke } from "./tauri.js";
+import { byId, isListed, join, page, renderSetup, say } from "./choose-hive.js";
+import type { ForagerState } from "./choose-hive.js";
+
+const HINT =
+  "For a hive that is not on the hub, such as one you run yourself. Its owner can give you the address.";
+const find = latestOnly((address: string) => invoke<FoundHive>("find_hive", { address }));
+
+function note(text: string, failed = false): void {
+  byId("address-note").textContent = text;
+  byId("address-note").classList.toggle("text-danger", failed);
+}
+
+export const chip = (text: string, kind = ""): HTMLElement =>
+  Object.assign(document.createElement("span"), {
+    className: `chip ${kind}`.trim(),
+    textContent: text,
+  });
+
+const button = (text: string, kind: string, press: () => void): HTMLButtonElement => {
+  const made = document.createElement("button");
+  made.type = "button";
+  made.className = `btn ${kind}`.trim();
+  made.textContent = text;
+  made.addEventListener("click", press);
+  return made;
+};
+
+const line = (text: string, className: string): HTMLElement =>
+  Object.assign(document.createElement("p"), { className, textContent: text });
+
+function clear(): void {
+  byId("found").replaceChildren();
+}
+
+// The hive that answered, and what to accept before it is joined.
+function showFound(found: FoundHive): void {
+  const card = document.createElement("div");
+  card.className = "card found-card";
+  const header = document.createElement("div");
+  header.className = "card-header";
+  const title = document.createElement("h3");
+  title.className = "card-title";
+  title.textContent = found.name;
+  title.tabIndex = -1;
+  const listed = isListed(found.address);
+  header.append(title);
+  if (!listed) header.append(chip("Not on the hub"));
+  header.append(line(openWorkText(found.open_work), "card-meta"));
+  const address = document.createElement("p");
+  address.className = "card-text";
+  address.append(Object.assign(document.createElement("code"), { textContent: found.shown }));
+  card.append(header, address, ...foundNotes(found, listed).map((text) => line(text, "card-text")));
+
+  const asks = found.http && !found.accepted;
+  const warning = asks ? httpWarning(() => (go.disabled = !warning?.tick.checked)) : null;
+  if (warning) card.append(warning.box);
+  const foot = document.createElement("div");
+  foot.className = "card-foot";
+  const cancel = button("Cancel", "", () => {
+    clear();
+    note(HINT);
+    byId("hive-address").focus();
+  });
+  const go = button("Join", "btn-primary", async () => {
+    go.disabled = true;
+    // The box that was ticked is what is saved.
+    if (warning) warning.tick.disabled = true;
+    note(`Joining ${found.name}…`);
+    let failed: string | null = null;
+    if (asks) {
+      const { name: hive, address } = found;
+      await invoke<ForagerState>("accept_http", { hive, address }).catch((err) => {
+        failed = `Could not save that you accept this connection: ${err}`;
+      });
+    }
+    failed ??= await join(found.address, found.address, found.name);
+    if (failed !== null) {
+      say("");
+      note(failed, true);
+      go.disabled = false;
+      if (warning) warning.tick.disabled = false;
+      go.focus();
+      return;
+    }
+    clear();
+    note(HINT);
+    byId<HTMLInputElement>("hive-address").value = "";
+  });
+  if (found.joined) go.textContent = `Work for ${found.name}`;
+  go.disabled = asks;
+  foot.append(line(asks ? HTTP_REMEMBERED : "", "hint"), cancel, go);
+  card.append(foot);
+  byId("found").replaceChildren(card);
+  title.focus();
+}
+
+export function wireAddress(): void {
+  const box = byId<HTMLInputElement>("hive-address");
+  byId("address-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clear();
+    note("Asking that address…");
+    try {
+      const found = await find(box.value);
+      if (found === STALE) return;
+      note(HINT);
+      showFound(found);
+    } catch (err) {
+      note(`${err}`, true);
+    }
+  });
+  // What was found is not at the address being typed.
+  box.addEventListener("input", () => {
+    clear();
+    note(HINT);
+  });
+}
+
+// What a chosen hive that is not on the hub said about itself, asked once for
+// each address. The list of the hub's hives has nothing about it.
+let about: { address: string; hive: FoundHive | null } | null = null;
+
+function aboutChosen(address: string): FoundHive | null {
+  if (about?.address === address) return about.hive;
+  const asked: typeof about = { address, hive: null };
+  about = asked;
+  void invoke<FoundHive>("find_hive", { address })
+    .then((hive) => {
+      asked.hive = hive;
+      if (about === asked) renderSetup();
+    })
+    // The card says less.
+    .catch(() => {});
+  return null;
+}
+
+let warning: { hive: string; box: HTMLElement; tick: HTMLInputElement } | null = null;
+
+// Whether Start waits for the box of the warning to be ticked.
+export function startWaitsForHttp(): boolean {
+  return Boolean(page.state?.http_unaccepted) && !warning?.tick.checked;
+}
+
+// The chosen hive's card: that it is not on the hub, and the warning before
+// Start when its address is without encryption and that is not accepted.
+export function renderChosenAddress(): void {
+  const hive = page.state?.hive ?? null;
+  if (hive === null) return;
+  const { hub_url: address, hive_name: name } = hive;
+  const http = /^(http|ws):/i.test(address);
+  const off = isListed(address) === false;
+  const chips = off ? [chip("Not on the hub")] : [];
+  if (http && !page.state?.http_unaccepted) chips.push(chip("Not encrypted", "chip-warning"));
+  byId("chosen-chips").replaceChildren(...chips);
+  const shown = address.replace(/^ws/i, "http").replace(/\/contribute\/?$/, "");
+  byId("chosen-address").textContent = off || http ? shown : "";
+  if (off) {
+    const said = aboutChosen(address);
+    byId("chosen-work").textContent = said ? openWorkText(said.open_work) : "";
+    byId("chosen-description").textContent = said?.description ?? "";
+  }
+  if (!page.state?.http_unaccepted) {
+    warning = null;
+    byId("chosen-warning").replaceChildren();
+  } else if (warning?.hive !== `${name} ${address}`) {
+    warning = { hive: `${name} ${address}`, ...httpWarning(renderSetup) };
+    byId("chosen-warning").replaceChildren(warning.box, line(HTTP_REMEMBERED, "hint card-hint"));
+  }
+}

@@ -89,7 +89,10 @@ export function renderHives(): void {
           ? `Work for ${title}`
           : `Join ${title}`;
     button.disabled = chosen || !canJoin(hive);
-    button.addEventListener("click", () => join(hub, address, hive.name));
+    button.addEventListener("click", async () => {
+      const failed = await join(hub, address, hive.name);
+      if (failed !== null) say(failed);
+    });
     const restoreFocus = focusedHive === item.dataset.hiveKey;
     if (restoreFocus) focusTarget = focusedAction === "join" && !button.disabled ? button : name;
     const text = document.createElement("div");
@@ -158,6 +161,13 @@ export function renderChosen(name: string): void {
   byId("chosen-description").textContent = hive ? describeHive(hive) : "";
 }
 
+// Whether the hub's list has the hive at `address`; null while there is no list.
+export function isListed(address: string): boolean | null {
+  if (hubHives.length === 0) return null;
+  const hub = byId<HTMLInputElement>("hub-url").value;
+  return hubHives.some((hive) => hubOrigin(joinAddress(hive, hub)) === hubOrigin(address));
+}
+
 export async function refreshJoined(): Promise<void> {
   try {
     joined = await invoke<JoinedHive[]>("joined_hives");
@@ -222,7 +232,9 @@ function showDescription(index: number): void {
   window.scrollBy(0, top() - before);
 }
 
-async function join(hub: string, address: string, hive: string): Promise<void> {
+// Join a hive and make it the chosen one. Answers why it could not be joined,
+// or null.
+export async function join(hub: string, address: string, hive: string): Promise<string | null> {
   showNewsAfter("hub-form");
   byId("rules").hidden = false;
   say(`Joining ${hive}…`);
@@ -251,8 +263,9 @@ async function join(hub: string, address: string, hive: string): Promise<void> {
       // The next step is above the list of hives: bring it onto the screen.
       byId("setup").scrollIntoView();
     }
+    return null;
   } catch (err) {
-    say(joinFailureText(hive, err));
+    return joinFailureText(hive, err);
   }
 }
 

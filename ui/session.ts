@@ -2,6 +2,7 @@
 // while the window can be seen, and more often while the contributor is in
 // control. Only then do keys go to the AI.
 
+import { shownName } from "./relay-copies.js";
 import { consoleCommand, controlCommand, logsCommand, watchCommand } from "./session-command.js";
 import { LEAVE_KEY, LONGEST_PASTE, keyText, pasteText } from "./session-keys.js";
 import { readScreen } from "./session-screen.js";
@@ -165,14 +166,14 @@ function showControl(next: boolean, canTake: boolean): void {
 }
 
 function show(view: SessionView): void {
-  const { relay } = view;
+  const relay = shownName(view.relay);
   const waits = view.state === "no_answer" && failures < PATIENCE;
   setText("relay", relay);
   document.title = `Forager — Session of ${relay}`;
   byId("screen").setAttribute("aria-label", `Session of ${relay}`);
   isolation = view.isolation ?? isolation;
   if (view.state === "live" || view.state === "no_screen") noScreen = view.state === "no_screen";
-  showCommands(relay, isolation === "krun");
+  showCommands(view.relay, isolation === "krun");
 
   if (view.snapshot) {
     drawScreen(view.snapshot);

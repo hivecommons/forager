@@ -2,6 +2,7 @@
 // sidebar.
 
 import type { AllRow } from "./several-relays.ts";
+import { shownName } from "./relay-copies.ts";
 import { KIND_ICON } from "./simple-view-model.ts";
 import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
 
@@ -64,7 +65,7 @@ export function relayList(
 
         const name = document.createElement("a");
         name.href = relayAddress(row.name);
-        name.textContent = row.name;
+        name.textContent = row.shown;
         name.dataset.control = "name";
         const label = document.createElement("h3");
         label.className = "row-label";
@@ -93,7 +94,7 @@ export function relayList(
           press.textContent = words;
           press.dataset.control = action === "resume" ? "pause" : action;
           // The rows have the same buttons: say which relay each one is for.
-          press.setAttribute("aria-label", `${words}: ${row.name}`);
+          press.setAttribute("aria-label", `${words}: ${row.shown}`);
           // Not `disabled`, which would lose the keyboard focus.
           if (wait) press.setAttribute("aria-disabled", "true");
           press.addEventListener("click", () => {
@@ -169,7 +170,9 @@ export function relayMenu(
     };
     menu.replaceChildren(
       entry("#all", "All relays", current === null),
-      ...rows.map((row) => entry(relayAddress(row.name), row.name, row.name === current, row.kind)),
+      ...rows.map((row) =>
+        entry(relayAddress(row.name), shownName(row.name), row.name === current, row.kind),
+      ),
     );
     if (focused === null) return;
     const same = [...menu.querySelectorAll("a")].find((a) => a.getAttribute("href") === focused);

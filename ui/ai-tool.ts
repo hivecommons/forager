@@ -65,7 +65,7 @@ export const TOOLS: readonly AiTool[] = [
     name: "agy",
     label: "agy (Google Antigravity)",
     short: "agy",
-    note: "agy needs a Google sign-in, once, in a terminal. After Start, the Status page shows how.",
+    note: "agy needs a Google sign-in in a terminal, once for each relay. After Start, the Status page shows how.",
     signIn: null,
     modelName: new RegExp(`^(gemini-\\S+|claude-\\S+-${EFFORT_ALTERNATION})$`),
     effortInName: true,

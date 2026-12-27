@@ -81,6 +81,11 @@ pub fn is_hand_back_notice(notice: &str) -> bool {
     notice.starts_with(HAND_BACK_PREFIX)
 }
 
+/// Whether [`LoginExpiryNotifier`] sends a notice for `reason`.
+pub fn needs_sign_in(reason: &Reason) -> bool {
+    LoginExpiryNotifier::default().observe(Some(reason)).is_some()
+}
+
 /// Whether `notice` is a login-expiry notice from [`LoginExpiryNotifier`].
 pub fn is_login_notice(notice: &str) -> bool {
     notice.starts_with(PREFIX)

@@ -104,8 +104,11 @@
 
     <main class="main">
       <header class="page-header">
-        <div class="page-heading"><h1 class="page-title">Status</h1></div>
+        <div class="page-heading">
+          <h1 class="page-title" id="page-title" tabindex="-1">Status</h1>
+        </div>
         <div class="page-tools">
+          <a class="btn btn-primary" id="add-relay" href="relays.html" hidden>Add a relay</a>
           <button class="btn" id="btn-session" type="button" disabled>Open session</button>
           <button
             class="btn"
@@ -126,7 +129,7 @@
       <!-- Says each change of state once, for screen readers. -->
       <p id="announce" class="visually-hidden" role="status" aria-live="polite"></p>
 
-      <div>
+      <div class="now">
         <div id="slow-start"></div>
         <section class="card status-banner" id="state" aria-labelledby="state-label">
           <span class="status-banner-icon" id="state-mark" aria-hidden="true">
@@ -241,7 +244,15 @@
         <p class="hint" id="usage-note"></p>
       </section>
 
-      <dl class="stat-row">
+      <!-- In place of what is about one relay while more than one runs: see renderAll. -->
+      <section aria-labelledby="page-title" id="all-relays" hidden>
+        <ul class="row-list all-relays" id="relay-rows" role="list"></ul>
+        <p class="hint all-relays-hint">
+          A relay you added that does not run is on <a href="relays.html">Your relays</a>.
+        </p>
+      </section>
+
+      <dl class="stat-row" id="stat-row">
         <div class="card stat">
           <dt class="stat-label">Hive</dt>
           <dd class="stat-value" data-field="hive">—</dd>
@@ -257,14 +268,8 @@
         </div>
       </dl>
 
-      <section aria-labelledby="relays-heading" id="relays-section" hidden>
-        <h2 class="section-title" id="relays-heading">Other relays</h2>
-        <ul class="card relays" id="relays" role="list"></ul>
-        <p class="hint"><a href="relays.html">Manage your relays</a></p>
-      </section>
-
       <div class="row-list">
-        <div class="row">
+        <div class="row" id="no-new-tasks-row">
           <div class="row-text">
             <label class="row-label" for="no-new-tasks">No new tasks</label>
             <p class="row-desc" id="no-new-tasks-hint">
@@ -282,18 +287,19 @@
         </div>
         <div class="row">
           <div class="row-text">
-            <p class="row-label">Stop contributing</p>
+            <p class="row-label" id="stop-label">Stop contributing</p>
             <p class="row-desc" id="stop-hint">
               Stop the relay and take no more tasks. Forager stays open.
             </p>
           </div>
+          <button class="btn" id="btn-keep-all" type="button" hidden>Keep contributing</button>
           <button class="btn" id="btn-stop" type="button" aria-describedby="stop-hint" disabled>
             Stop contributing
           </button>
         </div>
       </div>
 
-      <section aria-labelledby="recent-heading">
+      <section aria-labelledby="recent-heading" id="recent-section">
         <div class="work-head">
           <h2 class="section-title" id="recent-heading" tabindex="-1">Recent work</h2>
           <a href="activity.html" aria-label="See all recent work">See all</a>

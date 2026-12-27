@@ -790,6 +790,12 @@ fn exit_step(answer: &Result<ForagerState, String>, anyway: bool) -> ExitStep {
     }
 }
 
+/// Take a named relay that ended by itself off the list of all relays.
+#[tauri::command]
+pub async fn dismiss_relay(relay: String) -> Result<ForagerState, String> {
+    send_command(Command::Dismiss { relay }).await
+}
+
 /// Take back a quit that waits for its task, so Forager takes tasks again.
 #[tauri::command]
 pub async fn keep_contributing() -> Result<ForagerState, String> {

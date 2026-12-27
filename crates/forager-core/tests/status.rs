@@ -253,6 +253,7 @@ fn the_surface_carries_one_line_per_named_relay() {
             reason: None,
             quota: None,
             role: Some("reviewer".to_string()),
+            after_task: None,
         },
         forager_core::state::RelaySummary {
             name: "example-hive-scan".to_string(),
@@ -267,6 +268,7 @@ fn the_surface_carries_one_line_per_named_relay() {
             reason: None,
             quota: None,
             role: Some("scanner".to_string()),
+            after_task: None,
         },
         forager_core::state::RelaySummary {
             name: "example-hive-ci".to_string(),
@@ -276,6 +278,7 @@ fn the_surface_carries_one_line_per_named_relay() {
             reason: Some(Reason::paused()),
             quota: None,
             role: None,
+            after_task: None,
         },
     ];
     let surfaced = surface(&working);

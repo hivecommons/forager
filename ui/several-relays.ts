@@ -1,0 +1,215 @@
+// What the Status page shows while more than one relay runs: all of them, or one
+// on its own. Kept free of the DOM for tests.
+
+import type { JoinedHive } from "./hive-choice.ts";
+import { afterTaskText, endedText, reasonText, relayStopped } from "./relay-status.ts";
+import type { Reason, RelaySummary } from "./relay-status.ts";
+import { savedTool } from "./relays-model.ts";
+import {
+  firstStep,
+  formatElapsed,
+  modeLabel,
+  pauseControl,
+  relayRunning,
+  startOffer,
+  statusKind,
+  taskOnGitHub,
+  taskText,
+  whyLine,
+  withToolName,
+} from "./simple-view-model.ts";
+import type { GitHubTask, SimpleState, StatusKind } from "./simple-view-model.ts";
+
+/// The state as the service sends it, with what the page needs of every relay.
+export interface AllState extends SimpleState {
+  /// The role saved for each relay, by name in lower case.
+  relay_roles?: Record<string, string>;
+  /// The AI tool of a relay, where hivectl's own record does not say it.
+  relay_tools?: Record<string, string>;
+}
+
+const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
+
+/// The relays beside the hive's own that run, and those that ended by themselves.
+const beside = (state: SimpleState): RelaySummary[] =>
+  [...(state.relays ?? []), ...(state.ended ?? [])].filter((row) => row.name !== ownName(state));
+
+/// The names of the relays the page has a part for: the hive's own, each named
+/// one that runs, and each that ended by itself. Empty while there is no named
+/// one: then the page is about the hive's own relay alone.
+export function relayNames(state: SimpleState | null): string[] {
+  const own = state && ownName(state);
+  if (!state || own === null) return [];
+  const named = beside(state);
+  return named.length === 0 ? [] : [own, ...named.map((row) => row.name)];
+}
+
+/// `state` as if the relay `name` were the only one, so that the page shows it
+/// as it shows the hive's own. `joined` says which AI tool it has.
+export function viewOf(state: AllState, name: string, joined: JoinedHive[]): SimpleState {
+  const rows = [...(state.relays ?? []), ...(state.ended ?? [])];
+  const row = rows.find((each) => each.name === name) as RelaySummary & SimpleState;
+  if (name === ownName(state))
+    return { ...state, relays: [], ended: [], after_task: row?.after_task ?? null };
+  const tasks = row.relay?.tasks;
+  const profile = joined.find((hive) => hive.name === ownName(state));
+  return withToolName({
+    ...state,
+    mode: row.mode,
+    relay: row.relay,
+    task: row.task,
+    reason: row.reason,
+    quota: row.quota,
+    after_task: row.after_task ?? null,
+    starting: null,
+    relays: [],
+    ended: [],
+    relay_role: row.role ?? null,
+    // hivectl keeps the model it was added with: there is no other for later.
+    relay_model: null,
+    tool: savedTool(name, profile, state.relay_tools) ?? row.quota?.tool,
+    task_limit: tasks?.limit,
+  });
+}
+
+/// Why the relay shown does what it does, when others run beside it.
+export function whyRelay(view: SimpleState): string {
+  return view.after_task === "Stop"
+    ? "This relay stops when its task is done. To go on instead, choose Keep contributing."
+    : whyLine(view);
+}
+
+/// Why a relay that does not run ended: nothing for one that was stopped. What
+/// to do is left out, since its row has the button Start.
+function whyIdle(reason: Reason | null): string {
+  const [code, detail] = Object.entries(reason ?? {})[0] ?? [];
+  return code === undefined || code === "NoWork"
+    ? ""
+    : reasonText({ [code]: { ...detail, action: "" } });
+}
+
+/// One relay in the list of all.
+export interface AllRow {
+  name: string;
+  kind: StatusKind;
+  label: string;
+  /// The task, or why there is none.
+  detail: string;
+  task: GitHubTask | null;
+  /// It has a task, also one that is not on GitHub.
+  busy: boolean;
+  note: string;
+  /// The buttons it has.
+  pause: "Pause" | "Resume" | null;
+  stop: boolean;
+  start: "Start" | "Resume lending" | null;
+  /// It ended by itself, and the list says so until told not to.
+  dismiss: boolean;
+  /// Another relay starts now, and the service starts one at a time.
+  wait: boolean;
+  /// What comes before a start: where it is done.
+  step: { href: string; words: string } | null;
+}
+
+/// `sinceSnapshot` is how many seconds have passed since the state arrived, and
+/// `pressed` the relay whose start has no answer yet.
+export function allRows(
+  state: AllState,
+  sinceSnapshot = 0,
+  pressed: string | null = null,
+): AllRow[] {
+  return relayNames(state).map((name) => {
+    const view = viewOf(state, name, []);
+    const { task } = view;
+    const runs = relayRunning(view);
+    const pause = pauseControl(view);
+    const role = view.relay?.role ?? view.relay_role;
+    const time = view.mode === "Paused" ? 0 : sinceSnapshot;
+    // The button Start is beside it: no line has to name it.
+    const idle = !runs && view.mode === "Idle";
+    const starts = !runs && (pressed === name || state.starting?.relay === name);
+    return {
+      name,
+      kind: starts ? "working" : statusKind(view.mode, task !== null),
+      label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
+      detail: task
+        ? `${task.repository} · ${taskText(task)}`
+        : starts
+          ? ""
+          : idle
+            ? whyIdle(view.reason)
+            : view.reason?.RelayStopped && name !== ownName(state)
+              ? endedText(view.reason)
+              : whyRelay(view),
+      task: task && taskOnGitHub(task),
+      busy: task !== null,
+      note: [
+        task ? `Running for ${formatElapsed(task.elapsed_seconds + time)}` : "",
+        role ? `Role: ${role}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      pause: pause.disabled ? null : pause.label,
+      stop: runs && state.after_task !== "Quit",
+      start: starts
+        ? null
+        : view.reason?.LendingPausedAfterRestart
+          ? "Resume lending"
+          : startOffer(view) === "start"
+            ? "Start"
+            : null,
+      dismiss: !starts && Boolean(state.ended?.some((row) => row.name === name)),
+      wait: pressed !== null || Boolean(state.starting),
+      step: starts ? null : firstStep(view),
+    };
+  });
+}
+
+const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/// What "Stop all" does, or that a stop waits already.
+export function stopAllText(state: SimpleState): string {
+  const waits = afterTaskText(state);
+  if (waits !== null) {
+    const running = (state.relays ?? []).filter((row) => row.relay?.status !== "stopped");
+    const some = running.filter((row) => row.after_task).length;
+    if (state.after_task === "Quit" || some === 0 || some === running.length) return waits;
+    return some === 1
+      ? "One relay stops when its task is done. The others keep going."
+      : `${some} relays stop when their tasks are done. The others keep going.`;
+  }
+  const own = state.relay !== null && !relayStopped(state) ? 1 : 0;
+  const named = (state.relays ?? []).filter((row) => row.name !== ownName(state));
+  const count = named.length + own;
+  if (count === 0) return "No relay runs.";
+  const which =
+    count === 1
+      ? "the relay that runs"
+      : count === 2
+        ? "both relays"
+        : `all ${NUMBERS[count] ?? count} relays`;
+  return `Stop ${which}. You choose whether running tasks finish first.`;
+}
+
+/// The words of the question before a stop: of the relay `name`, of all, or of
+/// the hive's own relay when it runs `alone`.
+export function stopQuestion(
+  name: string | null,
+  tasks: number,
+  alone = false,
+): { heading: string; what: string; note: string; finish: string; handBack: string } {
+  const several = tasks > 1;
+  return {
+    heading: alone ? "Stop contributing?" : name === null ? "Stop all relays?" : `Stop ${name}?`,
+    what: alone
+      ? "Forager stops the relay and takes no more tasks from the hive. This window stays open, and Forager's background service keeps running without a relay. To contribute again, choose Start contributing on this page."
+      : name === null
+        ? "Forager stops every relay and takes no more tasks from the hive. This window stays open. To contribute again, choose Start contributing on this page."
+        : "Forager stops this relay, and it takes no more tasks. The other relays keep going.",
+    note: several
+      ? "Tasks are running. Choose whether Forager finishes them first or hands them back to the hive now."
+      : "A task is running. Choose whether Forager finishes it first or hands it back to the hive now.",
+    finish: several ? "Finish the current tasks, then stop" : "Finish the current task, then stop",
+    handBack: several ? "Hand the tasks back and stop now" : "Hand the task back and stop now",
+  };
+}

@@ -3,7 +3,7 @@
 
 import type { JoinedHive } from "./hive-choice.ts";
 import { TOOLS } from "./ai-tool.ts";
-import { relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
+import { endedText, relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
 import type { RelaysState } from "./relay-status.ts";
 
 /// What the page can ask of a named relay.
@@ -52,6 +52,18 @@ function toolPrefix(name: string, profile: JoinedHive | undefined): string {
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
+/// The AI tool of the relay `name`, when hivectl says so. Two tools can have one
+/// name there: `added`, by relay in lower case, has the one Forager added such a
+/// relay with. A service that does not know such tools sends none.
+export function savedTool(
+  name: string,
+  profile: JoinedHive | undefined,
+  added: Record<string, string> = {},
+): string | undefined {
+  const saved = Object.entries(profile?.relay_tools ?? {}).find(([relay]) => sameName(relay, name));
+  return saved && (added[name.toLowerCase()] ?? saved[1]);
+}
+
 /// One row per relay of the chosen hive: its own relay first, then the named
 /// relays Forager runs, then those hivectl has saved that Forager does not
 /// run. Empty while no hive is chosen.
@@ -98,7 +110,9 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     const role = state.relay_roles?.[name.toLowerCase()];
     // One started with hivectl in a terminal may be running: the page only
     // knows that Forager does not run it.
-    const text = role ? `Not started by Forager (role: ${role})` : "Not started by Forager";
+    const ended = state.ended?.find((row) => sameName(row.name, name));
+    const why = ended ? endedText(ended.reason) : "Not started by Forager";
+    const text = role ? `${why} (role: ${role})` : why;
     rows.push({
       name,
       own: false,

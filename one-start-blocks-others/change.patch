@@ -1,0 +1,730 @@
+diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
+index 89f4369e..dfd58ad8 100644
+--- a/crates/forager-core/src/service/relay.rs
++++ b/crates/forager-core/src/service/relay.rs
+@@ -8,7 +8,7 @@ use crate::state::{
+     self, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
+ };
+ use crate::tools::{self, SignIn, Usage};
+-use std::sync::Arc;
++use std::sync::{Arc, Mutex};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+ use tokio::sync::mpsc::UnboundedSender;
+@@ -131,6 +131,8 @@ pub struct Relay {
+     contributor_paused: bool,
+     /// When Forager last ended a pause, one of its own or the contributor's.
+     pause_ended: Option<Instant>,
++    /// The last stop that a failed check asked for did not work.
++    stop_failed: bool,
+     /// hivectl advertised `relay.pause`, so the agent can be frozen.
+     can_pause: bool,
+     /// The number of new tasks the relay was limited to, once it has taken
+@@ -176,6 +178,7 @@ impl Relay {
+             drain_lost: false,
+             contributor_paused: false,
+             pause_ended: None,
++            stop_failed: false,
+             can_pause: capabilities.hivectl_relay_pause,
+             reached_limit: None,
+             first_seen_task: None,
+@@ -336,6 +339,11 @@ impl Relay {
+         policy::check_hive_version(version.as_deref())?;
+ 
+         let reserve_percent = reserve_percent.min(100);
++        let mut relay = Relay::new(capabilities, profile, reserve_percent, role, tool);
++        relay.model = model.map(|given| crate::settings::SavedModel {
++            model: given.model.to_string(),
++            effort: given.effort.to_string(),
++        });
+         let started = match watch {
+             Some(watch) => {
+                 let wait = &mut |ask: &dyn Fn() -> _| wait_for_start(hive, profile, watch, ask);
+@@ -355,21 +363,20 @@ impl Relay {
+                     "could not stop the relay after a failed start: {stop}"
+                 ));
+                 if let Some(watch) = watch {
+-                    watch.stop_failed.store(true, Ordering::Relaxed);
++                    watch.keep_unstopped(&relay);
+                 }
+             }
+             return Err(start_failure(&e, role, tool));
+         }
+-        let mut relay = Relay::new(capabilities, profile, reserve_percent, role, tool);
+-        relay.model = model.map(|given| crate::settings::SavedModel {
+-            model: given.model.to_string(),
+-            effort: given.effort.to_string(),
+-        });
+-        let observation = relay.first_observation(hive, false)?;
++        let observation = relay.first_observation(hive, false).inspect_err(|_| {
++            if let Some(watch) = watch.filter(|_| relay.stop_failed) {
++                watch.keep_unstopped(&relay);
++            }
++        })?;
+         if let Some(watch) = watch.filter(|watch| watch.cancelled()) {
+             // Cancelled while the relay came up.
+             if !relay.stop(hive) {
+-                watch.stop_failed.store(true, Ordering::Relaxed);
++                watch.keep_unstopped(&relay);
+             }
+             return Err(start_failure(&HiveError::Other("cancelled".into()), role, tool));
+         }
+@@ -865,6 +872,9 @@ impl Relay {
+                 self.drain_lost = self.contributor_held;
+             }
+         }
++        // `hivectl relay resume` in a terminal ends a drain without a pause too.
++        let undrained = takes_new_tasks(&status);
++        self.drain_lost |= undrained && self.contributor_held;
+         // The window still shows "no new tasks", or a quit that finishes
+         // first, so the drain is made again. The next poll retries a failure.
+         if self.drain_lost && self.contributor_held && !self.contributor_paused {
+@@ -874,7 +884,8 @@ impl Relay {
+             }
+         }
+         let verdict = self.verdict(&status);
+-        if !verdict.allows_new_task() && !self.held_for_quota && !self.contributor_paused {
++        let held = self.held_for_quota && !undrained;
++        if !verdict.allows_new_task() && !held && !self.contributor_paused {
+             // A relay that holds by itself has nothing to drain; draining
+             // is idempotent, so a relay that does not is held here. A relay
+             // that cannot be held is stopped rather than left open to work.
+@@ -919,6 +930,7 @@ impl Relay {
+             self.describe_quota(quota)
+         ));
+         let relay_stopped = hive.relay_stop(&self.profile).is_ok();
++        self.stop_failed = !relay_stopped;
+         if !relay_stopped {
+             log_warning("could not stop the relay: it may still take work");
+         }
+@@ -960,6 +972,18 @@ impl Relay {
+     }
+ }
+ 
++/// Whether `status` says that nothing keeps the relay from new tasks. hivectl
++/// names a drain before everything but a pause and a hand-back that it was asked
++/// for (`relayStatusFromSnapshot` in hive's relay_lifecycle.go).
++fn takes_new_tasks(status: &RelayStatus) -> bool {
++    let why = status.idle_reason.as_deref();
++    match status.status.as_str() {
++        "working" => why.is_none(),
++        "idle" | "held" => !matches!(why, Some("drained" | "handed_back")),
++        _ => false,
++    }
++}
++
+ /// Have `status` say what the relay does without the pause it reports.
+ fn without_pause(status: &mut RelayStatus) {
+     let state = if status.current_task.is_some() { "working" } else { "idle" };
+@@ -984,9 +1008,9 @@ pub(super) const DOWNLOAD_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+ pub struct StartWatch {
+     /// The contributor cancelled the start.
+     cancelled: Arc<AtomicBool>,
+-    /// The relay of a start that failed or was cancelled could not be
++    /// The relay of a start that failed or was cancelled, when it could not be
+     /// stopped.
+-    stop_failed: Arc<AtomicBool>,
++    unstopped: Arc<Mutex<Option<Relay>>>,
+     /// Told, each time hivectl answers that the relay is still being started,
+     /// whether its container image is being downloaded, and how much of it is.
+     progress: UnboundedSender<(bool, Option<ImagePull>)>,
+@@ -996,7 +1020,7 @@ impl StartWatch {
+     pub fn new(progress: UnboundedSender<(bool, Option<ImagePull>)>) -> Self {
+         StartWatch {
+             cancelled: Arc::default(),
+-            stop_failed: Arc::default(),
++            unstopped: Arc::default(),
+             progress,
+         }
+     }
+@@ -1010,8 +1034,13 @@ impl StartWatch {
+         self.cancelled.load(Ordering::Relaxed)
+     }
+ 
+-    pub fn stop_failed(&self) -> bool {
+-        self.stop_failed.load(Ordering::Relaxed)
++    fn keep_unstopped(&self, relay: &Relay) {
++        *self.unstopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(relay.clone());
++    }
++
++    /// The relay, when it may still run although its start is over.
++    pub fn unstopped(&self) -> Option<Relay> {
++        self.unstopped.lock().unwrap_or_else(|e| e.into_inner()).clone()
+     }
+ }
+ 
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index 7fc31ba5..d43cf1c7 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -21,16 +21,18 @@ use anyhow::Result;
+ use std::collections::BTreeMap;
+ use std::path::PathBuf;
+ use std::sync::Arc;
+-use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ use std::time::Duration;
+ use tokio::sync::{Mutex, Notify, broadcast, mpsc, watch};
+ use tokio::task::JoinHandle;
+ use tracing::{debug, error, info, warn};
+ 
+-/// A relay start that takes longer than usual.
++/// A relay start under way.
+ #[derive(Clone)]
+-struct SlowStart {
++struct RunningStart {
+     relay: String,
++    /// Whether it takes longer than usual.
++    slow: bool,
+     /// Whether it is a named relay, not the joined hive's own.
+     named: bool,
+     watch: relay::StartWatch,
+@@ -38,6 +40,28 @@ struct SlowStart {
+     done: watch::Receiver<()>,
+ }
+ 
++impl RunningStart {
++    /// Whether `cmd` stops the relay that starts. A copy does not come up after
++    /// its relay was stopped.
++    fn is_stopped_by(&self, cmd: &ServiceCommand) -> bool {
++        match cmd {
++            ServiceCommand::QuitNamed { name, .. } => {
++                let of = crate::settings::copy_of(&self.relay);
++                *name == self.relay || of.is_some_and(|(of, _)| of.eq_ignore_ascii_case(name))
++            }
++            cmd => stops_all(cmd),
++        }
++    }
++}
++
++/// Whether `cmd` stops every relay.
++fn stops_all(cmd: &ServiceCommand) -> bool {
++    matches!(
++        cmd,
++        ServiceCommand::Quit { .. } | ServiceCommand::Exit { .. } | ServiceCommand::StopForShutdown
++    )
++}
++
+ /// The mode and reason code of the joined hive's own relay, under `None`,
+ /// and of each named relay, under its name.
+ type Logged = BTreeMap<Option<String>, (Mode, &'static str)>;
+@@ -79,8 +103,11 @@ pub struct Shared {
+     starting: Arc<Mutex<()>>,
+     /// Closed once the startup work has ended, whichever way.
+     startup: watch::Receiver<()>,
+-    /// The start that holds `starting`, once it takes longer than usual.
+-    slow_start: std::sync::Mutex<Option<SlowStart>>,
++    /// The start that holds `starting`. Set and cleared under the state lock.
++    running_start: std::sync::Mutex<Option<RunningStart>>,
++    /// How often every relay was stopped. A start that waited for its turn
++    /// meanwhile is given up.
++    stops: AtomicU64,
+     /// Held while a relay poll has the relay out of the state machine, so
+     /// every command (a join's recording step included) waits for it, and
+     /// windows that only connect do not.
+@@ -100,7 +127,13 @@ impl Shared {
+     /// observers in command order.
+     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+         match self.turn_after_startup(&cmd).await {
+-            Ok(turn) => self.handle_in_turn(cmd, turn).await,
++            Ok(turn) => {
++                // One that waited for its turn comes after the starts before it.
++                if stops_all(&cmd) && turn.is_none() {
++                    self.stops.fetch_add(1, Ordering::Relaxed);
++                }
++                self.handle_in_turn(cmd, turn).await
++            }
+             Err(refusal) => refusal,
+         }
+     }
+@@ -221,11 +254,17 @@ impl Shared {
+ 
+     /// Handle a command that the state machine answers by itself.
+     async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+-        if let Some(refusal) = self.cancel_slow_start(&cmd).await {
+-            return refusal;
+-        }
+-        let _not_while_polling = self.polling.lock().await;
+-        let mut sm = self.state_machine.lock().await;
++        let (_not_while_polling, mut sm) = loop {
++            if let Some(answer) = self.cancel_start(&cmd).await {
++                return answer;
++            }
++            let not_while_polling = self.polling.lock().await;
++            let sm = self.state_machine.lock().await;
++            // The next start may have had its turn meanwhile.
++            if !self.running_start().is_some_and(|start| start.is_stopped_by(&cmd)) {
++                break (not_while_polling, sm);
++            }
++        };
+         let events = match sm.handle_command(cmd).await {
+             Ok(events) => events,
+             Err(e) => {
+@@ -263,59 +302,58 @@ impl Shared {
+         self.publish(&sm, events)
+     }
+ 
++    /// The start under way, if there is one.
++    fn running_start(&self) -> Option<RunningStart> {
++        self.running_start.lock().unwrap_or_else(|e| e.into_inner()).clone()
++    }
++
++    fn set_running_start(&self, start: Option<RunningStart>) {
++        *self.running_start.lock().unwrap_or_else(|e| e.into_inner()) = start;
++    }
++
+     /// The start that takes longer than usual, if there is one.
+-    fn slow_start(&self) -> Option<SlowStart> {
+-        let slow = self.slow_start.lock();
+-        slow.unwrap_or_else(|e| e.into_inner()).clone()
++    fn slow_start(&self) -> Option<RunningStart> {
++        self.running_start().filter(|start| start.slow)
+     }
+ 
+-    /// Before a command that stops the relay a slow start is for: cancel that
++    /// Before a command that stops the relay a start is for: cancel that
+     /// start, and wait until its relay is stopped and the outcome recorded, so
+-    /// the command finds nothing left to stop. A relay that could not be
+-    /// stopped is the answer to the command, unless the service has to end.
+-    async fn cancel_slow_start(&self, cmd: &ServiceCommand) -> Option<Event> {
+-        let mut slow = self.slow_start()?;
+-        let (stops_it, must_end) = match cmd {
+-            ServiceCommand::Quit { .. } => (true, false),
+-            ServiceCommand::Exit { anyway, .. } => (true, *anyway),
+-            ServiceCommand::StopForShutdown => (true, true),
+-            ServiceCommand::QuitNamed { name, .. } => (*name == slow.relay, false),
+-            _ => (false, false),
+-        };
+-        if !stops_it {
+-            return None;
+-        }
+-        if !slow.watch.cancelled() {
++    /// the command finds nothing left to stop. A relay that did not stop is
++    /// supervised by then, and a command that stops more than that one goes on
++    /// with it as with any other. A stop of it alone is answered here.
++    async fn cancel_start(&self, cmd: &ServiceCommand) -> Option<Event> {
++        let mut start = self.running_start().filter(|start| start.is_stopped_by(cmd))?;
++        if !start.watch.cancelled() {
+             let ending = matches!(cmd, ServiceCommand::StopForShutdown);
+             log_stop_asked(
+-                slow.named.then_some(slow.relay.as_str()),
++                start.named.then_some(start.relay.as_str()),
+                 ending.then_some("its service is ending"),
+                 "its start is cancelled",
+             );
+         }
+-        slow.watch.cancel();
+-        while slow.done.changed().await.is_ok() {}
+-        if slow.watch.stop_failed() && !must_end {
+-            return Some(Event::Error {
+-                code: "RELAY_STOP_FAILED".into(),
+-                text: format!("The relay {} could not be stopped.", shown_name(&slow.relay)),
+-            });
+-        }
++        start.watch.cancel();
++        while start.done.changed().await.is_ok() {}
+         // A start that left no relay was all there was to stop. The hive's
+         // own relay is named here too: `Quit` without a name would stop the
+         // other relays as well.
+-        if let ServiceCommand::QuitNamed { .. } = cmd {
++        if matches!(cmd, ServiceCommand::QuitNamed { name, .. } if *name == start.relay) {
++            if start.watch.unstopped().is_some() {
++                return Some(Event::Error {
++                    code: "RELAY_STOP_FAILED".into(),
++                    text: format!("The relay {} could not be stopped.", shown_name(&start.relay)),
++                });
++            }
+             let mut sm = self.state_machine.lock().await;
+             // The start finished before it saw the cancel: the quit stops
+             // the relay as it does any other.
+-            if sm.supervises_started(&slow.relay, slow.named) {
++            if sm.supervises_started(&start.relay, start.named) {
+                 return None;
+             }
+             // A named quit of the hive's own relay cancelled the start, and
+             // nothing else runs: the contributor is no longer lending, and a
+             // later service must not ask to resume. A shutdown, which cancels
+             // starts as well, keeps `lending_for`.
+-            if !slow.named {
++            if !start.named {
+                 sm.quit_cancelled_own_start();
+             }
+             return Some(Event::Reply(sm.current_state().clone()));
+@@ -341,7 +379,8 @@ impl Shared {
+         // still record the launch and clear the starting marker even if the caller
+         // drops its request future.
+         let shared = Arc::clone(self);
+-        match tokio::spawn(async move { shared.start_and_publish(named).await }).await {
++        let stops = self.stops.load(Ordering::Relaxed);
++        match tokio::spawn(async move { shared.start_and_publish(named, stops).await }).await {
+             Ok(event) => event,
+             Err(e) => Event::Error {
+                 code: "RELAY_START_FAILED".into(),
+@@ -390,8 +429,9 @@ impl Shared {
+                         }
+                         *room -= memory;
+                     }
+-                    if let Event::Error { text, .. } = shared.start(Some(copy)).await {
+-                        short = Some(format!("{shown} did not start: {text}"));
++                    if let Event::Error { code, text } = shared.start(Some(copy)).await {
++                        let failed = code != "START_CANCELLED";
++                        short = failed.then(|| format!("{shown} did not start: {text}"));
+                         break;
+                     }
+                 }
+@@ -415,18 +455,36 @@ impl Shared {
+         }
+     }
+ 
+-    async fn start_and_publish(&self, named: Option<String>) -> Event {
++    /// `stops` is what [`Self::stops`] was when the start was asked for.
++    async fn start_and_publish(&self, named: Option<String>, stops: u64) -> Event {
+         let _one_at_a_time = self.starting.lock().await;
+         self.follow_address().await;
+         // Closes when this start has ended, whichever way.
+         let (_ended, done) = watch::channel(());
++        let (progress, mut slow) = mpsc::unbounded_channel();
++        let watch = relay::StartWatch::new(progress);
+         let (plan, hive) = {
+             let _not_while_polling = self.polling.lock().await;
+             let mut sm = self.state_machine.lock().await;
++            if self.stops.load(Ordering::Relaxed) != stops {
++                return Event::Error {
++                    code: "START_CANCELLED".into(),
++                    text: "The start was cancelled.".into(),
++                };
++            }
+             let plan = match named.as_deref() {
+                 Some(name) => sm.begin_start_named(name).await,
+                 None => sm.begin_start().await,
+             };
++            if let StartPlan::Relay { profile, .. } = &plan {
++                self.set_running_start(Some(RunningStart {
++                    relay: profile.clone(),
++                    slow: false,
++                    named: named.is_some(),
++                    watch: watch.clone(),
++                    done,
++                }));
++            }
+             (plan, sm.joined_hive_name())
+         };
+         let started = match plan {
+@@ -460,10 +518,9 @@ impl Shared {
+                     let _not_while_polling = self.polling.lock().await;
+                     let mut sm = self.state_machine.lock().await;
+                     let events = sm.abort_start("NOT_A_RELAY", text);
++                    self.set_running_start(None);
+                     return self.publish(&sm, events);
+                 }
+-                let (progress, mut slow) = mpsc::unbounded_channel();
+-                let watch = relay::StartWatch::new(progress);
+                 let relay = profile.clone();
+                 let since = unix_now();
+                 let watched = Some(watch.clone());
+@@ -475,13 +532,9 @@ impl Shared {
+                     tokio::select! {
+                         started = &mut start => break started,
+                         Some((downloading, pull)) = slow.recv() => {
+-                            *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(SlowStart {
+-                                relay: relay.clone(),
+-                                named: named.is_some(),
+-                                watch: watch.clone(),
+-                                done: done.clone(),
+-                            });
+                             let mut sm = self.state_machine.lock().await;
++                            let start = self.running_start();
++                            self.set_running_start(start.map(|start| RunningStart { slow: true, ..start }));
+                             let relay = relay.clone();
+                             let events = sm
+                                 .show_slow_start(StartingRelay { relay, downloading, since, pull })
+@@ -492,10 +545,10 @@ impl Shared {
+                         }
+                     }
+                 };
+-                (started, watch, relay)
++                (started, relay)
+             }
+         };
+-        let (started, watch, relay) = started;
++        let (started, relay) = started;
+         let _not_while_polling = self.polling.lock().await;
+         let mut sm = self.state_machine.lock().await;
+         let failed = matches!(started, Ok(Err(_)));
+@@ -503,21 +556,19 @@ impl Shared {
+         if started.is_err() {
+             info!("relay start{of}: failed, RELAY_START_FAILED");
+         }
+-        let events = if failed && watch.cancelled() && !watch.stop_failed() {
++        let unstopped = watch.unstopped();
++        let mut events = if failed && watch.cancelled() && unstopped.is_none() {
+             info!("relay stop{of}: done");
+             sm.finish_cancelled_start().await
+         } else {
+             sm.finish_start(started).await
+         };
+-        if watch.stop_failed() {
+-            // The next service stops it.
+-            let mut left = sm.left_running();
+-            if !left.contains(&relay) {
+-                left.push(relay);
+-                sm.set_left_running(left);
+-            }
++        if let Some(unstopped) = unstopped {
++            // The next service stops it, if this one does not.
++            sm.leave_running(vec![relay]);
++            events.extend(sm.keep_unstopped(unstopped, named.is_some()).await);
+         }
+-        *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = None;
++        self.set_running_start(None);
+         self.publish(&sm, events)
+     }
+ 
+@@ -991,7 +1042,8 @@ impl ForagerService {
+             joining: Mutex::new(()),
+             starting: Default::default(),
+             startup,
+-            slow_start: std::sync::Mutex::new(None),
++            running_start: Default::default(),
++            stops: Default::default(),
+             polling: Mutex::new(()),
+             leaving: AtomicBool::new(false),
+         });
+@@ -2453,7 +2505,8 @@ pub(super) mod tests {
+             joining: Mutex::new(()),
+             starting: Default::default(),
+             startup: watch::channel(()).1,
+-            slow_start: std::sync::Mutex::new(None),
++            running_start: Default::default(),
++            stops: Default::default(),
+             polling: Mutex::new(()),
+             leaving: AtomicBool::new(false),
+         });
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 7be7afb9..841da8dd 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -507,6 +507,8 @@ pub struct ServiceStateMachine {
+     /// machine can ask — without holding the state — whether the service
+     /// was asked to stop while it could not act on it.
+     shutdown_rx: tokio::sync::broadcast::Receiver<()>,
++    /// That signal has come. It is received only once.
++    signalled: bool,
+     /// The client used to join hives and start relays.
+     hive_client: Option<Arc<dyn Hive>>,
+     /// Forager's own settings, where consent is recorded.
+@@ -556,6 +558,7 @@ impl ServiceStateMachine {
+             before_no_new_tasks: None,
+             quitting: false,
+             shutdown_rx: shutdown_tx.subscribe(),
++            signalled: false,
+             exiting: false,
+             leaving: false,
+             named_looked_for: false,
+@@ -1057,12 +1060,21 @@ impl ServiceStateMachine {
+     }
+ 
+     /// Add `names` to the relays the contributor quit that still run.
+-    fn leave_running(&mut self, names: Vec<String>) {
++    pub(super) fn leave_running(&mut self, names: Vec<String>) {
+         let mut left = self.left_running();
+         left.extend(names.into_iter().filter(|name| !self.settings.left_running.contains(name)));
+         self.set_left_running(left);
+     }
+ 
++    /// The relay `name` stopped after all: the next service leaves it alone.
++    fn no_longer_left_running(&mut self, name: &str) {
++        let mut left = self.left_running();
++        left.retain(|other| other != name);
++        if left != self.settings.left_running {
++            self.set_left_running(left);
++        }
++    }
++
+     /// The hive's own relay of a lost service, when hivectl gave no answer
+     /// about it yet.
+     pub(super) fn own_unanswered(&self) -> Option<(Arc<dyn Hive>, String)> {
+@@ -1621,6 +1633,54 @@ impl ServiceStateMachine {
+         std::mem::take(&mut self.outbox)
+     }
+ 
++    /// Supervise the relay of a start that was given up and that did not stop:
++    /// hivectl may still bring it up. It is shown with the warning of any relay
++    /// that did not stop, and can be stopped again. Returns the events to
++    /// publish.
++    pub(super) async fn keep_unstopped(&mut self, relay: Relay, named: bool) -> Vec<Event> {
++        self.outbox.clear();
++        let view = RelayView {
++            hive_name: self.joined_hive_name().unwrap_or_default(),
++            status: RelayStatus::Starting,
++            isolation: String::new(),
++            version: String::new(),
++            role: relay.role().map(str::to_string),
++            model: None,
++            tasks: None,
++        };
++        if named {
++            let name = relay.profile().to_string();
++            self.named.retain(|entry| entry.name != name);
++            self.named.push(NamedRelay {
++                name: name.clone(),
++                backup: None,
++                paused_at: None,
++                hold_deadline: None,
++                quitting: false,
++                before_no_new_tasks: None,
++                poll_failures: 0,
++                view: RelaySummary {
++                    name,
++                    mode: Mode::NeedsAttention,
++                    reason: Some(Reason::relay_stop_failed("Stop")),
++                    role: view.role.clone(),
++                    relay: Some(view),
++                    task: None,
++                    quota: None,
++                    after_task: None,
++                },
++                relay,
++            });
++        } else {
++            self.relay = Some(relay);
++            self.state.relay = Some(view);
++            self.state.mode = Mode::NeedsAttention;
++            self.state.reason = Some(Reason::relay_stop_failed("Stop contributing"));
++        }
++        self.broadcast_state().await;
++        std::mem::take(&mut self.outbox)
++    }
++
+     /// Whether the relay a start was for is supervised: the one saved as
+     /// `name` when it is a named relay, else the hive's own, which a poll
+     /// may have out of the machine.
+@@ -1858,11 +1918,12 @@ impl ServiceStateMachine {
+     /// stopped — the way that quit would have — instead of supervised by
+     /// a service that is leaving, which would run it unsupervised.
+     fn shutdown_signalled(&mut self) -> bool {
+-        matches!(
++        self.signalled |= matches!(
+             self.shutdown_rx.try_recv(),
+             Ok(())
+                 | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+-        )
++        );
++        self.signalled
+     }
+ 
+     /// Record a relay adopted at service startup: it is supervised again,
+@@ -2292,6 +2353,7 @@ impl ServiceStateMachine {
+         if stopped {
+             let entry = self.named.remove(position);
+             info!("relay stop of {}: done", entry.name);
++            self.no_longer_left_running(&entry.name);
+             return;
+         }
+         let entry = &mut self.named[position];
+@@ -2676,7 +2738,8 @@ impl ServiceStateMachine {
+     }
+ 
+     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
+-        if let Some(error) = self.start_in_progress() {
++        // A start of another relay is not in the way of one that runs.
++        if let Some(error) = self.start_in_progress().filter(|_| self.relay.is_none()) {
+             self.outbox.push(error);
+             return Ok(());
+         }
+@@ -3056,8 +3119,9 @@ impl ServiceStateMachine {
+         .await;
+         match stopped {
+             // The relay stopped: it is no longer supervised.
+-            Ok((_, true)) => {
++            Ok((relay, true)) => {
+                 info!("relay stop: done");
++                self.no_longer_left_running(relay.profile());
+                 self.state.mode = Mode::Idle;
+                 self.state.reason = Some(Reason::no_work());
+                 self.state.task = None;
+@@ -3205,7 +3269,9 @@ impl ServiceStateMachine {
+     /// Turn "no new tasks" on or off for the relay saved as `name`, the way
+     /// [`Self::handle_set_no_new_tasks`] does for the hive's own.
+     async fn handle_set_no_new_tasks_named(&mut self, name: &str, enabled: bool) -> Result<()> {
+-        if let Some(error) = self.start_in_progress() {
++        // As in `handle_set_no_new_tasks`.
++        let runs = self.named.iter().any(|entry| entry.name == name);
++        if let Some(error) = self.start_in_progress().filter(|_| !runs) {
+             self.outbox.push(error);
+             return Ok(());
+         }
+@@ -3262,13 +3328,16 @@ impl ServiceStateMachine {
+     /// and let the poll stop it once its task is done — and keep the
+     /// service running for the others.
+     async fn handle_quit_named(&mut self, name: &str, finish_first: bool) -> Result<()> {
+-        if let Some(error) = self.start_in_progress() {
++        // As in `handle_set_no_new_tasks`.
++        let own = self.relay.as_ref().is_some_and(|relay| relay.profile() == name);
++        let runs = own || self.named.iter().any(|entry| entry.name == name);
++        if let Some(error) = self.start_in_progress().filter(|_| !runs) {
+             self.outbox.push(error);
+             return Ok(());
+         }
+         // The hive's own relay goes by its name too: the card of a slow
+         // start cancels with it, also when the start has just finished.
+-        if self.relay.as_ref().is_some_and(|relay| relay.profile() == name) {
++        if own {
+             self.quit_own_relay(finish_first, None).await;
+             self.broadcast_state().await;
+             return Ok(());
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 90a38b72..ffddb6a7 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -327,10 +327,20 @@ does not know yet, leaves it `null`.
+ 
+ - A start fails after 100 s in all that are not spent downloading, and a
+   download after two hours. The relay is then stopped.
+-- A `Quit`, for that relay or for all, and an `Exit` cancel the start: they
+-  are answered once its relay is stopped, and the `Start` is answered with
+-  `START_CANCELLED`. Other commands that need the relay are refused with
+-  `START_IN_PROGRESS`, as in any start.
++
++From its first moment, not only when it takes long, a start is known to the
++service (`running_start` in `runtime.rs`):
++
++- A `Quit`, for that relay or for all, an `Exit` and the end of the service
++  cancel the start: they are answered once its relay is stopped, and the
++  `Start` is answered with `START_CANCELLED`. A `Quit` of the relay it is a copy
++  of does so too. What stops every relay also gives up a `Start` that waits for
++  its turn.
++- A relay that already runs takes "no new tasks" and a `Quit` meanwhile. Other
++  commands that need a relay are refused with `START_IN_PROGRESS`.
++- A relay whose start was given up and that did not stop is supervised like any
++  other, as `NeedsAttention` with the reason `RELAY_STOP_FAILED`, because hivectl
++  may still bring it up. Its name is in `left_running` until it is stopped.
+ 
+ ## Protocol versioning and compatibility
+ 
+@@ -538,8 +548,8 @@ handing a paused task back before the hive's hold expires — 5 minutes
+ before the hive's hold deadline when it reports one, otherwise after 25
+ minutes of pause. A pause made or ended with hivectl in a terminal counts
+ too, from the first poll that sees it. `hivectl relay resume` ends a drain
+-with the pause, so that poll makes one again that the contributor's "no new
+-tasks" or the reserve still needs. The relay reads a resume up to two
++too, with a pause or without one, so that poll makes one again that the
++contributor's "no new tasks" or the reserve still needs. The relay reads a resume up to two
+ seconds late, so "paused" within 5 s of Forager's own resume is not taken
+ for a new pause. Four consecutive unreadable polls (about a minute) move
+ the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
+diff --git a/ui/slow-start.ts b/ui/slow-start.ts
+index 5a91b8c5..5feef25a 100644
+--- a/ui/slow-start.ts
++++ b/ui/slow-start.ts
+@@ -106,7 +106,9 @@ export function slowStartCard(after: () => HTMLElement): (state: StartingState |
+     try {
+       await invoke("quit", { finishFirst: false, relay: shown.relay });
+     } catch (err) {
+-      part("error").textContent = `Could not cancel: ${err}`;
++      // The start can be over before the answer comes: the page then says why the
++      // relay did not stop, and the next card must not say it.
++      if (card.isConnected) part("error").textContent = `Could not cancel: ${err}`;
+     }
+     setCancel(false);
+   });

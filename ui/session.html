@@ -49,7 +49,7 @@
             </div>
             <p class="hint">Keys you press do nothing.</p>
           </div>
-          <div>
+          <div id="control-part">
             <h2 class="terminal-title" id="control-title">To take control</h2>
             <div class="command">
               <code id="control-command"></code>
@@ -61,6 +61,16 @@
               What you type goes to the AI. Do not press <kbd>Ctrl</kbd>+<kbd>C</kbd> or type
               <kbd>exit</kbd>: that can interrupt the AI or end it.
             </p>
+          </div>
+          <div id="logs-part" hidden>
+            <h2 class="terminal-title" id="logs-title">To see what the relay does</h2>
+            <div class="command">
+              <code id="logs-command"></code>
+              <button class="btn" id="copy-logs" type="button" aria-describedby="logs-title">
+                Copy
+              </button>
+            </div>
+            <p class="hint"><kbd>Ctrl</kbd>+<kbd>C</kbd> ends this view, not the relay.</p>
           </div>
           <p id="copied" class="hint" role="status"></p>
           <p id="leave-tmux">

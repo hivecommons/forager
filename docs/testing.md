@@ -31,7 +31,13 @@ starts it, and collects what a bug report needs.
 - An AI tool: **Claude Code**, installed on your computer, or a Google account
   that can use **agy** (Antigravity). agy itself needs no installation. Or
   **Codex**, installed on your computer and signed in with a ChatGPT account.
-  Or an API key of **OpenRouter**, which charges you for each task. Or your own
+  Or a **GitHub Copilot** plan on the GitHub account you use; Copilot itself
+  needs no installation. Or **Goose**, installed on your computer and signed in
+  with a ChatGPT plan. Or **Oh My Pi**, installed on your computer and signed in
+  with a Claude, ChatGPT or GitHub Copilot plan.
+  Or **Cline** or **OpenHands**, installed on your computer and set up with an API key.
+  Or an API key of **OpenRouter**, which charges you for each task, or of IBM's
+  **Bob**, with a Bob plan or trial. Or your own
   **LiteLLM**, **llm-d** or **vLLM** server.
 - About 5 GB of free disk space. The first start downloads about 2 GB.
 

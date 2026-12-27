@@ -17,7 +17,7 @@ The first launch has three steps:
 ## 1. Setup checks
 
 Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
-agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM. You can change it later, in **Preferences** or on the **Choose a hive**
+agy, Bob, Cline, Codex, GitHub Copilot, Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi or vLLM. You can change it later, in **Preferences** or on the **Choose a hive**
 screen, while no relay runs.
 
 The **Welcome to Forager** screen shows what your computer needs as numbered
@@ -51,11 +51,15 @@ container runtime."
   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
   the code Claude shows you back into Forager. When you lend another tool, this step
   says how to sign in to that one: agy
-  [after the first Start](#signing-in-to-agy), Codex by running
-  `codex login --device-auth` in a terminal before it, and Pi by
-  running `pi`. Forager does not check those sign-ins. OpenRouter, LiteLLM, llm-d
-  and vLLM have none. For those the step is called, for example, **OpenRouter API key**
-  or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
+  [after the first Start](#signing-in-to-agy), Cline by running `cline auth`
+  and giving it an API key, Codex by running
+  `codex login --device-auth` in a terminal before it, Goose by
+  running `goose configure`, Oh My Pi with `/login` in `omp`, OpenHands and
+  Pi by running `openhands` or `pi`. Forager does not check those sign-ins. GitHub Copilot uses the
+  sign-in of step 3, so there is nothing more to do. More about each is in
+  [Signing in to the other AI tools](#signing-in-to-the-other-ai-tools).
+  Bob, OpenRouter, LiteLLM, llm-d and vLLM have none. For those the step is called, for
+  example, **OpenRouter API key** or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
   Preferences**, and **Saved** once it is there.
 
 After you do what the open step asks, choose **Recheck setup**: the checks
@@ -144,7 +148,9 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM.
+- **AI tool**: Claude Code, agy, Bob, Cline, Codex, GitHub Copilot, Goose, LiteLLM, llm-d,
+  Oh My Pi, OpenHands, OpenRouter, Pi or vLLM. The text below the choices says how to sign in to it
+  ([more about that](#signing-in-to-the-other-ai-tools)).
   Each keeps its own model and effort. When the
   tool still needs an API key or the address of your server, a red line below the
   choices says so, with the link **Enter it in Preferences**. **Start** does
@@ -156,9 +162,14 @@ After you join, the **Before you start** section asks for these choices:
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those. The list
-  is not shown for LiteLLM, llm-d, OpenRouter, Pi and vLLM: no effort reaches them,
-  and they keep the one of their own setup. The hive is told `high` for them, so a
-  hive with a higher minimum does not accept them.
+  is not shown for Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi and
+  vLLM: no effort reaches them, and they keep the one of their own setup. The hive
+  is told `high` for them, so a hive with a higher minimum does not accept them.
+  Cline has no `max`: with that choice it works at `xhigh`.
+- **Model and effort**, in place of those two for Bob: Bob chooses both itself and
+  takes neither from Forager. What you chose for another tool stays. A hive that
+  gives tasks only to the models it lists, or that wants to know the effort, has no
+  tasks for Bob. The screen then says so, and **Start** stays unavailable.
 - **Memory limit** and **CPU limit**: how much of this computer the relay may
   use for this hive. They are saved as soon as you change them.
 
@@ -234,6 +245,61 @@ gives it to the next one. You sign in again when you work for another hive,
 when Google ends the sign-in, or when the computer or the container stopped
 without the relay being stopped first.
 
+## Signing in to the other AI tools
+
+Sign in before you choose **Start**. Forager does not check these sign-ins. If
+the relay says for a long time that there is no work, or its tasks fail at once,
+choose **Open session** and read what the AI tool says there. Cline and OpenHands have no
+screen to show: see [Watching the AI at work](#watching-the-ai-at-work).
+
+- **Cline**: it works here with an API key of a provider such as Anthropic, OpenAI
+  or OpenRouter, which charges you for each task. Run `cline auth` in a terminal,
+  choose to use your own API key, and give the provider and the key. A sign-in
+  with an account, such as Cline's own or a ChatGPT plan, does not work here: a start
+  then fails and says "OAuth". Cline does not start without a model. The first part of the model's name
+  is the provider whose key it uses, by Cline's own name for it: `anthropic/`,
+  `openai-native/` for OpenAI, or `openrouter/`, as in
+  `openrouter/anthropic/claude-opus-5.5`. When the reason says that a provider "is
+  not configured", run `cline auth` for that one. Cline needs hivectl 6.431.1
+  or newer.
+- **Codex**: run `codex login --device-auth` in a terminal.
+- **GitHub Copilot**: nothing to do. It uses the GitHub account Forager works
+  with, the one of step 3 on the Welcome screen, and that account needs a Copilot
+  plan. Each task uses the plan's allowance or costs money. A sign-in you made
+  with `copilot login`, perhaps for another account, is not used. Copilot refuses
+  a classic personal access token: if you gave the GitHub CLI one, choose **Renew
+  GitHub sign-in** on the Welcome screen.
+- **Goose**: it works here with a ChatGPT plan. Run `goose configure` in a
+  terminal, choose **Configure Providers**, then **ChatGPT Codex**, and sign in
+  in your browser. Each task uses the plan's allowance. Then choose the model in
+  Forager. Goose normally keeps API keys and a GitHub Copilot sign-in in your
+  desktop's password store, which a relay cannot read, and for a Claude plan it
+  needs Claude Code's own sign-in, which its relay does not get. To lend one of
+  those plans, choose GitHub Copilot or Claude Code as the AI tool. If you told
+  Goose to ask before it changes files, set it back to **Auto Mode** in
+  `goose configure`, under **goose settings**, or the relay waits for an answer.
+- **Oh My Pi**: run `omp` in a terminal, type `/login` and sign in. A Claude
+  Pro or Max, ChatGPT Plus or Pro, or GitHub Copilot plan works, and so does an
+  API key. Each task uses the plan's allowance or costs money. The first part of
+  the model's name is the sign-in it uses: `anthropic/` is Claude,
+  `openai-codex/` a ChatGPT plan and `github-copilot/` a Copilot plan. If the
+  start fails with "could not stage" and `.omp` in the reason, do `/login` again.
+- **OpenHands**: it works here with an API key, which your provider charges you
+  for. Run `openhands` in a terminal once and give it the provider, a model and
+  the key. It keeps one provider and one key, so in Forager choose a model of the
+  same provider: the first part of its name, such as `anthropic/` or `openai/`. The list
+  has models that OpenHands itself knows; type the name of another one. With a key of an
+  OpenHands account, type the name with `litellm_proxy/` in place of
+  `openhands/`. hivectl gives the relay's container a copy of the file with
+  this setup, and nothing else of OpenHands.
+- **Bob**: there is no sign-in. It uses an API key, which you make at
+  `bob.ibm.com` with a Bob plan or trial: choose the kind
+  **Inference**. A **General** key does not work here, because it also needs a team
+  ID. Save the key in **Preferences**. Each task uses Bobcoins of that plan or
+  trial.
+- **Pi**: run `pi` in a terminal and sign in to the provider of the model you
+  want to lend.
+
 ## Running more than one relay
 
 A relay takes tasks from your hive and works on them one at a time. To work
@@ -260,9 +326,13 @@ another of them, remove the relay and add it in Forager.
 
 Each relay you add has its own **AI tool**, chosen when you add it. hivectl
 adds one only for a tool that is installed on this computer. For OpenRouter,
-LiteLLM, llm-d and vLLM it looks for `claude`, which runs them, so adding such a relay
-fails where that is not installed. The hive's own relay does not need it. A relay
-uses the API key and the address saved for its tool in **Preferences**: while one is
+LiteLLM, llm-d and vLLM it looks for `claude`, which runs them. Adding such a relay fails where that is
+not installed. For GitHub Copilot it looks for the program
+`copilot`, for Cline `cline`, for Goose `goose`, for Oh My Pi `omp`, for OpenHands `openhands`, and for Bob `bob`. Bob has no
+model and effort to choose, because it chooses them itself. A hivectl that cannot
+save a relay without a model refuses to add one for Bob, and Forager says so: lend
+Bob with the hive's own relay then. The hive's own relay does
+not need them. A relay uses the API key and the address saved for its tool in **Preferences**: while one is
 missing, a red line in **Add a relay** says so, with the link **Enter it in
 Preferences**, and **Start** is refused. It is also refused when
 your hivectl is too old for the tool: see
@@ -306,6 +376,10 @@ the relay works on as if nobody looked. The window says when the relay stops,
 and shows its session again when it runs again. Nothing of the session is saved
 or logged.
 
+Cline and OpenHands work without a screen, so there is no session to show. The
+window says so, and under **Use your own terminal** it has the command that shows
+what the relay does. Ctrl+C ends that view, not the relay.
+
 **Take control** in that window lets you type to the AI, for example to answer
 a question. Do not press Ctrl+C or type `exit`: that can interrupt the AI or
 end it. While you are in control, the relay does not answer the AI's questions
@@ -338,17 +412,19 @@ value again.
 
 - **AI tool**: the AI tool Forager lends, the same for every hive.
   For another tool than Claude Code,
-  the text below it says how to sign in,
+  the text below it says how to sign in ([more about that](#signing-in-to-the-other-ai-tools)),
   or what else it needs.
   You cannot change it while a relay runs.
 - **Address**: shown for LiteLLM, llm-d and vLLM. Type where your own server is, without `/v1`
   at the end, and press Enter or leave the box to save it. Empty the box to
   remove it. A task runs in a container, so `localhost` does not reach a server
   on this computer: use this computer's name or address on your network.
-- **API key**: shown for a tool that has no sign-in, such as OpenRouter. Paste
+- **API key**: shown for a tool that has no sign-in, such as OpenRouter or Bob. Paste
   the key and choose **Save**. The box is then emptied, and the row says that
   the key is saved in your desktop's password store. Forager never shows it
   again. **Remove** deletes it; to change it, remove it and save the new one.
+  For Bob it is a key of the kind **Inference** from
+  `bob.ibm.com`.
   LiteLLM, llm-d and vLLM work without a key if your server asks for none. For
   vLLM it is the one you gave its `--api-key` option. A key for llm-d or vLLM is
   sent as a bearer token, and one for LiteLLM as `x-api-key`. If a relay with your own server does no work, see
@@ -374,9 +450,10 @@ value again.
   unless you give it its own on the **Choose a hive** screen. They are for the
   AI tool chosen now: each tool has its own. The effort is `high` until you
   choose another. **Effort** is not shown for a tool that keeps the effort of its
-  own setup, such as OpenRouter: see [Choosing a hive](#3-choosing-a-hive).
-  For LiteLLM, llm-d and vLLM the list of models is empty: type the name your
-  server has for the model.
+  own setup, such as OpenRouter or Goose: see [Choosing a hive](#3-choosing-a-hive).
+  Cline works at `xhigh` when you choose `max`. For LiteLLM, llm-d and vLLM the list of models is empty: type the name your
+  server has for the model. For Bob there is one row, **Model and effort**, with
+  nothing to choose: Bob chooses these itself.
 - **Memory limit** and **CPU limit**, also defaults: how much of this computer
   each relay may use. A task that needs more memory is stopped. Without a choice
   a relay gets 4 GB and 2 CPUs.
@@ -385,8 +462,8 @@ value again.
   for all hives together. With 0%, Forager takes tasks until none of your usage
   is left, then waits for it to reset.
 - **Stop after**: takes the place of **Keep for myself** for an AI tool that
-  does not say how much is left, such as Pi. A relay takes this many new tasks,
-  3 unless you change it, then fixes only its own pull requests, and stops.
+  does not say how much is left, such as GitHub Copilot or Pi. A relay takes
+  this many new tasks, 3 unless you change it, then fixes only its own pull requests, and stops.
   Each start allows the same number again. Forager counts tasks, not money:
   one big task can still use much of your plan or cost a lot. If your provider
   has a spending limit, set one there too. The number is saved for each tool.
@@ -551,9 +628,13 @@ such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
 number is **Stop after** in [Preferences](#preferences).
 
 The **AI tool** card names the model and effort you chose. For a tool that keeps
-the effort of its own setup, such as OpenRouter, it names the model only.
+the effort of its own setup, such as OpenRouter or Goose, it names the model only.
+For Bob it says "Bob chooses its model and effort", also while a relay runs.
 
-If the relay finds no work for a long time with your own LiteLLM, llm-d or vLLM server, see
+If the relay finds no work for a long time, or its tasks fail at once, the AI
+tool may not be signed in: see
+[Signing in to the other AI tools](#signing-in-to-the-other-ai-tools). With your
+own LiteLLM, llm-d or vLLM server, see
 [A relay with your own server does no work](troubleshooting.md#a-relay-with-your-own-server-does-no-work).
 
 More about using Forager:

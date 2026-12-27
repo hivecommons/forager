@@ -28,9 +28,11 @@ const END: &[u8] = b"\x1e\n";
 /// What runs in the container: one snapshot for each line on its input, and
 /// the end when the input ends, so it cannot outlive Forager. The first line
 /// is the size of the pane and the cursor, the others are the screen with its
-/// colours. It takes no value from outside.
+/// colours. Hive runs some AI tools without a session: where there is none, the
+/// tool the container was started with says whether that is why.
 const SNAPSHOTS: &str = r"while read -r _; do
-tmux display-message -p -t contributor '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}' \; capture-pane -p -e -N -t contributor 2>/dev/null
+tmux display-message -p -t contributor '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}' \; capture-pane -p -e -N -t contributor 2>/dev/null ||
+case $AGENT_BACKEND in cline|openhands|opencode) echo 'no screen' ;; esac
 printf '\036\n'
 done";
 
@@ -108,6 +110,7 @@ pub struct Watch {
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     _child: Child,
+    no_screen: bool,
 }
 
 impl Watch {
@@ -118,16 +121,24 @@ impl Watch {
             input,
             output,
             _child,
+            no_screen: false,
         })
     }
 
     /// Ask for one snapshot and wait for it, at most `patience`. After `None`
-    /// the watch is of no more use: start another.
+    /// the watch is of no more use, unless there is [no screen](Self::no_screen):
+    /// start another.
     pub async fn snapshot(&mut self, patience: Duration) -> Option<Snapshot> {
         tokio::time::timeout(patience, self.ask()).await.ok()?
     }
 
+    /// Whether the last answer was that this AI tool works without a screen.
+    pub fn no_screen(&self) -> bool {
+        self.no_screen
+    }
+
     async fn ask(&mut self) -> Option<Snapshot> {
+        self.no_screen = false;
         self.input.write_all(b"\n").await.ok()?;
         self.input.flush().await.ok()?;
         let mut answer = Vec::new();
@@ -138,6 +149,7 @@ impl Watch {
             }
         }
         answer.truncate(answer.len() - END.len());
+        self.no_screen = answer == b"no screen\n";
         parse(&String::from_utf8_lossy(&answer))
     }
 }

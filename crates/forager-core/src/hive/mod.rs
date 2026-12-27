@@ -417,6 +417,11 @@ pub trait Hive: Send + Sync {
     fn wait(&self, how_long: std::time::Duration) {
         std::thread::sleep(how_long);
     }
+
+    /// The time that [`Hive::wait`] passes. Here for the same reason.
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
 }
 
 /// Errors from hive operations.

@@ -94,9 +94,69 @@ struct FakeState {
     /// When the contributor pauses the relay with hivectl while Forager
     /// waits for its first quota reading, as a time in `wait`.
     contributor_pause_at: Option<std::time::Duration>,
+    /// How often the relay reads what hivectl was asked. Without it the relay
+    /// does everything at once.
+    control_poll: Option<std::time::Duration>,
+    /// What hivectl was asked since the relay last read it, each with the name
+    /// of the relay.
+    unread: Vec<(fn(&mut FakeState, &str), String)>,
 }
 
 impl FakeState {
+    /// Have the relay `name` do `change`: at once, or when it next reads what
+    /// hivectl was asked.
+    fn ask(&mut self, change: fn(&mut FakeState, &str), name: &str) {
+        match self.control_poll {
+            Some(_) => self.unread.push((change, name.to_string())),
+            None => change(self, name),
+        }
+    }
+
+    /// Let `how_long` pass. A relay that reads every so often what hivectl was
+    /// asked does it when that time comes.
+    fn pass(&mut self, how_long: std::time::Duration) {
+        let end = self.waited + how_long;
+        if let Some(next) = self.next_read().filter(|next| *next <= end) {
+            self.waited = next;
+            for (change, name) in std::mem::take(&mut self.unread) {
+                change(self, &name);
+            }
+        }
+        self.waited = end;
+    }
+
+    /// When the relay next reads what hivectl was asked.
+    fn next_read(&self) -> Option<std::time::Duration> {
+        let every = self.control_poll?.as_secs();
+        Some(std::time::Duration::from_secs((self.waited.as_secs() / every + 1) * every))
+    }
+
+    /// End a pause and a drain, the way `hivectl relay resume` does.
+    fn resume(&mut self, name: &str) {
+        self.relay_paused = false;
+        self.tell("");
+        self.relay_status.status = "working".to_string();
+        self.relay_status.idle_reason = None;
+        if let Some(task) = self.relay_status.current_task.as_mut() {
+            task.hold_deadline = None;
+        }
+        let named = self.named_relay_status.get_mut(name);
+        if let Some(status) = named.filter(|status| status.status == "paused") {
+            status.status = "working".to_string();
+            status.idle_reason = None;
+        }
+    }
+
+    /// Take no new task, the way `hivectl relay drain` does. Draining is
+    /// idempotent, and a paused relay already takes no new work, so a drain
+    /// leaves the pause in place.
+    fn drain(&mut self, _name: &str) {
+        self.tell("drain");
+        if !self.relay_paused {
+            self.relay_status.status = "draining".to_string();
+        }
+    }
+
     /// Tell the relay `directive`. A relay writes its status again only when
     /// that changes what it was told before, and then reads the quota again
     /// only when its last reading is old enough.
@@ -222,6 +282,8 @@ impl Default for FakeState {
             quota_read_at: std::time::Duration::ZERO,
             directive: "",
             contributor_pause_at: None,
+            control_poll: None,
+            unread: Vec::new(),
         }
     }
 }
@@ -454,6 +516,14 @@ impl FakeHiveClient {
             ..RelayQuota::default()
         });
         state.late_reading = Some((after, quota));
+    }
+
+    /// Have the relay read what hivectl was asked only every `every` (whole
+    /// seconds), as hive's relay does every 2 s: `relay resume` and `relay
+    /// drain` answer at once, and the status shows it later. The time passes in
+    /// `wait`, and in `relay pause`, which waits for the relay.
+    pub fn set_control_poll(&self, every: std::time::Duration) {
+        self.inner.lock().unwrap().control_poll = Some(every);
     }
 
     /// The time spent in `wait` (for test assertions).
@@ -713,13 +783,21 @@ impl Hive for FakeHiveClient {
         Ok(status)
     }
 
-    fn relay_pause(&self, _name: &str) -> Result<(), HiveError> {
+    fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
         let mut state = self.inner.lock().unwrap();
         if let Some(err) = state.should_fail.get("relay_pause") {
             return Err(err.clone());
         }
 
+        if let Some(next) = state.next_read() {
+            let until = next - state.waited;
+            state.pass(until);
+        }
         state.pause();
+        if let Some(status) = state.named_relay_status.get_mut(name) {
+            status.status = "paused".to_string();
+            status.idle_reason = Some("user_paused".to_string());
+        }
         Ok(())
     }
 
@@ -735,32 +813,17 @@ impl Hive for FakeHiveClient {
             return Err(err.clone());
         }
 
-        state.relay_paused = false;
-        state.tell("");
-        let mut status = state.relay_status.clone();
-        status.status = "working".to_string();
-        status.idle_reason = None;
-        if let Some(task) = status.current_task.as_mut() {
-            task.hold_deadline = None;
-        }
-        state.relay_status = status;
+        state.ask(FakeState::resume, name);
         Ok(())
     }
 
-    fn relay_drain(&self, _name: &str) -> Result<(), HiveError> {
+    fn relay_drain(&self, name: &str) -> Result<(), HiveError> {
         let mut state = self.inner.lock().unwrap();
         if let Some(err) = state.should_fail.get("relay_drain") {
             return Err(err.clone());
         }
 
-        state.tell("drain");
-        // Draining is idempotent, and a paused relay already takes no new
-        // work, so a drain leaves the pause in place.
-        let mut status = state.relay_status.clone();
-        if !state.relay_paused {
-            status.status = "draining".to_string();
-        }
-        state.relay_status = status;
+        state.ask(FakeState::drain, name);
         Ok(())
     }
 
@@ -865,7 +928,7 @@ impl Hive for FakeHiveClient {
 
     fn wait(&self, how_long: std::time::Duration) {
         let mut state = self.inner.lock().unwrap();
-        state.waited += how_long;
+        state.pass(how_long);
         // A pause the contributor makes with hivectl while Forager waits:
         // it stands beside whatever Forager asked for, and only Resume
         // undoes it.
@@ -878,6 +941,10 @@ impl Hive for FakeHiveClient {
         if state.directive.is_empty() {
             state.open_waits += 1;
         }
+    }
+
+    fn now(&self) -> std::time::Instant {
+        std::time::Instant::now() + self.waited()
     }
 }
 

@@ -308,6 +308,14 @@ pub(super) async fn start_relay_watched(
     .await
 }
 
+/// The answer to a tool that is not in [`tools::TOOLS`].
+fn unknown_tool(tool: &str) -> Event {
+    Event::Error {
+        code: "UNKNOWN_TOOL".to_string(),
+        text: format!("Forager cannot lend {tool:?}. It can lend {}", tools::names()),
+    }
+}
+
 /// Show a relay that goes back to work after a pause, a drain or a Start: at
 /// work when it has a task. One that has none waits for the hive's next task;
 /// if it was waiting already, it still waits for the same reason. The next
@@ -706,8 +714,9 @@ impl ServiceStateMachine {
                 role,
                 model,
                 effort,
+                tool,
             } => {
-                self.handle_add_relay(name, role, model, effort).await?;
+                self.handle_add_relay(name, role, model, effort, tool).await?;
             }
             ServiceCommand::RemoveRelay { name } => {
                 self.handle_remove_relay(name).await?;
@@ -813,8 +822,9 @@ impl ServiceStateMachine {
     /// Why Start is refused before any relay is asked for: a missing
     /// prerequisite, no hive, or missing consent. `None` when starting may
     /// go ahead. The same gates hold for the hive's own relay and a named
-    /// one: both run tasks under the contributor's login.
-    fn start_gates(&self) -> Option<(&'static str, String)> {
+    /// one: both run tasks under the contributor's login. `tool` is the AI
+    /// tool that relay runs.
+    fn start_gates(&self, tool: &str) -> Option<(&'static str, String)> {
         // A relay started now would outlive the service.
         if self.leaving {
             return Some(("QUITTING", "Forager is quitting".into()));
@@ -829,7 +839,7 @@ impl ServiceStateMachine {
         ]
         .into_iter()
         // Claude Code's sign-in is only asked for when it is the tool lent.
-        .filter(|(name, _)| *name != "Claude Code sign-in" || self.settings.tool() == DEFAULT_TOOL)
+        .filter(|(name, _)| *name != "Claude Code sign-in" || tool == DEFAULT_TOOL)
         .find_map(|(name, result)| match result {
             CheckResult::Missing { fix } => Some(format!("{name}: {fix}")),
             CheckResult::Ok => None,
@@ -912,7 +922,7 @@ impl ServiceStateMachine {
 
     async fn plan_start(&mut self) -> StartPlan {
         self.outbox.clear();
-        if let Some((code, text)) = self.start_gates() {
+        if let Some((code, text)) = self.start_gates(self.settings.tool()) {
             self.outbox.push(Event::Error {
                 code: code.into(),
                 text,
@@ -992,11 +1002,14 @@ impl ServiceStateMachine {
 
     async fn plan_start_named(&mut self, name: &str) -> StartPlan {
         self.outbox.clear();
-        if let Some(error) = self.named_relays_refusal() {
-            self.outbox.push(error);
-            return StartPlan::Done(std::mem::take(&mut self.outbox));
-        }
-        if let Some((code, text)) = self.start_gates() {
+        let tool = match self.named_relay_tool(name).await {
+            Ok(tool) => tool,
+            Err(error) => {
+                self.outbox.push(error);
+                return StartPlan::Done(std::mem::take(&mut self.outbox));
+            }
+        };
+        if let Some((code, text)) = self.start_gates(&tool) {
             self.outbox.push(Event::Error {
                 code: code.into(),
                 text,
@@ -1071,13 +1084,13 @@ impl ServiceStateMachine {
         let role = self.settings.relay_role(name).map(str::to_string);
         // The model and effort saved for it go with it too, as the hive's
         // own relay's do.
-        let model = self.settings.relay_model(name).cloned();
+        let model = self.settings.relay_model_for(name, &tool).cloned();
         StartPlan::Relay {
             client: self.with_limits(client),
             profile: name.to_string(),
             reserve: self.settings.quota_reserve_percent,
             role,
-            tool: DEFAULT_TOOL.to_string(),
+            tool,
             model,
         }
     }
@@ -1089,15 +1102,32 @@ impl ServiceStateMachine {
         client.with_limits(self.settings.limits_for(hive)).unwrap_or(client)
     }
 
-    /// Why no named relay can be added or started, if none can: they run
-    /// Claude Code, which consent was not asked for when another tool is
-    /// chosen.
-    fn named_relays_refusal(&self) -> Option<Event> {
-        (self.settings.tool() != DEFAULT_TOOL).then(|| Event::Error {
-            code: "TOOL_NOT_FOR_NAMED_RELAYS".to_string(),
-            text: "The other relays run Claude Code. Choose Claude Code as the AI tool to use them"
-                .to_string(),
-        })
+    /// The AI tool the named relay `name` runs: the one it runs already, or
+    /// the one hivectl has saved for it, which hivectl starts whatever Forager
+    /// asks for. Refused when Forager cannot lend that tool, or cannot read
+    /// which one it is.
+    async fn named_relay_tool(&self, name: &str) -> std::result::Result<String, Event> {
+        if let Some(entry) = self.named.iter().find(|entry| entry.name == name) {
+            return Ok(entry.relay.tool().to_string());
+        }
+        let Some(client) = self.hive_client.clone() else {
+            return Ok(DEFAULT_TOOL.to_string());
+        };
+        let refused = |text: String| Event::Error {
+            code: "RELAY_START_FAILED".to_string(),
+            text: format!("Cannot read which AI tool {name} runs: {text}"),
+        };
+        let hives = tokio::task::spawn_blocking(move || client.joined_hives())
+            .await
+            .map_err(|e| refused(e.to_string()))?
+            .map_err(|e| refused(e.to_string()))?;
+        // An older hivectl does not say which tool it has saved.
+        let saved = hives.iter().find_map(|hive| hive.relay_tool(name));
+        let saved = saved.unwrap_or(DEFAULT_TOOL);
+        match tools::find(saved) {
+            Some(tool) => Ok(tool.name.to_string()),
+            None => Err(unknown_tool(saved)),
+        }
     }
 
     /// Show that the relay start under way takes longer than usual. Returns
@@ -2835,14 +2865,15 @@ impl ServiceStateMachine {
     /// Save a second, named relay for the joined hive (hivectl `hives add
     /// <hive> --relay <name>`), with its own role, model and effort.
     /// Without a model and effort it gets the ones saved for the hive's own
-    /// relay. hivectl keeps them with the relay, so they are not saved in
-    /// Forager's settings as well. Starting it is a Start naming it.
+    /// relay, and without an AI tool the one Forager lends. hivectl keeps them
+    /// with the relay, so they are not saved in Forager's settings as well. Starting it is a Start naming it.
     async fn handle_add_relay(
         &mut self,
         name: String,
         role: Option<String>,
         model: String,
         effort: String,
+        tool: Option<String>,
     ) -> Result<()> {
         let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) else {
             self.outbox.push(Event::Error {
@@ -2862,8 +2893,9 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return Ok(());
         }
-        if let Some(error) = self.named_relays_refusal() {
-            self.outbox.push(error);
+        let tool = tool.unwrap_or_else(|| self.settings.tool().to_string());
+        if tools::find(&tool).is_none() {
+            self.outbox.push(unknown_tool(&tool));
             return Ok(());
         }
         // The name keys hivectl's instance directory and the role setting,
@@ -2900,7 +2932,7 @@ impl ServiceStateMachine {
         };
         let model = match crate::settings::checked_model(&model, &effort) {
             Ok(Some(model)) => model,
-            Ok(None) => match self.settings.model_for(&hive) {
+            Ok(None) => match self.settings.model_for_tool(&hive, &tool) {
                 Some(model) => model,
                 None => {
                     self.outbox.push(Event::Error {
@@ -2992,7 +3024,7 @@ impl ServiceStateMachine {
                 model: &model.model,
                 effort: &model.effort,
             };
-            client.hive_add_relay(&hive, &name, given).map(|_| name)
+            client.hive_add_relay(&hive, &name, &tool, given).map(|_| name)
         })
         .await;
         match added {
@@ -3345,10 +3377,7 @@ impl ServiceStateMachine {
     /// on with the old tool.
     async fn handle_set_tool(&mut self, tool: String) -> Result<()> {
         if tools::find(&tool).is_none() {
-            self.outbox.push(Event::Error {
-                code: "UNKNOWN_TOOL".to_string(),
-                text: format!("Forager cannot lend {tool:?}. It can lend {}", tools::names()),
-            });
+            self.outbox.push(unknown_tool(&tool));
             return Ok(());
         }
         if let Some(error) = self.start_in_progress() {
@@ -4073,8 +4102,8 @@ mod tests {
         let fake = FakeHiveClient::new();
         fake.join("https://a.example", "alpha").unwrap();
         fake.join("https://b.example", "beta").unwrap();
-        fake.hive_add_relay("alpha", "alpha-scan", SHELL_MODEL).unwrap();
-        fake.hive_add_relay("beta", "beta-scan", SHELL_MODEL).unwrap();
+        fake.hive_add_relay("alpha", "alpha-scan", "claude", SHELL_MODEL).unwrap();
+        fake.hive_add_relay("beta", "beta-scan", "claude", SHELL_MODEL).unwrap();
 
         assert!(named_start_refusal(&fake, "alpha", "Alpha-Scan").is_none());
         assert!(named_start_refusal(&fake, "alpha", "beta-scan").is_some());
@@ -4091,12 +4120,12 @@ mod tests {
         fake.join("https://b.example", "beta").unwrap();
         // A relay saved under another hive's profile name — the way a
         // shell can save one, since Forager's own add refuses the name.
-        fake.hive_add_relay("alpha", "beta", SHELL_MODEL).unwrap();
+        fake.hive_add_relay("alpha", "beta", "claude", SHELL_MODEL).unwrap();
 
         let refusal = named_start_refusal(&fake, "alpha", "beta").unwrap();
         assert!(refusal.contains("profile of the joined hive"), "{refusal}");
         // The joined hive's own profile name is refused the same way.
-        fake.hive_add_relay("alpha", "alpha", SHELL_MODEL).unwrap();
+        fake.hive_add_relay("alpha", "alpha", "claude", SHELL_MODEL).unwrap();
         assert!(named_start_refusal(&fake, "alpha", "alpha").is_some());
     }
 
@@ -4226,6 +4255,7 @@ mod tests {
                 active: false,
                 disabled: false,
                 relays: Vec::new(),
+                relay_tools: Default::default(),
             },
             crate::hive::JoinedHive {
                 name: "beta".into(),
@@ -4233,6 +4263,7 @@ mod tests {
                 active: true,
                 disabled: false,
                 relays: Vec::new(),
+                relay_tools: Default::default(),
             },
         ];
         sm.finish_restore(Ok(joined)).await;
@@ -6267,9 +6298,10 @@ mod tests {
             &self,
             hive: &str,
             name: &str,
+            tool: &str,
             model: crate::hive::RelayModel<'_>,
         ) -> Result<(), HiveError> {
-            self.inner.hive_add_relay(hive, name, model)
+            self.inner.hive_add_relay(hive, name, tool, model)
         }
         fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
             self.inner.github_sign_in(token)
@@ -6678,6 +6710,7 @@ mod tests {
             role: role.map(str::to_string),
             model: "claude-opus-5-5".into(),
             effort: "high".into(),
+            tool: None,
         }
     }
 
@@ -6686,6 +6719,23 @@ mod tests {
         model: "claude-opus-5-5",
         effort: "high",
     };
+
+    /// A relay saved in a terminal with a tool Forager cannot lend is not
+    /// started. Nor is one whose tool cannot be read.
+    #[tokio::test]
+    async fn a_saved_relay_starts_only_with_a_known_tool() {
+        let fake = Arc::new(FakeHiveClient::new());
+        let mut sm = consenting_machine(fake.clone()).await;
+        fake.hive_add_relay("test-hive", "scan", "no-such-tool", SHELL_MODEL)
+            .unwrap();
+        let start = || ServiceCommand::StartNamed { name: "scan".into() };
+        let events = sm.handle_command(start()).await.unwrap();
+        assert!(has_error(&events, "UNKNOWN_TOOL"), "{events:?}");
+        fake.set_fail("joined_hives", HiveError::Other("no answer".into()));
+        let events = sm.handle_command(start()).await.unwrap();
+        assert!(has_error(&events, "RELAY_START_FAILED"), "{events:?}");
+        assert!(sm.named.is_empty());
+    }
 
     /// hivectl requires a model for a named relay: the add passes on the one
     /// the window sent, falls back to the hive's own relay's for a window
@@ -6699,6 +6749,7 @@ mod tests {
             role: None,
             model: String::new(),
             effort: String::new(),
+            tool: None,
         };
 
         let events = sm.handle_command(without_model("scan")).await.unwrap();
@@ -6711,6 +6762,7 @@ mod tests {
                 role: None,
                 model: "claude-opus-5-5".into(),
                 effort: "turbo".into(),
+                tool: None,
             })
             .await
             .unwrap();
@@ -7218,7 +7270,7 @@ mod tests {
     async fn removing_a_relay_saved_with_capitals_takes_its_role_with_it() {
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = consenting_machine(fake.clone()).await;
-        fake.hive_add_relay("test-hive", "Test-Hive-Scan", SHELL_MODEL)
+        fake.hive_add_relay("test-hive", "Test-Hive-Scan", "claude", SHELL_MODEL)
             .unwrap();
         sm.settings
             .set_relay_role("test-hive-scan", Some("scanner".into()));
@@ -7373,7 +7425,7 @@ mod tests {
         let mut sm = consenting_machine(fake.clone()).await;
         // Saved for the joined hive the way the shell workaround does;
         // Forager's own add refuses the name.
-        fake.hive_add_relay("test-hive", "other-hive", SHELL_MODEL).unwrap();
+        fake.hive_add_relay("test-hive", "other-hive", "claude", SHELL_MODEL).unwrap();
         fake.add_joined_externally("other-hive", "https://other.example");
 
         let events = sm

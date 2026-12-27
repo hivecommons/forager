@@ -130,11 +130,6 @@
           work on several tasks at once, each in its own agent role if you like. Relays with the
           same AI tool share one account, and each stops taking tasks at your quota reserve.
         </p>
-        <p id="tool-note" class="page-news" hidden>
-          Your AI tool is <span id="tool-note-tool"></span>, and other relays can only run Claude
-          Code for now. To add or start one, choose Claude Code as the AI tool in
-          <a href="preferences.html">Preferences</a>.
-        </p>
         <p id="status" class="page-news" role="status" aria-live="polite"></p>
         <p id="error" class="page-news text-danger" role="alert"></p>
         <div id="slow-start" class="page-news"></div>
@@ -177,6 +172,10 @@
               />
             </div>
             <div class="labelled">
+              <label for="tool">AI tool</label>
+              <span class="select"><select id="tool"></select></span>
+            </div>
+            <div class="labelled">
               <label for="model">Model</label>
               <span class="select">
                 <select id="model" required aria-describedby="model-note rules"></select>
@@ -198,6 +197,7 @@
               <span class="select"><select id="effort"></select></span>
             </div>
           </div>
+          <div id="tool-sign-in" class="tool-note card-hint" hidden></div>
           <p id="name-hint" class="hint card-hint">
             The name is yours to choose, in letters, digits, "-" and "_". It cannot be the name of
             one of your hives.

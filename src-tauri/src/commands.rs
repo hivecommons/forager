@@ -781,20 +781,22 @@ pub async fn keep_contributing() -> Result<ForagerState, String> {
     send_command(Command::KeepContributing).await
 }
 
-/// Save a second, named relay for the joined hive, with its own role, model
-/// and effort.
+/// Save a second, named relay for the joined hive, with its own role, model,
+/// effort and AI tool.
 #[tauri::command]
 pub async fn add_relay(
     name: String,
     role: Option<String>,
     model: String,
     effort: String,
+    tool: Option<String>,
 ) -> Result<ForagerState, String> {
     send_command(Command::AddRelay {
         name,
         role,
         model,
         effort,
+        tool,
     })
     .await
 }
@@ -1031,19 +1033,33 @@ pub async fn finished_tasks(days: u16) -> Result<Activity, String> {
 /// The hive's accepted models and minimum effort, set against the
 /// contributor's choice.
 #[tauri::command]
-pub async fn check_hive_rules(hive: String, model: String, effort: String) -> Result<RulesCheck, String> {
+pub async fn check_hive_rules(
+    hive: String,
+    model: String,
+    effort: String,
+    tool: Option<String>,
+) -> Result<RulesCheck, String> {
     let choice = ModelChoice {
-        tool: get_service_state().await?.tool,
+        tool: tool_or_chosen(tool).await?,
         model,
         effort,
     };
     with_hivectl(move |client| join::check_hive_rules(client, &hive, &choice)).await
 }
 
-/// The models Forager offers for the chosen AI tool that the hive accepts.
+/// `tool`, or without one the AI tool Forager lends.
+async fn tool_or_chosen(tool: Option<String>) -> Result<String, String> {
+    match tool {
+        Some(tool) => Ok(tool),
+        None => Ok(get_service_state().await?.tool),
+    }
+}
+
+/// The models Forager offers for `tool`, or without one for the chosen AI
+/// tool, that the hive accepts.
 #[tauri::command]
-pub async fn offered_models(hive: String) -> Result<ModelOffer, String> {
-    let tool = get_service_state().await?.tool;
+pub async fn offered_models(hive: String, tool: Option<String>) -> Result<ModelOffer, String> {
+    let tool = tool_or_chosen(tool).await?;
     with_hivectl(move |client| join::offered_models_for(client, &hive, &tool)).await
 }
 

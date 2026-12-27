@@ -32,6 +32,8 @@ export interface JoinedHive {
   // The named relays saved beside the hive's own. Missing when there are
   // none, or when hivectl is too old to list them.
   relays?: string[];
+  // The AI tool saved for each of them, by relay name.
+  relay_tools?: Record<string, string>;
 }
 
 // The hive's rules set against the contributor's choice (`check_hive_rules`).

@@ -356,6 +356,7 @@ impl FakeHiveClient {
             active: false,
             disabled: false,
             relays: Vec::new(),
+            relay_tools: HashMap::new(),
         });
     }
 
@@ -592,6 +593,7 @@ impl Hive for FakeHiveClient {
                 active: first,
                 disabled: false,
                 relays: Vec::new(),
+                relay_tools: HashMap::new(),
             });
         }
         Ok(hive_ref)
@@ -777,6 +779,7 @@ impl Hive for FakeHiveClient {
         &self,
         hive: &str,
         name: &str,
+        tool: &str,
         model: RelayModel<'_>,
     ) -> Result<(), HiveError> {
         let mut state = self.inner.lock().unwrap();
@@ -790,6 +793,7 @@ impl Hive for FakeHiveClient {
         match state.joined.iter_mut().find(|j| j.name == hive) {
             Some(joined) if !joined.relays.iter().any(|r| r == name) => {
                 joined.relays.push(name.to_string());
+                joined.relay_tools.insert(name.to_string(), tool.to_string());
                 Ok(())
             }
             Some(_) => Err(HiveError::Other(format!(
@@ -812,6 +816,7 @@ impl Hive for FakeHiveClient {
             .find_map(|joined| {
                 joined.relays.iter().any(|r| r == name).then(|| {
                     joined.relays.retain(|r| r != name);
+                    joined.relay_tools.remove(name);
                 })
             })
             .is_some();

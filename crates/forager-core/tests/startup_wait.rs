@@ -84,8 +84,14 @@ impl Hive for HeldHive {
     fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
         self.inner.relay_stop(name)
     }
-    fn hive_add_relay(&self, h: &str, name: &str, m: RelayModel<'_>) -> Result<(), HiveError> {
-        self.inner.hive_add_relay(h, name, m)
+    fn hive_add_relay(
+        &self,
+        h: &str,
+        name: &str,
+        tool: &str,
+        m: RelayModel<'_>,
+    ) -> Result<(), HiveError> {
+        self.inner.hive_add_relay(h, name, tool, m)
     }
     fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
         self.inner.hive_remove_relay(name)
@@ -266,6 +272,7 @@ async fn commands_during_startup_act_on_the_relay_that_is_found() {
         role: None,
         model: "claude-opus-5-5".into(),
         effort: "high".into(),
+        tool: None,
     };
     let cases = [
         (no_new_tasks(true), "", "Draining"),

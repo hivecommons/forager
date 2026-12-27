@@ -2854,6 +2854,7 @@ pub(super) mod tests {
                     role: None,
                     model: "claude-opus-5-5".into(),
                     effort: "high".into(),
+                    tool: None,
                 },
                 ServiceCommand::StartNamed {
                     name: "test-hive-review".into(),

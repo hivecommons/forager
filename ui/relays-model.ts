@@ -2,6 +2,7 @@
 // hive. Kept free of the DOM for tests.
 
 import type { JoinedHive } from "./hive-choice.ts";
+import { TOOLS } from "./ai-tool.ts";
 import { relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
 import type { RelaysState } from "./relay-status.ts";
 
@@ -41,6 +42,14 @@ export function actionLabel(action: RelayAction, taskRunning: boolean): string {
   }
 }
 
+// "Codex (OpenAI): " before what a relay does, when hivectl says which AI tool
+// it has saved for that relay.
+function toolPrefix(name: string, profile: JoinedHive | undefined): string {
+  const saved = Object.entries(profile?.relay_tools ?? {}).find(([relay]) => sameName(relay, name));
+  if (saved === undefined) return "";
+  return `${TOOLS.find((tool) => tool.name === saved[1])?.label ?? saved[1]}: `;
+}
+
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /// One row per relay of the chosen hive: its own relay first, then the named
@@ -62,6 +71,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
         : "Running";
   const rows: RelayRow[] = [{ name: hive, own: true, text: ownText, actions: [] }];
 
+  const profile = joined.find((candidate) => sameName(candidate.name, hive));
   const named = supervised.filter((row) => row.name !== hive);
   for (const row of named) {
     const actions: RelayAction[] = [];
@@ -70,10 +80,15 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     // A relay that is draining is finishing its task already.
     if (row.task && row.mode !== "Draining") actions.push("finish");
     actions.push("stop");
-    rows.push({ name: row.name, own: false, text: relayLine(row), actions });
+    rows.push({
+      name: row.name,
+      own: false,
+      text: toolPrefix(row.name, profile) + relayLine(row),
+      actions,
+    });
   }
 
-  const saved = joined.find((profile) => sameName(profile.name, hive))?.relays ?? [];
+  const saved = profile?.relays ?? [];
   for (const name of saved) {
     if (named.some((row) => sameName(row.name, name))) continue;
     if (starts(name)) {
@@ -84,7 +99,12 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     // One started with hivectl in a terminal may be running: the page only
     // knows that Forager does not run it.
     const text = role ? `Not started by Forager (role: ${role})` : "Not started by Forager";
-    rows.push({ name, own: false, text, actions: ["start", "remove"] });
+    rows.push({
+      name,
+      own: false,
+      text: toolPrefix(name, profile) + text,
+      actions: ["start", "remove"],
+    });
   }
   return rows;
 }

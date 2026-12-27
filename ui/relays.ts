@@ -15,7 +15,7 @@ import type { RelayAction, RelaysPageState } from "./relays-model.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { startCancelled, startFailure } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
-import { toolInfo, toolOf } from "./ai-tool.js";
+import { effortInName, showTool, showToolNote, toolOf } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -36,11 +36,13 @@ let joined: JoinedHive[] = [];
 let busy: string | null = null;
 // What the list shows, so it is rebuilt only when that changes.
 let shown = "";
-// The hive the Model list and the rules under the form are for.
+// The AI tool picked for the relay to add: Forager's own until another is.
+let tool: string | null = null;
+// The hive and tool the Model list and the rules under the form are for.
 let rulesFor: string | null = null;
 // Its answer to a check with no model: what it accepts.
 let accepts: RulesCheck | null = null;
-// Which of the Claude models Forager offers it accepts; null while it is being
+// Which of the tool's models Forager offers it accepts; null while it is being
 // asked.
 let offer: ModelOffer | null = null;
 
@@ -157,18 +159,17 @@ function render(): void {
   const hive = state?.hive?.hive_name ?? null;
   byId("no-hive").hidden = state === null || hive !== null;
   byId("list-section").hidden = hive === null;
-  // Another AI tool than Claude Code cannot run a relay beside the hive's own.
-  const tool = toolInfo(toolOf(state));
-  const otherTool = tool.name !== "claude";
-  byId("tool-note").hidden = !otherTool;
-  byId("tool-note-tool").textContent = tool.short;
-  byId("add-section").hidden = hive === null || otherTool;
+  byId("add-section").hidden = hive === null;
   renderSidebar();
   showSlowStart(state);
   // The card says that a relay starts; "Starting docs…" would say it again.
   if (state?.starting && byId("status").textContent?.startsWith("Starting ")) say("");
   renderList();
-  if (hive !== null && !otherTool && hive !== rulesFor) void showRules(hive);
+  if (hive === null) return;
+  tool ??= toolOf(state);
+  showTool(byId<HTMLSelectElement>("tool"), { tool }, false);
+  showToolNote(byId("tool-sign-in"), { tool });
+  if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool);
 }
 
 async function refreshJoined(): Promise<void> {
@@ -186,14 +187,28 @@ function chosenModel(): string {
   return picked === ANOTHER_MODEL ? byId<HTMLInputElement>("model-name").value.trim() : picked;
 }
 
+const chosenTool = (): string => tool ?? toolOf(state);
+
+// The model and effort saved for the hive's own relay, when the relay to add
+// runs the same AI tool.
+const savedChoice = () => (chosenTool() === toolOf(state) ? state?.relay_model : null);
+
+// The name of an agy model says its effort, so there is none to pick beside it.
+function renderEffort(): void {
+  const effort = byId<HTMLSelectElement>("effort");
+  const named = effortInName(chosenTool(), chosenModel());
+  if (named !== null) effort.value = named;
+  effort.disabled = named !== null;
+}
+
 // Fill the Model list, show the Model name box when it is asked for, and say
 // what the hive accepts. What is picked stays picked. An unchanged list is left
 // alone, so it does not close while the contributor has it open.
 function renderModels(): void {
   const select = byId<HTMLSelectElement>("model");
   const picked = select.value;
-  const kept = [state?.relay_model?.model ?? "", picked === ANOTHER_MODEL ? "" : picked];
-  const values = ["", ...modelOptions(offer, [accepts], kept), ANOTHER_MODEL];
+  const kept = [savedChoice()?.model ?? "", picked === ANOTHER_MODEL ? "" : picked];
+  const values = ["", ...modelOptions(offer, [accepts], kept, chosenTool()), ANOTHER_MODEL];
   if (values.join("\n") !== Array.from(select.options, (option) => option.value).join("\n")) {
     const text = (value: string) =>
       value === "" ? "Choose a model" : value === ANOTHER_MODEL ? "Another model…" : value;
@@ -211,17 +226,19 @@ function renderModels(): void {
   // A hidden box that must be filled in would stop the form without a word.
   box.required = typed;
 
-  byId("model-note").textContent = modelsNote(offer, [accepts]);
+  byId("model-note").textContent = modelsNote(offer, [accepts], chosenTool());
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns) : "";
+  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, chosenTool()) : "";
+  renderEffort();
 }
 
 // Begin the form with the model and effort saved for the own relay of `hive`,
 // and ask the hive what it accepts and which of Forager's models. What was
 // picked or answered for another hive goes.
-async function showRules(hive: string): Promise<void> {
-  rulesFor = hive;
+async function showRules(hive: string, tool: string): Promise<void> {
+  const wanted = `${hive}/${tool}`;
+  rulesFor = wanted;
   accepts = null;
   offer = null;
   const select = byId<HTMLSelectElement>("model");
@@ -229,15 +246,16 @@ async function showRules(hive: string): Promise<void> {
   byId<HTMLInputElement>("model-name").value = "";
   // Puts the saved model in the list, whether or not the hive accepts it.
   renderModels();
-  const saved = state?.relay_model;
+  const saved = savedChoice();
   select.value = saved?.model ?? "";
   byId<HTMLSelectElement>("effort").value = saved?.effort ?? "high";
+  renderEffort();
 
-  const asked = invoke<ModelOffer>("offered_models", { hive })
+  const asked = invoke<ModelOffer>("offered_models", { hive, tool })
     // The note under the form says that a model can still be typed.
     .catch(() => ({ models: [], all_answered: false }))
     .then((answer) => {
-      if (rulesFor !== hive) return;
+      if (rulesFor !== wanted) return;
       offer = answer;
       renderModels();
     });
@@ -245,8 +263,9 @@ async function showRules(hive: string): Promise<void> {
     hive,
     model: "",
     effort: "",
+    tool,
   }).catch(() => null);
-  if (rulesFor === hive) {
+  if (rulesFor === wanted) {
     accepts = answer;
     renderModels();
   }
@@ -353,6 +372,7 @@ async function add(): Promise<void> {
   const role = cleanRole(byId<HTMLInputElement>("role").value);
   const model = chosenModel();
   const effort = byId<HTMLSelectElement>("effort").value;
+  const tool = chosenTool();
   const added = await run(
     `Adding ${name}…`,
     `Added ${name}. Choose Start to run it.`,
@@ -360,9 +380,9 @@ async function add(): Promise<void> {
     async () => {
       // hivectl keeps the model with the relay, so one the hive would
       // refuse is not saved.
-      const check = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort });
+      const check = await invoke<RulesCheck>("check_hive_rules", { hive, model, effort, tool });
       if (!check.can_start) throw check.why ?? "This hive does not accept this setup.";
-      return invoke<RelaysPageState>("add_relay", { name, role, model, effort });
+      return invoke<RelaysPageState>("add_relay", { name, role, model, effort, tool });
     },
   );
   if (added) {
@@ -377,6 +397,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));
   effort.value = "high";
   byId("model").addEventListener("change", renderModels);
+  byId("model-name").addEventListener("change", renderEffort);
+  byId("tool").addEventListener("change", () => {
+    tool = byId<HTMLSelectElement>("tool").value;
+    render();
+  });
 
   byId("add-form").addEventListener("submit", (event) => {
     event.preventDefault();

@@ -209,9 +209,10 @@ A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
 it keeps the role it was started with, which Forager cannot see.
 
-The relays beside the hive's own run Claude Code, so choose Claude Code as the
-AI tool to use them. Relays with the same AI tool share one account, and each
-stops taking tasks at your quota reserve.
+Each relay you add has its own **AI tool**, chosen when you add it. hivectl
+adds one only for a tool that is installed on this computer. Relays with the
+same AI tool share one account, and each stops taking tasks at your quota
+reserve.
 
 ## Watching the AI at work
 

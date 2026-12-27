@@ -231,10 +231,10 @@ impl Settings {
         self.tool = (tool != crate::join::DEFAULT_TOOL).then(|| tool.to_string());
     }
 
-    /// Where the model and effort of `relay` are kept for the chosen tool. A
-    /// relay's name has no "/" in it.
-    fn model_key(&self, relay: &str) -> String {
-        match self.tool() {
+    /// Where the model and effort of `relay` are kept for `tool`. A relay's
+    /// name has no "/" in it.
+    fn model_key(relay: &str, tool: &str) -> String {
+        match tool {
             crate::join::DEFAULT_TOOL => relay.to_string(),
             tool => format!("{relay}/{tool}"),
         }
@@ -329,11 +329,16 @@ impl Settings {
     /// that has its effort in its name runs at that one. `None` when there is
     /// no model.
     pub fn model_for(&self, hive: &str) -> Option<SavedModel> {
-        let own = self.relay_model(hive).cloned().unwrap_or_default();
-        let default = self.default_model();
+        self.model_for_tool(hive, self.tool())
+    }
+
+    /// [`Self::model_for`] with `tool` as the AI tool.
+    pub fn model_for_tool(&self, hive: &str, tool: &str) -> Option<SavedModel> {
+        let own = self.relay_model_for(hive, tool).cloned().unwrap_or_default();
+        let default = self.default_models.get(tool).cloned().unwrap_or_default();
         let first = |values: [&str; 3]| values.into_iter().find(|v| !v.is_empty()).map(str::to_string);
         let model = first([&own.model, &default.model, ""])?;
-        let named = crate::join::effort_in_name(self.tool(), &model).unwrap_or_default();
+        let named = crate::join::effort_in_name(tool, &model).unwrap_or_default();
         let effort = first([named, &own.effort, &default.effort])
             .unwrap_or_else(|| FIRST_EFFORT.to_string());
         Some(SavedModel { model, effort })
@@ -343,13 +348,18 @@ impl Settings {
     /// chosen AI tool, if any. The hive's own relay is started with
     /// [`Self::model_for`] it.
     pub fn relay_model(&self, relay: &str) -> Option<&SavedModel> {
-        self.relay_models.get(&self.model_key(relay))
+        self.relay_model_for(relay, self.tool())
+    }
+
+    /// [`Self::relay_model`] for a relay that runs `tool`.
+    pub fn relay_model_for(&self, relay: &str, tool: &str) -> Option<&SavedModel> {
+        self.relay_models.get(&Self::model_key(relay, tool))
     }
 
     /// Save the model and effort the relay saved as `relay` is started
     /// with under the chosen AI tool; `None` goes back to none saved.
     pub fn set_relay_model(&mut self, relay: &str, model: Option<SavedModel>) {
-        let key = self.model_key(relay);
+        let key = Self::model_key(relay, self.tool());
         match model {
             Some(model) => self.relay_models.insert(key, model),
             None => self.relay_models.remove(&key),

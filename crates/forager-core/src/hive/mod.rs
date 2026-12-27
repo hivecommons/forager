@@ -63,6 +63,20 @@ pub struct JoinedHive {
     /// reports them. Empty with an older hivectl.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relays: Vec<String>,
+    /// The AI tool hivectl has saved for each of `relays`, by relay name:
+    /// Forager's name for it, or hivectl's for one Forager cannot lend.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_tools: HashMap<String, String>,
+}
+
+impl JoinedHive {
+    /// The AI tool of the named relay `name`, when hivectl has it saved.
+    pub fn relay_tool(&self, name: &str) -> Option<&str> {
+        self.relay_tools
+            .iter()
+            .find(|(relay, _)| relay.eq_ignore_ascii_case(name))
+            .map(|(_, tool)| tool.as_str())
+    }
 }
 
 /// Model admission check result.
@@ -311,7 +325,8 @@ pub trait Hive: Send + Sync {
     /// its own instance directory, PID record, supervisor lock, launch log
     /// and container, and uses its name as its session on the hive, so it
     /// does not collide with the hive's own relay. hivectl requires a model
-    /// and saves `model` with the relay, which runs it at every start.
+    /// and saves the AI tool `tool` and `model` with the relay, which runs
+    /// them at every start.
     ///
     /// The default refuses: an older hivectl without `hives add --relay`
     /// cannot save one, and the contributor runs the second relay with
@@ -320,6 +335,7 @@ pub trait Hive: Send + Sync {
         &self,
         _hive: &str,
         _name: &str,
+        _tool: &str,
         _model: RelayModel<'_>,
     ) -> Result<(), HiveError> {
         Err(HiveError::CapabilityMissing {

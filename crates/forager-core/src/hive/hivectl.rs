@@ -828,6 +828,7 @@ impl Hive for HivectlClient {
         &self,
         hive: &str,
         name: &str,
+        tool: &str,
         model: RelayModel<'_>,
     ) -> Result<(), HiveError> {
         // `hives add <hive> --relay <name>` saves a second, named relay for
@@ -838,9 +839,20 @@ impl Hive for HivectlClient {
         // hivectl refuses a relay without a backend and a model.
         // It also refuses one whose backend it has not checked on this
         // machine, which joining a hive does not do, so ask for that check
-        // first. A check that fails is not reported here: the add then says
-        // why it refuses, and an older hivectl may not have the command.
-        let _ = self.run_checked(&["backends", "check", crate::join::DEFAULT_TOOL, "-o", "json"]);
+        // first. It looks for the tool's program on this computer, also for a
+        // tool that runs only in the relay's container. Any other failure is
+        // not reported here: the add then says why it refuses, and an older
+        // hivectl may not have the command.
+        let backend = crate::tools::backend_of(tool);
+        if let Err(HiveError::HivectlFailed { stderr, .. }) =
+            self.run_checked(&["backends", "check", backend, "-o", "json"])
+        {
+            if stderr.contains("not found on PATH") {
+                return Err(HiveError::Other(format!(
+                    "hivectl adds a relay only for an AI tool that is installed on this computer, and it did not find {backend}. Install it, then add the relay again"
+                )));
+            }
+        }
         // The registration environment names Forager here too.
         let add = [
             "hives",
@@ -849,7 +861,7 @@ impl Hive for HivectlClient {
             "--relay",
             name,
             "--backend",
-            crate::join::DEFAULT_TOOL,
+            backend,
             "--model",
             model.model,
             "--effort",
@@ -1119,6 +1131,15 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                     .map(str::to_string)
                     .or_else(|| value.get("name").and_then(|v| v.as_str()).map(str::to_string))
             };
+            let rows = row.get("relays").and_then(|v| v.as_array());
+            let relay_tools = rows
+                .into_iter()
+                .flatten()
+                .filter_map(|value| {
+                    let tool = crate::tools::name_of_backend(value.get("backend")?.as_str()?);
+                    Some((relay_name(value)?, tool.to_string()))
+                })
+                .collect();
             let relays = row
                 .get("relays")
                 .and_then(|v| v.as_array())
@@ -1130,6 +1151,7 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                 active: flag("active"),
                 disabled: flag("disabled"),
                 relays,
+                relay_tools,
             })
         })
         .collect()
@@ -1168,11 +1190,13 @@ mod tests {
     fn joined_hives_parse_their_named_relays() {
         let rows = r#"[
           {"name":"bees","hub":"wss://bees.example/contribute","active":true,
-           "relays":["bees-review",{"name":"bees-scan"}]},
+           "relays":["bees-review",{"name":"bees-scan","backend":"codex"}]},
           {"name":"wasps","hub":"wss://wasps.example/contribute","active":false}
         ]"#;
         let hives = parse_joined_hives(rows).unwrap();
         assert_eq!(hives[0].relays, ["bees-review", "bees-scan"]);
+        assert_eq!(hives[0].relay_tool("Bees-Scan"), Some("codex"));
+        assert_eq!(hives[0].relay_tool("bees-review"), None);
         assert_eq!(hives[1].relays, Vec::<String>::new());
         // A row without relays reads the same as before the field existed.
         let before = r#"[{"scope":"all","disabled":false,"name":"bees","hub":"wss://bees.example/contribute","active":true}]"#;
@@ -1683,11 +1707,38 @@ mod tests {
             model: "claude-opus-5-5",
             effort: "high",
         };
-        client.hive_add_relay("bees", "bees-review", model).unwrap();
+        client.hive_add_relay("bees", "bees-review", "claude", model).unwrap();
         assert_eq!(
             std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
             "hives add bees --relay bees-review --backend claude --model claude-opus-5-5 --effort high"
         );
+        let model = RelayModel { model: "gpt-6.2-sol", effort: "high" };
+        client.hive_add_relay("bees", "bees-codex", "codex", model).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
+            "hives add bees --relay bees-codex --backend codex --model gpt-6.2-sol --effort high"
+        );
+    }
+
+    /// hivectl saves a relay only for a tool whose program it finds on this
+    /// computer. What it says names a recipe the contributor does not have.
+    #[cfg(unix)]
+    #[test]
+    fn a_relay_of_a_tool_that_is_not_installed_says_so() {
+        let path = fake_hivectl(
+            "add-relay-not-installed",
+            r#"case "$1 $2" in
+                "backends check") echo "Error: backend $3: $3 not found on PATH" >&2; exit 1 ;;
+                *) touch "$0.added" ;;
+            esac"#,
+        );
+        let model = RelayModel { model: "gpt-6.2-sol", effort: "high" };
+        let refused = client_for(path.clone())
+            .hive_add_relay("bees", "bees-codex", "codex", model)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("did not find codex"), "{refused}");
+        assert!(!std::path::Path::new(&format!("{path}.added")).exists());
     }
 
     /// Inside Flatpak the role has to go to `flatpak-spawn` as an `--env=`
@@ -2147,7 +2198,7 @@ mod tests {
             model: "claude-opus-5-5",
             effort: "high",
         };
-        let added = client_for(path).hive_add_relay("bees", "bees-review", model);
+        let added = client_for(path).hive_add_relay("bees", "bees-review", "claude", model);
         assert!(added.is_ok(), "the relay was not added: {added:?}");
     }
 }

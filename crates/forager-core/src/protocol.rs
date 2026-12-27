@@ -122,6 +122,10 @@ pub enum Command {
         model: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         effort: String,
+        /// The AI tool the relay runs, one of [`crate::tools::TOOLS`]; without
+        /// one, the tool Forager lends.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
     },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay { name: String },
@@ -440,6 +444,7 @@ mod tests {
             role: Some("reviewer".to_string()),
             model: "claude-opus-5-5".to_string(),
             effort: "high".to_string(),
+            tool: Some("claude".to_string()),
         };
         let line = cmd.to_line().unwrap();
         assert_eq!(Command::from_line(&line).unwrap(), cmd);
@@ -450,6 +455,7 @@ mod tests {
                 role: None,
                 model: String::new(),
                 effort: String::new(),
+                tool: None,
             }
         );
         let cmd = Command::RemoveRelay {

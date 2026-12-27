@@ -81,6 +81,7 @@ async fn start_scout(machine: &mut ServiceStateMachine, hive: &Arc<FakeHiveClien
         role: None,
         model: String::new(),
         effort: String::new(),
+        tool: None,
     };
     send(machine, add).await;
     hive.set_named_relay_status("scout", status(hive, "working", true));

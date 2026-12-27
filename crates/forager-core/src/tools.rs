@@ -107,6 +107,12 @@ pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
+/// Forager's name for the tool hivectl calls `backend`. A backend Forager
+/// cannot lend keeps hivectl's name.
+pub fn name_of_backend(backend: &str) -> &str {
+    TOOLS.iter().find(|tool| tool.backend == backend).map_or(backend, |tool| tool.name)
+}
+
 /// The models Forager offers for the tool called `name`.
 pub fn models_for(name: &str) -> &'static [&'static str] {
     find(name).map_or(&[], |tool| tool.models)

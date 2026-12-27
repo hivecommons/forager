@@ -248,6 +248,7 @@ fn roundtrip_all_commands() {
             role: Some("reviewer".to_string()),
             model: "claude-opus-5-5".to_string(),
             effort: "high".to_string(),
+            tool: Some("claude".to_string()),
         },
         Command::RemoveRelay { name: "bees-review".to_string() },
         Command::SetRole { role: Some("reviewer".to_string()), relay: None },

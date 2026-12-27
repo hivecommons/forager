@@ -483,6 +483,11 @@ impl Relay {
         &self.profile
     }
 
+    /// The AI tool the relay runs.
+    pub fn tool(&self) -> &str {
+        &self.tool
+    }
+
     /// The agent role the relay asked its hive for when it started, if any.
     pub fn role(&self) -> Option<&str> {
         self.role.as_deref()

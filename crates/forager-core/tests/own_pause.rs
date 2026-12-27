@@ -6,7 +6,7 @@
 
 use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::hive::fake::FakeHiveClient;
-use forager_core::hive::{Hive, RelayQuota, RelayStatus};
+use forager_core::hive::{Hive, HiveError, RelayQuota, RelayStatus};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::ServiceCommand;
 use forager_core::service::relay::Relay;
@@ -86,6 +86,39 @@ fn the_reserve_is_kept_after_a_pause_ended_in_a_terminal() {
     relay.poll(&*hive).unwrap();
     hive.wait(Duration::from_secs(2));
     assert_eq!(hive.get_relay_status().status, "draining", "it takes tasks below the reserve");
+}
+
+/// It ends "No new tasks" with the pause too, which the page still shows, so
+/// Forager has to hold the relay again, and tries until hivectl does it.
+#[test]
+fn no_new_tasks_is_kept_after_a_pause_ended_in_a_terminal() {
+    let hive = hive();
+    let caps = hive.capabilities().unwrap();
+    let (mut relay, _) = Relay::start(&*hive, &caps, OWN, 20).unwrap();
+    relay.hold(&*hive).unwrap();
+    hive.wait(Duration::from_secs(15));
+    assert_eq!(hive.get_relay_status().status, "draining");
+    hive.relay_pause(OWN).unwrap();
+    relay.poll(&*hive).unwrap();
+    assert!(relay.is_paused());
+
+    hive.relay_resume(OWN).unwrap();
+    hive.set_fail("relay_drain", HiveError::Other("not now".into()));
+    hive.wait(Duration::from_secs(15));
+    relay.poll(&*hive).unwrap();
+    assert!(!relay.is_paused());
+    hive.clear_fail("relay_drain");
+    hive.wait(Duration::from_secs(15));
+    relay.poll(&*hive).unwrap();
+    hive.wait(Duration::from_secs(2));
+    assert_eq!(hive.get_relay_status().status, "draining", "it takes new tasks");
+
+    // Turning "No new tasks" off still ends it.
+    relay.release(&*hive).unwrap();
+    hive.wait(Duration::from_secs(15));
+    relay.poll(&*hive).unwrap();
+    hive.wait(Duration::from_secs(2));
+    assert_eq!(hive.get_relay_status().status, "working");
 }
 
 /// The hold timer's clock, which a test moves.

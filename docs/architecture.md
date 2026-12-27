@@ -499,7 +499,9 @@ requirement that tasks run in a Podman, Docker or krun container, and
 handing a paused task back before the hive's hold expires — 5 minutes
 before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. A pause made or ended with hivectl in a terminal counts
-too, from the first poll that sees it. The relay reads a resume up to two
+too, from the first poll that sees it. `hivectl relay resume` ends a drain
+with the pause, so that poll makes one again that the contributor's "no new
+tasks" or the reserve still needs. The relay reads a resume up to two
 seconds late, so "paused" within 5 s of Forager's own resume is not taken
 for a new pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.

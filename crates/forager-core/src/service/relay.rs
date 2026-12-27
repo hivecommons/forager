@@ -119,6 +119,9 @@ pub struct Relay {
     /// own quota hold while it lasts; only the contributor's choice does,
     /// through [`Relay::release`].
     contributor_held: bool,
+    /// A pause ended in a terminal took the contributor's drain with it, and
+    /// the drain has not been made again yet.
+    drain_lost: bool,
     /// The contributor paused the relay, freezing the current task's agent.
     /// Forager's poll neither drains nor resumes a relay while it lasts;
     /// only the contributor's choice does, through [`Relay::resume`].
@@ -163,6 +166,7 @@ impl Relay {
             reserve_percent: reserve_percent.min(100),
             held_for_quota: false,
             contributor_held: false,
+            drain_lost: false,
             contributor_paused: false,
             pause_ended: None,
             can_pause: capabilities.hivectl_relay_pause,
@@ -593,6 +597,7 @@ impl Relay {
     pub fn hold(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
         hive.relay_drain(&self.profile)?;
         self.contributor_held = true;
+        self.drain_lost = false;
         Ok(())
     }
 
@@ -815,9 +820,9 @@ impl Relay {
         // A pause the relay reports is one Resume must undo, even when
         // Forager did not record it: one made with hivectl directly, or a
         // failed pause whose request could not be withdrawn. One it no longer
-        // reports was ended in a terminal, and Forager's own hold with it. A
-        // status that could not be read does not say so, nor does a pause that
-        // was asked for and has not begun.
+        // reports was ended in a terminal, and with it Forager's own hold and
+        // the contributor's drain. A status that could not be read does not say
+        // so, nor does a pause that was asked for and has not begun.
         let pending = status.idle_reason.as_deref() == Some("pause_pending");
         match status.status.as_str() {
             "paused" => self.contributor_paused = true,
@@ -826,6 +831,15 @@ impl Relay {
             _ => {
                 self.contributor_paused = false;
                 self.held_for_quota = false;
+                self.drain_lost = self.contributor_held;
+            }
+        }
+        // The window still shows "no new tasks", or a quit that finishes
+        // first, so the drain is made again. The next poll retries a failure.
+        if self.drain_lost && self.contributor_held && !self.contributor_paused {
+            match hive.relay_drain(&self.profile) {
+                Ok(()) => self.drain_lost = false,
+                Err(e) => log_warning(&format!("could not hold the relay again: {e}")),
             }
         }
         let verdict = self.verdict(&status);

@@ -475,6 +475,13 @@ does not stop is adopted, so that its quota is watched, and shown as
 `NeedsAttention` with the reason `RELAY_STOP_FAILED`, which the polls keep; a named one stays on the
 list for the next service. A start takes its relay off the list.
 
+**A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
+and the hand-back of a paused task move its row from `relays` to `ended`, with the
+reason, so the window and the tray can say so. A start of that relay, its removal,
+`Dismiss` and another hive take it out. It is not saved: a service started later
+does not know it. A relay that took its new tasks ended as it should, and is not
+there.
+
 **The named relays come back after a restart too.** While they run, the service
 keeps their names and AI tools in its settings (`named_running`). After a crash,
 `adopt_named_relays` supervises the ones that still run, with the checks of the

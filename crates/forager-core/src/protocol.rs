@@ -82,6 +82,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relay: Option<String>,
     },
+    /// Take the relay `relay`, which ended by itself, off the list of those
+    /// that need the contributor. hivectl keeps it saved.
+    Dismiss { relay: String },
     /// Take back a `Quit` or an `Exit` that waits for its task: every relay
     /// it drained takes tasks again.
     KeepContributing,
@@ -300,6 +303,7 @@ mod tests {
             after_task: None,
             starting: None,
             relay_roles: Default::default(),
+            ended: Default::default(),
             default_model: Default::default(),
             hive_model: Default::default(),
             default_limits: Default::default(),

@@ -4,7 +4,8 @@ Forager reports most problems as a **needs attention** state with a reason:
 the window shows the state and its reason, the tray icon and window title
 carry the state (`Forager — Needs attention`), and, on a desktop with no
 tray, a desktop notification says when Forager comes to need attention
-(with a tray, the icon changes and no notification fires). This page is
+(with a tray, the icon changes and no notification fires). With several relays
+these name the first one that needs something. This page is
 the runbook for those reasons: what each one means, what to try first, and
 what to attach to a bug report when nothing here fixes it.
 

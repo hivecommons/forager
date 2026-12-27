@@ -1,0 +1,392 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+// The Status page while more than one relay runs: a list of all of them, and a
+// page for each, led to from the list and from the sidebar.
+
+const relay = { status: "working", isolation: "podman", version: "6.0.0" };
+const task = (issue: string, minutes: number) => ({
+  repository: "example-org/garden-app",
+  issue_or_pr: issue,
+  elapsed_seconds: minutes * 60,
+  progress: null,
+});
+const noWork = { NoWork: { action: "Wait for work to become available" } };
+const quota = {
+  tool: "Claude Code",
+  percent_remaining: 62,
+  reserve_percent: 20,
+  window_reset_seconds: null,
+};
+const row = (name: string, more: object = {}) => ({
+  name,
+  mode: "Working",
+  relay,
+  task: null,
+  reason: null,
+  quota: null,
+  ...more,
+});
+const scan = row("docs-scan", { task: task("#121", 4) });
+const review = row("docs-review", { mode: "Idle", reason: noWork, role: "reviewer" });
+const own = row("bees", { task: task("#495", 18), quota });
+const state = {
+  mode: "Working",
+  reason: null,
+  hive: { hub_url: "https://hub.example", hive_name: "bees" },
+  relay,
+  task: task("#495", 18),
+  quota,
+  tool: "claude",
+  relay_model: { model: "claude-opus-5-5", effort: "high" },
+  setup: { consent: "Ok" },
+  after_task: null as string | null,
+  starting: null,
+  relays: [own, scan, review],
+  relay_roles: { "docs-review": "reviewer" },
+};
+type State = typeof state;
+
+type Scripted = { calls: [string, unknown][]; push(state: unknown): void; drop(): void };
+
+const open = async (page: Page, first: object = state, url = "/simple-view") => {
+  await page.addInitScript((first) => {
+    let current: unknown = first;
+    const calls: [string, unknown][] = [];
+    const handlers = new Map<string, (event: { payload: unknown }) => void>();
+    Object.assign(window, {
+      calls,
+      push(next: unknown) {
+        current = next;
+        handlers.get("forager://state")?.({ payload: next });
+      },
+      drop: () => handlers.get("forager://disconnected")?.({ payload: null }),
+      __TAURI__: {
+        core: {
+          async invoke(command: string, args?: unknown) {
+            if (command === "joined_hives")
+              return [
+                {
+                  name: "bees",
+                  active: true,
+                  relay_tools: { "docs-scan": "claude", "docs-review": "codex" },
+                },
+              ];
+            if (command === "finished_tasks") throw "Not running";
+            if (command !== "get_state") calls.push([command, args ?? null]);
+            return current;
+          },
+        },
+        event: {
+          async listen(event: string, handler: (event: { payload: unknown }) => void) {
+            handlers.set(event, handler);
+            return () => {};
+          },
+        },
+      },
+    });
+  }, first);
+  await page.goto(url);
+};
+const push = (page: Page, next: object) =>
+  page.evaluate((next) => (window as unknown as Scripted).push(next), next);
+const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted).calls);
+const title = (page: Page) => page.getByRole("heading", { level: 1 });
+const item = (page: Page, name: string) => page.locator(`#relay-rows li[data-relay="${name}"]`);
+const menu = (page: Page) => page.locator(".nav-relays");
+const foot = (page: Page) => page.locator("#sidebar-status");
+
+test("All relays lists each relay with its task, and the sidebar has them", async ({ page }) => {
+  await open(page);
+  await expect(title(page)).toHaveText("All relays");
+  const list = page.getByRole("region", { name: "All relays" });
+  await expect(list.getByRole("heading", { level: 3 })).toHaveText([
+    "bees · Working",
+    "docs-scan · Working",
+    "docs-review · Idle",
+  ]);
+  await expect(item(page, "bees")).toContainText("example-org/garden-app · #495");
+  await expect(item(page, "bees")).toContainText("Running for 18 min");
+  await expect(item(page, "docs-review")).toContainText("No work available from the hive.");
+  await expect(item(page, "docs-review")).toContainText("Role: reviewer");
+  await expect(page.locator("#usage-note")).toHaveText(
+    "The relays with this AI tool share it. Each stops taking tasks when 20% is left.",
+  );
+  await expect(page.locator("#state")).toBeHidden();
+  // The first row that shows has no line of its own under the card's.
+  const stopRow = page.locator(".row", { has: page.locator("#stop-label") });
+  await expect(stopRow).toHaveCSS("border-top-width", "0px");
+  await expect(page.getByRole("link", { name: "Add a relay" })).toHaveAttribute(
+    "href",
+    "relays.html",
+  );
+  await expect(menu(page).getByRole("link")).toHaveText([
+    "All relays",
+    "bees",
+    "docs-scan",
+    "docs-review",
+  ]);
+  await expect(menu(page).locator('[aria-current="page"]')).toHaveText(["All relays"]);
+  // The first card stands right under the title: 0.75rem, as on the other pages.
+  const [header, usage] = await Promise.all(
+    [".page-header", "#usage"].map((box) => page.locator(box).boundingBox()),
+  );
+  expect(usage!.y - header!.y - header!.height).toBe(12);
+  await expect(foot(page)).toHaveText(/^\s*2 of 3 working\s*bees\s*$/);
+});
+
+test("with one relay the page is as before", async ({ page }) => {
+  await open(page, { ...state, relays: [own] });
+  await expect(title(page)).toHaveText("Status");
+  await expect(page.locator("#state-label")).toHaveText("Working");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(page.locator("#all-relays")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Stop contributing" })).toBeVisible();
+});
+
+test("a row pauses, resumes and stops its own relay", async ({ page }) => {
+  await open(page);
+  await item(page, "docs-scan").getByRole("button", { name: "Pause: docs-scan" }).focus();
+  await page.keyboard.press("Enter");
+  const paused = { ...scan, mode: "Paused", reason: { Paused: { action: "" } } };
+  await push(page, { ...state, relays: [own, paused, review] });
+  const resume = item(page, "docs-scan").getByRole("button", { name: "Resume: docs-scan" });
+  await expect(resume).toBeFocused();
+  await resume.click();
+  await item(page, "docs-scan").getByRole("button", { name: "Stop: docs-scan" }).click();
+  const dialog = page.getByRole("dialog", { name: "Stop docs-scan?" });
+  await expect(dialog).toContainText("The other relays keep going.");
+  await dialog.getByRole("button", { name: "Finish the current task, then stop" }).click();
+  expect(await calls(page)).toEqual([
+    ["pause", { relay: "docs-scan" }],
+    ["resume", { relay: "docs-scan" }],
+    ["quit", { finishFirst: true, relay: "docs-scan" }],
+  ]);
+});
+
+test("Stop all stops every relay, and can be taken back", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("#stop-hint")).toHaveText(
+    "Stop all three relays. You choose whether running tasks finish first.",
+  );
+  await page.getByRole("button", { name: "Stop all" }).click();
+  const dialog = page.getByRole("dialog", { name: "Stop all relays?" });
+  await dialog.getByRole("button", { name: "Finish the current tasks, then stop" }).click();
+  const draining = { mode: "Draining", after_task: "Stop" };
+  await push(page, {
+    ...state,
+    ...draining,
+    relays: [
+      { ...own, ...draining },
+      { ...scan, ...draining },
+    ],
+  });
+  await expect(page.locator(".btn-primary:visible")).toHaveText(["Keep contributing"]);
+  await page.getByRole("button", { name: "Keep contributing" }).click();
+  expect(await calls(page)).toEqual([
+    ["quit", { finishFirst: true }],
+    ["keep_contributing", null],
+  ]);
+});
+
+test("a relay has its own page, with controls for it alone", async ({ page }) => {
+  await open(page);
+  await item(page, "docs-review").getByRole("link", { name: "docs-review" }).click();
+  await expect(title(page)).toHaveText("docs-review");
+  await expect(title(page)).toBeFocused();
+  await expect(menu(page).locator('[aria-current="page"]')).toHaveText(["docs-review"]);
+  await expect(page.locator("#state-label")).toHaveText("Idle");
+  await expect(page.locator("#tool-card")).toContainText("Codex");
+  for (const id of ["all-relays", "usage", "recent-section", "add-relay"])
+    await expect(page.locator(`#${id}`)).toBeHidden();
+
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("switch", { name: "No new tasks" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Stop docs-review?" })
+    .getByRole("button", { name: "Stop", exact: true })
+    .click();
+  expect(await calls(page)).toEqual([
+    ["pause", { relay: "docs-review" }],
+    ["set_no_new_tasks", { enabled: true, relay: "docs-review" }],
+    ["quit", { finishFirst: false, relay: "docs-review" }],
+  ]);
+});
+
+test("the service gets no name for the hive's own relay, but for a stop", async ({ page }) => {
+  await open(page);
+  await item(page, "bees").getByRole("button", { name: "Pause: bees" }).click();
+  await menu(page).getByRole("link", { name: "bees" }).click();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("switch", { name: "No new tasks" }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.getByRole("button", { name: "Hand the task back and stop now" }).click();
+  // Without its name a stop would be for every relay.
+  expect(await calls(page)).toEqual([
+    ["pause", {}],
+    ["pause", {}],
+    ["set_no_new_tasks", { enabled: true }],
+    ["quit", { finishFirst: false, relay: "bees" }],
+  ]);
+});
+
+test("the question before a stop is about the relays that still run", async ({ page }) => {
+  await open(page);
+  const dialog = page.locator("#stop-dialog");
+  const heading = dialog.getByRole("heading");
+  await item(page, "docs-scan").getByRole("button", { name: "Stop: docs-scan" }).click();
+  await expect(heading).toHaveText("Stop docs-scan?");
+  // It ends by itself: there is nothing left to ask.
+  await push(page, { ...state, relays: [own, review] });
+  await expect(dialog).toBeHidden();
+
+  // The others end: the hive's own is the only one left.
+  await item(page, "bees").getByRole("button", { name: "Stop: bees" }).click();
+  await expect(heading).toHaveText("Stop bees?");
+  await push(page, { ...state, relays: [own] });
+  await expect(heading).toHaveText("Stop contributing?");
+  await expect(dialog).toContainText("keeps running without a relay");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Stop contributing" }).click();
+  await expect(heading).toHaveText("Stop contributing?");
+  await dialog.getByRole("button", { name: "Finish the current task, then stop" }).click();
+  expect(await calls(page)).toEqual([["quit", { finishFirst: true }]]);
+});
+
+test("the longest name of a relay stays in the question", async ({ page }) => {
+  const long = "x".repeat(64);
+  await open(page, { ...state, relays: [own, { ...scan, name: long }] });
+  await item(page, long)
+    .getByRole("button", { name: `Stop: ${long}` })
+    .click();
+  const dialog = page.locator("#stop-dialog");
+  await expect(dialog.getByRole("heading")).toHaveText(`Stop ${long}?`);
+  expect(await dialog.evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+});
+
+test("after the question the focus is on the button it came from", async ({ page }) => {
+  await open(page);
+  await item(page, "docs-scan").getByRole("button", { name: "Stop: docs-scan" }).click();
+  // The list is made again behind it.
+  await push(page, { ...state, relays: [own, { ...scan, task: task("#121", 5) }, review] });
+  await page.keyboard.press("Escape");
+  const stop = item(page, "docs-scan").getByRole("button", { name: "Stop: docs-scan" });
+  await expect(stop).toBeFocused();
+});
+
+test("only the relay that stops after its task says so", async ({ page }) => {
+  const draining = { mode: "Draining", reason: noWork };
+  const lastTask = { ...scan, ...draining, after_task: "Stop" };
+  // "No new tasks" is on for the hive's own relay.
+  await open(page, {
+    ...state,
+    ...draining,
+    after_task: "Stop",
+    relays: [{ ...own, ...draining }, lastTask, review],
+  });
+  await expect(page.locator("#stop-hint")).toHaveText(
+    "One relay stops when its task is done. The others keep going.",
+  );
+  await menu(page).getByRole("link", { name: "bees" }).click();
+  await expect(page.locator("#why")).not.toContainText("when its task is done");
+  await expect(page.locator("#no-new-tasks")).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Keep contributing" })).toBeHidden();
+  await menu(page).getByRole("link", { name: "docs-scan" }).click();
+  await expect(page.locator("#why")).toContainText("This relay stops when its task is done.");
+  await expect(page.getByRole("button", { name: "Keep contributing" })).toBeVisible();
+});
+
+test("the command for agy opens the relay that waits for the sign-in", async ({ page }) => {
+  const reason = { AgyNotSignedIn: { action: "Follow the steps on the Status page" } };
+  await open(page, {
+    ...state,
+    relays: [own, scan, { ...review, mode: "NeedsAttention", reason }],
+  });
+  await menu(page).getByRole("link", { name: "docs-review" }).click();
+  await expect(page.locator("#agy-command")).toContainText("hive-contributor-docs-review");
+});
+
+test("Back leads to all relays, and so does the end of the relay shown", async ({ page }) => {
+  await open(page);
+  await menu(page).getByRole("link", { name: "docs-scan" }).click();
+  await expect(title(page)).toHaveText("docs-scan");
+  await page.goBack();
+  await expect(title(page)).toHaveText("All relays");
+  await menu(page).getByRole("link", { name: "docs-scan" }).click();
+  await push(page, { ...state, relays: [own, review] });
+  await expect(title(page)).toHaveText("All relays");
+  await push(page, { ...state, relays: [own] });
+  await expect(title(page)).toHaveText("Status");
+  await expect(page.locator("#state-label")).toHaveText("Working");
+});
+
+test("the hive's own relay starts from its row while others run", async ({ page }) => {
+  const stopped: object = { ...state, mode: "Idle", relay: null, task: null, relays: [scan] };
+  await open(page, stopped);
+  await expect(item(page, "bees").getByRole("heading")).toHaveText("bees · Not running");
+  await item(page, "bees").getByRole("button", { name: "Start: bees" }).click();
+  await expect.poll(() => calls(page)).toEqual([["start_contributing", null]]);
+
+  // The first start downloads: the card for that stands above the others.
+  await push(page, { ...stopped, starting: { relay: "bees", downloading: true, since: 1 } });
+  await expect(item(page, "bees").getByRole("heading")).toHaveText("bees · Starting…");
+  const [card, list] = await Promise.all(
+    ["#slow-start .card", "#relay-rows"].map((box) => page.locator(box).boundingBox()),
+  );
+  expect(list!.y).toBeGreaterThanOrEqual(card!.y + card!.height + 12);
+});
+
+test("a screen reader hears what changed in the list, and nothing twice", async ({ page }) => {
+  await open(page);
+  await expect(title(page)).toHaveText("All relays");
+  await push(page, { ...state, relays: [own, { ...scan, task: task("#130", 0) }, review] });
+  await expect(page.locator("#announce")).toHaveText(
+    "docs-scan: Working. example-org/garden-app · #130.",
+  );
+});
+
+test("a lost connection takes the list away", async ({ page }) => {
+  await open(page);
+  await expect(title(page)).toHaveText("All relays");
+  await page.evaluate(() => (window as unknown as Scripted).drop());
+  await expect(title(page)).toHaveText("Status");
+  await expect(page.locator("#state-label")).toHaveText("Not connected");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(page.locator("#all-relays")).toBeHidden();
+});
+
+const long = "a".repeat(64);
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the list and a relay's page fit and are accessible, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const more: State = { ...state, relays: [own, scan, { ...review, name: long }] };
+    await open(page, more);
+    await expect(title(page)).toHaveText("All relays");
+    const fits = async () => {
+      for (const [width, height] of [
+        [800, 600],
+        [600, 500],
+      ]) {
+        await page.setViewportSize({ width, height });
+        const over = await page.evaluate(() =>
+          [".main", ".sidebar", "html"].map((name) => {
+            const box = document.querySelector(name)!;
+            return box.scrollWidth - box.clientWidth;
+          }),
+        );
+        expect(over).toEqual([0, 0, 0]);
+        expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      }
+    };
+    await fits();
+    // The narrow sidebar has no names, so the list is the way there.
+    await expect(menu(page)).toBeHidden();
+    await item(page, long).getByRole("link", { name: long }).click();
+    await expect(title(page)).toHaveText(long);
+    await fits();
+    await page.getByRole("link", { name: "Status", exact: true }).click();
+    await expect(title(page)).toHaveText("All relays");
+  });
+}

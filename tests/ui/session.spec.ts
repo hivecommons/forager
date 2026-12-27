@@ -373,20 +373,24 @@ const openMain = async (page: Page, path: string, state: object, failure: string
 const opened = (page: Page) =>
   page.evaluate(() => (window as unknown as { opened: string[] }).opened);
 
-test("Open session on the Status page opens the session of the hive's own relay", async ({
-  page,
-}) => {
-  await openMain(page, "/simple-view", state);
+// With more than one relay, each has its own page there.
+const ownPage = "/simple-view#relay=Bees";
+
+test("Open session on the Status page opens the session of the relay shown", async ({ page }) => {
+  await openMain(page, ownPage, state);
   const button = page.getByRole("button", { name: "Open session" });
   await expect(button).toHaveAccessibleDescription(
     "See live what the AI does. Watching changes nothing.",
   );
   await button.click();
-  await expect.poll(() => opened(page)).toEqual(["the hive's own"]);
+  await expect.poll(() => opened(page)).toEqual(["Bees"]);
+  await page.locator(".nav-relays").getByRole("link", { name: "docs", exact: true }).click();
+  await button.click();
+  await expect.poll(() => opened(page)).toEqual(["Bees", "docs"]);
 });
 
 test("Open session needs a running relay, and says so", async ({ page }) => {
-  await openMain(page, "/simple-view", state);
+  await openMain(page, ownPage, state);
   const button = page.getByRole("button", { name: "Open session" });
   await expect(button).toBeEnabled();
   await button.focus();
@@ -401,7 +405,7 @@ test("Open session needs a running relay, and says so", async ({ page }) => {
 });
 
 test("a session that cannot be opened is said on the page", async ({ page }) => {
-  await openMain(page, "/simple-view", state, "Bees is not running.");
+  await openMain(page, ownPage, state, "Bees is not running.");
   await page.getByRole("button", { name: "Open session" }).click();
   await expect(page.locator("#error")).toHaveText(
     "Forager could not open the session: Bees is not running.",

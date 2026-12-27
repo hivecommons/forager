@@ -37,6 +37,10 @@ pub enum ServiceCommand {
     Quit {
         finish_first: bool,
     },
+    /// Take a named relay that ended off the list.
+    Dismiss {
+        name: String,
+    },
     /// Take back a quit that waits for its task.
     KeepContributing,
     /// Stop every relay, then end the service.
@@ -180,6 +184,7 @@ impl From<Command> for ServiceCommand {
                 finish_first,
                 relay: None,
             } => ServiceCommand::Quit { finish_first },
+            Command::Dismiss { relay } => ServiceCommand::Dismiss { name: relay },
             Command::KeepContributing => ServiceCommand::KeepContributing,
             Command::Exit {
                 finish_first,

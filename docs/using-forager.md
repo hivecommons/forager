@@ -198,7 +198,8 @@ refuses to start, or stops, a relay when:
   from a terminal. A relay that took all the new tasks it was started for ends
   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
 
-The window shows the reason in each case; the
+The window shows the reason in each case, also for a relay you added, until you
+start it again or choose **Dismiss** in the list of all relays; the
 [troubleshooting page](troubleshooting.md) explains what each reason
 means and what to do about it.
 
@@ -376,7 +377,9 @@ contributing" are unavailable until a relay runs again.
 Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
 with an AppIndicator extension), Forager shows the same states as a tray
 icon, and closing the window leaves the icon running; its menu reopens the
-window, hides the icon or quits Forager. If the background service connection
+window, hides the icon or quits Forager. With several relays the menu and the
+window title say how many work, such as "2 of 3 relays working", or name the first
+that needs something, such as "docs-scan needs attention". If the background service connection
 is lost, the tray and the window title say "Not connected": the window process starts the
 service again on its own, up to five times with a growing pause between
 tries, and the tray menu and the disconnected window both offer a "Restart

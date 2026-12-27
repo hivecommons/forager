@@ -95,6 +95,9 @@ pub struct Relay {
     /// and Forager started it itself.
     model: Option<crate::settings::SavedModel>,
     reserve_percent: u8,
+    /// A sign-in that hivectl said has expired, while the relay is held and has
+    /// no quota reading.
+    expired_login: Option<Reason>,
     /// Forager drained the relay itself because the quota allows no new
     /// task, and resumes it once the quota allows one again.
     held_for_quota: bool,
@@ -143,6 +146,7 @@ impl Relay {
             tool: tool.to_string(),
             model: None,
             reserve_percent: reserve_percent.min(100),
+            expired_login: None,
             held_for_quota: false,
             contributor_held: false,
             contributor_paused: false,
@@ -541,8 +545,18 @@ impl Relay {
                 quota.tool = self.tool.clone();
             }
         }
+        let cause = status.quota.as_ref().and_then(|quota| quota.cause.as_deref());
+        if matches!(observation.reason, Some(Reason::QuotaUnmeasurable { .. })) {
+            if self.expired_login.is_some() {
+                observation.reason = self.expired_login.clone();
+            } else if self.tool == crate::join::DEFAULT_TOOL && cause == Some("probe_failed") {
+                observation.reason = Some(Reason::claude_reading_failed());
+            }
+        }
         if tools::signs_in_in_container(&self.tool) {
-            let cause = status.quota.as_ref().and_then(|quota| quota.cause.as_deref());
+            // A relay with an error does not only wait for its first reading.
+            let failed = matches!(observation.relay.status, state::RelayStatus::Error(_));
+            let cause = cause.filter(|cause| !failed || *cause != "awaiting_first_reading");
             observation.reason = observation.reason.map(|reason| for_agy(reason, cause));
             // Nobody has to act on a wait.
             if observation.mode == Mode::NeedsAttention
@@ -800,6 +814,13 @@ impl Relay {
                 Ok(()) => self.held_for_quota = false,
                 Err(e) => log_warning(&format!("could not release the quota hold: {e}")),
             }
+        }
+        // hivectl names a hold before the sign-in, so it no longer says that a
+        // sign-in expired once Forager holds the relay.
+        let expired = status_reason(&status).filter(|why| matches!(why, Reason::LoginExpired { .. }));
+        let hidden = verdict == QuotaVerdict::Unreadable && status.idle_reason.as_deref() == Some("drained");
+        if expired.is_some() || !hidden {
+            self.expired_login = expired;
         }
         Poll::Running(self.observe(&status, verdict))
     }

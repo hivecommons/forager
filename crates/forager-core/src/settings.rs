@@ -196,10 +196,7 @@ pub fn checked_model(model: &str, effort: &str) -> std::result::Result<Option<Sa
         return Ok(None);
     }
     let start_accepts = |field: &str, value: &str| {
-        crate::hive::hivectl::check_relay_env_value(field, value).map_err(|e| match e {
-            crate::hive::HiveError::Other(text) => text,
-            other => other.to_string(),
-        })
+        crate::hive::hivectl::check_relay_env_value(field, value).map_err(|e| e.to_string())
     };
     start_accepts("model", model)?;
     start_accepts("effort", effort)?;
@@ -428,9 +425,12 @@ impl Settings {
         self.model_for_tool(hive, self.tool_for(hive))
     }
 
-    /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
-    /// effort has the first.
+    /// [`Self::model_for`] with `tool` as the AI tool. One that chooses its
+    /// model itself has none, and one that keeps its own effort has the first.
     pub fn model_for_tool(&self, hive: &str, tool: &str) -> Option<SavedModel> {
+        if crate::tools::chooses_model(tool) {
+            return None;
+        }
         let own = self.relay_model_for(hive, tool).cloned().unwrap_or_default();
         let default = self.default_models.get(tool).cloned().unwrap_or_default();
         let first = |values: [&str; 3]| values.into_iter().find(|v| !v.is_empty()).map(str::to_string);

@@ -21,6 +21,7 @@ const live = (...lines: string[]) => ({
 });
 const stopped = { relay: "Bees", isolation: null, state: "stopped", snapshot: null };
 const noAnswer = { relay: "Bees", isolation: "docker", state: "no_answer", snapshot: null };
+const noScreen = { relay: "Bees", isolation: "docker", state: "no_screen", snapshot: null };
 const krun = { relay: "Bees", isolation: "krun", state: "closed", snapshot: null };
 
 type Scripted = { calls: string[]; copied: string[]; view: unknown; running: number; most: number };
@@ -279,6 +280,62 @@ test("a relay in a krun microVM has only its console", async ({ page }) => {
   ]);
   await expect(terminal(page)).toContainText("press Ctrl+P, then Ctrl+Q");
 });
+
+test("a relay that works without a screen says so, with the command for its log", async ({
+  page,
+}) => {
+  await open(page, noScreen);
+  const says =
+    "The AI of Bees works without a screen, so there is no session to show. The command below shows what the relay does.";
+  await expect(seen(page)).toHaveText(says);
+  await expect(session(page)).toBeHidden();
+  await expect(page.getByRole("button", { name: "Take control" })).toBeDisabled();
+
+  await terminal(page).locator("summary").click();
+  await expect(terminal(page).locator("code:visible")).toHaveText(["hivectl relay logs Bees"]);
+  await expect(terminal(page).locator("p:visible")).toHaveText([
+    "Ctrl+C ends this view, not the relay.",
+  ]);
+  await terminal(page).getByRole("button", { name: "Copy" }).click();
+  await expect(page.locator("#copied")).toHaveText("Copied.");
+  expect((await app(page)).copied).toEqual(["hivectl relay logs Bees"]);
+
+  // It is no failure: it stays so, and a relay with a screen is shown again.
+  await next(page, noScreen, 30);
+  await expect(seen(page)).toHaveText(says);
+  await next(page, live("working"));
+  await expect(session(page)).toContainText("working");
+  await expect(terminal(page).locator("code:visible")).toHaveCount(2);
+});
+
+for (const colorScheme of ["light", "dark"] as const)
+  for (const [width, height] of [
+    [1000, 700],
+    [800, 600],
+    [600, 400],
+  ])
+    test(`a relay without a screen fits ${width} x ${height} and is accessible, ${colorScheme}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height });
+      await open(page, noScreen);
+      await expect(seen(page)).toContainText("works without a screen");
+      for (const opened of [false, true]) {
+        await terminal(page).evaluate((el: HTMLDetailsElement, opened) => {
+          el.open = opened;
+        }, opened);
+        // The page itself never scrolls: the screen and the commands do.
+        const over = await page.evaluate(() => {
+          const page = document.documentElement;
+          return [page.scrollWidth - page.clientWidth, page.scrollHeight - page.clientHeight];
+        });
+        expect(over).toEqual([0, 0]);
+        await page.clock.resume();
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect(violations.map((violation) => violation.id)).toEqual([]);
+      }
+    });
 
 test("the keyboard reaches the session and leaves it, and it is not read out", async ({ page }) => {
   await open(page, live("working"));

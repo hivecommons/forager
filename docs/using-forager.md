@@ -75,7 +75,13 @@ walks through that screen, the consent statement and joining a hive.
   the relay's container, where you
   [sign in to it](getting-started.md#signing-in-to-agy) after the first
   Start. Codex has to be installed on the host and signed in to there, with
-  `codex login --device-auth`. OpenRouter and your own LiteLLM, llm-d or vLLM server need no
+  `codex login --device-auth`. GitHub Copilot needs no program on the host: it
+  uses your GitHub sign-in, and that account needs a Copilot plan. Goose
+  has to be installed on the host and signed in to a ChatGPT plan there, with
+  `goose configure`. Oh My Pi has to be installed there too, and signed in with
+  `/login` in `omp`, and Cline, set up with an API key in `cline auth`. Cline also
+  needs hivectl 6.431.1 or newer. OpenHands has to be installed there and set up
+  with an API key, by running `openhands`, and needs hivectl 6.441.0 or newer. Bob, OpenRouter and your own LiteLLM, llm-d or vLLM server need no
   program on the host, only an API key or an address, which you give Forager in
   **Preferences**. OpenRouter and your own server also need hivectl 6.438.2 or
   newer.

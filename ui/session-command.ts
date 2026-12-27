@@ -25,6 +25,11 @@ export function watchCommand(relay: string, isolation: string): string {
   return `${inContainer(relay, isolation)} sh -c '${steps.join("; ")}'`;
 }
 
+/// The command that shows what a relay does whose AI tool works without a screen.
+export function logsCommand(relay: string): string {
+  return `hivectl relay logs ${relay}`;
+}
+
 /// The command for a relay in a krun microVM, which has no other way in than
 /// its console.
 export function consoleCommand(relay: string): string {

@@ -231,19 +231,20 @@ test("the boxes of the form stand two side by side, with Model name when asked f
     (await form.getByLabel(label, { exact: true }).boundingBox())!;
   const name = await box("Name");
   const role = await box("Agent role (optional)");
+  const tool = await box("AI tool");
   const model = await box("Model");
   const effort = await box("Effort");
-  expect([role.y, effort.y]).toEqual([name.y, model.y]);
-  expect(model.y).toBeGreaterThan(name.y + name.height);
-  expect([role.width, model.width, effort.width]).toEqual([name.width, name.width, name.width]);
+  expect([role.y, model.y]).toEqual([name.y, tool.y]);
+  expect(tool.y).toBeGreaterThan(name.y + name.height);
+  expect(effort.y).toBeGreaterThan(tool.y + tool.height);
+  for (const { width } of [role, tool, model, effort]) expect(width).toBe(name.width);
 
-  // "Another model…" puts the box to type it in beside the list, and Effort
-  // under them.
+  // "Another model…" puts the box to type it in under them, beside Effort.
   await form.getByLabel("Model", { exact: true }).selectOption("Another model…");
   const modelName = await box("Model name");
-  expect([modelName.y, modelName.width]).toEqual([model.y, model.width]);
-  expect(modelName.x).toBeGreaterThan(model.x + model.width);
-  expect((await box("Effort")).y).toBeGreaterThan(model.y + model.height);
+  expect([modelName.y, modelName.width]).toEqual([(await box("Effort")).y, model.width]);
+  expect(modelName.y).toBeGreaterThan(model.y + model.height);
+  expect((await box("Effort")).x).toBeGreaterThan(modelName.x + modelName.width);
 });
 
 test("the narrow window keeps the sidebar's icons and their names", async ({ page }) => {

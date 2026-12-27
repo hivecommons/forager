@@ -124,7 +124,7 @@ test("adds a relay with its role, then starts, pauses and stops it alone", async
   await expect(relay).toContainText("Not started by Forager");
 
   expect(await calls(page)).toEqual([
-    'add_relay {"name":"bees-review","role":"reviewer","model":"opus","effort":"medium"}',
+    'add_relay {"name":"bees-review","role":"reviewer","model":"opus","effort":"medium","tool":"claude"}',
     'start_contributing {"relay":"bees-review"}',
     'pause {"relay":"bees-review"}',
     'resume {"relay":"bees-review"}',

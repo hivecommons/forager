@@ -165,20 +165,49 @@ async fn the_tool_cannot_change_while_a_relay_runs() {
     assert_eq!((&state["tool"], refused), (&json!("agy"), None));
 }
 
-/// The other relays run Claude Code, so they wait for it to be the tool.
+fn add(name: &str, tool: &str, model: &str) -> Value {
+    json!({"type": "AddRelay", "name": name, "tool": tool, "model": model, "effort": "high"})
+}
+
+/// A relay beside the hive's own runs the tool it was added with, whichever
+/// tool the hive's own relay runs, once the contributor agreed.
 #[tokio::test]
-async fn named_relays_need_claude_code() {
+async fn a_named_relay_runs_the_tool_it_was_added_with() {
     let dir = tempfile::tempdir().unwrap();
-    let mut sm = service(Arc::new(FakeHiveClient::new()), dir.path(), true).await;
+    let fake = Arc::new(FakeHiveClient::new());
+    // Claude Code is not signed in, which only a relay of it needs.
+    let mut sm = service(fake.clone(), dir.path(), false).await;
     join(&mut sm, "bees").await;
-    send(&mut sm, set_tool("agy")).await;
-    send(&mut sm, consent()).await;
-    let add =
-        json!({"type": "AddRelay", "name": "second", "model": "claude-opus-5-5", "effort": "high"});
-    for command in [add, json!({"type": "Start", "relay": "second"})] {
-        let (_, refused) = send(&mut sm, command).await;
-        assert_eq!(refused.as_deref(), Some("TOOL_NOT_FOR_NAMED_RELAYS"));
+    for command in [
+        add("scan", "codex", "gpt-6.2-sol"),
+        add("docs", "claude", "claude-opus-5-5"),
+    ] {
+        assert_eq!(send(&mut sm, command).await.1, None);
     }
+    let joined = serde_json::to_value(fake.joined_hives().unwrap()).unwrap();
+    assert_eq!(joined[0]["relay_tools"], json!({"scan": "codex", "docs": "claude"}));
+
+    let start = |name: &str| json!({"type": "Start", "relay": name});
+    let refused = send(&mut sm, start("scan")).await.1;
+    assert_eq!(refused.as_deref(), Some("CONSENT_NEEDED"));
+    send(&mut sm, consent()).await;
+    let (state, refused) = send(&mut sm, start("scan")).await;
+    assert_eq!(refused, None);
+    assert_eq!(state["relays"][0]["name"], "scan");
+    let refused = send(&mut sm, start("docs")).await.1;
+    assert_eq!(refused.as_deref(), Some("SETUP_INCOMPLETE"));
+}
+
+/// A tool Forager cannot lend is not saved with a relay.
+#[tokio::test]
+async fn a_relay_is_not_added_with_an_unknown_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    let mut sm = service(fake.clone(), dir.path(), true).await;
+    join(&mut sm, "bees").await;
+    let refused = send(&mut sm, add("scan", "no-such-tool", "some-model")).await.1;
+    assert_eq!(refused.as_deref(), Some("UNKNOWN_TOOL"));
+    assert!(fake.relay_adds().is_empty());
 }
 
 /// An agy relay that is not signed in gives no quota reading. It is kept, held,

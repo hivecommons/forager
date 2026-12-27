@@ -70,7 +70,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
               claude_browser_signin: true,
             };
           case "offered_models":
-            return { models: accepted[now.tool as string], all_answered: true };
+            return { models: accepted[args.tool ?? (now.tool as string)], all_answered: true };
           case "check_hive_rules":
             return {
               can_start: args.model !== "",
@@ -83,7 +83,18 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
           case "list_hub_hives":
             return [];
           case "joined_hives":
-            return [{ name: "bees", hub: "https://bees.example", active: true, disabled: false }];
+            return [
+              {
+                name: "bees",
+                hub: "https://bees.example",
+                active: true,
+                disabled: false,
+                relays: ["scan"],
+                relay_tools: { scan: "codex" },
+              },
+            ];
+          case "add_relay":
+            return now;
           case "build_commit":
             return null;
           case "plugin:app|version":
@@ -116,6 +127,8 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
   );
   await page.goto(url);
 };
+
+const COMMAND = "codex login --device-auth";
 
 const tool = (page: Page) => page.getByLabel("AI tool", { exact: true });
 const model = (page: Page) => page.locator("#model");
@@ -209,19 +222,38 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
     await expect(tool(page)).toBeDisabled();
   });
 
-for (const [label, state] of [
-  ["agy", agy],
-  ["Codex", codex],
-] as const)
-  test(`Your relays names the tool it says none can be added for: ${label}`, async ({ page }) => {
-    await open(page, "/relays", state);
-    await expect(page.locator("#tool-note")).toContainText(
-      `Your AI tool is ${label}, and other relays can only run Claude Code`,
-    );
-    await expect(page.getByRole("heading", { name: "Add a relay" })).toBeHidden();
-  });
+test("a relay added on Your relays has its own tool", async ({ page }) => {
+  await open(page, "/relays", claude);
+  await expect(page.locator('[data-relay="scan"]')).toContainText(
+    "Codex (OpenAI): Not started by Forager",
+  );
+  await expect(tool(page)).toHaveValue("claude");
+  await expect(model(page)).toHaveValue("claude-opus-5-5");
 
-const COMMAND = "codex login --device-auth";
+  await tool(page).selectOption("Codex (OpenAI)");
+  await expect(page.locator("#tool-sign-in code")).toHaveText(COMMAND);
+  await expect(model(page).locator("option")).toHaveText([
+    "Choose a model",
+    "gpt-6.3-astra",
+    "gpt-5.5",
+    "Another model…",
+  ]);
+  await expect(model(page)).toHaveValue("");
+  await model(page).selectOption("gpt-5.5");
+  await page.getByLabel("Name", { exact: true }).fill("docs");
+  await page.getByRole("button", { name: "Add relay" }).click();
+  await expect(page.locator("#status")).toHaveText("Added docs. Choose Start to run it.");
+  const choice = { model: "gpt-5.5", effort: "high", tool: "codex" };
+  expect((await asked(page, "check_hive_rules")).at(-1)).toEqual({ hive: "bees", ...choice });
+  expect(await asked(page, "add_relay")).toEqual([{ name: "docs", role: null, ...choice }]);
+  // The tool Forager lends stays what it was.
+  expect(await asked(page, "set_tool")).toEqual([]);
+
+  // The name of an agy model says its effort.
+  await tool(page).selectOption("agy (Google Antigravity)");
+  await model(page).selectOption("gemini-helium-high");
+  await expect(effort(page)).toBeDisabled();
+});
 
 for (const url of ["/first-run", "/choose-hive", "/preferences"])
   test(`${url} has every AI tool in one list and says how to sign in`, async ({ page }) => {
@@ -285,6 +317,7 @@ const views = [
   ["hives with agy", "/choose-hive", agy],
   ["preferences with agy", "/preferences", agy],
   ["relays with agy", "/relays", agy],
+  ["relays with Codex", "/relays", codex],
 ] as const;
 
 for (const [name, url, state] of views)

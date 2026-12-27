@@ -919,10 +919,24 @@ impl ServiceStateMachine {
                 "CONSENT_NEEDED",
                 "Consent required before starting work".into(),
             ))
+        } else if let Some(text) = self.hive_on_this_computer(tool) {
+            Some(("ADDRESS_REFUSED", text))
         } else {
             let hive = self.state.hive.as_ref()?;
             self.http_not_accepted(&hive.hive_name, &hive.hub_url)
         }
+    }
+
+    /// What to say when hivectl has the joined hive at `localhost`. Its relay
+    /// would run and never reach it. Only Pi's container has this computer's
+    /// network.
+    fn hive_on_this_computer(&self, tool: &str) -> Option<String> {
+        let hive = self.state.hive.as_ref().filter(|_| tool != "pi")?;
+        let e = HiveAddress::parse(&hive.hub_url).ok()?.refuse_this_computer().err()?;
+        Some(format!(
+            "{e} Run hivectl hives remove {} in a terminal, then join the hive by that address.",
+            hive.hive_name
+        ))
     }
 
     /// The refusal to connect to `hive` when its `address` is without

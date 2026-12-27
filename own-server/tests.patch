@@ -1,0 +1,1307 @@
+diff --git a/crates/forager-core/src/feedback/collect/tests.rs b/crates/forager-core/src/feedback/collect/tests.rs
+index 68f7e712..a74d14d1 100644
+--- a/crates/forager-core/src/feedback/collect/tests.rs
++++ b/crates/forager-core/src/feedback/collect/tests.rs
+@@ -44,9 +44,10 @@ fn every_name_the_service_knows_is_to_be_hidden() {
+         "relays": [relay],
+         "relay_roles": { "weekend": "reviewer" },
+         "starting": { "relay": "morning", "downloading": false, "since": 1 },
++        "tool_addresses": { "litellm": "https://litellm.acme.example:4000/x" },
+     }))));
+     assert_eq!(private.hives, ["sunflower"]);
+-    assert_eq!(private.addresses, ["hub.sunflower.example"]);
++    assert_eq!(private.addresses, ["hub.sunflower.example", "litellm.acme.example:4000"]);
+     assert_eq!(private.relays, ["night-shift", "morning", "weekend"]);
+     assert_eq!(private.repositories, ["acme/rocket"]);
+ }
+diff --git a/crates/forager-core/tests/key_refused.rs b/crates/forager-core/tests/key_refused.rs
+new file mode 100644
+index 00000000..1582bff1
+--- /dev/null
++++ b/crates/forager-core/tests/key_refused.rs
+@@ -0,0 +1,130 @@
++//! An AI tool with an API key in Preferences, whose server refuses the key.
++//! hive reports that as an expired sign-in, and hivectl names the program such
++//! a tool runs, which is not the tool.
++#![cfg(unix)]
++
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::hive::hivectl::HivectlClient;
++use forager_core::hive::{Hive, RelayModel};
++use forager_core::join::CONSENT_STATEMENT_NUMBER;
++use forager_core::keys::{FakeSecretStore, ToolKeys};
++use forager_core::protocol::{AuthToken, Command};
++use forager_core::reason::{LoginType, Reason};
++use forager_core::service::notify::{is_login_notice, notification_body, LoginExpiryNotifier};
++use forager_core::service::state_machine::ServiceStateMachine;
++use forager_core::service::ServiceCommand;
++use forager_core::tools::{Address, SignIn, TOOLS};
++use serde_json::{json, Value};
++use std::os::unix::fs::PermissionsExt;
++use std::sync::Arc;
++use std::time::Duration;
++use tokio::sync::broadcast;
++
++async fn send(sm: &mut ServiceStateMachine, command: Value) {
++    let command: Command = serde_json::from_value(command).unwrap();
++    sm.handle_command(ServiceCommand::from(command)).await.unwrap();
++}
++
++/// What the window gets once the server of `tool` has refused the key: Claude
++/// Code asks for a sign-in then, and hive reports that.
++async fn refused(tool: &str, key: &str, own_server: bool) -> Value {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Arc::new(FakeHiveClient::new());
++    let store = Arc::new(FakeSecretStore::default());
++    hive.set_tool_keys(Arc::new(ToolKeys::new(store, dir.path().join("tool-keys.json"))));
++    let mut sm = ServiceStateMachine::new(AuthToken::new(), broadcast::channel(16).0)
++        .with_hive(hive.clone())
++        .with_settings_file(dir.path().join("settings.json"));
++    let checks = json!({
++        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok",
++        "claude_signin": {"Missing": {"fix": "Sign in."}},
++    });
++    send(&mut sm, json!({"type": "UpdateSetup", "checks": checks})).await;
++    send(&mut sm, json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "bees"})).await;
++    send(&mut sm, json!({"type": "SetTool", "tool": tool})).await;
++    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
++    if own_server {
++        let address = "https://ai.example";
++        send(&mut sm, json!({"type": "SetToolAddress", "tool": tool, "address": address})).await;
++    }
++    send(&mut sm, json!({"type": "SetToolKey", "tool": tool, "name": key, "key": "made-up"})).await;
++    send(&mut sm, json!({"type": "Start"})).await;
++    assert!(hive.is_relay_started(), "{tool} did not start");
++
++    let mut status = serde_json::to_value(hive.get_relay_status()).unwrap();
++    status["status"] = json!("held");
++    status["idle_reason"] = json!("login_expired");
++    status["login"] = json!("ai_tool");
++    hive.set_relay_status(serde_json::from_value(status).unwrap());
++    sm.poll_relay().await;
++    serde_json::to_value(sm.current_state()).unwrap()
++}
++
++/// There is nothing to sign in to for such a tool, least of all Claude Code.
++/// Every tool with a key in Preferences is tried.
++#[tokio::test]
++async fn a_refused_key_is_named_and_no_sign_in_is_asked_for() {
++    let mut tried = 0;
++    for tool in TOOLS {
++        let SignIn::Preferences { key, address } = &tool.sign_in else {
++            continue;
++        };
++        let state = refused(tool.name, key.name, *address == Address::Asked).await;
++        assert_eq!(state["mode"], "NeedsAttention", "{}", tool.name);
++        assert_eq!(
++            state["reason"],
++            json!({"ToolKeyRefused": {
++                "action": "Enter a working one in Preferences, then stop the relay and start it again",
++            }}),
++            "{}",
++            tool.name
++        );
++        tried += 1;
++    }
++    assert!(tried >= 2, "only {tried} tools have a key");
++}
++
++/// The desktop notification names the key too, and comes once.
++#[tokio::test]
++async fn a_refused_key_is_notified_once() {
++    let reason = refused("openrouter", "ANTHROPIC_API_KEY", false).await["reason"].clone();
++    let reason: Reason = serde_json::from_value(reason).unwrap();
++    let mut notifier = LoginExpiryNotifier::default();
++    let notice = notifier.observe(Some(&reason)).expect("a refused key notifies");
++    assert!(is_login_notice(&notice), "{notice}");
++    assert_eq!(
++        notification_body(&notice),
++        "the AI server refused the API key. Enter a working one in Preferences, then stop the relay \
++         and start it again."
++    );
++    assert_eq!(notifier.observe(Some(&reason)), None);
++    // GitHub's sign-in is another thing to do.
++    assert!(notifier.observe(Some(&Reason::login_expired(LoginType::Github))).is_some());
++    assert!(notifier.observe(Some(&reason)).is_some());
++}
++
++/// hivectl looks for `claude` when a relay of OpenRouter or LiteLLM is added.
++/// "Install litellm" would change nothing.
++#[test]
++fn add_a_relay_names_the_program_that_is_missing() {
++    let dir = tempfile::tempdir().unwrap();
++    let program = dir.path().join("hivectl");
++    let script = r#"#!/bin/sh
++case "$1 $2" in
++"backends check") echo "Error: backend $3: claude not found on PATH" >&2; exit 1 ;;
++esac
++"#;
++    std::fs::write(&program, script).unwrap();
++    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
++    // A forking test thread can make exec fail briefly with "text file busy".
++    for _ in 0..500 {
++        if std::process::Command::new(&program).status().is_ok() {
++            break;
++        }
++        std::thread::sleep(Duration::from_millis(10));
++    }
++    let client = HivectlClient::lazy(Some(program.display().to_string()));
++    let model = RelayModel { model: "anthropic/claude-sonnet-5.6", effort: "high" };
++    let refused = client.hive_add_relay("bees", "docs", "openrouter", model).unwrap_err().to_string();
++    assert!(refused.contains("it did not find claude. Install it"), "{refused}");
++}
+diff --git a/crates/forager-core/tests/own_effort.rs b/crates/forager-core/tests/own_effort.rs
+new file mode 100644
+index 00000000..99e157ce
+--- /dev/null
++++ b/crates/forager-core/tests/own_effort.rs
+@@ -0,0 +1,45 @@
++//! AI tools that no effort chosen in Forager reaches. One saved for such a tool
++//! must not decide whether a hive takes it.
++
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::hive::Admission;
++use forager_core::join::{check_hive_rules, ModelChoice};
++use forager_core::settings::{SavedModel, Settings};
++use forager_core::tools::effort_for;
++
++const OWN: &[&str] = &["litellm", "llm-d", "openrouter", "pi", "vllm"];
++
++/// An effort that was saved while Forager still offered one is not used.
++#[test]
++fn a_saved_effort_is_not_used_for_a_tool_it_does_not_reach() {
++    for &tool in OWN.iter().chain(&["claude"]) {
++        let mut settings = Settings::default();
++        let saved = SavedModel { model: "some-model".into(), effort: "low".into() };
++        settings.default_models.insert(tool.into(), saved);
++        let start = settings.model_for_tool("bees", tool).unwrap();
++        let expected = if tool == "claude" { "low" } else { "high" };
++        assert_eq!((start.model.as_str(), start.effort.as_str()), ("some-model", expected), "{tool}");
++        assert_eq!(effort_for(tool, "low"), expected, "{tool}");
++    }
++}
++
++/// The hive is asked at `high`, and its minimum is held against that.
++#[test]
++fn a_hive_with_a_minimum_is_asked_at_high() {
++    for (minimum, accepted) in [("high", true), ("max", false)] {
++        for &tool in OWN {
++            let hive = FakeHiveClient::default();
++            for effort in ["low", "high"] {
++                let allowed = effort == "high" && accepted;
++                let reason = (!allowed).then(|| "The effort is too low".to_string());
++                let min_effort = Some(minimum.to_string());
++                let admission = Admission { allowed, reason, min_effort, ..Admission::default() };
++                hive.set_admission("bees", tool, "some-model", effort, admission);
++            }
++            let choice =
++                ModelChoice { tool: tool.into(), model: "some-model".into(), effort: "low".into() };
++            let check = check_hive_rules(&hive, "bees", &choice).unwrap();
++            assert_eq!(check.can_start, accepted, "{tool}, minimum {minimum}: {:?}", check.why);
++        }
++    }
++}
+diff --git a/crates/forager-core/tests/tool_access.rs b/crates/forager-core/tests/tool_access.rs
+index 8fa87d4b..0d34ee6e 100644
+--- a/crates/forager-core/tests/tool_access.rs
++++ b/crates/forager-core/tests/tool_access.rs
+@@ -1,11 +1,12 @@
+-//! AI tools that are given a key in Preferences, in place of a sign-in. The tests talk to the service the way the window
++//! AI tools that are given a key and the address of a server in Preferences,
++//! in place of a sign-in. The tests talk to the service the way the window
+ //! does, in the protocol's JSON.
+ #![cfg(unix)]
+ 
+ use forager_core::hive::fake::FakeHiveClient;
+ use forager_core::hive::hivectl::HivectlClient;
+ use forager_core::hive::Hive;
+-use forager_core::keys::{FakeSecretStore, ToolKeys};
++use forager_core::keys::{FakeSecretStore, Secret, ToolKeys};
+ use forager_core::protocol::{AuthToken, Command, Event};
+ use forager_core::service::state_machine::ServiceStateMachine;
+ use forager_core::service::ServiceCommand;
+@@ -31,7 +32,8 @@ fn handed_on(tool: &str, store: &Arc<FakeSecretStore>, dir: &Path) -> String {
+ case "$1 $2" in
+ "hives list") echo '[]' ;;
+ "version -o") cat "$0.version" ;;
+-"relay start") echo "$AGENT_BACKEND ${HIVE_LITELLM_ENDPOINT-none} ${ANTHROPIC_API_KEY-none} $HIVE_CONTRIBUTOR_QUOTA_GUARD" > "$0.start" ;;
++"relay start") echo "${ANTHROPIC_API_KEY-unset} ${ANTHROPIC_AUTH_TOKEN-unset} ${HIVE_LITELLM_API_KEY-unset}" > "$0.both"
++    echo "$AGENT_BACKEND ${HIVE_LITELLM_ENDPOINT-none} ${ANTHROPIC_API_KEY-none} $HIVE_CONTRIBUTOR_QUOTA_GUARD" > "$0.start" ;;
+ esac
+ "#;
+     std::fs::write(&program, script).unwrap();
+@@ -92,6 +94,10 @@ fn set_key(tool: &str) -> Value {
+     json!({"type": "SetToolKey", "tool": tool, "name": "ANTHROPIC_API_KEY", "key": KEY})
+ }
+ 
++fn set_address(address: &str) -> Value {
++    json!({"type": "SetToolAddress", "tool": "litellm", "address": address})
++}
++
+ /// OpenRouter is Claude Code with another address and a key. Without the key a
+ /// start is refused before hivectl is asked.
+ #[tokio::test]
+@@ -136,6 +142,9 @@ async fn a_tool_this_hivectl_is_too_old_for_says_which_one_it_needs() {
+     for (tool, older, first) in [
+         // An older one can send the key to a server hive's own setup saved.
+         ("openrouter", "6.438.1", "6.438.2"),
++        ("litellm", "6.438.1", "6.438.2"),
++        ("vllm", "6.438.1", "6.438.2"),
++        ("llm-d", "6.438.1", "6.438.2"),
+     ] {
+         let refused = start(tool, older);
+         assert!(refused.contains(&format!("needs hivectl {first} or newer")), "{tool}: {refused}");
+@@ -147,3 +156,143 @@ async fn a_tool_this_hivectl_is_too_old_for_says_which_one_it_needs() {
+     }
+     assert_eq!(start("codex", "6.400.0"), "");
+ }
++
++/// The contributor's own server: its address is needed, a key is not.
++#[tokio::test]
++async fn litellm_starts_with_the_address_that_was_given() {
++    let dir = tempfile::tempdir().unwrap();
++    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
++    let mut sm = service(&hive, &store, dir.path()).await;
++    choose(&mut sm, "litellm").await;
++    let refused = send(&mut sm, json!({"type": "Start"})).await.1.unwrap_or_default();
++    assert!(refused.starts_with("TOOL_KEY_NEEDED: "), "{refused}");
++    assert!(refused.contains("address") && refused.contains("Preferences"), "{refused}");
++
++    let (state, refused) = send(&mut sm, set_address(" http://proxy.example:4000/v1/ ")).await;
++    assert_eq!(refused, None);
++    assert_eq!(state["tool_addresses"], json!({"litellm": "http://proxy.example:4000"}));
++    assert_eq!(
++        handed_on("litellm", &store, dir.path()),
++        "litellm http://proxy.example:4000 unused off\n"
++    );
++    assert_eq!(send(&mut sm, set_key("litellm")).await.1, None);
++    assert_eq!(
++        handed_on("litellm", &store, dir.path()),
++        format!("litellm http://proxy.example:4000 {KEY} off\n")
++    );
++    // Another tool gets neither the address nor the stand-in for a key.
++    assert!(handed_on("codex", &store, dir.path()).starts_with("codex none none"));
++
++    // It is kept over a restart, until it is emptied.
++    let mut sm = service(&hive, &store, dir.path()).await;
++    let kept = serde_json::to_value(sm.current_state()).unwrap();
++    assert_eq!(kept["tool_addresses"]["litellm"], "http://proxy.example:4000");
++    let (state, _) = send(&mut sm, set_address("")).await;
++    assert_eq!(state.get("tool_addresses"), None);
++}
++
++/// Another server of the contributor's own. Claude Code sends nothing without a
++/// key, so a server that asks for none is given a stand-in for one.
++#[tokio::test]
++async fn a_server_of_your_own_starts_with_its_address_and_a_key_only_if_it_has_one() {
++    for tool in ["llm-d", "vllm"] {
++        let dir = tempfile::tempdir().unwrap();
++        let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
++        let mut sm = service(&hive, &store, dir.path()).await;
++        choose(&mut sm, tool).await;
++        let refused = send(&mut sm, json!({"type": "Start"})).await.1.unwrap_or_default();
++        assert!(refused.contains("address"), "{refused}");
++
++        let address = json!({"type": "SetToolAddress", "tool": tool, "address": "http://gpu.example:8000/v1"});
++        assert_eq!(send(&mut sm, address).await.1, None);
++        let started = |key: &str| format!("litellm http://gpu.example:8000 {key} off\n");
++        assert_eq!(handed_on(tool, &store, dir.path()), started("unused"));
++        let key = json!({"type": "SetToolKey", "tool": tool, "name": "ANTHROPIC_AUTH_TOKEN", "key": KEY});
++        assert_eq!(send(&mut sm, key).await.1, None);
++        assert_eq!(handed_on(tool, &store, dir.path()), started(""));
++        assert_eq!(send(&mut sm, json!({"type": "Start"})).await.1, None);
++        assert_eq!(hive.relay_start_tools(), [tool]);
++    }
++}
++
++/// llm-d and vLLM take a key as a bearer token, which Claude Code sends when it
++/// has the key in a variable of its own. The other of the two variables is
++/// always emptied, and so is the one of hive's own setup: what the service's own
++/// environment has there is for another server.
++#[tokio::test]
++async fn the_key_of_a_server_goes_in_the_variable_it_is_read_from() {
++    let sent = |tool: &str, saved: Option<&str>| {
++        let dir = tempfile::tempdir().unwrap();
++        let store = Arc::<FakeSecretStore>::default();
++        if let Some(name) = saved {
++            keys(&store, dir.path()).save(tool, name, &Secret::new(KEY)).unwrap();
++        }
++        handed_on(tool, &store, dir.path());
++        std::fs::read_to_string(dir.path().join("hivectl.both")).unwrap()
++    };
++    for tool in ["llm-d", "vllm"] {
++        assert_eq!(sent(tool, Some("ANTHROPIC_AUTH_TOKEN")), format!(" {KEY} \n"), "{tool}");
++        assert_eq!(sent(tool, None), "unused  \n", "{tool}");
++    }
++    for tool in ["litellm", "openrouter"] {
++        assert_eq!(sent(tool, Some("ANTHROPIC_API_KEY")), format!("{KEY}  \n"), "{tool}");
++    }
++    assert_eq!(sent("codex", None), "unset unset unset\n");
++}
++
++#[tokio::test]
++async fn an_address_a_relay_cannot_use_is_refused() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut sm = service(&Default::default(), &Default::default(), dir.path()).await;
++    for address in [
++        "proxy.example",
++        "ftp://proxy.example",
++        "https://me:made-up@proxy.example",
++        "https://made-up@proxy.example",
++        "https://proxy.example/?key=made-up",
++        "https://proxy.example/#x",
++        "http://localhost:4000",
++        "http://127.0.0.1:4000",
++        "http://[::1]:4000",
++        "http://0.0.0.0:4000",
++        "https://proxy.example/$x",
++    ] {
++        let (state, refused) = send(&mut sm, set_address(address)).await;
++        let refused = refused.unwrap_or_else(|| panic!("{address} was not refused"));
++        assert!(refused.starts_with("TOOL_KEY: "), "{address}: {refused}");
++        assert!(!refused.contains("made-up"), "{refused}");
++        assert_eq!(state.get("tool_addresses"), None);
++    }
++    // OpenRouter's address is not one to choose.
++    let other = json!({"type": "SetToolAddress", "tool": "openrouter", "address": "https://x.example"});
++    assert!(send(&mut sm, other).await.1.is_some());
++}
++
++/// hivectl saves both tools as litellm. The relay still runs with the key and
++/// the address of the one it was added with.
++#[tokio::test]
++async fn a_named_relay_keeps_the_tool_it_was_added_with() {
++    let dir = tempfile::tempdir().unwrap();
++    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
++    let mut sm = service(&hive, &store, dir.path()).await;
++    choose(&mut sm, "openrouter").await;
++    let add = json!({"type": "AddRelay", "name": "Scan", "tool": "openrouter",
++        "model": "anthropic/claude-sonnet-5.6", "effort": "high"});
++    let (state, refused) = send(&mut sm, add).await;
++    assert_eq!(refused, None);
++    assert_eq!(state["relay_tools"], json!({"scan": "openrouter"}));
++    assert_eq!(hive.joined_hives().unwrap()[0].relay_tool("scan"), Some("litellm"));
++
++    // Also after a restart of the service, and with its key asked for.
++    let mut sm = service(&hive, &store, dir.path()).await;
++    let start = json!({"type": "Start", "relay": "Scan"});
++    let refused = send(&mut sm, start.clone()).await.1.unwrap_or_default();
++    assert!(refused.contains("API key"), "{refused}");
++    send(&mut sm, set_key("openrouter")).await;
++    assert_eq!(send(&mut sm, start).await.1, None);
++    assert_eq!(hive.relay_start_tools(), ["openrouter"]);
++
++    send(&mut sm, json!({"type": "Quit", "finish_first": false})).await;
++    let (state, refused) = send(&mut sm, json!({"type": "RemoveRelay", "name": "Scan"})).await;
++    assert_eq!((refused, state.get("relay_tools")), (None, None));
++}
+diff --git a/crates/forager-core/tests/tool_server_change.rs b/crates/forager-core/tests/tool_server_change.rs
+new file mode 100644
+index 00000000..dc1e77ce
+--- /dev/null
++++ b/crates/forager-core/tests/tool_server_change.rs
+@@ -0,0 +1,243 @@
++//! The API key saved for one server never goes to another one: what becomes of
++//! it when the address of the contributor's own server changes.
++#![cfg(unix)]
++
++use forager_core::hive::Hive;
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::hive::hivectl::HivectlClient;
++use forager_core::keys::{FakeSecretStore, KeyError, Secret, SecretStore, ToolKeys};
++use forager_core::protocol::{AuthToken, Command, Event};
++use forager_core::service::client::send_command_in;
++use forager_core::service::socket::SocketConfig;
++use forager_core::service::state_machine::ServiceStateMachine;
++use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
++use serde_json::{Value, json};
++use std::future::Future;
++use std::os::unix::fs::PermissionsExt;
++use std::path::Path;
++use std::sync::mpsc::{Receiver, Sender, channel};
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++use tokio::sync::broadcast;
++
++/// Made up.
++const KEY: &str = "made-up-key-0123456789";
++const NAME: &str = "ANTHROPIC_API_KEY";
++
++fn set_key(tool: &str) -> Value {
++    json!({"type": "SetToolKey", "tool": tool, "name": NAME, "key": KEY})
++}
++
++fn set_address(address: &str) -> Value {
++    json!({"type": "SetToolAddress", "tool": "litellm", "address": address})
++}
++
++fn read(command: Value) -> Command {
++    serde_json::from_value(command).unwrap()
++}
++
++/// A service that keeps keys in `store`.
++fn service(store: Arc<dyn SecretStore>, dir: &Path) -> ServiceStateMachine {
++    let hive = Arc::new(FakeHiveClient::new());
++    hive.set_tool_keys(Arc::new(ToolKeys::new(store, dir.join("tool-keys.json"))));
++    ServiceStateMachine::new(AuthToken::new(), broadcast::channel(16).0)
++        .with_hive(hive)
++        .with_settings_file(dir.join("settings.json"))
++}
++
++/// Send `command` as the window writes it. The answer is the state after it,
++/// and the error it was refused with, if it was.
++async fn send(sm: &mut ServiceStateMachine, command: Value) -> (Value, Option<String>) {
++    let command = ServiceCommand::from(read(command));
++    let events = sm.handle_command(command).await.unwrap();
++    let refused = events.into_iter().find_map(|event| match event {
++        Event::Error { code, text } => Some(format!("{code}: {text}")),
++        _ => None,
++    });
++    (serde_json::to_value(sm.current_state()).unwrap(), refused)
++}
++
++#[tokio::test]
++async fn a_saved_key_is_removed_when_the_server_changes_and_only_then() {
++    for (new, kept) in [
++        ("https://ai.example/team/v1", true),
++        ("https://AI.example:443", true),
++        ("https://other.example", false),
++        ("http://ai.example", false),
++        ("https://ai.example:4000", false),
++        ("", false),
++    ] {
++        let dir = tempfile::tempdir().unwrap();
++        let store = Arc::new(FakeSecretStore::default());
++        let mut sm = service(store.clone(), dir.path());
++        // The key can be entered before the first address.
++        for command in [set_key("openrouter"), set_key("litellm"), set_address("https://ai.example")] {
++            assert_eq!(send(&mut sm, command).await.1, None);
++        }
++        let (state, refused) = send(&mut sm, set_address(new)).await;
++        assert_eq!(refused, None, "{new}");
++        let saved = store.get("litellm", NAME).unwrap().is_some();
++        assert_eq!((saved, state["tool_keys"]["litellm"] == json!([NAME])), (kept, kept), "{new}");
++        assert_eq!(state["tool_addresses"]["litellm"].is_null(), new.is_empty(), "{new}");
++        // The key of another tool is for another server.
++        assert_eq!(state["tool_keys"]["openrouter"], json!([NAME]), "{new}");
++        assert!(store.get("openrouter", NAME).unwrap().is_some(), "{new}");
++    }
++}
++
++/// The address stays with its key when the password store cannot remove it. The
++/// store is not asked when there is nothing to remove.
++#[tokio::test]
++async fn an_address_stays_when_its_key_cannot_be_removed() {
++    let dir = tempfile::tempdir().unwrap();
++    let store = Arc::new(FakeSecretStore::default());
++    let mut sm = service(store.clone(), dir.path());
++    store.set_broken(true);
++    for address in ["https://first.example", "https://ai.example"] {
++        assert_eq!(send(&mut sm, set_address(address)).await.1, None);
++    }
++    store.set_broken(false);
++    assert_eq!(send(&mut sm, set_key("litellm")).await.1, None);
++    store.set_broken(true);
++    assert_eq!(send(&mut sm, set_address("https://ai.example/team")).await.1, None);
++
++    let (state, refused) = send(&mut sm, set_address("https://other.example")).await;
++    let refused = refused.expect("the address was changed");
++    assert!(refused.starts_with("TOOL_KEY: ") && refused.contains("password store"), "{refused}");
++    assert_eq!(state["tool_addresses"]["litellm"], "https://ai.example/team");
++    assert_eq!(state["tool_keys"]["litellm"], json!([NAME]));
++}
++
++/// A password store that is locked: each time it is asked, it says so, and
++/// answers once the contributor has unlocked it.
++struct Locked {
++    keys: FakeSecretStore,
++    asked: Sender<()>,
++    unlocked: Mutex<Receiver<()>>,
++}
++
++impl Locked {
++    /// The store, what tells that it is asked, and what unlocks it.
++    fn new() -> (Arc<Self>, Receiver<()>, Sender<()>) {
++        let ((asked, is_asked), (unlock, unlocked)) = (channel(), channel());
++        let (keys, unlocked) = (FakeSecretStore::default(), Mutex::new(unlocked));
++        (Arc::new(Self { keys, asked, unlocked }), is_asked, unlock)
++    }
++
++    fn wait(&self) {
++        self.asked.send(()).unwrap();
++        let unlocked = self.unlocked.lock().unwrap();
++        unlocked.recv_timeout(Duration::from_secs(30)).unwrap();
++    }
++}
++
++impl SecretStore for Locked {
++    fn get(&self, tool: &str, name: &str) -> Result<Option<Secret>, KeyError> {
++        self.wait();
++        self.keys.get(tool, name)
++    }
++    fn set(&self, tool: &str, name: &str, value: &Secret) -> Result<(), KeyError> {
++        self.wait();
++        self.keys.set(tool, name, value)
++    }
++    fn remove(&self, tool: &str, name: &str) -> Result<(), KeyError> {
++        self.keys.remove(tool, name)
++    }
++}
++
++/// Run `work` to its end in a runtime of its own, as a process does.
++fn run<T>(work: impl Future<Output = T>) -> T {
++    let mut runtime = tokio::runtime::Builder::new_current_thread();
++    runtime.enable_all().build().unwrap().block_on(work)
++}
++
++/// While the desktop asks to unlock the store, a change of the address waits,
++/// and the service goes on answering the other windows.
++#[test]
++fn the_service_answers_while_a_new_address_waits_for_the_store() {
++    let dir = tempfile::tempdir().unwrap();
++    let (store, is_asked, unlock) = Locked::new();
++    let hive = Arc::new(FakeHiveClient::new());
++    hive.set_tool_keys(Arc::new(ToolKeys::new(store, dir.path().join("tool-keys.json"))));
++    let options = ServiceOptions {
++        hive: Some(hive),
++        settings_file: Some(dir.path().join("settings.json")),
++    };
++    let socket = SocketConfig::in_dir(dir.path(), AuthToken::new());
++    let (runs, is_running) = channel();
++    std::thread::spawn(move || {
++        run(async {
++            let _service = ForagerService::start_with(socket, options).await.unwrap();
++            runs.send(()).unwrap();
++            std::future::pending::<()>().await
++        })
++    });
++    is_running.recv_timeout(Duration::from_secs(30)).unwrap();
++    let window = |command: Value| {
++        let dir = dir.path().to_owned();
++        std::thread::spawn(move || run(send_command_in(&dir, read(command))))
++    };
++
++    let key = window(set_key("litellm"));
++    is_asked.recv_timeout(Duration::from_secs(30)).unwrap();
++    let address = window(set_address("https://ai.example"));
++    std::thread::sleep(Duration::from_millis(300));
++    let other = window(json!({"type": "SetTaskLimit", "tool": "litellm", "limit": 5}));
++    let other = other.join().unwrap();
++    assert!(!key.is_finished(), "the store was not waited for");
++    unlock.send(()).unwrap();
++    assert!(other.is_ok(), "another window got no answer: {:?}", other.err());
++    key.join().unwrap().unwrap();
++    let state = serde_json::to_value(address.join().unwrap().unwrap()).unwrap();
++    assert_eq!(state["tool_addresses"]["litellm"], "https://ai.example");
++}
++
++/// A start that waits for the store to be unlocked gives the key to the server
++/// it is for, also when the contributor enters another server meanwhile.
++#[test]
++fn a_start_takes_the_key_and_the_address_of_one_server() {
++    let dir = tempfile::tempdir().unwrap();
++    let (store, is_asked, unlock) = Locked::new();
++    let keys = Arc::new(ToolKeys::new(store.clone(), dir.path().join("tool-keys.json")));
++    unlock.send(()).unwrap();
++    keys.save("litellm", NAME, &Secret::new(KEY)).unwrap();
++    is_asked.recv().unwrap();
++    keys.save_address("litellm", "https://ai.example").unwrap();
++
++    let client = HivectlClient::lazy(Some(stand_in(dir.path()))).with_tool_keys(keys.clone());
++    let start = std::thread::spawn(move || {
++        client.relay_start_with_tool("bees", 20, None, "litellm", None, None)
++    });
++    is_asked.recv_timeout(Duration::from_secs(30)).unwrap();
++    let change = std::thread::spawn(move || keys.save_address("litellm", "https://other.example"));
++    // It must not be able to finish before the start has what it needs.
++    std::thread::sleep(Duration::from_millis(300));
++    unlock.send(()).unwrap();
++    change.join().unwrap().unwrap();
++    start.join().unwrap().unwrap();
++    assert_eq!(
++        std::fs::read_to_string(dir.path().join("hivectl.start")).unwrap(),
++        format!("https://ai.example {KEY}\n")
++    );
++}
++
++/// A stand-in for hivectl that writes down the address and the key of a start.
++fn stand_in(dir: &Path) -> String {
++    let program = dir.join("hivectl");
++    let script = r#"#!/bin/sh
++case "$1 $2" in
++"hives list") echo '[]' ;;
++"relay start") echo "$HIVE_LITELLM_ENDPOINT $ANTHROPIC_API_KEY" > "$0.start" ;;
++esac
++"#;
++    std::fs::write(&program, script).unwrap();
++    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
++    // A forking test thread can make exec fail briefly with "text file busy".
++    for _ in 0..500 {
++        if std::process::Command::new(&program).status().is_ok() {
++            break;
++        }
++        std::thread::sleep(Duration::from_millis(10));
++    }
++    program.display().to_string()
++}
+diff --git a/tests/ui/key-refused.spec.ts b/tests/ui/key-refused.spec.ts
+new file mode 100644
+index 00000000..825160b8
+--- /dev/null
++++ b/tests/ui/key-refused.spec.ts
+@@ -0,0 +1,41 @@
++import { expect, test } from "@playwright/test";
++
++// The Status page while the server of the AI tool refuses the API key.
++
++const state = {
++  mode: "NeedsAttention",
++  reason: {
++    ToolKeyRefused: {
++      action: "Enter a working one in Preferences, then stop the relay and start it again",
++    },
++  },
++  relay: { hive_name: "bees", status: "held", isolation: "podman", version: "6.0.0" },
++  task: null,
++  quota: null,
++  hive: { hub_url: "https://bees.example", hive_name: "bees" },
++  quota_reserve_percent: 20,
++  tool: "openrouter",
++  task_limit: 3,
++  relay_model: { model: "anthropic/claude-sonnet-5.6", effort: "high" },
++  relay_role: null,
++  setup: { consent: "Ok" },
++};
++
++test("a refused API key is named, and its button leads to the key", async ({ page }) => {
++  await page.setViewportSize({ width: 600, height: 500 });
++  await page.addInitScript((state) => {
++    (window as any).__TAURI__ = {
++      core: { invoke: async (command: string) => (command === "get_state" ? state : null) },
++      event: { listen: async () => () => {} },
++    };
++  }, state);
++  await page.goto("/simple-view");
++  await expect(page.locator("#state-label")).toHaveText("Needs attention");
++  await expect(page.locator("#why")).toHaveText(
++    "The AI server refused the API key. Enter a working one in Preferences, then stop the relay and start it again.",
++  );
++  await expect(page.getByRole("link", { name: "Open setup checklist" })).toHaveCount(0);
++  await page.getByRole("link", { name: "Open Preferences" }).click();
++  await expect(page).toHaveURL(/\/preferences(\.html)?$/);
++  await expect(page.getByLabel("API key", { exact: true })).toBeVisible();
++});
+diff --git a/tests/ui/own-effort.spec.ts b/tests/ui/own-effort.spec.ts
+new file mode 100644
+index 00000000..e56da67d
+--- /dev/null
++++ b/tests/ui/own-effort.spec.ts
+@@ -0,0 +1,107 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++
++// No page offers an effort for an AI tool that none reaches.
++
++const model = "anthropic/claude-sonnet-5.6";
++const state = {
++  mode: "Idle",
++  reason: null,
++  relay: null,
++  task: null,
++  quota: null,
++  hive: { hub_url: "https://bees.example", hive_name: "bees" },
++  quota_reserve_percent: 20,
++  task_limit: 3,
++  tool: "openrouter",
++  tool_keys: { openrouter: ["ANTHROPIC_API_KEY"] },
++  relay_model: { model, effort: "high" },
++  hive_model: { model, effort: "low" },
++  default_model: { model, effort: "" },
++  relay_role: null,
++  setup: { consent: "Ok" },
++};
++const claude = { ...state, tool: "claude" };
++
++const open = async (page: Page, url: string, state: object) => {
++  await page.setViewportSize({ width: 800, height: 600 });
++  await page.addInitScript((state) => {
++    const answers: Record<string, unknown> = {
++      get_state: state,
++      default_hub: "https://hub.example",
++      list_hub_hives: [],
++      joined_hives: [
++        { name: "bees", hub: "https://bees.example", active: true, disabled: false, relays: [] },
++      ],
++      offered_models: { models: [], all_answered: true },
++      tool_models: [],
++      check_hive_rules: { can_start: true, why: null, accepted_models: [], min_effort: null },
++      add_relay: state,
++      build_commit: null,
++      "plugin:app|version": "1.2.3",
++    };
++    const calls: [string, unknown][] = [];
++    Object.assign(window, {
++      calls,
++      __TAURI__: {
++        core: {
++          Channel: class {},
++          async invoke(command: string, args: unknown) {
++            calls.push([command, args]);
++            if (command in answers) return answers[command];
++            throw new Error(`The test has no answer for ${command}`);
++          },
++        },
++        event: { listen: async () => () => {} },
++      },
++    });
++  }, state);
++  await page.goto(url);
++};
++
++const lists = (page: Page) => ({
++  // A hive with a model of its own says so in the label.
++  model: page.getByLabel(/^Model( · own)?$/),
++  effort: page.locator("#effort"),
++});
++
++for (const url of ["/preferences", "/choose-hive", "/relays"])
++  test(`${url} has no Effort list for a tool that keeps its own effort`, async ({ page }) => {
++    await open(page, url, state);
++    await expect(lists(page).model).toBeVisible();
++    await expect(lists(page).effort).toBeHidden();
++    await expect(page.getByText("Effort", { exact: true })).toBeHidden();
++  });
++
++for (const url of ["/preferences", "/choose-hive", "/relays"])
++  test(`${url} has an Effort list for Claude Code`, async ({ page }) => {
++    await open(page, url, claude);
++    await expect(lists(page).model).toBeVisible();
++    await expect(lists(page).effort).toBeVisible();
++  });
++
++test("the AI tool card names the model and no effort", async ({ page }) => {
++  await open(page, "/simple-view", state);
++  await expect(page.getByText(`Chosen: ${model}`, { exact: true })).toBeVisible();
++  await expect(page.getByText("effort high")).toHaveCount(0);
++});
++
++test("a relay is added with high, whatever was picked for another tool", async ({ page }) => {
++  await open(page, "/relays", claude);
++  await lists(page).effort.selectOption("low");
++  await page.getByLabel("AI tool", { exact: true }).selectOption("OpenRouter");
++  await expect(lists(page).effort).toBeHidden();
++  await page.getByLabel("Name", { exact: true }).fill("docs");
++  await lists(page).model.selectOption("Another model…");
++  await page.getByLabel("Model name", { exact: true }).fill(model);
++  await page.getByRole("button", { name: "Add relay" }).click();
++  await expect
++    .poll(() =>
++      page.evaluate(() =>
++        (window as unknown as { calls: [string, { effort?: string }][] }).calls
++          .filter(([command]) => command === "add_relay")
++          .map(([, args]) => args.effort),
++      ),
++    )
++    .toEqual(["high"]);
++});
+diff --git a/tests/ui/tool-access.spec.ts b/tests/ui/tool-access.spec.ts
+index cb8d75bd..b347f40d 100644
+--- a/tests/ui/tool-access.spec.ts
++++ b/tests/ui/tool-access.spec.ts
+@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
+ import type { Page } from "@playwright/test";
+ import AxeBuilder from "@axe-core/playwright";
+ 
+-// AI tools that are given an API key in Preferences: the box there, and what the other pages say until then.
++// AI tools that are given an API key, and the address of a server, in
++// Preferences: the boxes there, and what the other pages say until then.
+ 
+ const WINDOW = { width: 800, height: 600 };
+ const SMALLEST = { width: 600, height: 500 };
+@@ -30,10 +31,18 @@ const openrouter = {
+   // What the script answers for the models this hive accepts.
+   offered: ["anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6"],
+ };
++const litellm = {
++  ...openrouter,
++  offered: [],
++  tool: "litellm",
++  relay_model: { model: "team-model", effort: "high" },
++};
++const llmd = { ...litellm, tool: "llm-d" };
++const vllm = { ...litellm, tool: "vllm" };
+ const withKey = { ...openrouter, tool_keys: { openrouter: [NAME] } };
+ 
+-// A page with a scripted service that has `state` and keeps keys the
+-// way the real one does. With `refuse` it keeps none. The calls that change
++// A page with a scripted service that has `state` and keeps keys and addresses
++// the way the real one does. With `refuse` it keeps none. The calls that change
+ // something are kept in `window.saves`.
+ const open = async (
+   page: Page,
+@@ -52,12 +61,16 @@ const open = async (
+           case "get_state":
+             return now;
+           case "set_tool": {
+-            return (now = { ...tools[args.tool], tool_keys: now.tool_keys });
++            const { tool_keys, tool_addresses } = now;
++            return (now = { ...tools[args.tool], tool_keys, tool_addresses });
+           }
+           case "set_tool_key":
+           case "remove_tool_key":
++          case "set_tool_address":
+             saves.push([command, args]);
+             if (refuse) throw refuse;
++            if (command === "set_tool_address")
++              return (now = { ...now, tool_addresses: { [args.tool]: args.address } });
+             return (now = {
+               ...now,
+               tool_keys: command === "set_tool_key" ? { [args.tool]: [args.name] } : {},
+@@ -90,7 +103,8 @@ const open = async (
+                 hub: "https://bees.example",
+                 active: true,
+                 disabled: false,
+-                relays: [],
++                relays: ["Scan", "docs"],
++                relay_tools: { Scan: "litellm", docs: "litellm" },
+               },
+             ];
+           case "plugin:app|version":
+@@ -123,7 +137,7 @@ const open = async (
+     },
+     {
+       state,
+-      tools: { claude, openrouter } as Record<string, Record<string, unknown>>,
++      tools: { claude, openrouter, litellm } as Record<string, Record<string, unknown>>,
+       refuse,
+     },
+   );
+@@ -132,6 +146,7 @@ const open = async (
+ 
+ const tool = (page: Page) => page.getByLabel("AI tool", { exact: true });
+ const key = (page: Page) => page.getByLabel("API key", { exact: true });
++const address = (page: Page) => page.getByLabel("Address", { exact: true });
+ const save = (page: Page) => page.getByRole("button", { name: "Save the API key" });
+ const remove = (page: Page) => page.getByRole("button", { name: "Remove the API key" });
+ const saves = (page: Page) =>
+@@ -145,6 +160,7 @@ test("Preferences keeps an API key and never shows it again", async ({ page }) =
+   await expect(page.locator("#tool-sign-in")).toContainText(
+     "OpenRouter charges you for each task.",
+   );
++  await expect(address(page)).toBeHidden();
+   await expect(key(page)).toHaveAttribute("type", "password");
+   await expect(key(page)).toHaveAccessibleDescription("Kept in this desktop's password store.");
+ 
+@@ -188,12 +204,57 @@ test("a key that cannot be kept is not left in the page", async ({ page }) => {
+ test("a key typed for one tool does not go to another", async ({ page }) => {
+   await open(page, "/preferences", openrouter);
+   await key(page).fill(KEY);
+-  await tool(page).selectOption("Claude Code");
+-  await expect(key(page)).toBeHidden();
+-  await tool(page).selectOption("OpenRouter");
++  await tool(page).selectOption("LiteLLM");
++  await expect(address(page)).toBeVisible();
+   await expect(key(page)).toHaveValue("");
+ });
+ 
++test("Preferences keeps the address of the contributor's own server", async ({ page }) => {
++  await open(page, "/preferences", litellm);
++  await expect(key(page)).toHaveAccessibleDescription(
++    "Kept in this desktop's password store. Leave it empty if your server asks for none.",
++  );
++  await address(page).fill("https://proxy.example ");
++  await address(page).press("Enter");
++  await expect(page.locator("#tool-address-status")).toHaveText("Saved. The next start uses it.");
++  expect(await saves(page)).toEqual([
++    ["set_tool_address", { tool: "litellm", address: "https://proxy.example" }],
++  ]);
++  await expect(page.locator("#model-note")).toHaveText(
++    'Choose "Another model…" and type the name your LiteLLM server has for the model.',
++  );
++});
++
++for (const [state, label] of [
++  [llmd, "llm-d"],
++  [vllm, "vLLM"],
++] as const) {
++  test(`${label} is lent with the address of your own server`, async ({ page }) => {
++    await open(page, "/preferences", state);
++    await expect(tool(page).locator("option:checked")).toHaveText(label);
++    await expect(address(page)).toBeVisible();
++    await expect(page.locator("#model-note")).toContainText(`the name your ${label} server has`);
++    // It takes its key as a bearer token.
++    await expect(page.locator("#tool-sign-in")).not.toContainText("does not work with it yet");
++    await key(page).fill(KEY);
++    await key(page).press("Enter");
++    await expect(key(page)).toHaveValue("");
++    expect(await saves(page)).toEqual([
++      ["set_tool_key", { tool: state.tool, name: "ANTHROPIC_AUTH_TOKEN", key: KEY }],
++    ]);
++  });
++}
++
++test("an address that is refused is said, and the saved one is back", async ({ page }) => {
++  const saved = { ...litellm, tool_addresses: { litellm: "https://old.example" } };
++  await open(page, "/preferences", saved, { refuse: "Leave out the password (TOOL_KEY)" });
++  await expect(address(page)).toHaveValue("https://old.example");
++  await address(page).fill("https://me:made-up@proxy.example");
++  await page.getByLabel("Role", { exact: true }).focus();
++  await expect(page.locator("#tool-address-status")).toContainText("Could not save the address");
++  await expect(address(page)).toHaveValue("https://old.example");
++});
++
+ for (const url of ["/first-run", "/choose-hive", "/relays"]) {
+   test(`${url} says what is missing until it is in Preferences`, async ({ page }) => {
+     await open(page, url, openrouter);
+@@ -202,6 +263,11 @@ for (const url of ["/first-run", "/choose-hive", "/relays"]) {
+     const link = note.getByRole("link", { name: "Enter it in Preferences" });
+     await expect(link).toHaveAttribute("href", "preferences.html");
+ 
++    await open(page, url, litellm);
++    await expect(note).toContainText(
++      "LiteLLM needs the address of your server before it can start.",
++    );
++
+     await open(page, url, withKey);
+     await expect(note).toContainText("It runs Claude Code through your OpenRouter account");
+     await expect(note.getByRole("link")).toHaveCount(0);
+@@ -214,6 +280,14 @@ test("Welcome names what the tool needs in its last step", async ({ page }) => {
+   await expect(page.locator("#check-tool-status")).toHaveText("In Preferences");
+   await open(page, "/first-run", withKey);
+   await expect(page.locator("#check-tool-status")).toHaveText("Saved");
++  await open(page, "/first-run", litellm);
++  await expect(page.locator("#check-tool-title")).toHaveText("4. LiteLLM address and key");
++});
++
++test("Your relays tells two tools apart that hivectl has one name for", async ({ page }) => {
++  await open(page, "/relays", { ...claude, relay_tools: { scan: "openrouter" } });
++  await expect(page.locator('#relays li[data-relay="Scan"]')).toContainText("OpenRouter: ");
++  await expect(page.locator('#relays li[data-relay="docs"]')).toContainText("LiteLLM: ");
+ });
+ 
+ test("the line beside Continue on Welcome names what is missing", async ({ page }) => {
+@@ -231,6 +305,14 @@ test("the line beside Continue on Welcome names what is missing", async ({ page
+   await tell({ tool_keys: {} });
+   await expect(left).toHaveText(step);
+ 
++  await open(page, "/first-run", litellm);
++  await expect(left).toHaveText("One step left: LiteLLM address. You can enter it in Preferences.");
++  await open(page, "/first-run", {
++    ...litellm,
++    tool_addresses: { litellm: "https://proxy.example" },
++  });
++  await expect(left).toHaveText(done);
++
+   // A check that fails comes first.
+   const checks = { hivectl: { Missing: { fix: "Install hivectl." } } };
+   await open(page, "/first-run", { ...openrouter, checks });
+@@ -241,7 +323,7 @@ test("the line beside Continue on Welcome names what is missing", async ({ page
+ for (const scheme of ["light", "dark"] as const) {
+   test(`the boxes fit a small window and are accessible, ${scheme}`, async ({ page }) => {
+     await page.emulateMedia({ colorScheme: scheme });
+-    for (const state of [openrouter, withKey]) {
++    for (const state of [openrouter, withKey, litellm, llmd, vllm]) {
+       await open(page, "/preferences", state, { size: SMALLEST });
+       await expect(page.getByText("API key", { exact: true })).toBeVisible();
+       const wide = await page.evaluate(() => {
+diff --git a/tests/ui/tool-choice.spec.ts b/tests/ui/tool-choice.spec.ts
+index 79878b28..3c2d4770 100644
+--- a/tests/ui/tool-choice.spec.ts
++++ b/tests/ui/tool-choice.spec.ts
+@@ -263,8 +263,11 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
+       "Claude Code",
+       "agy (Google Antigravity)",
+       "Codex (OpenAI)",
++      "LiteLLM",
++      "llm-d",
+       "OpenRouter",
+       "Pi",
++      "vLLM",
+     ]);
+     await expect(tool(page).locator("optgroup")).toHaveCount(0);
+     const box = page.locator("#tool-sign-in");
+diff --git a/tests/ui/tool-server-change.spec.ts b/tests/ui/tool-server-change.spec.ts
+new file mode 100644
+index 00000000..65b752c0
+--- /dev/null
++++ b/tests/ui/tool-server-change.spec.ts
+@@ -0,0 +1,167 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++
++// The address and the API key of the contributor's own server in Preferences:
++// what happens to the key when the address changes, and a click on a button of
++// the key while the address is still being saved.
++
++const KEY = "made-up-key-0123456789";
++const NAME = "ANTHROPIC_API_KEY";
++const state = {
++  mode: "Idle",
++  reason: null,
++  relay: null,
++  task: null,
++  quota: null,
++  hive: { hub_url: "https://bees.example", hive_name: "bees" },
++  quota_reserve_percent: 20,
++  tool: "litellm",
++  task_limit: 3,
++  relay_model: { model: "team-model", effort: "high" },
++  relay_role: null,
++  setup: { consent: "Ok" },
++};
++const withKey = {
++  ...state,
++  tool_addresses: { litellm: "https://ai.example" },
++  tool_keys: { litellm: [NAME] },
++};
++
++// Preferences with a scripted service that removes the key with the server it
++// is for, the way the real one does. With `slow` it answers a new address only
++// after `answer()`. The calls that change something are in `window.saves`.
++const open = async (page: Page, state: object, { slow = false, refuse = "" } = {}) => {
++  await page.setViewportSize({ width: 600, height: 500 });
++  await page.addInitScript(
++    ({ state, slow, refuse }) => {
++      let now: Record<string, any> = { ...state };
++      const saves: unknown[] = [];
++      let answer = () => {};
++      const answered = slow ? new Promise<void>((done) => (answer = done)) : Promise.resolve();
++      const invoke = async (command: string, args: Record<string, string> = {}) => {
++        switch (command) {
++          case "get_state":
++            return now;
++          case "set_tool_address": {
++            saves.push([command, args.address]);
++            await answered;
++            if (refuse) throw refuse;
++            const old = now.tool_addresses?.litellm;
++            const origin = args.address && new URL(args.address).origin;
++            const stays = !old || origin === new URL(old).origin;
++            return (now = {
++              ...now,
++              tool_addresses: args.address ? { litellm: args.address } : {},
++              tool_keys: stays ? now.tool_keys : {},
++            });
++          }
++          case "set_tool_key":
++            saves.push([command, args.key]);
++            return (now = { ...now, tool_keys: { litellm: [args.name] } });
++          case "remove_tool_key":
++            saves.push([command]);
++            return (now = { ...now, tool_keys: {} });
++          case "offered_models":
++            return { models: [], all_answered: true };
++          default:
++            return null;
++        }
++      };
++      Object.assign(window, {
++        saves,
++        answer: () => answer(),
++        __TAURI__: {
++          core: { Channel: class {}, invoke },
++          event: { listen: async () => () => {} },
++        },
++      });
++    },
++    { state, slow, refuse },
++  );
++  await page.goto("/preferences");
++  await expect(page.locator("#tool-address-row")).toBeVisible();
++};
++
++const key = (page: Page) => page.getByLabel("API key", { exact: true });
++const address = (page: Page) => page.getByLabel("Address", { exact: true });
++const save = (page: Page) => page.getByRole("button", { name: "Save the API key" });
++const remove = (page: Page) => page.getByRole("button", { name: "Remove the API key" });
++const said = (page: Page) => page.locator("#tool-key-status");
++const saves = (page: Page) =>
++  page.evaluate(() => (window as unknown as { saves: unknown[] }).saves);
++const answer = (page: Page) =>
++  page.evaluate(() => (window as unknown as { answer(): void }).answer());
++
++test("the page says that the key of another server was removed", async ({ page }) => {
++  await open(page, withKey);
++  await address(page).fill("https://ai.example/team");
++  await address(page).press("Enter");
++  await expect(page.locator("#tool-address-status")).toHaveText("Saved. The next start uses it.");
++  await expect(remove(page)).toBeVisible();
++  await expect(said(page)).toHaveText("");
++
++  await address(page).fill("https://other.example");
++  await address(page).press("Enter");
++  await expect(said(page)).toHaveText(
++    "The saved API key was removed, because it was for another server. Enter the key for this one.",
++  );
++  await expect(page.locator("#tool-address-status")).toHaveText("Saved. The next start uses it.");
++  await expect(remove(page)).toBeHidden();
++  const wide = await page.evaluate(() => {
++    const main = document.querySelector("main") as HTMLElement;
++    return main.scrollWidth - main.clientWidth;
++  });
++  expect(wide).toBe(0);
++
++  await key(page).fill(KEY);
++  await save(page).click();
++  await expect(said(page)).toHaveText("The next start uses it.");
++  await address(page).fill("");
++  await address(page).press("Enter");
++  await expect(said(page)).toHaveText(
++    "The saved API key was removed too, because it was for that server.",
++  );
++  await expect(page.locator("#tool-address-status")).toHaveText("Removed.");
++  await expect(key(page)).toBeVisible();
++});
++
++test("Save of the key waits for the address that is being saved", async ({ page }) => {
++  await open(page, state, { slow: true });
++  await key(page).fill(KEY);
++  await address(page).fill("https://ai.example");
++  // The click leaves the address box, which saves the address first.
++  await save(page).click();
++  await save(page).click();
++  expect(await saves(page)).toEqual([["set_tool_address", "https://ai.example"]]);
++  await answer(page);
++  await expect(said(page)).toHaveText("The next start uses it.");
++  expect(await saves(page)).toEqual([
++    ["set_tool_address", "https://ai.example"],
++    ["set_tool_key", KEY],
++  ]);
++});
++
++test("a key is not saved for a server whose address was refused", async ({ page }) => {
++  await open(page, state, { slow: true, refuse: "Leave out the password (TOOL_KEY)" });
++  await key(page).fill(KEY);
++  await address(page).fill("https://me:made-up@ai.example");
++  await save(page).click();
++  await answer(page);
++  await expect(page.locator("#tool-address-status")).toContainText("Could not save the address");
++  await expect(key(page)).toHaveValue(KEY);
++  expect(await saves(page)).toHaveLength(1);
++  // The address box has the saved address again, so a second click is for that.
++  await save(page).click();
++  await expect(said(page)).toHaveText("The next start uses it.");
++});
++
++test("Remove waits for the address too, and has nothing left to do", async ({ page }) => {
++  await open(page, withKey, { slow: true });
++  await address(page).fill("https://other.example");
++  await remove(page).click();
++  await expect(page.locator("#tool-address-status")).toContainText("Saving…");
++  await answer(page);
++  await expect(said(page)).toContainText("because it was for another server");
++  await expect(key(page)).toBeVisible();
++  expect(await saves(page)).toEqual([["set_tool_address", "https://other.example"]]);
++});
+diff --git a/ui/own-effort.test.ts b/ui/own-effort.test.ts
+new file mode 100644
+index 00000000..ef1c369f
+--- /dev/null
++++ b/ui/own-effort.test.ts
+@@ -0,0 +1,48 @@
++// AI tools that no effort chosen in Forager reaches: what the pages say of one.
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import { test } from "node:test";
++import { TOOLS } from "./ai-tool.ts";
++import { startsWith } from "./default-model.ts";
++import { modelKeptText } from "./hive-choice.ts";
++import { modelText } from "./simple-view-model.ts";
++import type { SimpleState } from "./simple-view-model.ts";
++
++const model = "anthropic/claude-sonnet-5.6";
++
++test("the window and the service agree on which tools keep their own effort", () => {
++  const file = new URL("../crates/forager-core/src/tools.rs", import.meta.url);
++  const own = readFileSync(file, "utf8").match(/fn takes_effort[^[]*\[([^\]]*)\]/)?.[1] ?? "";
++  assert.match(own, /openrouter/);
++  const names = TOOLS.filter((tool) => "ownEffort" in tool).map((tool) => tool.name);
++  assert.deepEqual([...own.matchAll(/"(.*?)"/g)].map((match) => match[1]).sort(), names.sort());
++});
++
++test("a hive is asked at high for such a tool, whatever is saved", () => {
++  const low = { model: "", effort: "low" };
++  assert.deepEqual(startsWith("openrouter", low, { model, effort: "max" }), {
++    model,
++    effort: "high",
++  });
++  assert.equal(startsWith("claude", low, { model, effort: "max" }).effort, "low");
++});
++
++test("no page names an effort for it", () => {
++  const says = (tool: string, next: string, running?: string) => {
++    const relay = { status: "idle", model: running && { model: running, effort: "low" } };
++    const saved = { model: next, effort: "high" };
++    const state = { tool, relay: running ? relay : null, relay_model: saved };
++    return modelText(state as unknown as SimpleState);
++  };
++  assert.equal(says("openrouter", model), `Chosen: ${model}`);
++  assert.equal(says("openrouter", model, model), `Started with ${model}`);
++  assert.equal(says("pi", "b/new", "a/old"), "Started with a/old (b/new from the next start)");
++  assert.equal(says("claude", "claude-opus-5-5"), "Chosen: claude-opus-5-5 · effort high");
++
++  const [picked, runs] = [
++    { model: "b/new", effort: "high" },
++    { model: "a/old", effort: "high" },
++  ];
++  assert.match(modelKeptText(picked, runs, "pi"), /now keeps its model \(a\/old\) until/);
++  assert.match(modelKeptText(picked, runs), /its model and effort \(a\/old, high\) until/);
++});
+diff --git a/ui/relays-model.test.ts b/ui/relays-model.test.ts
+index a053660f..e4e926ba 100644
+--- a/ui/relays-model.test.ts
++++ b/ui/relays-model.test.ts
+@@ -51,6 +51,16 @@ test("a relay the chosen hive has saved can be started or removed, and shows its
+   ]);
+ });
+ 
++test("two AI tools with one name in hivectl are told apart", () => {
++  const [bees] = joined(["Scan", "docs"]).slice(1);
++  const hives = [{ ...bees, relay_tools: { Scan: "litellm", docs: "litellm" } }];
++  const rows = relayPageRows(state('"relay_tools": { "scan": "openrouter" }'), hives);
++  assert.deepEqual(
++    rows.slice(1).map((row) => row.text),
++    ["OpenRouter: Not started by Forager", "LiteLLM: Not started by Forager"],
++  );
++});
++
+ test("a running relay is listed once, whatever the case hivectl saved its name in", () => {
+   const rows = relayPageRows(
+     state(`"relays": [${named("bees-scan", "Working", true)}]`),
+diff --git a/ui/tool-choice.test.ts b/ui/tool-choice.test.ts
+index a3e6e93c..5ea166a8 100644
+--- a/ui/tool-choice.test.ts
++++ b/ui/tool-choice.test.ts
+@@ -10,7 +10,7 @@ test("Claude Code is the tool of a state that names none", () => {
+   assert.equal(toolOf({ tool: "agy" }), "agy");
+   assert.deepEqual(
+     TOOLS.map((tool) => tool.name),
+-    ["claude", "agy", "codex", "openrouter", "pi"],
++    ["claude", "agy", "codex", "litellm", "llm-d", "openrouter", "pi", "vllm"],
+   );
+ });
+ 
+diff --git a/ui/tool-list.test.ts b/ui/tool-list.test.ts
+index 16992a0a..7a5c802b 100644
+--- a/ui/tool-list.test.ts
++++ b/ui/tool-list.test.ts
+@@ -26,6 +26,7 @@ const entries = source
+               name: entry.match(/name: "([A-Z_]+)"/)?.[1],
+               required: entry.includes("required: true"),
+             },
++            address: entry.includes("Address::Asked"),
+           }
+         : null,
+       models: [...(entry.split("models: &[")[1] ?? "").matchAll(/"(.*?)"/g)].map((m) => m[1]),
+@@ -45,8 +46,9 @@ test("the window and the service have the same AI tools, in the same order", ()
+ });
+ 
+ test("each model the service offers is one the Model list takes for its tool", () => {
+-  for (const { name, models } of entries) {
+-    assert.ok(models.length > 0, `no models found for ${name}`);
++  for (const { name, models, access } of entries) {
++    // The models of the contributor's own server are not known here.
++    assert.equal(models.length > 0, !access?.address, `the models of ${name}`);
+     for (const model of models) assert.match(model, toolInfo(name ?? "").modelName);
+   }
+ });

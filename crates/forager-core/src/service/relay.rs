@@ -8,7 +8,7 @@ use crate::state::{
     self, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
 };
 use crate::tools::{self, SignIn, Usage};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::UnboundedSender;
@@ -131,6 +131,8 @@ pub struct Relay {
     contributor_paused: bool,
     /// When Forager last ended a pause, one of its own or the contributor's.
     pause_ended: Option<Instant>,
+    /// The last stop that a failed check asked for did not work.
+    stop_failed: bool,
     /// hivectl advertised `relay.pause`, so the agent can be frozen.
     can_pause: bool,
     /// The number of new tasks the relay was limited to, once it has taken
@@ -176,6 +178,7 @@ impl Relay {
             drain_lost: false,
             contributor_paused: false,
             pause_ended: None,
+            stop_failed: false,
             can_pause: capabilities.hivectl_relay_pause,
             reached_limit: None,
             first_seen_task: None,
@@ -336,6 +339,11 @@ impl Relay {
         policy::check_hive_version(version.as_deref())?;
 
         let reserve_percent = reserve_percent.min(100);
+        let mut relay = Relay::new(capabilities, profile, reserve_percent, role, tool);
+        relay.model = model.map(|given| crate::settings::SavedModel {
+            model: given.model.to_string(),
+            effort: given.effort.to_string(),
+        });
         let started = match watch {
             Some(watch) => {
                 let wait = &mut |ask: &dyn Fn() -> _| wait_for_start(hive, profile, watch, ask);
@@ -355,21 +363,20 @@ impl Relay {
                     "could not stop the relay after a failed start: {stop}"
                 ));
                 if let Some(watch) = watch {
-                    watch.stop_failed.store(true, Ordering::Relaxed);
+                    watch.keep_unstopped(&relay);
                 }
             }
             return Err(start_failure(&e, role, tool));
         }
-        let mut relay = Relay::new(capabilities, profile, reserve_percent, role, tool);
-        relay.model = model.map(|given| crate::settings::SavedModel {
-            model: given.model.to_string(),
-            effort: given.effort.to_string(),
-        });
-        let observation = relay.first_observation(hive, false)?;
+        let observation = relay.first_observation(hive, false).inspect_err(|_| {
+            if let Some(watch) = watch.filter(|_| relay.stop_failed) {
+                watch.keep_unstopped(&relay);
+            }
+        })?;
         if let Some(watch) = watch.filter(|watch| watch.cancelled()) {
             // Cancelled while the relay came up.
             if !relay.stop(hive) {
-                watch.stop_failed.store(true, Ordering::Relaxed);
+                watch.keep_unstopped(&relay);
             }
             return Err(start_failure(&HiveError::Other("cancelled".into()), role, tool));
         }
@@ -865,6 +872,9 @@ impl Relay {
                 self.drain_lost = self.contributor_held;
             }
         }
+        // `hivectl relay resume` in a terminal ends a drain without a pause too.
+        let undrained = takes_new_tasks(&status);
+        self.drain_lost |= undrained && self.contributor_held;
         // The window still shows "no new tasks", or a quit that finishes
         // first, so the drain is made again. The next poll retries a failure.
         if self.drain_lost && self.contributor_held && !self.contributor_paused {
@@ -874,7 +884,8 @@ impl Relay {
             }
         }
         let verdict = self.verdict(&status);
-        if !verdict.allows_new_task() && !self.held_for_quota && !self.contributor_paused {
+        let held = self.held_for_quota && !undrained;
+        if !verdict.allows_new_task() && !held && !self.contributor_paused {
             // A relay that holds by itself has nothing to drain; draining
             // is idempotent, so a relay that does not is held here. A relay
             // that cannot be held is stopped rather than left open to work.
@@ -919,6 +930,7 @@ impl Relay {
             self.describe_quota(quota)
         ));
         let relay_stopped = hive.relay_stop(&self.profile).is_ok();
+        self.stop_failed = !relay_stopped;
         if !relay_stopped {
             log_warning("could not stop the relay: it may still take work");
         }
@@ -960,6 +972,18 @@ impl Relay {
     }
 }
 
+/// Whether `status` says that nothing keeps the relay from new tasks. hivectl
+/// names a drain before everything but a pause and a hand-back that it was asked
+/// for (`relayStatusFromSnapshot` in hive's relay_lifecycle.go).
+fn takes_new_tasks(status: &RelayStatus) -> bool {
+    let why = status.idle_reason.as_deref();
+    match status.status.as_str() {
+        "working" => why.is_none(),
+        "idle" | "held" => !matches!(why, Some("drained" | "handed_back")),
+        _ => false,
+    }
+}
+
 /// Have `status` say what the relay does without the pause it reports.
 fn without_pause(status: &mut RelayStatus) {
     let state = if status.current_task.is_some() { "working" } else { "idle" };
@@ -984,9 +1008,9 @@ pub(super) const DOWNLOAD_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 pub struct StartWatch {
     /// The contributor cancelled the start.
     cancelled: Arc<AtomicBool>,
-    /// The relay of a start that failed or was cancelled could not be
+    /// The relay of a start that failed or was cancelled, when it could not be
     /// stopped.
-    stop_failed: Arc<AtomicBool>,
+    unstopped: Arc<Mutex<Option<Relay>>>,
     /// Told, each time hivectl answers that the relay is still being started,
     /// whether its container image is being downloaded, and how much of it is.
     progress: UnboundedSender<(bool, Option<ImagePull>)>,
@@ -996,7 +1020,7 @@ impl StartWatch {
     pub fn new(progress: UnboundedSender<(bool, Option<ImagePull>)>) -> Self {
         StartWatch {
             cancelled: Arc::default(),
-            stop_failed: Arc::default(),
+            unstopped: Arc::default(),
             progress,
         }
     }
@@ -1010,8 +1034,13 @@ impl StartWatch {
         self.cancelled.load(Ordering::Relaxed)
     }
 
-    pub fn stop_failed(&self) -> bool {
-        self.stop_failed.load(Ordering::Relaxed)
+    fn keep_unstopped(&self, relay: &Relay) {
+        *self.unstopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(relay.clone());
+    }
+
+    /// The relay, when it may still run although its start is over.
+    pub fn unstopped(&self) -> Option<Relay> {
+        self.unstopped.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 

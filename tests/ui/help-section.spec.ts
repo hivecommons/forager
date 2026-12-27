@@ -51,12 +51,14 @@ const wrongPlaces = async (page: Page) => {
   return wrong;
 };
 
-const expectAtTop = async (page: Page, id: string) => {
-  const place = await placeOf(page, id);
-  expect(place.before, "of the section before is shown").toBe(0);
-  expect(place.gap).toBeGreaterThanOrEqual(4);
-  expect(place.gap).toBeLessThanOrEqual(14);
-};
+// The browser can scroll there a moment after the page is loaded.
+const expectAtTop = (page: Page, id: string) =>
+  expect(async () => {
+    const place = await placeOf(page, id);
+    expect(place.before, "of the section before is shown").toBe(0);
+    expect(place.gap).toBeGreaterThanOrEqual(4);
+    expect(place.gap).toBeLessThanOrEqual(14);
+  }).toPass({ timeout: 5000 });
 
 test("the Help window opens at a section with nothing of the one before it", async ({ page }) => {
   await page.setViewportSize(HELP_WINDOW);

@@ -285,7 +285,7 @@ async fn commands_during_startup_act_on_the_relay_that_is_found() {
         (quit_forager(true), "", "Draining"),
         (join("wasps"), working, "Working"),
         (join("bees"), "", "Working"),
-        (ServiceCommand::SetTool { tool: "agy".into() }, running, "Working"),
+        (ServiceCommand::SetTool { hive: None, tool: "agy".into() }, running, "Working"),
         (add, "", "Working"),
         (ServiceCommand::RemoveRelay { name: named() }, not_saved, "Working"),
         (

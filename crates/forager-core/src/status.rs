@@ -3,6 +3,7 @@
 //! does not. Kept free of any toolkit so the mapping can be tested.
 
 use crate::reason::Reason;
+use crate::settings::shown_name;
 use crate::state::{AfterTask, ForagerState, Mode};
 
 /// The states a contributor can tell apart on every status surface. The
@@ -108,7 +109,7 @@ fn several_surface(state: &ForagerState, relays: &[Doing<'_>]) -> StatusSurface 
     let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
     let working = relays.iter().filter(|relay| relay.kind == StatusKind::Working).count();
     let (label, why) = match needs {
-        Some(relay) => (format!("{} needs attention", relay.name), relay.reason),
+        Some(relay) => (format!("{} needs attention", shown_name(relay.name)), relay.reason),
         None => (format!("{working} of {} relays working", relays.len()), None),
     };
     // A quit waits for the tasks, or for a relay that could not be stopped.
@@ -226,7 +227,7 @@ fn relay_lines(state: &ForagerState) -> Vec<String> {
         .chain(&state.ended)
         .filter(|row| state.hive.as_ref().is_none_or(|hive| hive.hive_name != row.name))
         .map(|row| {
-            let mut line = format!("{}: {}", row.name, mode_label(row.mode));
+            let mut line = format!("{}: {}", shown_name(&row.name), mode_label(row.mode));
             if let Some(role) = &row.role {
                 line.push_str(&format!(" (role: {role})"));
             }
@@ -289,8 +290,8 @@ pub fn fallback_notice(previous: Option<StatusKind>, state: &ForagerState) -> Op
     let relays = several(state);
     let needs = relays.iter().find(|relay| relay.kind == StatusKind::NeedsAttention);
     let (name, reason) = match needs {
-        Some(relay) => (relay.name, relay.reason),
-        None => ("Forager", state.reason.as_ref()),
+        Some(relay) => (shown_name(relay.name), relay.reason),
+        None => ("Forager".to_string(), state.reason.as_ref()),
     };
     let body = match reason {
         Some(reason) => match reason.action() {

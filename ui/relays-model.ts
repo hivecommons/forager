@@ -3,6 +3,7 @@
 
 import type { JoinedHive } from "./hive-choice.ts";
 import { TOOLS } from "./ai-tool.ts";
+import { copyOf, withCopies } from "./relay-copies.ts";
 import { endedText, relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
 import type { RelaysState } from "./relay-status.ts";
 
@@ -92,7 +93,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
   const rows: RelayRow[] = [{ name: hive, own: true, text: ownText, actions: [] }];
 
   const profile = joined.find((candidate) => sameName(candidate.name, hive));
-  const named = supervised.filter((row) => row.name !== hive);
+  const named = withCopies(supervised.filter((row) => row.name !== hive));
   for (const row of named) {
     const actions: RelayAction[] = [];
     if (row.mode === "Paused") actions.push("resume");
@@ -103,7 +104,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     rows.push({
       name: row.name,
       own: false,
-      text: toolPrefix(row.name, profile, state.relay_tools) + relayLine(row),
+      text: toolPrefix(copyOf(row.name).relay, profile, state.relay_tools) + relayLine(row),
       actions,
     });
   }

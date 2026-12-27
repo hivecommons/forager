@@ -137,7 +137,8 @@ pub enum Command {
     /// start: the joined hive's own, or a named one saved for it. An empty
     /// model and effort follow the defaults for the hive's own relay, and
     /// leave a named one what hivectl has saved. A limit that is left out
-    /// follows the defaults, or the hive.
+    /// follows the defaults, or the hive. `copies` is how many of the relay
+    /// run at once, and is changed at once; without it the number stays.
     EditRelay {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,6 +149,8 @@ pub enum Command {
         effort: String,
         #[serde(default)]
         limits: crate::settings::RelayLimits,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copies: Option<u32>,
     },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay { name: String },
@@ -325,6 +328,8 @@ mod tests {
             ended: Default::default(),
             relay_limits: Default::default(),
             started_limits: Default::default(),
+            relay_copies: Default::default(),
+            copies_short: Default::default(),
             default_model: Default::default(),
             hive_model: Default::default(),
             default_limits: Default::default(),

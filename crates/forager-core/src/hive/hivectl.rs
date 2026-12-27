@@ -685,6 +685,7 @@ impl HivectlClient {
             Err(e) => return Err(e),
         };
         let rows = listed.get("hives").unwrap_or(&listed);
+        let profile = crate::settings::copy_of(profile).map_or(profile, |(relay, _)| relay);
         let saved = rows
             .as_array()
             .into_iter()
@@ -846,6 +847,12 @@ impl Hive for HivectlClient {
         // `hive` is what a relay is started as: a hive's name, or the name
         // of a relay saved for a hive, which hivectl reads in any case.
         let hives = self.joined_hives()?;
+        // A copy belongs to the hive of its relay.
+        let hive = if hives.iter().any(|j| j.name == hive) {
+            hive
+        } else {
+            crate::settings::copy_of(hive).map_or(hive, |(relay, _)| relay)
+        };
         let is_relay_of = |j: &&JoinedHive| j.relays.iter().any(|r| r.eq_ignore_ascii_case(hive));
         let profile = hives
             .iter()
@@ -968,7 +975,14 @@ impl Hive for HivectlClient {
     }
 
     fn relay_stop(&self, name: &str) -> Result<(), HiveError> {
-        self.run_checked(&["relay", "stop", name, "-o", "json"])
+        // Without `--only` hivectl stops the copies of the relay too. An older
+        // one has neither copies nor the flag.
+        match self.run_checked(&["relay", "stop", name, "--only", "-o", "json"]) {
+            Err(HiveError::HivectlFailed { stderr, .. }) if stderr.contains("unknown flag") => {
+                self.run_checked(&["relay", "stop", name, "-o", "json"])
+            }
+            done => done,
+        }
     }
 
     fn hive_add_relay(
@@ -1109,6 +1123,7 @@ pub fn parse_capabilities(report: &Value) -> Capabilities {
     // relays may still be too old to freeze a task's agent, and a pause it
     // cannot make must be refused, not faked.
     capabilities.hivectl_relay_pause = has("relay.pause");
+    capabilities.hivectl_relay_copies = has("relay.copies");
     capabilities.hivectl_github_signin = has("github.sign_in_stdin");
     capabilities.profiles_schema_policy = has("profiles.preserve_unknown");
     // hivectl always lists `ai_login.claude`; whether it can run here (the
@@ -1948,6 +1963,23 @@ mod tests {
         );
         let refused = client_for(old).hive_edit_relay("bees-docs", "claude", model).unwrap_err();
         assert!(refused.to_string().contains("Update hivectl"), "{refused}");
+    }
+
+    /// hivectl stops every copy of a relay unless it is told to stop only it.
+    #[cfg(unix)]
+    #[test]
+    fn a_stop_leaves_the_copies_of_a_relay_running() {
+        let path = fake_hivectl("stop-only", r#"echo "$*" >> "$0.args"; echo '{}'"#);
+        client_for(path.clone()).relay_stop("bees").unwrap();
+        let asked = |path: &str| std::fs::read_to_string(format!("{path}.args")).unwrap();
+        assert_eq!(asked(&path), "relay stop bees --only -o json\n");
+        let old = fake_hivectl(
+            "stop-old",
+            r#"echo "$*" >> "$0.args"
+case "$*" in *--only*) echo 'Error: unknown flag: --only' >&2; exit 1;; esac; echo '{}'"#,
+        );
+        client_for(old.clone()).relay_stop("bees").unwrap();
+        assert_eq!(asked(&old), "relay stop bees --only -o json\nrelay stop bees -o json\n");
     }
 
     /// hivectl saves a relay only for a tool whose program it finds on this

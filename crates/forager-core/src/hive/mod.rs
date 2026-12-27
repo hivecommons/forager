@@ -412,6 +412,12 @@ pub trait Hive: Send + Sync {
         })
     }
 
+    /// The memory programs can still get on this computer, in GB, when that
+    /// can be read.
+    fn free_memory_gb(&self) -> Option<u64> {
+        crate::computer::read().free_memory_gb
+    }
+
     /// Remove the relay saved as `name` (hivectl `hives remove`), taking its
     /// instance directory and records with it. A relay that is running must
     /// be stopped first; hivectl refuses otherwise.

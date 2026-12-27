@@ -42,6 +42,8 @@ fn minimal_state() -> ForagerState {
         default_limits: Default::default(),
         hive_limits: Default::default(),
         hold_deadline: None,
+        hive_tool: None,
+        defaults: None,
         setup: SetupChecks {
             prerequisites: SetupPrerequisites {
                 container_runtime: CheckResult::Ok,

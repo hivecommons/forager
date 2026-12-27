@@ -1,10 +1,19 @@
 // First-run screen logic
 
-import { missingAccess, showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
+import {
+  defaultToolLock,
+  missingAccess,
+  showTool,
+  showToolNote,
+  toolInfo,
+  toolOf,
+  withDefaults,
+} from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
-import { CHECK_ORDER, failingChecks, fixHint } from "./setup-checks.js";
+import type { JoinedHive } from "./hive-choice.js";
+import { CHECK_ORDER, claudeFor, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
-import { continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
+import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
 import type { Help, SetupHelp, Step } from "./setup-steps.js";
 import { channel, invoke, listen } from "./tauri.js";
 
@@ -26,6 +35,8 @@ let signingIn = false;
 // the service has answered, and the last answer of the checks.
 let toolState: ServiceSnapshot | null = null;
 let lastChecks: SetupView | null = null;
+// What hivectl says about each hive, asked for while Claude Code is signed out.
+let hives: JoinedHive[] | null = null;
 // What the rows were last drawn from. The service's state arrives often: rows
 // that would stay the same are left alone, with the focus and the selection
 // in them.
@@ -109,8 +120,11 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
   el.querySelector(".check-status")!.textContent = step.status;
   const open = step.state === "failing";
   const box = el.querySelector<HTMLElement>(".check-help")!;
-  box.hidden = !open;
-  if (open) showHelp(box, fixHint(checks[name]) ?? "", checks.help?.[name] ?? null);
+  // The row for a hive or a relay says enough with its button.
+  const told =
+    name === "claude_signin" && toolOf(toolState) !== "claude" && checks.claude_browser_signin;
+  box.hidden = !open || told;
+  if (open && !told) showHelp(box, fixHint(checks[name]) ?? "", checks.help?.[name] ?? null);
   else box.replaceChildren();
 
   const action = el.querySelector<HTMLButtonElement>(".check-action");
@@ -135,19 +149,24 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
 function showSteps(checks: SetupView): void {
   const tool = toolOf(toolState);
   const missing = missingAccess(toolState) !== null;
-  const from = JSON.stringify([checks, tool, missing]);
+  const needed = claudeFor(toolState, hives);
+  const from = JSON.stringify([checks, tool, missing, needed]);
   if (from === drawn) return;
   drawn = from;
   for (const [name, step] of Object.entries(setupSteps(checks, tool))) {
     showStep(name as CheckName, step, checks);
   }
+  const claude = needed && claudeStep(checks, tool);
+  if (claude) showStep("claude_signin", claude, checks);
   continueButton.disabled = failingChecks(checks, tool).length > 0;
   continueButton.textContent = "Continue";
   const { short, access } = toolInfo(tool);
   note(
     missing && !continueButton.disabled
       ? `One step left: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
-      : continueNote(checks, checks.help ?? {}, tool),
+      : claude?.state === "failing"
+        ? `One step left for ${needed?.name}: Claude Code sign-in.`
+        : continueNote(checks, checks.help ?? {}, tool),
   );
 }
 
@@ -184,7 +203,7 @@ function goOn(): void {
 // The AI tool list, and the sign-in row of the tool in it. The list waits for
 // a running sign-in, as the other controls of the checks do.
 function renderTool(): void {
-  const lock = toolLock(toolState);
+  const lock = defaultToolLock(toolState);
   showTool(
     document.querySelector<HTMLSelectElement>("#tool")!,
     toolState,
@@ -195,7 +214,12 @@ function renderTool(): void {
   why.textContent = lock;
   const tool = toolInfo(toolOf(toolState));
   const claude = tool.name === "claude";
-  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude;
+  const needed = claudeFor(toolState, hives);
+  document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude && needed === null;
+  document.querySelector("#claude-title")!.textContent =
+    `${needed === null ? 4 : 5}. Claude Code sign-in`;
+  document.querySelector("#claude-desc")!.textContent =
+    needed === null ? CLAUDE_NEEDS : `The ${needed.kind} ${needed.name} uses Claude Code.`;
   document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
   const what = !tool.access ? "sign-in" : tool.access.address ? "address and key" : "API key";
   document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} ${what}`;
@@ -210,7 +234,7 @@ async function saveTool(tool: string): Promise<void> {
   const status = document.querySelector<HTMLElement>("#tool-status")!;
   status.textContent = "";
   try {
-    toolState = await invoke<ServiceSnapshot>("set_tool", { tool });
+    toolState = withDefaults(await invoke<ServiceSnapshot>("set_tool", { tool }));
   } catch (err) {
     status.textContent = `Could not change the AI tool: ${err}`;
   }
@@ -232,6 +256,10 @@ async function runChecks(): Promise<void> {
   try {
     lastChecks = await invoke<SetupView>("run_setup_checks_cmd");
     showSteps(lastChecks);
+    if (lastChecks.hivectl === "Ok" && lastChecks.claude_signin !== "Ok") {
+      hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
+      renderTool();
+    }
   } catch (err) {
     console.error("Failed to run setup checks:", err);
     // Nothing is being checked any more, and nothing is known.
@@ -243,6 +271,8 @@ async function runChecks(): Promise<void> {
   }
 }
 
+// What the row of Claude Code's sign-in says while it is the chosen tool.
+const CLAUDE_NEEDS = document.querySelector("#claude-desc")!.textContent!;
 const continueButton = document.querySelector<HTMLButtonElement>("#btn-continue")!;
 const signInStatus = document.querySelector<HTMLElement>("#signin-progress")!;
 const githubDevice = document.querySelector<HTMLElement>("#github-device")!;
@@ -450,14 +480,14 @@ async function showSimpleViewLink(): Promise<void> {
   void listen<ServiceSnapshot>("forager://state", (state) => {
     heard = true;
     link.hidden = !leadsToSimpleView(state);
-    toolState = state;
+    toolState = withDefaults(state);
     renderTool();
   });
   try {
     const state = await invoke<ServiceSnapshot>("get_state");
     if (heard) return;
     link.hidden = !leadsToSimpleView(state);
-    toolState = state;
+    toolState = withDefaults(state);
     renderTool();
   } catch {
     // The service did not answer: the link stays hidden until a state arrives.

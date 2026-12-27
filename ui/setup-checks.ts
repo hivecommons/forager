@@ -1,5 +1,8 @@
 // Setup check results as the app sends them, and how the first-run screen
 // reads them.
+import { toolOf } from "./ai-tool.ts";
+import type { ToolState } from "./ai-tool.ts";
+import type { JoinedHive } from "./hive-choice.ts";
 
 // Rust's CheckResult: "Ok", or { Missing: { fix } }.
 export type CheckResult = "Ok" | { Missing: { fix: string } };
@@ -42,4 +45,19 @@ export function checksFor(tool: string): CheckName[] {
 
 export function failingChecks(checks: Pick<SetupChecks, CheckName>, tool = "claude"): CheckName[] {
   return checksFor(tool).filter((name) => checks[name] !== "Ok");
+}
+
+/// What needs Claude Code's sign-in although `state` has another default AI
+/// tool: the chosen hive with a tool of its own, or else a relay added beside
+/// it, which only hivectl's list `hives` has the tool of. Null when nothing does.
+export function claudeFor(
+  state: ToolState | null,
+  hives: JoinedHive[] | null,
+): { kind: "hive" | "relay"; name: string } | null {
+  const hive = state?.hive?.hive_name;
+  if (hive === undefined || toolOf(state) === "claude") return null;
+  if (state?.hive_tool === "claude") return { kind: "hive", name: hive };
+  const relays = hives?.find(({ name }) => name === hive)?.relay_tools ?? {};
+  const relay = Object.keys(relays).find((name) => relays[name] === "claude");
+  return relay === undefined ? null : { kind: "relay", name: relay };
 }

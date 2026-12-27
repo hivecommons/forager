@@ -41,6 +41,10 @@ const PAUSE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// first and then runs it; both hold the service's state lock meanwhile.
 const RELAY_EDIT_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The desktop may ask the contributor to unlock its password store, and the
+/// service gives them a minute for it.
+const KEY_REPLY_TIMEOUT: Duration = Duration::from_secs(70);
+
 /// A quit, of the relays or of Forager itself, stops every relay through
 /// hivectl, one after another. hivectl gets up to 60 s for each.
 const STOP_REPLY_TIMEOUT: Duration = Duration::from_secs(180);
@@ -52,6 +56,7 @@ fn reply_timeout(cmd: &Command) -> Duration {
         Command::Start { .. } => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,
         Command::AddRelay { .. } | Command::RemoveRelay { .. } => RELAY_EDIT_REPLY_TIMEOUT,
+        Command::SetToolKey { .. } | Command::RemoveToolKey { .. } => KEY_REPLY_TIMEOUT,
         Command::Quit { .. } | Command::Exit { .. } => STOP_REPLY_TIMEOUT,
         _ => REPLY_TIMEOUT,
     }

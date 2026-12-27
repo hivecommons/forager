@@ -13,6 +13,7 @@ use crate::hive::address::HiveAddress;
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
 use crate::tools;
+use crate::keys::{KeyError, Secret, ToolKeys};
 use crate::service::notify::{self, LoginExpiryNotifier};
 use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay, StartWatch};
 use crate::settings::Settings;
@@ -260,6 +261,26 @@ pub enum StartPlan {
     },
 }
 
+/// Save `key` for `tool` as the variable `name`, or forget the one saved when
+/// there is none. The desktop may ask the contributor to unlock its password
+/// store first, so the service does this outside the state lock.
+pub(super) async fn change_tool_key(
+    keys: Option<Arc<ToolKeys>>,
+    tool: String,
+    name: String,
+    key: Option<Secret>,
+) -> std::result::Result<(), KeyError> {
+    let Some(keys) = keys else {
+        return Err(KeyError::Store("this service was started without one".into()));
+    };
+    tokio::task::spawn_blocking(move || match key {
+        Some(key) => keys.save(&tool, &name, &key),
+        None => keys.remove(&tool, &name),
+    })
+    .await
+    .unwrap_or_else(|e| Err(KeyError::Store(e.to_string())))
+}
+
 /// [`start_relay_watched`] for a start that runs under the state lock, where
 /// nobody can see or cancel it.
 async fn start_relay(
@@ -435,6 +456,8 @@ pub struct ServiceStateMachine {
     /// with the relay inside it cannot orphan the still-running relay: the
     /// copy re-adopts it, and the next poll keeps supervising it.
     relay_backup: Option<Relay>,
+    /// The API keys the hive client gives to the relays it starts.
+    tool_keys: Option<Arc<ToolKeys>>,
     /// The named relays supervised beside the hive's own, keyed by name.
     named: Vec<NamedRelay>,
     /// Announces an expired login once.
@@ -479,6 +502,7 @@ impl ServiceStateMachine {
             settings_file: None,
             relay: None,
             relay_backup: None,
+            tool_keys: None,
             named: Vec::new(),
             login_notifier: LoginExpiryNotifier::default(),
             paused_at: None,
@@ -505,8 +529,39 @@ impl ServiceStateMachine {
 
     /// Join hives through `client`, so they are hivectl's profiles.
     pub fn with_hive(mut self, client: Arc<dyn Hive>) -> Self {
+        self.tool_keys = client.tool_keys();
+        self.state.tool_keys = self.tool_keys.as_ref().map(|keys| keys.names()).unwrap_or_default();
         self.hive_client = Some(client);
         self
+    }
+
+    /// Where AI tools' API keys are kept, for [`change_tool_key`].
+    pub(super) fn tool_keys(&self) -> Option<Arc<ToolKeys>> {
+        self.tool_keys.clone()
+    }
+
+    /// Show what became of a change of an API key.
+    async fn tool_key_changed(&mut self, changed: std::result::Result<(), KeyError>) {
+        if let Some(keys) = &self.tool_keys {
+            self.state.tool_keys = keys.names();
+        }
+        if let Err(e) = changed {
+            self.outbox.push(Event::Error {
+                code: "TOOL_KEY".to_string(),
+                text: e.to_string(),
+            });
+        }
+        self.broadcast_state().await;
+    }
+
+    /// [`Self::tool_key_changed`] for a change made outside the state lock.
+    pub(super) async fn finish_tool_key(
+        &mut self,
+        changed: std::result::Result<(), KeyError>,
+    ) -> Vec<Event> {
+        self.outbox.clear();
+        self.tool_key_changed(changed).await;
+        std::mem::take(&mut self.outbox)
     }
 
     /// Load and save settings, consent records among them, at `path`.
@@ -588,6 +643,7 @@ impl ServiceStateMachine {
             relay_role: None,
             relay_model: None,
             tool: DEFAULT_TOOL.to_string(),
+            tool_keys: Default::default(),
             quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
             task_limit: None,
             update_check_failing: false,
@@ -694,6 +750,14 @@ impl ServiceStateMachine {
             }
             ServiceCommand::SetTaskLimit { tool, limit } => {
                 self.handle_set_task_limit(&tool, limit).await?;
+            }
+            ServiceCommand::SetToolKey { tool, name, key } => {
+                let changed = change_tool_key(self.tool_keys(), tool, name, Some(key)).await;
+                self.tool_key_changed(changed).await;
+            }
+            ServiceCommand::RemoveToolKey { tool, name } => {
+                let changed = change_tool_key(self.tool_keys(), tool, name, None).await;
+                self.tool_key_changed(changed).await;
             }
             ServiceCommand::JoinHive { hub, address, hive } => {
                 self.handle_join_hive(hub, address, hive).await?;

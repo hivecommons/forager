@@ -184,6 +184,12 @@ impl Shared {
             }
             ServiceCommand::Start => return self.start(None).await,
             ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
+            ServiceCommand::SetToolKey { tool, name, key } => {
+                return self.change_tool_key(tool, name, Some(key)).await;
+            }
+            ServiceCommand::RemoveToolKey { tool, name } => {
+                return self.change_tool_key(tool, name, None).await;
+            }
             other => other,
         };
         if let Some(refusal) = self.cancel_slow_start(&cmd).await {
@@ -206,6 +212,22 @@ impl Shared {
             self.leave();
         }
         reply
+    }
+
+    /// Change an API key without the state lock: the desktop may be asking the
+    /// contributor to unlock its password store, and other windows keep their
+    /// answers meanwhile.
+    async fn change_tool_key(
+        &self,
+        tool: String,
+        name: String,
+        key: Option<crate::keys::Secret>,
+    ) -> Event {
+        let keys = self.state_machine.lock().await.tool_keys();
+        let changed = super::state_machine::change_tool_key(keys, tool, name, key).await;
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_tool_key(changed).await;
+        self.publish(&sm, events)
     }
 
     /// The start that takes longer than usual, if there is one.
@@ -684,8 +706,11 @@ pub struct ServiceOptions {
 impl ServiceOptions {
     /// Use the same hivectl path as the window and resolve it when commands run.
     pub fn production() -> Self {
+        let keys = Arc::new(crate::keys::ToolKeys::production());
         Self {
-            hive: Some(Arc::new(HivectlClient::lazy(hivectl_path()))),
+            hive: Some(Arc::new(
+                HivectlClient::lazy(hivectl_path()).with_tool_keys(keys),
+            )),
             settings_file: Some(settings_path()),
         }
     }

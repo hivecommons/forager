@@ -10,6 +10,7 @@ use forager_core::state::{
 
 fn minimal_state() -> ForagerState {
     ForagerState {
+        tool_keys: Default::default(),
         protocol: PROTOCOL_VERSION,
         mode: Mode::Idle,
         hive: None,

@@ -887,6 +887,23 @@ pub async fn set_task_limit(tool: String, limit: u32) -> Result<ForagerState, St
     send_command(Command::SetTaskLimit { tool, limit }).await
 }
 
+/// Keep an API key for an AI tool in the desktop's password store. `name` is
+/// the variable the tool reads it from.
+#[tauri::command]
+pub async fn set_tool_key(
+    tool: String,
+    name: String,
+    key: forager_core::keys::Secret,
+) -> Result<ForagerState, String> {
+    send_command(Command::SetToolKey { tool, name, key }).await
+}
+
+/// Forget the API key kept for an AI tool.
+#[tauri::command]
+pub async fn remove_tool_key(tool: String, name: String) -> Result<ForagerState, String> {
+    send_command(Command::RemoveToolKey { tool, name }).await
+}
+
 /// Join a hive by slug. `hub` is the hub the hive was listed on and
 /// `address` is the hive's own address.
 #[tauri::command]

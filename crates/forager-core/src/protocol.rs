@@ -167,6 +167,16 @@ pub enum Command {
     /// After how many new tasks a relay of `tool` ends, 0 for no limit. Only
     /// for a tool whose usage hive cannot read. A running relay keeps its own.
     SetTaskLimit { tool: String, limit: u32 },
+    /// Keep an API key for an AI tool in the desktop's password store, as the
+    /// variable `name`, one of [`crate::keys::KEY_NAMES`]. A relay started
+    /// afterwards is given it.
+    SetToolKey {
+        tool: String,
+        name: String,
+        key: crate::keys::Secret,
+    },
+    /// Forget the API key kept for an AI tool as the variable `name`.
+    RemoveToolKey { tool: String, name: String },
     /// Agree to the consent statement with this number, for every hive and AI
     /// tool. Refused when the service has another statement.
     GiveConsent { statement: u32 },
@@ -274,6 +284,7 @@ mod tests {
             relay_role: None,
             relay_model: None,
             tool: crate::join::DEFAULT_TOOL.into(),
+            tool_keys: Default::default(),
             quota_reserve_percent: None,
             task_limit: None,
             update_check_failing: false,

@@ -40,6 +40,10 @@ pub struct ForagerState {
     /// change while a relay runs, so it is also the running relay's.
     #[serde(default = "default_tool")]
     pub tool: String,
+    /// The AI tools an API key is saved for, with the variables the keys are
+    /// for. The keys themselves are only in the desktop's password store.
+    #[serde(default, skip_serializing_if = "crate::keys::KeyNames::is_empty")]
+    pub tool_keys: crate::keys::KeyNames,
     /// The model and effort the joined hive's relay is given the next time
     /// it starts: its own, or else the defaults. Missing when there is no
     /// model. A running relay keeps what it started with.

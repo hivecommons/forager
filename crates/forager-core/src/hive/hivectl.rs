@@ -646,6 +646,10 @@ impl HivectlClient {
 }
 
 impl Hive for HivectlClient {
+    fn tool_keys(&self) -> Option<Arc<ToolKeys>> {
+        self.tool_keys.clone()
+    }
+
     fn capabilities(&self) -> Result<Capabilities, HiveError> {
         // `hivectl version -o json` prints a bare `hive.version/v1` object.
         let version: Value = self.run_json(&["version"])?;

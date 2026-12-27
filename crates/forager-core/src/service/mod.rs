@@ -75,6 +75,15 @@ pub enum ServiceCommand {
         tool: String,
         limit: u32,
     },
+    SetToolKey {
+        tool: String,
+        name: String,
+        key: crate::keys::Secret,
+    },
+    RemoveToolKey {
+        tool: String,
+        name: String,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -211,6 +220,10 @@ impl From<Command> for ServiceCommand {
             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
             Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },
+            Command::SetToolKey { tool, name, key } => {
+                ServiceCommand::SetToolKey { tool, name, key }
+            }
+            Command::RemoveToolKey { tool, name } => ServiceCommand::RemoveToolKey { tool, name },
             Command::GiveConsent { statement } => ServiceCommand::GiveConsent { statement },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

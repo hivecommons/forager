@@ -270,6 +270,12 @@ pub trait Hive: Send + Sync {
         None
     }
 
+    /// The API keys saved for AI tools, when this client gives them to the
+    /// relays it starts.
+    fn tool_keys(&self) -> Option<std::sync::Arc<crate::keys::ToolKeys>> {
+        None
+    }
+
     /// [`Hive::relay_start`] for the AI tool `tool`, one of
     /// [`crate::tools::TOOLS`]. A tool whose usage hive cannot read runs
     /// without hive's check of that usage, and ends after `max_new_tasks` new

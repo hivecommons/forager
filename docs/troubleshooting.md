@@ -71,6 +71,13 @@ unreadable. Codex says how much is left only for a ChatGPT sign-in, not for
 an API key: sign in again with `codex login --device-auth`. Run `hivectl capabilities` to see what your hivectl and hive
 report.
 
+For a Claude Code relay that ran before, the reason can say that Claude Code's
+sign-in may have run out. The relay has a copy of that sign-in, which ends after
+some hours, and only Claude Code on this computer renews it. Run `claude` once
+in a terminal. The relay takes tasks again by itself after a few minutes. If
+Claude Code was used a moment ago, the usage could not be read for another
+reason, such as a lost connection: wait.
+
 ### `AGY_NOT_SIGNED_IN` — "agy is not signed in"
 
 agy runs in the relay's container and has no Google sign-in there, or Google
@@ -93,8 +100,10 @@ agy is signed in, but what it says about its usage has nothing on the model you
 chose. That is so for the Claude models in agy. Forager could not keep your
 share, so the relay takes no task.
 
-*What to do:* choose a Gemini model in **Preferences**. A running relay keeps its
-model: choose **Stop contributing** and then **Start contributing**.
+*What to do:* choose a Gemini model for this relay. For the hive's own relay you
+do that on the **Choose a hive** screen or in **Preferences**. Remove another
+relay and add it again. A running relay keeps its model: choose **Stop
+contributing** and then **Start contributing**.
 
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
 

@@ -196,7 +196,10 @@ Forager cannot do it for you yet.
    press q and try again.
 
 Then wait: Forager needs agy's first usage reading, which can take about six
-minutes. Until then the Status page looks the same as before the sign-in.
+minutes. When the hive notices your sign-in (it looks every five minutes), the
+Status page changes: the steps to sign in go away, and it says that there is
+nothing to do. Until then it looks the same as before the sign-in, and with a
+hivectl older than 6.434.0 it looks that way until the first reading comes.
 
 Forager reads agy's usage for the Gemini models only. With a Claude model in agy
 the relay takes no tasks, and the Status page says so.

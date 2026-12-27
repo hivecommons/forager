@@ -16,6 +16,7 @@ import { EFFORT_LEVELS } from "./hive-choice.js";
 import type { CheckResult, RulesCheck } from "./hive-choice.js";
 import type { RelayState } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
+import type { ToolState } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
 import { wireAddress } from "./choose-hive-address.js";
@@ -85,7 +86,7 @@ export interface ForagerState extends RelayState {
   hive_model?: ModelEffort;
   // The AI tool the chosen hive has of its own, and the one of every other hive.
   hive_tool?: string;
-  defaults?: { tool: string; model: ModelEffort; task_limit?: number };
+  defaults?: ToolState["defaults"];
   // The limits of a relay for every hive, and the chosen hive's own.
   default_limits?: RelayLimits;
   hive_limits?: RelayLimits;

@@ -235,6 +235,8 @@ fn relay_status_maps_to_reasons_correctly() {
         version: Some("1.2.0".to_string()),
         quota: None,
         tasks: None,
+        beside: Vec::new(),
+        intake_stopped: false,
     });
 
     let status = client.relay_status("test-hive").unwrap();
@@ -346,6 +348,7 @@ fn full_capabilities_meet_minimum_and_have_all_optional() {
         hivectl_relay_control: true,
         hivectl_relay_pause: true,
         hivectl_relay_copies: true,
+        hivectl_relay_intake: true,
         hivectl_json_output: true,
         hivectl_relays_in_list: true,
         hivectl_version_caps: true,

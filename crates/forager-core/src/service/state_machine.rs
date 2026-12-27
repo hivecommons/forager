@@ -244,9 +244,9 @@ impl NamedRelay {
         stop_failed(self.view.mode, &self.view.reason)
     }
 
-    /// Whether this relay has a task that a stop could let finish.
+    /// Whether this relay does something that a stop could let finish.
     fn busy(&self) -> bool {
-        busy(self.view.mode, self.view.task.is_some())
+        busy(self.view.mode, self.view.works())
     }
 }
 
@@ -405,10 +405,10 @@ fn stop_failed(mode: Mode, reason: &Option<Reason>) -> bool {
     mode == Mode::NeedsAttention && matches!(reason, Some(Reason::RelayStopFailed { .. }))
 }
 
-/// Whether a relay shown so has a task that a stop could let finish. The task
+/// Whether a relay shown so does something that a stop could let finish. It
 /// goes on under a warning too, such as that the status cannot be read.
-fn busy(mode: Mode, has_task: bool) -> bool {
-    has_task || matches!(mode, Mode::Working | Mode::Paused | Mode::Draining)
+fn busy(mode: Mode, works: bool) -> bool {
+    works || matches!(mode, Mode::Working | Mode::Paused | Mode::Draining)
 }
 
 /// The relay a log line is about, as the `lending` lines name it: nothing for
@@ -1420,7 +1420,7 @@ impl ServiceStateMachine {
         }
         self.before_no_new_tasks = None;
         self.quitting = false;
-        let has_task = self.relay.is_none() || self.state.task.is_some();
+        let has_task = self.relay.is_none() || self.state.works();
         back_to_work(&mut self.state.mode, &mut self.state.reason, has_task);
         self.state.hold_deadline = None;
         // A resume that failed leaves the task frozen: keep the hand-back
@@ -1520,7 +1520,7 @@ impl ServiceStateMachine {
             let entry = &mut self.named[position];
             entry.quitting = false;
             entry.before_no_new_tasks = None;
-            let has_task = entry.view.task.is_some();
+            let has_task = entry.view.works();
             back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
             // A resume that failed leaves the task frozen: keep the
             // hand-back timer running, so the task still goes back before
@@ -1647,6 +1647,7 @@ impl ServiceStateMachine {
             role: relay.role().map(str::to_string),
             model: None,
             tasks: None,
+            beside: Vec::new(),
         };
         if named {
             let name = relay.profile().to_string();
@@ -2128,7 +2129,7 @@ impl ServiceStateMachine {
             Some(Ok((relay, Ok(Poll::Running(observation))))) => {
                 // A quit that finishes first is done once its task is: the
                 // relay is stopped and the service goes idle.
-                let quit_done = self.quitting && observation.task.is_none();
+                let quit_done = self.quitting && !observation.works();
                 self.poll_failures = 0;
                 if self.state.mode == Mode::Paused && !relay.is_paused() {
                     // The pause was ended in a terminal.
@@ -2179,7 +2180,7 @@ impl ServiceStateMachine {
                 // poll holds or stops it again.
                 if relay_stopped {
                     if let Some(view) = &mut self.state.relay {
-                        view.status = RelayStatus::Stopped;
+                        view.stop();
                     }
                 } else {
                     self.relay = Some(relay);
@@ -2254,7 +2255,7 @@ impl ServiceStateMachine {
                 self.named_status_unreadable(position);
             }
             Ok((relay, Ok(Poll::Running(observation)))) => {
-                let quit_done = self.named[position].quitting && observation.task.is_none();
+                let quit_done = self.named[position].quitting && !observation.works();
                 self.named[position].poll_failures = 0;
                 let entry = &mut self.named[position];
                 entry.relay = relay;
@@ -2452,7 +2453,7 @@ impl ServiceStateMachine {
         if stopped {
             log_stopped_by_check(None, &Reason::handed_back());
             if let Some(view) = &mut self.state.relay {
-                view.status = RelayStatus::Stopped;
+                view.stop();
             }
         } else {
             // A relay whose stop failed may still run: it stays supervised.
@@ -2764,7 +2765,7 @@ impl ServiceStateMachine {
             // Draining. Draining is idempotent, so a relay already held —
             // by the quota, or by a quit that finishes first — is simply
             // held by the contributor as well.
-            self.hold_relay().await;
+            self.hold_relay(false).await;
         } else if !enabled {
             match self.before_no_new_tasks.take() {
                 // Go back to work only if Forager was working before; the
@@ -2830,7 +2831,7 @@ impl ServiceStateMachine {
                     entry.view.mode = Mode::Draining;
                     entry.view.reason = Some(Reason::no_work());
                     self.resume_named(position).await;
-                    self.hold_named(position).await;
+                    self.hold_named(position, true).await;
                 } else {
                     log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
                     self.finish_named_quit(position, &client).await;
@@ -2848,7 +2849,7 @@ impl ServiceStateMachine {
         // showed for it: a ready relay with no task in flight rests in
         // Idle but still takes work until it is stopped, so a quit that
         // skips it leaves it running unsupervised.
-        let busy = busy(self.state.mode, self.state.task.is_some());
+        let busy = busy(self.state.mode, self.state.works());
         if busy || self.relay.is_some() {
             self.before_no_new_tasks = None;
             if finish_first && busy && self.relay.is_some() {
@@ -2863,7 +2864,7 @@ impl ServiceStateMachine {
                 self.state.mode = Mode::Draining;
                 self.state.reason = Some(Reason::no_work());
                 self.resume_relay().await;
-                self.hold_relay().await;
+                self.hold_relay(true).await;
             } else {
                 // Stop at once. A quit that finishes first without a relay
                 // — or without a task that could finish — is done at once
@@ -3004,16 +3005,16 @@ impl ServiceStateMachine {
     }
 
     /// Drain the supervised relay for a contributor's choice — "no new
-    /// tasks", or a quit that finishes first — so it takes no new work
-    /// while the window shows Draining. Without a relay there is nothing
+    /// tasks", or with `stops` a quit that finishes first — so it takes no
+    /// new work while the window shows Draining. Without a relay there is nothing
     /// to drain; a drain that fails says so, since the relay may still
     /// take work.
-    async fn hold_relay(&mut self) {
+    async fn hold_relay(&mut self, stops: bool) {
         let (Some(client), Some(mut relay)) = (self.hive_client.clone(), self.relay.take()) else {
             return;
         };
         let held = tokio::task::spawn_blocking(move || {
-            let held = relay.hold(client.as_ref());
+            let held = if stops { relay.finish(client.as_ref()) } else { relay.hold(client.as_ref()) };
             (relay, held)
         })
         .await;
@@ -3126,7 +3127,7 @@ impl ServiceStateMachine {
                 self.state.reason = Some(Reason::no_work());
                 self.state.task = None;
                 if let Some(view) = &mut self.state.relay {
-                    view.status = RelayStatus::Stopped;
+                    view.stop();
                 }
             }
             Ok((relay, false)) => {
@@ -3255,7 +3256,7 @@ impl ServiceStateMachine {
         }
         self.resume_named(position).await;
         let entry = &mut self.named[position];
-        let has_task = entry.view.task.is_some();
+        let has_task = entry.view.works();
         back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
         // A resume that failed leaves the task frozen: keep the hand-back
         // timer running, so the task still goes back before the hold limit.
@@ -3296,7 +3297,7 @@ impl ServiceStateMachine {
                 entry.view.mode = Mode::Draining;
                 entry.view.reason = Some(Reason::no_work());
             }
-            self.hold_named(position).await;
+            self.hold_named(position, false).await;
         } else {
             match self.named[position].before_no_new_tasks.take() {
                 Some((mode, reason)) => {
@@ -3363,7 +3364,7 @@ impl ServiceStateMachine {
             entry.view.mode = Mode::Draining;
             entry.view.reason = Some(Reason::no_work());
             self.resume_named(position).await;
-            self.hold_named(position).await;
+            self.hold_named(position, true).await;
         } else {
             // Stop at once. A quit that finishes first without a task that
             // could finish is done at once too: there is nothing to wait
@@ -3404,14 +3405,15 @@ impl ServiceStateMachine {
     }
 
     /// Drain the relay at `position` for a contributor's choice — "no new
-    /// tasks", or a quit that finishes first — so it takes no new work.
-    async fn hold_named(&mut self, position: usize) {
+    /// tasks", or with `stops` a quit that finishes first — so it takes no
+    /// new work.
+    async fn hold_named(&mut self, position: usize, stops: bool) {
         let Some(client) = self.hive_client.clone() else {
             return;
         };
         let mut relay = self.named[position].relay.clone();
         let held = tokio::task::spawn_blocking(move || {
-            let held = relay.hold(client.as_ref());
+            let held = if stops { relay.finish(client.as_ref()) } else { relay.hold(client.as_ref()) };
             (relay, held)
         })
         .await;
@@ -4440,20 +4442,20 @@ impl ServiceStateMachine {
         let idle_drain = matches!(
             &self.before_no_new_tasks,
             Some((mode @ (Mode::Idle | Mode::NeedsAttention), _))
-                if !busy(*mode, self.state.task.is_some())
+                if !busy(*mode, self.state.works())
         );
         let busy = match self.state.mode {
             Mode::Working | Mode::Paused => true,
             Mode::Draining => !idle_drain,
             Mode::Idle | Mode::NeedsAttention => {
-                busy(self.state.mode, self.state.task.is_some())
+                busy(self.state.mode, self.state.works())
             }
         };
         // A named relay with a task in flight holds a switch back just as
         // much: its work would carry on without the new hive's consent.
         let named_busy = self.named.iter().any(|entry| {
             matches!(entry.view.mode, Mode::Working | Mode::Paused)
-                || (entry.view.task.is_some() && entry.busy())
+                || (entry.view.works() && entry.busy())
         });
         let current = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
         if (busy || named_busy) && current.is_some_and(|name| !name.eq_ignore_ascii_case(hive)) {

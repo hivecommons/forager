@@ -261,6 +261,35 @@ pub struct RelayView {
     /// How many new tasks it has taken, when it was started with a limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tasks: Option<crate::hive::TaskCount>,
+    /// What it does without its hive's task, or beside it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<BesideView>,
+}
+
+impl RelayView {
+    /// Have it say that the relay has stopped, which ends all it did.
+    pub fn stop(&mut self) {
+        self.status = RelayStatus::Stopped;
+        self.beside.clear();
+    }
+}
+
+/// Something a relay does by itself for the contributor's own pull requests.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BesideView {
+    pub kind: BesideKind,
+    /// Both are empty for a review.
+    pub repository: String,
+    pub issue_or_pr: String,
+    pub elapsed_seconds: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BesideKind {
+    /// It repairs one pull request.
+    Repair,
+    /// It looks at all the open ones for comments.
+    Review,
 }
 
 /// Relay status from hivectl.
@@ -337,6 +366,24 @@ pub struct SetupChecks {
     pub consent: CheckResult,
 }
 
+/// Whether a relay does anything: its hive's task, or something beside it.
+fn works(task: &Option<TaskView>, relay: &Option<RelayView>) -> bool {
+    task.is_some() || relay.as_ref().is_some_and(|relay| !relay.beside.is_empty())
+}
+
+impl RelaySummary {
+    pub fn works(&self) -> bool {
+        works(&self.task, &self.relay)
+    }
+}
+
+impl ForagerState {
+    /// Whether the hive's own relay does anything.
+    pub fn works(&self) -> bool {
+        works(&self.task, &self.relay)
+    }
+}
+
 /// Host and sign-in checks reported by the window.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SetupPrerequisites {
@@ -365,6 +412,10 @@ pub struct Capabilities {
     /// (`relay.copies`).
     #[serde(default)]
     pub hivectl_relay_copies: bool,
+    /// hivectl can have a relay take no work at all, repairs of its own pull
+    /// requests included (`relay.intake`).
+    #[serde(default)]
+    pub hivectl_relay_intake: bool,
     /// hivectl supports machine-readable output for mutating commands.
     pub hivectl_json_output: bool,
     /// hivectl includes relays in its listings.

@@ -5,7 +5,7 @@ use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, TaskCount};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{
-    self, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
+    self, BesideView, Capabilities, HiveRef, ImagePull, Mode, QuotaView, RelayView, TaskView,
 };
 use crate::tools::{self, SignIn, Usage};
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,11 @@ const NOT_READ: [&str; 4] =
     ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
 
 impl Observation {
+    /// Whether the relay does anything: its hive's task, or something beside it.
+    pub fn works(&self) -> bool {
+        self.task.is_some() || !self.relay.beside.is_empty()
+    }
+
     /// Whether hivectl answered without knowing what the relay does.
     pub fn knows_nothing(&self) -> bool {
         matches!(&self.relay.status, state::RelayStatus::Error(why) if NOT_READ.contains(&why.as_str()))
@@ -135,6 +140,12 @@ pub struct Relay {
     stop_failed: bool,
     /// hivectl advertised `relay.pause`, so the agent can be frozen.
     can_pause: bool,
+    /// hivectl advertised `relay.intake`, so repairs can be refused.
+    can_refuse_repairs: bool,
+    /// The relay takes no repairs either, because a stop waits for what it does.
+    refuses_repairs: bool,
+    /// The relay was found refusing repairs for such a stop, which is over.
+    left_refusing: bool,
     /// The number of new tasks the relay was limited to, once it has taken
     /// them all or runs the last. It then ends by itself, and hivectl says
     /// nothing of the number any more.
@@ -180,6 +191,9 @@ impl Relay {
             pause_ended: None,
             stop_failed: false,
             can_pause: capabilities.hivectl_relay_pause,
+            can_refuse_repairs: capabilities.hivectl_relay_intake,
+            refuses_repairs: false,
+            left_refusing: false,
             reached_limit: None,
             first_seen_task: None,
             version_unchecked: false,
@@ -222,6 +236,9 @@ impl Relay {
                 self.held_for_quota = true;
             }
         }
+        // A service that was lost while a stop waited left it so: it drains the
+        // relay before that. Without a drain it was done in a terminal.
+        self.left_refusing = adopted && status.intake_stopped && !takes_new_tasks(&status);
         if policy::isolation(&status).is_none() {
             return Err(self.stop_reason(hive, Reason::runtime_missing(), status.quota.as_ref()));
         }
@@ -631,13 +648,35 @@ impl Relay {
         Ok(())
     }
 
+    /// [`Relay::hold`] for a stop that waits for what the relay does. The relay
+    /// takes no repairs of its own pull requests either: each one would put the
+    /// stop off again. A relay that goes on taking them only stops later, so
+    /// that is no error.
+    pub fn finish(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        self.hold(hive)?;
+        if self.can_refuse_repairs && !self.refuses_repairs {
+            // A request that hivectl gave up on may still reach the relay.
+            self.refuses_repairs = true;
+            if let Err(e) = hive.relay_intake(&self.profile, true) {
+                log_warning(&format!("could not have the relay refuse repairs: {e}"));
+            }
+        }
+        Ok(())
+    }
+
     /// Take new work again, the way turning "no new tasks" off or going
     /// back to work does. A relay Forager itself holds for the quota stays
     /// held: the poll releases that hold once the quota allows a task
     /// again. A relay the contributor paused stays paused: `hivectl relay
     /// resume` would unfreeze the task's agent, which only Resume may do.
-    /// Without a contributor's drain to undo, there is nothing to do.
+    /// Without a contributor's drain to undo, there is nothing to do. Repairs
+    /// that [`Relay::finish`] refused come first: a relay that still refuses
+    /// them stays drained, and its stop goes on.
     pub fn release(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
+        if self.refuses_repairs {
+            hive.relay_intake(&self.profile, false)?;
+            self.refuses_repairs = false;
+        }
         if !self.contributor_held {
             return Ok(());
         }
@@ -881,6 +920,12 @@ impl Relay {
             match hive.relay_drain(&self.profile) {
                 Ok(()) => self.drain_lost = false,
                 Err(e) => log_warning(&format!("could not hold the relay again: {e}")),
+            }
+        }
+        if self.left_refusing {
+            match hive.relay_intake(&self.profile, false) {
+                Ok(()) => self.left_refusing = false,
+                Err(e) => log_warning(&format!("could not have the relay take repairs again: {e}")),
             }
         }
         let verdict = self.verdict(&status);
@@ -1463,6 +1508,14 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             .map_or(0, |started| now.saturating_sub(started)),
         progress: None,
     });
+    let beside = status.beside.iter().map(|(kind, work)| BesideView {
+        kind: *kind,
+        repository: work.repository.clone(),
+        issue_or_pr: work.issue_or_pr.clone(),
+        elapsed_seconds: rfc3339_unix(&work.started_at)
+            .map_or(0, |started| now.saturating_sub(started)),
+    });
+    let beside: Vec<_> = beside.collect();
 
     // The quota decides before anything the relay says about being idle:
     // it is why no task starts. A paused relay or an expired login still
@@ -1484,6 +1537,8 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
         (None | Some(Reason::NoWork { .. }), Some(tasks)) if tasks.done => {
             status.current_task.is_none().then(|| Reason::tasks_taken(tasks.limit, false))
         }
+        // One that repairs meanwhile does not wait for work.
+        (Some(Reason::NoWork { .. }), _) if !beside.is_empty() => None,
         (reason, _) => reason,
     };
 
@@ -1505,6 +1560,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
                     | Reason::HiveTooOld { .. }
                     | Reason::RuntimeMissing { .. },
                 ) => Mode::NeedsAttention,
+                _ if !beside.is_empty() => Mode::Working,
                 _ => Mode::Idle,
             },
         }
@@ -1554,6 +1610,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
             role: None,
             model: None,
             tasks: status.tasks,
+            beside,
         },
         task,
         quota,

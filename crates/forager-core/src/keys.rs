@@ -1,11 +1,48 @@
-//! The API keys of AI tools that have no sign-in of their own. A stub: it
-//! keeps nothing yet.
+//! The API keys of AI tools that have no sign-in of their own. A key is kept
+//! in the desktop's password store. Forager's settings, its state and its logs
+//! only ever have the name of the variable it is for.
+//!
+//! The store is reached with libsecret's `secret-tool`, which the Flatpak's
+//! runtime carries. Inside the Flatpak libsecret keeps the keys in the app's
+//! own folder, encrypted with a key it asks the desktop's Secret portal for,
+//! so Forager needs no permission for it and cannot see other programs'
+//! passwords. Outside the Flatpak it uses the desktop's Secret Service.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// The variables a key can be saved for: the ones hivectl hands to a relay's
+/// container by name (hive's `relayProviderEnvNames`) that hold a key. Any
+/// other name is refused, since the variable goes to a program on the host.
+pub const KEY_NAMES: [&str; 14] = [
+    "ANTHROPIC_API_KEY",
+    "BOBSHELL_API_KEY",
+    "BOB_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOSE_API_KEY",
+    "HIVE_LITELLM_API_KEY",
+    "KILO_API_KEY",
+    "LLM_API_KEY",
+    "META_API_KEY",
+    "OLLAMA_API_KEY",
+    "OMNIGENT_API_KEY",
+    "OPENAI_API_KEY",
+    "OPENROUTER_API_KEY",
+];
+
+/// The longest key Forager takes. The variables of one start are written to a
+/// pipe before anything reads it, and a pipe holds 64 KiB.
+const MAX_KEY_LENGTH: usize = 4096;
+
+/// How long the password store may take. It can be asking the contributor to
+/// unlock it.
+const STORE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A value that must not be shown. Its `Debug` output hides it, and it has no
 /// `Display`. It is serialized only for the window's request to the service.
@@ -56,46 +93,246 @@ pub trait SecretStore: Send + Sync {
 /// The names a key is saved for, by AI tool. Never the keys.
 pub type KeyNames = BTreeMap<String, BTreeSet<String>>;
 
-pub struct ToolKeys;
+/// The keys saved for AI tools: the password store that has them, and a file
+/// that says which there are, so that showing it unlocks nothing.
+pub struct ToolKeys {
+    store: Arc<dyn SecretStore>,
+    names_file: PathBuf,
+    changing: Mutex<()>,
+}
 
 impl ToolKeys {
-    pub fn new(_store: Arc<dyn SecretStore>, _names_file: PathBuf) -> Self {
-        Self
+    pub fn new(store: Arc<dyn SecretStore>, names_file: PathBuf) -> Self {
+        Self {
+            store,
+            names_file,
+            changing: Mutex::new(()),
+        }
     }
 
+    /// The desktop's password store, with the names beside Forager's settings.
+    pub fn production() -> Self {
+        Self::new(
+            Arc::new(SecretTool::default()),
+            crate::settings::settings_path().with_file_name("tool-keys.json"),
+        )
+    }
+
+    /// Which keys are saved. Does not ask the password store.
     pub fn names(&self) -> KeyNames {
-        KeyNames::new()
+        match std::fs::read_to_string(&self.names_file) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                tracing::warn!("cannot read which API keys are saved: {e}");
+                KeyNames::new()
+            }),
+            Err(_) => KeyNames::new(),
+        }
     }
 
-    pub fn save(&self, _tool: &str, _name: &str, _key: &Secret) -> Result<(), KeyError> {
-        Ok(())
+    /// Save `key` for `tool`, as the variable `name`, in place of one saved
+    /// before.
+    pub fn save(&self, tool: &str, name: &str, key: &Secret) -> Result<(), KeyError> {
+        check_owner(tool, name)?;
+        let key = checked_key(key)?;
+        let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        self.store.set(tool, name, &key)?;
+        let mut names = self.names();
+        names.entry(tool.into()).or_default().insert(name.into());
+        self.write(&names)
     }
 
-    pub fn remove(&self, _tool: &str, _name: &str) -> Result<(), KeyError> {
-        Ok(())
+    /// Forget the key saved for `tool` as `name`, if there is one.
+    pub fn remove(&self, tool: &str, name: &str) -> Result<(), KeyError> {
+        check_owner(tool, name)?;
+        let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        self.store.remove(tool, name)?;
+        let mut names = self.names();
+        if let Some(saved) = names.get_mut(tool) {
+            saved.remove(name);
+        }
+        names.retain(|_, saved| !saved.is_empty());
+        self.write(&names)
+    }
+
+    /// Every key saved for `tool`, with the variable each is for. Fails when
+    /// one that was saved is gone, so that a relay never starts without it.
+    pub fn load(&self, tool: &str) -> Result<Vec<(String, Secret)>, KeyError> {
+        let names = self.names().remove(tool).unwrap_or_default();
+        names
+            .into_iter()
+            .map(|name| {
+                // The file could have been changed by hand.
+                check_owner(tool, &name)?;
+                match self.store.get(tool, &name)? {
+                    Some(key) => Ok((name.clone(), checked_key(&key)?)),
+                    None => Err(KeyError::Missing {
+                        tool: tool.into(),
+                        name,
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    fn write(&self, names: &KeyNames) -> Result<(), KeyError> {
+        let written = (|| {
+            if let Some(parent) = self.names_file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            crate::settings::write_atomically(&self.names_file, &serde_json::to_string_pretty(names)?)
+        })();
+        written.map_err(|e: std::io::Error| {
+            KeyError::Store(format!("{}: {e}", self.names_file.display()))
+        })
     }
 }
 
-pub struct SecretTool;
+/// Refuse a tool or a variable a key cannot be for.
+fn check_owner(tool: &str, name: &str) -> Result<(), KeyError> {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if tool.is_empty() || tool.len() > 64 || !tool.chars().all(plain) {
+        return Err(KeyError::Refused("That is not the name of an AI tool".into()));
+    }
+    if !KEY_NAMES.contains(&name) {
+        return Err(KeyError::Refused(
+            "Forager does not keep an API key under that name".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// `key` without the white space a paste brings along. Refused when nothing is
+/// left, or when it has a character no API key has.
+fn checked_key(key: &Secret) -> Result<Secret, KeyError> {
+    let key = key.reveal().trim();
+    if key.is_empty() {
+        return Err(KeyError::Refused("Enter an API key".into()));
+    }
+    if key.len() > MAX_KEY_LENGTH || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(KeyError::Refused(format!(
+            "That does not look like an API key: it is at most {MAX_KEY_LENGTH} characters, without spaces"
+        )));
+    }
+    Ok(Secret::new(key))
+}
+
+/// `text` with every one of `secrets` replaced, for output of a program that
+/// was given them. A very short one, such as a placeholder for a server that
+/// checks none, is left: it would match ordinary words.
+pub(crate) fn hide(mut text: String, secrets: &[(String, Secret)]) -> String {
+    for (_, secret) in secrets {
+        if secret.reveal().len() >= 8 {
+            text = text.replace(secret.reveal(), "[hidden]");
+        }
+    }
+    text
+}
+
+/// The desktop's password store, through libsecret's `secret-tool`. A key goes
+/// to it on stdin and comes back on stdout, never on a command line.
+pub struct SecretTool {
+    program: PathBuf,
+    timeout: Duration,
+}
+
+impl Default for SecretTool {
+    fn default() -> Self {
+        Self::with_program("secret-tool", STORE_TIMEOUT)
+    }
+}
 
 impl SecretTool {
-    pub fn with_program(_program: impl Into<PathBuf>, _timeout: Duration) -> Self {
-        Self
+    pub fn with_program(program: impl Into<PathBuf>, timeout: Duration) -> Self {
+        Self {
+            program: program.into(),
+            timeout,
+        }
+    }
+
+    /// Run `secret-tool` for one key. Gives its exit code, what it printed and
+    /// its message.
+    fn run(
+        &self,
+        action: &[&str],
+        (tool, name): (&str, &str),
+        input: Option<&Secret>,
+    ) -> Result<(i32, String, String), KeyError> {
+        let failed = |e: std::io::Error| KeyError::Store(match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                "secret-tool is not installed. Your system's package for it is called libsecret, libsecret-tools or similar".into()
+            }
+            _ => format!("secret-tool: {e}"),
+        });
+        // Quick: the output is a key or a line of text, so it fits the pipes.
+        let mut child = Command::new(&self.program)
+            .args(action)
+            .args(["app", "io.github.hivecommons.Forager", "tool", tool, "name", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(failed)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            // One that ended without reading is judged by its exit code.
+            let _ = stdin.write_all(input.map_or("", Secret::reveal).as_bytes());
+        }
+        let deadline = Instant::now() + self.timeout;
+        let status = loop {
+            match child.try_wait().map_err(failed)? {
+                Some(status) => break status,
+                None if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(KeyError::Store("it did not answer. Unlock it and try again".into()));
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        let mut text = [String::new(), String::new()];
+        if let Some(mut out) = child.stdout.take() {
+            out.read_to_string(&mut text[0]).map_err(failed)?;
+        }
+        if let Some(mut err) = child.stderr.take() {
+            err.read_to_string(&mut text[1]).map_err(failed)?;
+        }
+        let [out, err] = text;
+        Ok((status.code().unwrap_or(-1), out, err.trim().to_string()))
     }
 }
 
 impl SecretStore for SecretTool {
-    fn get(&self, _tool: &str, _name: &str) -> Result<Option<Secret>, KeyError> {
-        Ok(None)
+    fn get(&self, tool: &str, name: &str) -> Result<Option<Secret>, KeyError> {
+        match self.run(&["lookup"], (tool, name), None)? {
+            (0, key, _) => Ok(Some(Secret(key))),
+            // It ends with 1 for a key that is not there too, and says nothing.
+            (1, _, message) if message.is_empty() => Ok(None),
+            (code, _, message) => Err(store_error(code, message)),
+        }
     }
 
-    fn set(&self, _tool: &str, _name: &str, _value: &Secret) -> Result<(), KeyError> {
-        Ok(())
+    fn set(&self, tool: &str, name: &str, value: &Secret) -> Result<(), KeyError> {
+        let label = format!("--label=Forager: {name} for {tool}");
+        match self.run(&["store", &label], (tool, name), Some(value))? {
+            (0, _, _) => Ok(()),
+            (code, _, message) => Err(store_error(code, message)),
+        }
     }
 
-    fn remove(&self, _tool: &str, _name: &str) -> Result<(), KeyError> {
-        Ok(())
+    fn remove(&self, tool: &str, name: &str) -> Result<(), KeyError> {
+        match self.run(&["clear"], (tool, name), None)? {
+            (0, _, _) => Ok(()),
+            (1, _, message) if message.is_empty() => Ok(()),
+            (code, _, message) => Err(store_error(code, message)),
+        }
     }
+}
+
+fn store_error(code: i32, message: String) -> KeyError {
+    KeyError::Store(if message.is_empty() {
+        format!("secret-tool ended with {code}")
+    } else {
+        message
+    })
 }
 
 /// A password store in memory, for tests.

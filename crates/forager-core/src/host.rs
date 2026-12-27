@@ -2,6 +2,7 @@
 //! programs (hivectl, podman, docker, gh, claude) are not visible, so they
 //! run through `flatpak-spawn --host` (docs/spikes/flatpak-host-access.md).
 
+use crate::keys::Secret;
 use serde::Deserialize;
 use std::ffi::OsStr;
 use std::path::Path;
@@ -78,6 +79,60 @@ pub(crate) fn command_with_env_for(
         command.args(["-c", RUN_HIVECTL, "hivectl"]);
     }
     command
+}
+
+/// [`command_with_env`] with `secrets` added as well. Programs can read each
+/// other's command lines, so a secret is on none: outside Flatpak it is set on
+/// the command, and inside it goes to `flatpak-spawn` through a pipe.
+pub(crate) fn command_with_secrets(
+    program: impl AsRef<OsStr>,
+    env: &[(&str, &str)],
+    secrets: &[(String, Secret)],
+) -> std::io::Result<Command> {
+    command_with_secrets_for(program.as_ref(), env, secrets, in_flatpak())
+}
+
+/// [`command_with_secrets`] with the sandbox check given, for tests. The
+/// command inside Flatpak can be run once: running it empties the pipe.
+fn command_with_secrets_for(
+    program: &OsStr,
+    env: &[(&str, &str)],
+    secrets: &[(String, Secret)],
+    in_flatpak: bool,
+) -> std::io::Result<Command> {
+    #[cfg(unix)]
+    if in_flatpak && !secrets.is_empty() {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
+
+        // What `env -0` prints. The keys fit the pipe (`MAX_KEY_LENGTH`), so
+        // it is filled before anything reads it.
+        let (reader, mut writer) = std::io::pipe()?;
+        for (name, secret) in secrets {
+            writer.write_all(format!("{name}={}\0", secret.reveal()).as_bytes())?;
+        }
+        drop(writer);
+        let plain = command_with_env_for(program, env, true);
+        let mut command = Command::new(plain.get_program());
+        command.arg(format!("--env-fd={}", reader.as_raw_fd()));
+        command.args(plain.get_args());
+        // Only this child keeps the pipe over its exec: another program
+        // Forager starts at the same moment must not get it.
+        // SAFETY: fcntl may be called between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::fcntl(reader.as_raw_fd(), libc::F_SETFD, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        return Ok(command);
+    }
+    let mut command = command_with_env_for(program, env, in_flatpak);
+    command.envs(secrets.iter().map(|(name, secret)| (name, secret.reveal())));
+    Ok(command)
 }
 
 /// Whether the Podman behind this `podman info --format json` report can
@@ -210,5 +265,64 @@ mod tests {
             args,
             ["--host", "--watch-bus", "--env=HIVE_CLIENT_NAME=forager", "podman"]
         );
+    }
+
+    fn planted() -> Vec<(String, Secret)> {
+        vec![
+            ("OPENROUTER_API_KEY".into(), Secret::new("made-up=key \"$x\"")),
+            ("LLM_API_KEY".into(), Secret::new("second-made-up-key")),
+        ]
+    }
+
+    /// Every program on the computer can read a command line. A key goes to
+    /// `flatpak-spawn` through a pipe instead, which gets it whole.
+    #[cfg(unix)]
+    #[test]
+    fn inside_flatpak_a_secret_goes_through_a_pipe() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let spawn = dir.path().join("flatpak-spawn");
+        // Prints its arguments, then the variables from the descriptor.
+        let script = "#!/bin/bash\necho \"$*\"; fd=${1#--env-fd=}; tr '\\0' '\\n' <&$fd\n";
+        std::fs::write(&spawn, script).unwrap();
+        std::fs::set_permissions(&spawn, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:/usr/bin:/bin", dir.path().display());
+
+        let output = (0..50)
+            .find_map(|_| {
+                let mut command = command_with_secrets_for(
+                    OsStr::new("podman"),
+                    &[("HIVE_CLIENT_NAME", "forager")],
+                    &planted(),
+                    true,
+                )
+                .unwrap();
+                // Another test's fork can hold the script open for a moment.
+                let output = command.env("PATH", &path).output().ok();
+                std::thread::sleep(std::time::Duration::from_millis(if output.is_none() { 20 } else { 0 }));
+                output
+            })
+            .expect("the stand-in flatpak-spawn did not run");
+        let printed = String::from_utf8(output.stdout).unwrap();
+        let (args, variables) = printed.split_once('\n').unwrap();
+        let args: Vec<&str> = args.split(' ').collect();
+        assert_eq!(
+            args[1..],
+            ["--host", "--watch-bus", "--env=HIVE_CLIENT_NAME=forager", "podman"],
+            "{printed}"
+        );
+        assert_eq!(
+            variables,
+            "OPENROUTER_API_KEY=made-up=key \"$x\"\nLLM_API_KEY=second-made-up-key\n"
+        );
+    }
+
+    #[test]
+    fn outside_flatpak_a_secret_is_set_on_the_command() {
+        let command =
+            command_with_secrets_for(OsStr::new("podman"), &[], &planted(), false).unwrap();
+        assert_eq!(command.get_program(), "podman");
+        assert_eq!(command.get_args().count(), 0);
+        assert_eq!(command.get_envs().count(), 2);
     }
 }

@@ -4,6 +4,7 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
     RelayQuota, RelayStatus, RelayTask, TaskCount, MIN_HIVECTL_VERSION,
 };
+use crate::keys::{hide, Secret, ToolKeys};
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
 use crate::settings::RelayLimits;
@@ -24,6 +25,8 @@ pub struct HivectlClient {
     hivectl_path: String,
     /// The limits of the relays it starts.
     limits: RelayLimits,
+    /// The API keys a relay start gives to the tool it is for.
+    tool_keys: Option<Arc<ToolKeys>>,
 }
 
 /// How long one hivectl call may run before it is killed. Calls run on a
@@ -177,17 +180,19 @@ enum RunError {
 /// and never past `limit`. Output is not scanned here; see
 /// `HivectlClient::run_raw`.
 fn run_hivectl(program: &str, args: &[&str], limit: Duration) -> Result<RunOutput, RunError> {
-    run_hivectl_with_env(program, args, &[], limit)
+    run_hivectl_with_env(program, args, &[], &[], limit)
 }
 
-/// [`run_hivectl`] with `env` added to hivectl's environment.
+/// [`run_hivectl`] with `env` and `secrets` added to hivectl's environment.
 fn run_hivectl_with_env(
     program: &str,
     args: &[&str],
     env: &[(&str, &str)],
+    secrets: &[(String, Secret)],
     limit: Duration,
 ) -> Result<RunOutput, RunError> {
-    let mut child = crate::host::command_with_env(program, env)
+    let mut child = crate::host::command_with_secrets(program, env, secrets)
+        .map_err(RunError::Spawn)?
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -331,11 +336,13 @@ impl HivectlClient {
         Self {
             hivectl_path: auth::hivectl_program(hivectl_path.as_deref()).to_owned(),
             limits: RelayLimits::default(),
+            tool_keys: None,
         }
     }
 
     /// Give the relays this client starts the API keys saved for their tool.
-    pub fn with_tool_keys(self, _keys: Arc<crate::keys::ToolKeys>) -> Self {
+    pub fn with_tool_keys(mut self, keys: Arc<ToolKeys>) -> Self {
+        self.tool_keys = Some(keys);
         self
     }
 
@@ -395,19 +402,25 @@ impl HivectlClient {
 
     /// [`Self::run_raw`] with a call-specific `limit`.
     fn run_raw_within(&self, limit: Duration, args: &[&str]) -> Result<String, HiveError> {
-        self.run_raw_with_env(limit, args, &[])
+        self.run_raw_with_env(limit, args, &[], &[])
     }
 
-    /// [`Self::run_raw_within`] with `env` added to hivectl's environment.
+    /// [`Self::run_raw_within`] with `env` and `secrets` added to hivectl's
+    /// environment. A secret hivectl prints is hidden in what is returned.
     fn run_raw_with_env(
         &self,
         limit: Duration,
         args: &[&str],
         env: &[(&str, &str)],
+        secrets: &[(String, Secret)],
     ) -> Result<String, HiveError> {
         let command = || format!("hivectl {}", args.join(" "));
-        let output = match run_hivectl_with_env(&self.hivectl_path, args, env, limit) {
-            Ok(output) => output,
+        let output = match run_hivectl_with_env(&self.hivectl_path, args, env, secrets, limit) {
+            Ok(output) => RunOutput {
+                status: output.status,
+                stdout: hide(output.stdout, secrets),
+                stderr: hide(output.stderr, secrets),
+            },
             Err(RunError::Spawn(e)) => {
                 let details = format!("{}: {e}", self.hivectl_path);
                 return Err(if e.kind() == std::io::ErrorKind::NotFound {
@@ -458,15 +471,16 @@ impl HivectlClient {
         self.run_raw_within(limit, args).map(|_| ())
     }
 
-    /// [`Self::run_checked_within`] with `env` added to hivectl's
-    /// environment.
+    /// [`Self::run_checked_within`] with `env` and `secrets` added to
+    /// hivectl's environment.
     fn run_checked_with_env(
         &self,
         limit: Duration,
         args: &[&str],
         env: &[(&str, &str)],
+        secrets: &[(String, Secret)],
     ) -> Result<(), HiveError> {
-        self.run_raw_with_env(limit, args, env).map(|_| ())
+        self.run_raw_with_env(limit, args, env, secrets).map(|_| ())
     }
 
     /// [`Hive::relay_start`] with the host's container runtimes given, for
@@ -552,6 +566,16 @@ impl HivectlClient {
         env.extend(memory.as_deref().map(|memory| (CONTAINER_MEMORY_ENV, memory)));
         env.extend(cpus.as_deref().map(|cpus| (CONTAINER_CPUS_ENV, cpus)));
         self.refuse_another_saved_tool(profile, tool)?;
+        // hivectl hands these on to the relay's container by name. They are
+        // read for each start, so a key changed since is the one used.
+        let secrets = match &self.tool_keys {
+            Some(keys) => keys.load(tool).map_err(|e| HiveError::HivectlFailed {
+                command: "hivectl relay start".to_string(),
+                code: 1,
+                stderr: format!("Error: {e}"),
+            })?,
+            None => Vec::new(),
+        };
         // hivectl picks Docker whenever a `docker` program is installed.
         // Where Docker's daemon does not answer and Podman can run
         // containers, that start fails on a host whose setup check passed,
@@ -574,6 +598,7 @@ impl HivectlClient {
                 "json",
             ],
             &env,
+            &secrets,
         )
     }
 }
@@ -718,7 +743,7 @@ impl Hive for HivectlClient {
         // A hive that refuses the registration because access has not been
         // granted yet is waiting for its owner, not failing.
         let add = ["hives", "add", hive, "--hub", hub];
-        let added = self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT);
+        let added = self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[]);
         added.map(|_| ()).map_err(|e| match e {
             HiveError::HivectlFailed { stderr, .. } if access_not_granted(&stderr) => HiveError::AccessPending {
                 hive: hive.to_string(),
@@ -764,8 +789,11 @@ impl Hive for HivectlClient {
     }
 
     fn with_limits(&self, limits: RelayLimits) -> Option<Arc<dyn Hive>> {
-        let hivectl_path = self.hivectl_path.clone();
-        Some(Arc::new(Self { hivectl_path, limits }))
+        Some(Arc::new(Self {
+            hivectl_path: self.hivectl_path.clone(),
+            limits,
+            tool_keys: self.tool_keys.clone(),
+        }))
     }
 
     fn relay_start(
@@ -902,7 +930,7 @@ impl Hive for HivectlClient {
             "--effort",
             model.effort,
         ];
-        self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT)
+        self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[])
             .map(|_| ())
     }
 
@@ -1401,6 +1429,7 @@ mod tests {
         HivectlClient {
             hivectl_path: path,
             limits: RelayLimits::default(),
+            tool_keys: None,
         }
     }
 

@@ -1,5 +1,5 @@
 diff --git a/crates/forager-core/src/hive/fake.rs b/crates/forager-core/src/hive/fake.rs
-index a2ed7839..4aca45f2 100644
+index 85f0b67f..9735be1f 100644
 --- a/crates/forager-core/src/hive/fake.rs
 +++ b/crates/forager-core/src/hive/fake.rs
 @@ -368,6 +368,7 @@ impl FakeHiveClient {
@@ -32,7 +32,7 @@ index a2ed7839..4aca45f2 100644
              });
          }
          Ok(hive_ref)
-@@ -819,6 +828,7 @@ impl Hive for FakeHiveClient {
+@@ -824,6 +833,7 @@ impl Hive for FakeHiveClient {
                  // As hivectl does, by its own name for the tool.
                  let backend = crate::tools::backend_of(tool);
                  joined.relay_tools.insert(name.to_string(), backend.to_string());
@@ -40,7 +40,7 @@ index a2ed7839..4aca45f2 100644
                  Ok(())
              }
              Some(_) => Err(HiveError::Other(format!(
-@@ -830,6 +840,19 @@ impl Hive for FakeHiveClient {
+@@ -835,6 +845,19 @@ impl Hive for FakeHiveClient {
          }
      }
  
@@ -60,7 +60,7 @@ index a2ed7839..4aca45f2 100644
      fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
          let mut state = self.inner.lock().unwrap();
          if let Some(err) = state.should_fail.get("hive_remove_relay") {
-@@ -842,6 +865,7 @@ impl Hive for FakeHiveClient {
+@@ -847,6 +870,7 @@ impl Hive for FakeHiveClient {
                  joined.relays.iter().any(|r| r == name).then(|| {
                      joined.relays.retain(|r| r != name);
                      joined.relay_tools.remove(name);
@@ -194,10 +194,10 @@ index 5c8ee1cd..ef4dbd6e 100644
          let address = HiveAddress::parse("http://home.example:3001").unwrap();
          let none = HashMap::new();
 diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
-index 5c1c0b6f..719abd0b 100644
+index 4969452e..62358c89 100644
 --- a/crates/forager-core/src/protocol.rs
 +++ b/crates/forager-core/src/protocol.rs
-@@ -130,6 +130,22 @@ pub enum Command {
+@@ -133,6 +133,22 @@ pub enum Command {
          #[serde(default, skip_serializing_if = "Option::is_none")]
          tool: Option<String>,
      },
@@ -220,7 +220,7 @@ index 5c1c0b6f..719abd0b 100644
      /// Remove the relay saved as `name`, stopping it first if Forager runs it.
      RemoveRelay { name: String },
      /// Set quota reserve percentage.
-@@ -304,6 +320,8 @@ mod tests {
+@@ -307,6 +323,8 @@ mod tests {
              starting: None,
              relay_roles: Default::default(),
              ended: Default::default(),
@@ -230,12 +230,12 @@ index 5c1c0b6f..719abd0b 100644
              hive_model: Default::default(),
              default_limits: Default::default(),
 diff --git a/crates/forager-core/src/service/client.rs b/crates/forager-core/src/service/client.rs
-index f5a6a3a9..75edf754 100644
+index 3e1c8893..a90bea57 100644
 --- a/crates/forager-core/src/service/client.rs
 +++ b/crates/forager-core/src/service/client.rs
 @@ -57,7 +57,9 @@ fn reply_timeout(cmd: &Command) -> Duration {
          Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
-         Command::Start { .. } => START_REPLY_TIMEOUT,
+         Command::Start { .. } | Command::ResumeLending => START_REPLY_TIMEOUT,
          Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,
 -        Command::AddRelay { .. } | Command::RemoveRelay { .. } => RELAY_EDIT_REPLY_TIMEOUT,
 +        Command::AddRelay { .. } | Command::EditRelay { .. } | Command::RemoveRelay { .. } => {
@@ -245,10 +245,10 @@ index f5a6a3a9..75edf754 100644
          Command::Quit { .. } | Command::Exit { .. } => STOP_REPLY_TIMEOUT,
          _ => REPLY_TIMEOUT,
 diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
-index 3206ca21..bc2261db 100644
+index 643ebdcd..e038a1c9 100644
 --- a/crates/forager-core/src/service/mod.rs
 +++ b/crates/forager-core/src/service/mod.rs
-@@ -139,6 +139,14 @@ pub enum ServiceCommand {
+@@ -142,6 +142,14 @@ pub enum ServiceCommand {
          effort: String,
          tool: Option<String>,
      },
@@ -263,7 +263,7 @@ index 3206ca21..bc2261db 100644
      /// Remove the relay saved as `name`, stopping it first if Forager runs it.
      RemoveRelay {
          name: String,
-@@ -209,6 +217,19 @@ impl From<Command> for ServiceCommand {
+@@ -213,6 +221,19 @@ impl From<Command> for ServiceCommand {
                  effort,
                  tool,
              },
@@ -284,7 +284,7 @@ index 3206ca21..bc2261db 100644
              Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
                  quota_reserve_percent: Some(percent),
 diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
-index 4c303154..3a8a4d03 100644
+index 234ef135..c99c95ab 100644
 --- a/crates/forager-core/src/service/runtime.rs
 +++ b/crates/forager-core/src/service/runtime.rs
 @@ -125,6 +125,7 @@ impl Shared {
@@ -296,10 +296,10 @@ index 4c303154..3a8a4d03 100644
                  | ServiceCommand::SetTool { .. }
          );
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index ba2d86f4..6cd63626 100644
+index 7228f53f..27494a23 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
-@@ -664,6 +664,7 @@ impl ServiceStateMachine {
+@@ -676,6 +676,7 @@ impl ServiceStateMachine {
          self.state.relay_roles = self.settings.relay_roles.clone();
          self.state.default_model = self.settings.default_model();
          self.state.default_limits = self.settings.default_limits;
@@ -307,7 +307,7 @@ index ba2d86f4..6cd63626 100644
          self.state.relay_tools = self.settings.relay_tools.clone();
          self.state.tool = self.settings.tool().to_string();
          self.state.setup.consent = self.consent();
-@@ -720,6 +721,8 @@ impl ServiceStateMachine {
+@@ -732,6 +733,8 @@ impl ServiceStateMachine {
              relays: Vec::new(),
              relay_roles: Default::default(),
              ended: Default::default(),
@@ -316,7 +316,7 @@ index ba2d86f4..6cd63626 100644
              http_unaccepted: false,
              http_accepted: Default::default(),
              default_model: Default::default(),
-@@ -878,6 +881,15 @@ impl ServiceStateMachine {
+@@ -908,6 +911,15 @@ impl ServiceStateMachine {
              } => {
                  self.handle_add_relay(name, role, model, effort, tool).await?;
              }
@@ -332,7 +332,7 @@ index ba2d86f4..6cd63626 100644
              ServiceCommand::RemoveRelay { name } => {
                  self.handle_remove_relay(name).await?;
              }
-@@ -1182,7 +1194,7 @@ impl ServiceStateMachine {
+@@ -1317,7 +1329,7 @@ impl ServiceStateMachine {
              // defaults. Without a model the relay is given neither.
              let model = self.settings.model_for(&profile);
              return StartPlan::Relay {
@@ -341,7 +341,7 @@ index ba2d86f4..6cd63626 100644
                  profile,
                  reserve: self.settings.quota_reserve_percent,
                  role,
-@@ -1314,7 +1326,7 @@ impl ServiceStateMachine {
+@@ -1449,7 +1461,7 @@ impl ServiceStateMachine {
          // own relay's do.
          let model = self.settings.relay_model_for(name, &tool).cloned();
          StartPlan::Relay {
@@ -350,7 +350,7 @@ index ba2d86f4..6cd63626 100644
              profile: name.to_string(),
              reserve: self.settings.quota_reserve_percent,
              role,
-@@ -1324,11 +1336,14 @@ impl ServiceStateMachine {
+@@ -1459,11 +1471,14 @@ impl ServiceStateMachine {
          }
      }
  
@@ -369,7 +369,7 @@ index ba2d86f4..6cd63626 100644
      }
  
      /// The AI tool the named relay `name` runs: the one it runs already, or
-@@ -3347,6 +3362,122 @@ impl ServiceStateMachine {
+@@ -3509,6 +3524,122 @@ impl ServiceStateMachine {
          Ok(())
      }
  
@@ -492,7 +492,7 @@ index ba2d86f4..6cd63626 100644
      /// Remove the relay saved as `name`, stopping it first if Forager
      /// supervises it, and take its role setting with it.
      async fn handle_remove_relay(&mut self, name: String) -> Result<()> {
-@@ -3480,6 +3611,7 @@ impl ServiceStateMachine {
+@@ -3646,6 +3777,7 @@ impl ServiceStateMachine {
          match removed {
              Ok(Ok(())) => {
                  self.settings.set_relay_tool(&name, None);
@@ -500,7 +500,7 @@ index ba2d86f4..6cd63626 100644
                  self.state.relay_tools = self.settings.relay_tools.clone();
                  // `name` has the case hivectl saved it in; the role is kept
                  // under the lowercase name.
-@@ -4190,6 +4322,7 @@ impl ServiceStateMachine {
+@@ -4356,6 +4488,7 @@ impl ServiceStateMachine {
          });
          self.state.after_task = self.after_task();
          self.state.relay_roles = self.settings.relay_roles.clone();
@@ -508,7 +508,7 @@ index ba2d86f4..6cd63626 100644
          self.state.default_limits = self.settings.default_limits;
          self.state.default_model = self.settings.default_model();
          let hive = self.state.hive.as_ref();
-@@ -4618,6 +4751,7 @@ mod tests {
+@@ -4784,6 +4917,7 @@ mod tests {
                  disabled: false,
                  relays: Vec::new(),
                  relay_tools: Default::default(),
@@ -516,7 +516,7 @@ index ba2d86f4..6cd63626 100644
              },
              crate::hive::JoinedHive {
                  name: "beta".into(),
-@@ -4626,6 +4760,7 @@ mod tests {
+@@ -4792,6 +4926,7 @@ mod tests {
                  disabled: false,
                  relays: Vec::new(),
                  relay_tools: Default::default(),
@@ -525,7 +525,7 @@ index ba2d86f4..6cd63626 100644
          ];
          sm.finish_restore(Ok(joined)).await;
 diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
-index 5a69b180..dbe81078 100644
+index 6803f286..60f88533 100644
 --- a/crates/forager-core/src/settings.rs
 +++ b/crates/forager-core/src/settings.rs
 @@ -82,6 +82,11 @@ pub struct Settings {
@@ -540,7 +540,7 @@ index 5a69b180..dbe81078 100644
      /// When a check for a newer Forager release last got an answer, as
      /// seconds since the Unix epoch, so a service restarted while the
      /// check keeps failing does not forget how stale the update channel's
-@@ -359,6 +364,28 @@ impl Settings {
+@@ -360,6 +365,28 @@ impl Settings {
          }
      }
  
@@ -569,7 +569,7 @@ index 5a69b180..dbe81078 100644
      /// Set the limits `hive` has of its own, or the defaults without one.
      pub fn set_limits(&mut self, hive: Option<&str>, limits: RelayLimits) {
          match hive {
-@@ -421,6 +448,11 @@ impl Settings {
+@@ -422,6 +449,11 @@ impl Settings {
          self.relay_models.get(&Self::model_key(relay, tool))
      }
  
@@ -627,10 +627,10 @@ index e715b721..cb43aba5 100644
          hive_model: Default::default(),
          default_limits: Default::default(),
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 5d2f440a..f993493b 100644
+index fbdd9f33..d260021f 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -241,6 +241,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
+@@ -247,6 +247,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
  | `JoinHive` | Join a hive on a hub, or at its own address. |
  | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
  | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
@@ -638,7 +638,7 @@ index 5d2f440a..f993493b 100644
  | `SetReserve` | Set the quota reserve percentage. |
  | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
  | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
-@@ -588,7 +589,9 @@ by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
+@@ -597,7 +598,9 @@ by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
  A start takes the hive's own value for each limit, or else the default, and
  passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
  `HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
@@ -650,7 +650,7 @@ index 5d2f440a..f993493b 100644
  computer has with the `computer` command, to offer only limits it can give.
  
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index cd6e8f27..b430165d 100644
+index a14860e9..fbc793c8 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
 @@ -248,8 +248,8 @@ relay**. Adding does not start it: choose **Start** on its row. You can
@@ -694,7 +694,7 @@ index cd6e8f27..b430165d 100644
  ## Watching the AI at work
  
  **Open session** on the **Status** page opens a window that shows what the AI
-@@ -427,6 +450,9 @@ What else is on the page:
+@@ -431,6 +454,9 @@ What else is on the page:
    [Signing in to agy](#signing-in-to-agy).
  - **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
    it was started with. "From the next start" is a choice you saved since then.
@@ -705,10 +705,10 @@ index cd6e8f27..b430165d 100644
    [Activity](#seeing-what-you-have-done).
  - **Details**: the role, the container and the quota in words.
 diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
-index 6592a159..2fbaca13 100644
+index 091d03ff..b8d1ac2d 100644
 --- a/src-tauri/src/commands.rs
 +++ b/src-tauri/src/commands.rs
-@@ -819,6 +819,25 @@ pub async fn add_relay(
+@@ -822,6 +822,25 @@ pub async fn add_relay(
      .await
  }
  
@@ -1532,7 +1532,7 @@ index 3a104541..0bc8e9a8 100644
  
        <div class="row-list">
 diff --git a/ui/simple-view.ts b/ui/simple-view.ts
-index 7a0da3c4..3c4d22b9 100644
+index f6d2af7f..7ea2d1c2 100644
 --- a/ui/simple-view.ts
 +++ b/ui/simple-view.ts
 @@ -28,6 +28,7 @@ import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
@@ -1543,7 +1543,7 @@ index 7a0da3c4..3c4d22b9 100644
  import type { JoinedHive } from "./hive-choice.ts";
  import {
    allRows,
-@@ -205,7 +206,9 @@ async function copyCommand(): Promise<void> {
+@@ -218,7 +219,9 @@ async function copyCommand(): Promise<void> {
  function renderTool(): void {
    const model = state ? modelText(state) : null;
    const tasks = state ? tasksText(state) : null;
@@ -1554,7 +1554,7 @@ index 7a0da3c4..3c4d22b9 100644
    byId("model-line").textContent = model ?? "";
    byId("tasks-line").hidden = tasks === null;
    byId("tasks-line").textContent = tasks ?? "";
-@@ -339,6 +342,7 @@ function renderAll(): void {
+@@ -352,6 +355,7 @@ function renderAll(): void {
    byId("stat-row").hidden = overview;
    byId("no-new-tasks-row").hidden = overview;
    byId("recent-section").hidden = relay !== null;
@@ -1562,7 +1562,7 @@ index 7a0da3c4..3c4d22b9 100644
    if (overview) byId("details-card").hidden = true;
    if (overview) byId("agy-sign-in").hidden = true;
    if (relay !== null) byId("usage").hidden = true;
-@@ -364,6 +368,19 @@ function renderAll(): void {
+@@ -377,6 +381,19 @@ function renderAll(): void {
      byId("page-title").focus();
  }
  

@@ -10,7 +10,7 @@ test("Claude Code is the tool of a state that names none", () => {
   assert.equal(toolOf({ tool: "agy" }), "agy");
   assert.deepEqual(
     TOOLS.map((tool) => tool.name),
-    ["claude", "agy", "codex", "openrouter", "pi"],
+    ["claude", "agy", "codex", "litellm", "llm-d", "openrouter", "pi", "vllm"],
   );
 });
 

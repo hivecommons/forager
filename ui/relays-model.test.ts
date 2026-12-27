@@ -51,6 +51,16 @@ test("a relay the chosen hive has saved can be started or removed, and shows its
   ]);
 });
 
+test("two AI tools with one name in hivectl are told apart", () => {
+  const [bees] = joined(["Scan", "docs"]).slice(1);
+  const hives = [{ ...bees, relay_tools: { Scan: "litellm", docs: "litellm" } }];
+  const rows = relayPageRows(state('"relay_tools": { "scan": "openrouter" }'), hives);
+  assert.deepEqual(
+    rows.slice(1).map((row) => row.text),
+    ["OpenRouter: Not started by Forager", "LiteLLM: Not started by Forager"],
+  );
+});
+
 test("a running relay is listed once, whatever the case hivectl saved its name in", () => {
   const rows = relayPageRows(
     state(`"relays": [${named("bees-scan", "Working", true)}]`),

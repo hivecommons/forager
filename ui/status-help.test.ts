@@ -19,7 +19,7 @@ test("the help of the Status page names what is on the page", () => {
     "No new tasks",
     "Stop contributing",
     "Open session",
-    "Sign in to agy, once",
+    "Sign in to agy",
     "All relays",
     "Stop all",
     "Add a relay",

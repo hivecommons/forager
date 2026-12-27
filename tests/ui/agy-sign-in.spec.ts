@@ -57,7 +57,7 @@ const open = async (page: Page, state: object, clipboard: "works" | "fails" = "w
 
 const send = (page: Page, state: object) =>
   page.evaluate((state) => (window as unknown as { send(s: unknown): void }).send(state), state);
-const help = (page: Page) => page.getByRole("region", { name: "Sign in to agy, once" });
+const help = (page: Page) => page.getByRole("region", { name: "Sign in to agy", exact: true });
 const COMMAND = "podman exec -it hive-contributor-bees tmux attach -t contributor";
 
 test("the steps are there while agy waits for its sign-in, and only then", async ({ page }) => {
@@ -72,7 +72,9 @@ test("the steps are there while agy waits for its sign-in, and only then", async
   await expect(help(page)).toContainText(
     "hold Ctrl and press B, let go of both, then press the d key alone, without Shift",
   );
-  await expect(help(page)).toContainText("A sign-in to agy on the computer itself does not count.");
+  await expect(help(page).locator("li").first()).toContainText(
+    "It opens agy in the relay's container: you sign in to Google there, once for each relay that uses agy. A sign-in to agy on the computer itself does not count.",
+  );
   await expect(page.locator("#tool-card")).toContainText("agy");
 
   await send(page, ready);

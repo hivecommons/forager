@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-// AI tools that are given an API key in Preferences: the box there, and what the other pages say until then.
+// AI tools that are given an API key, and the address of a server, in
+// Preferences: the boxes there, and what the other pages say until then.
 
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
@@ -30,10 +31,18 @@ const openrouter = {
   // What the script answers for the models this hive accepts.
   offered: ["anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6"],
 };
+const litellm = {
+  ...openrouter,
+  offered: [],
+  tool: "litellm",
+  relay_model: { model: "team-model", effort: "high" },
+};
+const llmd = { ...litellm, tool: "llm-d" };
+const vllm = { ...litellm, tool: "vllm" };
 const withKey = { ...openrouter, tool_keys: { openrouter: [NAME] } };
 
-// A page with a scripted service that has `state` and keeps keys the
-// way the real one does. With `refuse` it keeps none. The calls that change
+// A page with a scripted service that has `state` and keeps keys and addresses
+// the way the real one does. With `refuse` it keeps none. The calls that change
 // something are kept in `window.saves`.
 const open = async (
   page: Page,
@@ -52,12 +61,16 @@ const open = async (
           case "get_state":
             return now;
           case "set_tool": {
-            return (now = { ...tools[args.tool], tool_keys: now.tool_keys });
+            const { tool_keys, tool_addresses } = now;
+            return (now = { ...tools[args.tool], tool_keys, tool_addresses });
           }
           case "set_tool_key":
           case "remove_tool_key":
+          case "set_tool_address":
             saves.push([command, args]);
             if (refuse) throw refuse;
+            if (command === "set_tool_address")
+              return (now = { ...now, tool_addresses: { [args.tool]: args.address } });
             return (now = {
               ...now,
               tool_keys: command === "set_tool_key" ? { [args.tool]: [args.name] } : {},
@@ -90,7 +103,8 @@ const open = async (
                 hub: "https://bees.example",
                 active: true,
                 disabled: false,
-                relays: [],
+                relays: ["Scan", "docs"],
+                relay_tools: { Scan: "litellm", docs: "litellm" },
               },
             ];
           case "plugin:app|version":
@@ -123,7 +137,7 @@ const open = async (
     },
     {
       state,
-      tools: { claude, openrouter } as Record<string, Record<string, unknown>>,
+      tools: { claude, openrouter, litellm } as Record<string, Record<string, unknown>>,
       refuse,
     },
   );
@@ -132,6 +146,7 @@ const open = async (
 
 const tool = (page: Page) => page.getByLabel("AI tool", { exact: true });
 const key = (page: Page) => page.getByLabel("API key", { exact: true });
+const address = (page: Page) => page.getByLabel("Address", { exact: true });
 const save = (page: Page) => page.getByRole("button", { name: "Save the API key" });
 const remove = (page: Page) => page.getByRole("button", { name: "Remove the API key" });
 const saves = (page: Page) =>
@@ -145,6 +160,7 @@ test("Preferences keeps an API key and never shows it again", async ({ page }) =
   await expect(page.locator("#tool-sign-in")).toContainText(
     "OpenRouter charges you for each task.",
   );
+  await expect(address(page)).toBeHidden();
   await expect(key(page)).toHaveAttribute("type", "password");
   await expect(key(page)).toHaveAccessibleDescription("Kept in this desktop's password store.");
 
@@ -188,10 +204,55 @@ test("a key that cannot be kept is not left in the page", async ({ page }) => {
 test("a key typed for one tool does not go to another", async ({ page }) => {
   await open(page, "/preferences", openrouter);
   await key(page).fill(KEY);
-  await tool(page).selectOption("Claude Code");
-  await expect(key(page)).toBeHidden();
-  await tool(page).selectOption("OpenRouter");
+  await tool(page).selectOption("LiteLLM");
+  await expect(address(page)).toBeVisible();
   await expect(key(page)).toHaveValue("");
+});
+
+test("Preferences keeps the address of the contributor's own server", async ({ page }) => {
+  await open(page, "/preferences", litellm);
+  await expect(key(page)).toHaveAccessibleDescription(
+    "Kept in this desktop's password store. Leave it empty if your server asks for none.",
+  );
+  await address(page).fill("https://proxy.example ");
+  await address(page).press("Enter");
+  await expect(page.locator("#tool-address-status")).toHaveText("Saved. The next start uses it.");
+  expect(await saves(page)).toEqual([
+    ["set_tool_address", { tool: "litellm", address: "https://proxy.example" }],
+  ]);
+  await expect(page.locator("#model-note")).toHaveText(
+    'Choose "Another model…" and type the name your LiteLLM server has for the model.',
+  );
+});
+
+for (const [state, label] of [
+  [llmd, "llm-d"],
+  [vllm, "vLLM"],
+] as const) {
+  test(`${label} is lent with the address of your own server`, async ({ page }) => {
+    await open(page, "/preferences", state);
+    await expect(tool(page).locator("option:checked")).toHaveText(label);
+    await expect(address(page)).toBeVisible();
+    await expect(page.locator("#model-note")).toContainText(`the name your ${label} server has`);
+    // It takes its key as a bearer token.
+    await expect(page.locator("#tool-sign-in")).not.toContainText("does not work with it yet");
+    await key(page).fill(KEY);
+    await key(page).press("Enter");
+    await expect(key(page)).toHaveValue("");
+    expect(await saves(page)).toEqual([
+      ["set_tool_key", { tool: state.tool, name: "ANTHROPIC_AUTH_TOKEN", key: KEY }],
+    ]);
+  });
+}
+
+test("an address that is refused is said, and the saved one is back", async ({ page }) => {
+  const saved = { ...litellm, tool_addresses: { litellm: "https://old.example" } };
+  await open(page, "/preferences", saved, { refuse: "Leave out the password (TOOL_KEY)" });
+  await expect(address(page)).toHaveValue("https://old.example");
+  await address(page).fill("https://me:made-up@proxy.example");
+  await page.getByLabel("Role", { exact: true }).focus();
+  await expect(page.locator("#tool-address-status")).toContainText("Could not save the address");
+  await expect(address(page)).toHaveValue("https://old.example");
 });
 
 for (const url of ["/first-run", "/choose-hive", "/relays"]) {
@@ -201,6 +262,11 @@ for (const url of ["/first-run", "/choose-hive", "/relays"]) {
     await expect(note).toContainText("OpenRouter needs an API key before it can start.");
     const link = note.getByRole("link", { name: "Enter it in Preferences" });
     await expect(link).toHaveAttribute("href", "preferences.html");
+
+    await open(page, url, litellm);
+    await expect(note).toContainText(
+      "LiteLLM needs the address of your server before it can start.",
+    );
 
     await open(page, url, withKey);
     await expect(note).toContainText("It runs Claude Code through your OpenRouter account");
@@ -214,6 +280,14 @@ test("Welcome names what the tool needs in its last step", async ({ page }) => {
   await expect(page.locator("#check-tool-status")).toHaveText("In Preferences");
   await open(page, "/first-run", withKey);
   await expect(page.locator("#check-tool-status")).toHaveText("Saved");
+  await open(page, "/first-run", litellm);
+  await expect(page.locator("#check-tool-title")).toHaveText("4. LiteLLM address and key");
+});
+
+test("Your relays tells two tools apart that hivectl has one name for", async ({ page }) => {
+  await open(page, "/relays", { ...claude, relay_tools: { scan: "openrouter" } });
+  await expect(page.locator('#relays li[data-relay="Scan"]')).toContainText("OpenRouter: ");
+  await expect(page.locator('#relays li[data-relay="docs"]')).toContainText("LiteLLM: ");
 });
 
 test("the line beside Continue on Welcome names what is missing", async ({ page }) => {
@@ -231,6 +305,14 @@ test("the line beside Continue on Welcome names what is missing", async ({ page 
   await tell({ tool_keys: {} });
   await expect(left).toHaveText(step);
 
+  await open(page, "/first-run", litellm);
+  await expect(left).toHaveText("One step left: LiteLLM address. You can enter it in Preferences.");
+  await open(page, "/first-run", {
+    ...litellm,
+    tool_addresses: { litellm: "https://proxy.example" },
+  });
+  await expect(left).toHaveText(done);
+
   // A check that fails comes first.
   const checks = { hivectl: { Missing: { fix: "Install hivectl." } } };
   await open(page, "/first-run", { ...openrouter, checks });
@@ -241,7 +323,7 @@ test("the line beside Continue on Welcome names what is missing", async ({ page 
 for (const scheme of ["light", "dark"] as const) {
   test(`the boxes fit a small window and are accessible, ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const state of [openrouter, withKey]) {
+    for (const state of [openrouter, withKey, litellm, llmd, vllm]) {
       await open(page, "/preferences", state, { size: SMALLEST });
       await expect(page.getByText("API key", { exact: true })).toBeVisible();
       const wide = await page.evaluate(() => {

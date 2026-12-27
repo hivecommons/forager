@@ -44,9 +44,10 @@ fn every_name_the_service_knows_is_to_be_hidden() {
         "relays": [relay],
         "relay_roles": { "weekend": "reviewer" },
         "starting": { "relay": "morning", "downloading": false, "since": 1 },
+        "tool_addresses": { "litellm": "https://litellm.acme.example:4000/x" },
     }))));
     assert_eq!(private.hives, ["sunflower"]);
-    assert_eq!(private.addresses, ["hub.sunflower.example"]);
+    assert_eq!(private.addresses, ["hub.sunflower.example", "litellm.acme.example:4000"]);
     assert_eq!(private.relays, ["night-shift", "morning", "weekend"]);
     assert_eq!(private.repositories, ["acme/rocket"]);
 }

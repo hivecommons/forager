@@ -57,7 +57,9 @@ fn reply_timeout(cmd: &Command) -> Duration {
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
         Command::Start { .. } | Command::ResumeLending => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,
-        Command::AddRelay { .. } | Command::RemoveRelay { .. } => RELAY_EDIT_REPLY_TIMEOUT,
+        Command::AddRelay { .. } | Command::EditRelay { .. } | Command::RemoveRelay { .. } => {
+            RELAY_EDIT_REPLY_TIMEOUT
+        }
         Command::SetToolKey { .. } | Command::RemoveToolKey { .. } => KEY_REPLY_TIMEOUT,
         Command::Quit { .. } | Command::Exit { .. } => STOP_REPLY_TIMEOUT,
         _ => REPLY_TIMEOUT,

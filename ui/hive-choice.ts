@@ -38,6 +38,8 @@ export interface JoinedHive {
   relays?: string[];
   // The AI tool saved for each of them, by relay name.
   relay_tools?: Record<string, string>;
+  /// The model and effort hivectl has saved for each of them, by name.
+  relay_models?: Record<string, { model: string; effort: string }>;
 }
 
 // The hive that answers at an address the contributor typed (`find_hive`).

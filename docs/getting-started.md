@@ -248,8 +248,8 @@ relay**. Adding does not start it: choose **Start** on its row. You can
 pause, resume and stop each relay on its own, and remove one that is not
 running. While one you added runs, [the Status page](#the-status-page) shows
 all of them too. While a relay has a task, choose **Finish the task, then stop** or
-**Hand the task back and stop**. To change a relay's role, model or effort,
-remove it and add it again.
+**Hand the task back and stop**. **Settings** changes its role, model, effort
+and limits: see [Settings for one relay](#settings-for-one-relay).
 
 A relay you saved with hivectl in a terminal is listed too, as "Not started
 by Forager". If it is already running, **Start** makes Forager supervise it;
@@ -272,6 +272,29 @@ left has no reserve: each start of its relay stops after the number of new
 tasks saved for that tool (**Stop after** in **Preferences**), and then the
 relay is listed as "Not started by Forager" again. One that stopped by itself
 says why instead.
+
+## Settings for one relay
+
+**Settings** on the Status page and on a relay's row on **Your relays** opens
+what is saved for that relay:
+
+- **Model** and **Effort**: what the AI tool runs with. For the hive's own relay
+  the first entry of each list follows the default in **Preferences**. A tool that chooses
+  its model itself has neither, and one that keeps the effort of its own setup,
+  such as OpenRouter, has no **Effort**.
+- **Role**: leave it empty for general work. The hive's owner has to allow a
+  role first.
+- **Advanced: memory and CPU**: how much of this computer the relay may use. A
+  task that needs more memory than this is stopped. "Default" is what the hive
+  has on the **Hives** page, or else what is in **Preferences**.
+
+**Save** saves all of it. A relay that runs keeps what it was started with until
+you stop it and start it again. The limits of the hive's own relay are the
+hive's: its other relays have them too, unless you give them their own.
+
+A relay you added keeps its AI tool. To give it another, remove it and add it
+again. If Forager says that hivectl cannot change the model of a saved relay,
+update hivectl.
 
 ## Watching the AI at work
 
@@ -438,6 +461,9 @@ What else is on the page:
   [Signing in to agy](#signing-in-to-agy).
 - **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
   it was started with. "From the next start" is a choice you saved since then.
+- **Limits**: how much memory and how many CPUs the relay may use. **Settings**
+  changes them, and the model, effort and role: see
+  [Settings for one relay](#settings-for-one-relay).
 - **Recent work**: your last three tasks on this hive. **See all** opens
   [Activity](#seeing-what-you-have-done).
 - **Details**: the role, the container and the quota in words.

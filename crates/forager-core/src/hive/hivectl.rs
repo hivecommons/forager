@@ -1011,6 +1011,24 @@ impl Hive for HivectlClient {
             .map(|_| ())
     }
 
+    fn hive_edit_relay(&self, name: &str, tool: &str, model: RelayModel<'_>) -> Result<(), HiveError> {
+        let effort = crate::tools::effort_for(tool, model.effort);
+        let edit =
+            ["hives", "relay", "edit", name, "--model", model.model, "--effort", effort, "-o", "json"];
+        match self.run_checked(&edit) {
+            // hivectl has the command since 6.268: an older one answers that
+            // it does not know it, or a flag of it.
+            Err(HiveError::HivectlFailed { stderr, .. })
+                if stderr.contains("unknown flag") || stderr.contains("unknown command") =>
+            {
+                Err(HiveError::Other(
+                    "this hivectl cannot change the model of a saved relay. Update hivectl, or remove the relay and add it again".to_string(),
+                ))
+            }
+            done => done,
+        }
+    }
+
     fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
         // `--yes`: hivectl asks for confirmation otherwise, and Forager
         // runs it with null stdin, so the prompt would read EOF and leave
@@ -1293,6 +1311,18 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                     Some((relay_name(value)?, tool.to_string()))
                 })
                 .collect();
+            let relay_models = rows
+                .into_iter()
+                .flatten()
+                .filter_map(|value| {
+                    let text = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                    let model = crate::settings::SavedModel {
+                        model: text("model").to_string(),
+                        effort: text("effort").to_string(),
+                    };
+                    Some((relay_name(value)?, model)).filter(|(_, model)| *model != Default::default())
+                })
+                .collect();
             let relays = row
                 .get("relays")
                 .and_then(|v| v.as_array())
@@ -1305,6 +1335,7 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                 disabled: flag("disabled"),
                 relays,
                 relay_tools,
+                relay_models,
             })
         })
         .collect()
@@ -1888,6 +1919,24 @@ mod tests {
             std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
             "hives add bees --relay bees-codex --backend codex --model gpt-6.2-sol --effort high"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn editing_a_relay_gives_hivectl_its_model_and_effort() {
+        let path = fake_hivectl("edit-relay", r#"echo "$*" > "$0.args"; echo '{}'"#);
+        let model = RelayModel { model: "anthropic/claude", effort: "max" };
+        client_for(path.clone()).hive_edit_relay("bees-docs", "openrouter", model).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
+            "hives relay edit bees-docs --model anthropic/claude --effort high -o json"
+        );
+        let old = fake_hivectl(
+            "edit-relay-old",
+            r#"echo 'Error: unknown flag: --model' >&2; exit 1"#,
+        );
+        let refused = client_for(old).hive_edit_relay("bees-docs", "claude", model).unwrap_err();
+        assert!(refused.to_string().contains("Update hivectl"), "{refused}");
     }
 
     /// hivectl saves a relay only for a tool whose program it finds on this

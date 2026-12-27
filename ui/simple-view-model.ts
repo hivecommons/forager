@@ -251,11 +251,9 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
     {
       key: "tool",
       label: "AI tool",
-      // Another tool than Claude Code is named without a reading too, which it
-      // may not give before it is signed in to.
-      value:
-        state.quota?.tool ??
-        (state.tool && state.tool !== "claude" ? toolInfo(state.tool).short : "—"),
+      // Named without a reading too, which a tool may not give before it is
+      // signed in to.
+      value: state.quota?.tool ?? (state.tool ? toolInfo(state.tool).label : "—"),
     },
     { key: "isolation", label: "Isolation", value: isolation ? `Container (${isolation})` : "—" },
     { key: "quota", label: "Quota", value: tasksText(state) ?? quotaText(state.quota) },

@@ -507,6 +507,8 @@ pub struct ServiceStateMachine {
     /// machine can ask — without holding the state — whether the service
     /// was asked to stop while it could not act on it.
     shutdown_rx: tokio::sync::broadcast::Receiver<()>,
+    /// That signal has come. It is received only once.
+    signalled: bool,
     /// The client used to join hives and start relays.
     hive_client: Option<Arc<dyn Hive>>,
     /// Forager's own settings, where consent is recorded.
@@ -556,6 +558,7 @@ impl ServiceStateMachine {
             before_no_new_tasks: None,
             quitting: false,
             shutdown_rx: shutdown_tx.subscribe(),
+            signalled: false,
             exiting: false,
             leaving: false,
             named_looked_for: false,
@@ -1057,10 +1060,19 @@ impl ServiceStateMachine {
     }
 
     /// Add `names` to the relays the contributor quit that still run.
-    fn leave_running(&mut self, names: Vec<String>) {
+    pub(super) fn leave_running(&mut self, names: Vec<String>) {
         let mut left = self.left_running();
         left.extend(names.into_iter().filter(|name| !self.settings.left_running.contains(name)));
         self.set_left_running(left);
+    }
+
+    /// The relay `name` stopped after all: the next service leaves it alone.
+    fn no_longer_left_running(&mut self, name: &str) {
+        let mut left = self.left_running();
+        left.retain(|other| other != name);
+        if left != self.settings.left_running {
+            self.set_left_running(left);
+        }
     }
 
     /// The hive's own relay of a lost service, when hivectl gave no answer
@@ -1621,6 +1633,54 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
+    /// Supervise the relay of a start that was given up and that did not stop:
+    /// hivectl may still bring it up. It is shown with the warning of any relay
+    /// that did not stop, and can be stopped again. Returns the events to
+    /// publish.
+    pub(super) async fn keep_unstopped(&mut self, relay: Relay, named: bool) -> Vec<Event> {
+        self.outbox.clear();
+        let view = RelayView {
+            hive_name: self.joined_hive_name().unwrap_or_default(),
+            status: RelayStatus::Starting,
+            isolation: String::new(),
+            version: String::new(),
+            role: relay.role().map(str::to_string),
+            model: None,
+            tasks: None,
+        };
+        if named {
+            let name = relay.profile().to_string();
+            self.named.retain(|entry| entry.name != name);
+            self.named.push(NamedRelay {
+                name: name.clone(),
+                backup: None,
+                paused_at: None,
+                hold_deadline: None,
+                quitting: false,
+                before_no_new_tasks: None,
+                poll_failures: 0,
+                view: RelaySummary {
+                    name,
+                    mode: Mode::NeedsAttention,
+                    reason: Some(Reason::relay_stop_failed("Stop")),
+                    role: view.role.clone(),
+                    relay: Some(view),
+                    task: None,
+                    quota: None,
+                    after_task: None,
+                },
+                relay,
+            });
+        } else {
+            self.relay = Some(relay);
+            self.state.relay = Some(view);
+            self.state.mode = Mode::NeedsAttention;
+            self.state.reason = Some(Reason::relay_stop_failed("Stop contributing"));
+        }
+        self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
     /// Whether the relay a start was for is supervised: the one saved as
     /// `name` when it is a named relay, else the hive's own, which a poll
     /// may have out of the machine.
@@ -1858,11 +1918,12 @@ impl ServiceStateMachine {
     /// stopped — the way that quit would have — instead of supervised by
     /// a service that is leaving, which would run it unsupervised.
     fn shutdown_signalled(&mut self) -> bool {
-        matches!(
+        self.signalled |= matches!(
             self.shutdown_rx.try_recv(),
             Ok(())
                 | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
-        )
+        );
+        self.signalled
     }
 
     /// Record a relay adopted at service startup: it is supervised again,
@@ -2292,6 +2353,7 @@ impl ServiceStateMachine {
         if stopped {
             let entry = self.named.remove(position);
             info!("relay stop of {}: done", entry.name);
+            self.no_longer_left_running(&entry.name);
             return;
         }
         let entry = &mut self.named[position];
@@ -2676,7 +2738,8 @@ impl ServiceStateMachine {
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
-        if let Some(error) = self.start_in_progress() {
+        // A start of another relay is not in the way of one that runs.
+        if let Some(error) = self.start_in_progress().filter(|_| self.relay.is_none()) {
             self.outbox.push(error);
             return Ok(());
         }
@@ -3056,8 +3119,9 @@ impl ServiceStateMachine {
         .await;
         match stopped {
             // The relay stopped: it is no longer supervised.
-            Ok((_, true)) => {
+            Ok((relay, true)) => {
                 info!("relay stop: done");
+                self.no_longer_left_running(relay.profile());
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
                 self.state.task = None;
@@ -3205,7 +3269,9 @@ impl ServiceStateMachine {
     /// Turn "no new tasks" on or off for the relay saved as `name`, the way
     /// [`Self::handle_set_no_new_tasks`] does for the hive's own.
     async fn handle_set_no_new_tasks_named(&mut self, name: &str, enabled: bool) -> Result<()> {
-        if let Some(error) = self.start_in_progress() {
+        // As in `handle_set_no_new_tasks`.
+        let runs = self.named.iter().any(|entry| entry.name == name);
+        if let Some(error) = self.start_in_progress().filter(|_| !runs) {
             self.outbox.push(error);
             return Ok(());
         }
@@ -3262,13 +3328,16 @@ impl ServiceStateMachine {
     /// and let the poll stop it once its task is done — and keep the
     /// service running for the others.
     async fn handle_quit_named(&mut self, name: &str, finish_first: bool) -> Result<()> {
-        if let Some(error) = self.start_in_progress() {
+        // As in `handle_set_no_new_tasks`.
+        let own = self.relay.as_ref().is_some_and(|relay| relay.profile() == name);
+        let runs = own || self.named.iter().any(|entry| entry.name == name);
+        if let Some(error) = self.start_in_progress().filter(|_| !runs) {
             self.outbox.push(error);
             return Ok(());
         }
         // The hive's own relay goes by its name too: the card of a slow
         // start cancels with it, also when the start has just finished.
-        if self.relay.as_ref().is_some_and(|relay| relay.profile() == name) {
+        if own {
             self.quit_own_relay(finish_first, None).await;
             self.broadcast_state().await;
             return Ok(());

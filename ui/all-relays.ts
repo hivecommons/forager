@@ -84,6 +84,7 @@ export function relayList(
           text.append(line(link));
         } else if (row.detail) text.append(line(row.detail));
         if (row.note) text.append(line(row.note));
+        if (row.why) text.append(line(row.why));
 
         const actions = document.createElement("div");
         actions.className = "row-actions";

@@ -1,8 +1,8 @@
 diff --git a/crates/forager-core/src/hive/fake.rs b/crates/forager-core/src/hive/fake.rs
-index 85f0b67f..9735be1f 100644
+index b0028d42..6b648c6b 100644
 --- a/crates/forager-core/src/hive/fake.rs
 +++ b/crates/forager-core/src/hive/fake.rs
-@@ -368,6 +368,7 @@ impl FakeHiveClient {
+@@ -433,6 +433,7 @@ impl FakeHiveClient {
              disabled: false,
              relays: Vec::new(),
              relay_tools: HashMap::new(),
@@ -10,7 +10,7 @@ index 85f0b67f..9735be1f 100644
          });
      }
  
-@@ -532,6 +533,13 @@ impl Default for FakeHiveClient {
+@@ -611,6 +612,13 @@ impl Default for FakeHiveClient {
      }
  }
  
@@ -24,7 +24,7 @@ index 85f0b67f..9735be1f 100644
  impl Hive for FakeHiveClient {
      fn tool_keys(&self) -> Option<Arc<crate::keys::ToolKeys>> {
          self.inner.lock().unwrap().tool_keys.clone()
-@@ -615,6 +623,7 @@ impl Hive for FakeHiveClient {
+@@ -694,6 +702,7 @@ impl Hive for FakeHiveClient {
                  disabled: false,
                  relays: Vec::new(),
                  relay_tools: HashMap::new(),
@@ -32,15 +32,15 @@ index 85f0b67f..9735be1f 100644
              });
          }
          Ok(hive_ref)
-@@ -824,6 +833,7 @@ impl Hive for FakeHiveClient {
-                 // As hivectl does, by its own name for the tool.
-                 let backend = crate::tools::backend_of(tool);
-                 joined.relay_tools.insert(name.to_string(), backend.to_string());
+@@ -898,6 +907,7 @@ impl Hive for FakeHiveClient {
+                 // can share, and `hives list` is read back from that.
+                 let saved = crate::tools::name_of_backend(crate::tools::backend_of(tool));
+                 joined.relay_tools.insert(name.to_string(), saved.to_string());
 +                joined.relay_models.insert(name.to_string(), saved_model(model));
                  Ok(())
              }
              Some(_) => Err(HiveError::Other(format!(
-@@ -835,6 +845,19 @@ impl Hive for FakeHiveClient {
+@@ -909,6 +919,19 @@ impl Hive for FakeHiveClient {
          }
      }
  
@@ -60,7 +60,7 @@ index 85f0b67f..9735be1f 100644
      fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
          let mut state = self.inner.lock().unwrap();
          if let Some(err) = state.should_fail.get("hive_remove_relay") {
-@@ -847,6 +870,7 @@ impl Hive for FakeHiveClient {
+@@ -921,6 +944,7 @@ impl Hive for FakeHiveClient {
                  joined.relays.iter().any(|r| r == name).then(|| {
                      joined.relays.retain(|r| r != name);
                      joined.relay_tools.remove(name);
@@ -69,7 +69,7 @@ index 85f0b67f..9735be1f 100644
              })
              .is_some();
 diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
-index c37f6748..d46ac3aa 100644
+index e1b57ee2..7fc2127e 100644
 --- a/crates/forager-core/src/hive/hivectl.rs
 +++ b/crates/forager-core/src/hive/hivectl.rs
 @@ -1011,6 +1011,24 @@ impl Hive for HivectlClient {
@@ -124,7 +124,7 @@ index c37f6748..d46ac3aa 100644
              })
          })
          .collect()
-@@ -1887,6 +1918,24 @@ mod tests {
+@@ -1890,6 +1921,24 @@ mod tests {
          );
      }
  
@@ -150,7 +150,7 @@ index c37f6748..d46ac3aa 100644
      /// computer. What it says names a recipe the contributor does not have.
      #[cfg(unix)]
 diff --git a/crates/forager-core/src/hive/mod.rs b/crates/forager-core/src/hive/mod.rs
-index 616c767e..8d23e96f 100644
+index 25cdb055..14b33337 100644
 --- a/crates/forager-core/src/hive/mod.rs
 +++ b/crates/forager-core/src/hive/mod.rs
 @@ -67,6 +67,10 @@ pub struct JoinedHive {
@@ -296,7 +296,7 @@ index 234ef135..c99c95ab 100644
                  | ServiceCommand::SetTool { .. }
          );
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index 7228f53f..27494a23 100644
+index 30d78866..9f61487f 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
 @@ -676,6 +676,7 @@ impl ServiceStateMachine {
@@ -369,7 +369,7 @@ index 7228f53f..27494a23 100644
      }
  
      /// The AI tool the named relay `name` runs: the one it runs already, or
-@@ -3509,6 +3524,122 @@ impl ServiceStateMachine {
+@@ -3516,6 +3531,122 @@ impl ServiceStateMachine {
          Ok(())
      }
  
@@ -492,7 +492,7 @@ index 7228f53f..27494a23 100644
      /// Remove the relay saved as `name`, stopping it first if Forager
      /// supervises it, and take its role setting with it.
      async fn handle_remove_relay(&mut self, name: String) -> Result<()> {
-@@ -3646,6 +3777,7 @@ impl ServiceStateMachine {
+@@ -3653,6 +3784,7 @@ impl ServiceStateMachine {
          match removed {
              Ok(Ok(())) => {
                  self.settings.set_relay_tool(&name, None);
@@ -500,7 +500,7 @@ index 7228f53f..27494a23 100644
                  self.state.relay_tools = self.settings.relay_tools.clone();
                  // `name` has the case hivectl saved it in; the role is kept
                  // under the lowercase name.
-@@ -4356,6 +4488,7 @@ impl ServiceStateMachine {
+@@ -4363,6 +4495,7 @@ impl ServiceStateMachine {
          });
          self.state.after_task = self.after_task();
          self.state.relay_roles = self.settings.relay_roles.clone();
@@ -508,7 +508,7 @@ index 7228f53f..27494a23 100644
          self.state.default_limits = self.settings.default_limits;
          self.state.default_model = self.settings.default_model();
          let hive = self.state.hive.as_ref();
-@@ -4784,6 +4917,7 @@ mod tests {
+@@ -4791,6 +4924,7 @@ mod tests {
                  disabled: false,
                  relays: Vec::new(),
                  relay_tools: Default::default(),
@@ -516,7 +516,7 @@ index 7228f53f..27494a23 100644
              },
              crate::hive::JoinedHive {
                  name: "beta".into(),
-@@ -4792,6 +4926,7 @@ mod tests {
+@@ -4799,6 +4933,7 @@ mod tests {
                  disabled: false,
                  relays: Vec::new(),
                  relay_tools: Default::default(),
@@ -525,7 +525,7 @@ index 7228f53f..27494a23 100644
          ];
          sm.finish_restore(Ok(joined)).await;
 diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
-index 6803f286..60f88533 100644
+index d2545e47..94896eff 100644
 --- a/crates/forager-core/src/settings.rs
 +++ b/crates/forager-core/src/settings.rs
 @@ -82,6 +82,11 @@ pub struct Settings {
@@ -540,7 +540,7 @@ index 6803f286..60f88533 100644
      /// When a check for a newer Forager release last got an answer, as
      /// seconds since the Unix epoch, so a service restarted while the
      /// check keeps failing does not forget how stale the update channel's
-@@ -360,6 +365,28 @@ impl Settings {
+@@ -362,6 +367,28 @@ impl Settings {
          }
      }
  
@@ -569,7 +569,7 @@ index 6803f286..60f88533 100644
      /// Set the limits `hive` has of its own, or the defaults without one.
      pub fn set_limits(&mut self, hive: Option<&str>, limits: RelayLimits) {
          match hive {
-@@ -422,6 +449,11 @@ impl Settings {
+@@ -424,6 +451,11 @@ impl Settings {
          self.relay_models.get(&Self::model_key(relay, tool))
      }
  
@@ -627,7 +627,7 @@ index e715b721..cb43aba5 100644
          hive_model: Default::default(),
          default_limits: Default::default(),
 diff --git a/docs/architecture.md b/docs/architecture.md
-index fbdd9f33..d260021f 100644
+index 4fbdb46f..df2506ec 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -247,6 +247,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
@@ -638,7 +638,7 @@ index fbdd9f33..d260021f 100644
  | `SetReserve` | Set the quota reserve percentage. |
  | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
  | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
-@@ -597,7 +598,9 @@ by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
+@@ -602,7 +603,9 @@ by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
  A start takes the hive's own value for each limit, or else the default, and
  passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
  `HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
@@ -650,7 +650,7 @@ index fbdd9f33..d260021f 100644
  computer has with the `computer` command, to offer only limits it can give.
  
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index a14860e9..fbc793c8 100644
+index 695bbcdc..f1b7bdfa 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
 @@ -248,8 +248,8 @@ relay**. Adding does not start it: choose **Start** on its row. You can
@@ -664,7 +664,7 @@ index a14860e9..fbc793c8 100644
  
  A relay you saved with hivectl in a terminal is listed too, as "Not started
  by Forager". If it is already running, **Start** makes Forager supervise it;
-@@ -270,6 +270,29 @@ tasks saved for that tool (**Stop after** in **Preferences**), and then the
+@@ -273,6 +273,29 @@ tasks saved for that tool (**Stop after** in **Preferences**), and then the
  relay is listed as "Not started by Forager" again. One that stopped by itself
  says why instead.
  
@@ -694,7 +694,7 @@ index a14860e9..fbc793c8 100644
  ## Watching the AI at work
  
  **Open session** on the **Status** page opens a window that shows what the AI
-@@ -431,6 +454,9 @@ What else is on the page:
+@@ -438,6 +461,9 @@ What else is on the page:
    [Signing in to agy](#signing-in-to-agy).
  - **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
    it was started with. "From the next start" is a choice you saved since then.

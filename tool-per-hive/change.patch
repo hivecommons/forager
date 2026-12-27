@@ -1,8 +1,8 @@
 diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
-index 6d49034c..426b2cab 100644
+index 4969452e..c24666c7 100644
 --- a/crates/forager-core/src/protocol.rs
 +++ b/crates/forager-core/src/protocol.rs
-@@ -149,12 +149,18 @@ pub enum Command {
+@@ -155,12 +155,18 @@ pub enum Command {
          model: String,
          effort: String,
      },
@@ -25,7 +25,7 @@ index 6d49034c..426b2cab 100644
      /// Set how much of this computer the container of a relay for `hive` may
      /// use, from its next start; without a `hive`, for every hive that has no
      /// limits of its own. A limit that is left out is not set: the default, or
-@@ -305,6 +311,8 @@ mod tests {
+@@ -312,6 +318,8 @@ mod tests {
              default_limits: Default::default(),
              hive_limits: Default::default(),
              hold_deadline: None,
@@ -35,10 +35,10 @@ index 6d49034c..426b2cab 100644
                  prerequisites: SetupPrerequisites {
                      container_runtime: CheckResult::Ok,
 diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
-index c2a6c564..14e4119e 100644
+index 643ebdcd..a8be782c 100644
 --- a/crates/forager-core/src/service/mod.rs
 +++ b/crates/forager-core/src/service/mod.rs
-@@ -65,6 +65,7 @@ pub enum ServiceCommand {
+@@ -72,6 +72,7 @@ pub enum ServiceCommand {
          effort: String,
      },
      SetTool {
@@ -46,7 +46,7 @@ index c2a6c564..14e4119e 100644
          tool: String,
      },
      SetLimits {
-@@ -220,7 +221,7 @@ impl From<Command> for ServiceCommand {
+@@ -229,7 +230,7 @@ impl From<Command> for ServiceCommand {
              Command::SetDefaultModel { model, effort } => {
                  ServiceCommand::SetDefaultModel { model, effort }
              }
@@ -56,10 +56,10 @@ index c2a6c564..14e4119e 100644
              Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
              Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index d15d4495..e258d6d4 100644
+index 30d78866..26761fcb 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
-@@ -662,18 +662,41 @@ impl ServiceStateMachine {
+@@ -674,18 +674,41 @@ impl ServiceStateMachine {
          // long this run has been up.
          self.state.update_check_last_ok = self.settings.update_check_last_ok;
          self.state.relay_roles = self.settings.relay_roles.clone();
@@ -104,7 +104,7 @@ index d15d4495..e258d6d4 100644
      fn save_settings(&self) -> Result<()> {
          if let Some(path) = &self.settings_file {
              if let Some(parent) = path.parent() {
-@@ -728,6 +751,8 @@ impl ServiceStateMachine {
+@@ -741,6 +764,8 @@ impl ServiceStateMachine {
              after_task: None,
              starting: None,
              hold_deadline: None,
@@ -113,7 +113,7 @@ index d15d4495..e258d6d4 100644
              setup: SetupChecks {
                  prerequisites: SetupPrerequisites {
                      container_runtime: checking.clone(),
-@@ -811,8 +836,8 @@ impl ServiceStateMachine {
+@@ -846,8 +871,8 @@ impl ServiceStateMachine {
              ServiceCommand::SetDefaultModel { model, effort } => {
                  self.handle_set_default_model(model, effort).await?;
              }
@@ -124,7 +124,7 @@ index d15d4495..e258d6d4 100644
              }
              ServiceCommand::SetLimits { hive, limits } => {
                  self.handle_set_limits(hive, limits).await?;
-@@ -1142,7 +1167,7 @@ impl ServiceStateMachine {
+@@ -1284,7 +1309,7 @@ impl ServiceStateMachine {
  
      async fn plan_start(&mut self) -> StartPlan {
          self.outbox.clear();
@@ -133,7 +133,7 @@ index d15d4495..e258d6d4 100644
              self.outbox.push(Event::Error {
                  code: code.into(),
                  text,
-@@ -1179,9 +1204,9 @@ impl ServiceStateMachine {
+@@ -1321,9 +1346,9 @@ impl ServiceStateMachine {
                  profile,
                  reserve: self.settings.quota_reserve_percent,
                  role,
@@ -145,7 +145,7 @@ index d15d4495..e258d6d4 100644
              };
          }
          // A relay Forager already supervises goes back to work: continue
-@@ -1590,7 +1615,7 @@ impl ServiceStateMachine {
+@@ -1749,7 +1774,7 @@ impl ServiceStateMachine {
          }
          let client = self.hive_client.clone()?;
          self.starting = Some(StartKind::Adoption);
@@ -154,7 +154,7 @@ index d15d4495..e258d6d4 100644
          Some((client, self.settings.quota_reserve_percent, tool))
      }
  
-@@ -3151,7 +3176,7 @@ impl ServiceStateMachine {
+@@ -3359,7 +3384,7 @@ impl ServiceStateMachine {
              self.outbox.push(error);
              return Ok(());
          }
@@ -163,7 +163,7 @@ index d15d4495..e258d6d4 100644
          if tools::find(&tool).is_none() {
              self.outbox.push(unknown_tool(&tool));
              return Ok(());
-@@ -3573,7 +3598,7 @@ impl ServiceStateMachine {
+@@ -3787,7 +3812,7 @@ impl ServiceStateMachine {
          Ok(())
      }
  
@@ -172,7 +172,7 @@ index d15d4495..e258d6d4 100644
      /// none of its own follows them from its next start; a relay that is
      /// running keeps what it started with.
      async fn handle_set_default_model(&mut self, model: String, effort: String) -> Result<()> {
-@@ -3644,11 +3669,21 @@ impl ServiceStateMachine {
+@@ -3858,11 +3883,21 @@ impl ServiceStateMachine {
          }
      }
  
@@ -199,7 +199,7 @@ index d15d4495..e258d6d4 100644
              self.outbox.push(unknown_tool(&tool));
              return Ok(());
          }
-@@ -3656,11 +3691,12 @@ impl ServiceStateMachine {
+@@ -3870,11 +3905,12 @@ impl ServiceStateMachine {
              self.outbox.push(error);
              return Ok(());
          }
@@ -217,7 +217,7 @@ index d15d4495..e258d6d4 100644
              self.outbox.push(Event::Error {
                  code: "TOOL_WHILE_RUNNING".to_string(),
                  text: "Stop contributing before you change the AI tool".to_string(),
-@@ -3668,19 +3704,15 @@ impl ServiceStateMachine {
+@@ -3882,19 +3918,15 @@ impl ServiceStateMachine {
              return Ok(());
          }
          // Saved first: a tool that cannot be saved is not used.
@@ -239,7 +239,7 @@ index d15d4495..e258d6d4 100644
              self.state.mode = Mode::Idle;
              self.state.reason = None;
          }
-@@ -3715,7 +3747,6 @@ impl ServiceStateMachine {
+@@ -3929,7 +3961,6 @@ impl ServiceStateMachine {
              };
              return Err(e);
          }
@@ -247,7 +247,7 @@ index d15d4495..e258d6d4 100644
          self.broadcast_state().await;
          Ok(())
      }
-@@ -4139,7 +4170,7 @@ impl ServiceStateMachine {
+@@ -4364,7 +4395,7 @@ impl ServiceStateMachine {
          self.state.after_task = self.after_task();
          self.state.relay_roles = self.settings.relay_roles.clone();
          self.state.default_limits = self.settings.default_limits;
@@ -256,7 +256,7 @@ index d15d4495..e258d6d4 100644
          let hive = self.state.hive.as_ref();
          self.state.hive_limits =
              hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
-@@ -5806,7 +5837,7 @@ mod tests {
+@@ -6031,7 +6062,7 @@ mod tests {
          let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
          let mut sm = ready_machine().with_hive(fake.clone());
          sm.handle_command(join("test-hive")).await.unwrap();
@@ -266,7 +266,7 @@ index d15d4495..e258d6d4 100644
              .unwrap();
          sm.handle_command(ServiceCommand::GiveConsent {
 diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
-index 5a69b180..cb45bbc9 100644
+index d2545e47..6d459737 100644
 --- a/crates/forager-core/src/settings.rs
 +++ b/crates/forager-core/src/settings.rs
 @@ -19,6 +19,11 @@ pub struct Settings {
@@ -281,7 +281,7 @@ index 5a69b180..cb45bbc9 100644
      /// After how many new tasks a relay ends, for an AI tool whose usage hive
      /// cannot read: tool -> tasks, 0 for no limit. A tool without an entry
      /// has [`DEFAULT_TASK_LIMIT`].
-@@ -250,9 +255,29 @@ impl Settings {
+@@ -251,9 +256,29 @@ impl Settings {
              .unwrap_or(crate::join::DEFAULT_TOOL)
      }
  
@@ -314,7 +314,7 @@ index 5a69b180..cb45bbc9 100644
      }
  
      /// After how many new tasks a relay of the AI tool `tool` ends, 0 for no
-@@ -372,12 +397,17 @@ impl Settings {
+@@ -375,12 +400,17 @@ impl Settings {
          }
      }
  
@@ -335,7 +335,7 @@ index 5a69b180..cb45bbc9 100644
      pub fn set_default_model(&mut self, model: SavedModel) {
          let tool = self.tool().to_string();
          if model == SavedModel::default() {
-@@ -392,7 +422,7 @@ impl Settings {
+@@ -395,7 +425,7 @@ impl Settings {
      /// that has its effort in its name runs at that one. `None` when there is
      /// no model.
      pub fn model_for(&self, hive: &str) -> Option<SavedModel> {
@@ -344,7 +344,7 @@ index 5a69b180..cb45bbc9 100644
      }
  
      /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
-@@ -409,11 +439,11 @@ impl Settings {
+@@ -412,11 +442,11 @@ impl Settings {
          Some(SavedModel { model, effort })
      }
  
@@ -359,7 +359,7 @@ index 5a69b180..cb45bbc9 100644
      }
  
      /// [`Self::relay_model`] for a relay that runs `tool`.
-@@ -422,9 +452,9 @@ impl Settings {
+@@ -425,9 +455,9 @@ impl Settings {
      }
  
      /// Save the model and effort the relay saved as `relay` is started
@@ -372,7 +372,7 @@ index 5a69b180..cb45bbc9 100644
              Some(model) => self.relay_models.insert(key, model),
              None => self.relay_models.remove(&key),
 diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
-index 3f9bb339..87226a57 100644
+index 8d7a8109..5c4c4fd3 100644
 --- a/crates/forager-core/src/state.rs
 +++ b/crates/forager-core/src/state.rs
 @@ -36,10 +36,18 @@ pub struct ForagerState {
@@ -404,7 +404,7 @@ index 3f9bb339..87226a57 100644
      /// own. An empty value is not chosen.
      #[serde(default)]
      pub default_model: crate::settings::SavedModel,
-@@ -136,6 +144,19 @@ pub struct ForagerState {
+@@ -140,6 +148,19 @@ pub struct ForagerState {
  }
  
  /// The tool of a service from before there was a choice.
@@ -425,10 +425,10 @@ index 3f9bb339..87226a57 100644
      crate::join::DEFAULT_TOOL.to_string()
  }
 diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
-index 6b46de4f..fa951ca4 100644
+index c533016c..268e494e 100644
 --- a/crates/forager-core/tests/protocol.rs
 +++ b/crates/forager-core/tests/protocol.rs
-@@ -41,6 +41,8 @@ fn minimal_state() -> ForagerState {
+@@ -42,6 +42,8 @@ fn minimal_state() -> ForagerState {
          default_limits: Default::default(),
          hive_limits: Default::default(),
          hold_deadline: None,
@@ -438,10 +438,10 @@ index 6b46de4f..fa951ca4 100644
              prerequisites: SetupPrerequisites {
                  container_runtime: CheckResult::Ok,
 diff --git a/crates/forager-core/tests/state.rs b/crates/forager-core/tests/state.rs
-index 93270393..d5d02ff0 100644
+index e715b721..e484ed0f 100644
 --- a/crates/forager-core/tests/state.rs
 +++ b/crates/forager-core/tests/state.rs
-@@ -272,6 +272,8 @@ fn forager_state_serialization() {
+@@ -273,6 +273,8 @@ fn forager_state_serialization() {
          hive_model: Default::default(),
          default_limits: Default::default(),
          hive_limits: Default::default(),
@@ -451,10 +451,10 @@ index 93270393..d5d02ff0 100644
          tool_addresses: Default::default(),
          relay_tools: Default::default(),
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 0390c2b0..f468031e 100644
+index 4fbdb46f..5bcdad45 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
-@@ -245,7 +245,8 @@ streamed on it. A second `Hello` on an authenticated connection gets
+@@ -251,7 +251,8 @@ streamed on it. A second `Hello` on an authenticated connection gets
  | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
  | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
  | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
@@ -464,7 +464,7 @@ index 0390c2b0..f468031e 100644
  | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
  | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
  | `UpdateSetup` | Report the window's latest host and sign-in checks. |
-@@ -564,8 +565,14 @@ was given none and for an adopted relay, so the two differ after a change
+@@ -585,8 +586,14 @@ was given none and for an adopted relay, so the two differ after a change
  until the next start. A profile that saves its own model or effort
  in hivectl keeps it.
  
@@ -481,7 +481,7 @@ index 0390c2b0..f468031e 100644
  (`Settings::model_for`), and effort `high` when there is none. The effort in
  the name of an agy model wins over both. A tool the effort does not reach
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index 98b724e4..af7773bb 100644
+index 695bbcdc..bd9089da 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
 @@ -57,6 +57,10 @@ container runtime."
@@ -506,7 +506,7 @@ index 98b724e4..af7773bb 100644
  - **Model**: the model to lend. The list has the models of your AI tool this
    hive accepts. To use one that is not in the list, choose
    **Another model…** and type its full name, such as `claude-opus-5-6`. For
-@@ -308,11 +314,12 @@ Each one is saved as soon as you change it, except an API key, which has a
+@@ -313,11 +319,12 @@ Each one is saved as soon as you change it, except an API key, which has a
  **Save** button. If it cannot be saved, its row says why and shows the saved
  value again.
  
@@ -521,7 +521,7 @@ index 98b724e4..af7773bb 100644
  - **Address**: shown for LiteLLM, llm-d and vLLM. Type where your own server is, without `/v1`
    at the end, and press Enter or leave the box to save it. Empty the box to
    remove it. A task runs in a container, so `localhost` does not reach a server
-@@ -340,9 +347,7 @@ value again.
+@@ -345,9 +352,7 @@ value again.
    not. If the password store cannot remove the key, the old address stays. If
    you choose **Save** right after an address that is refused, the key is not
    saved and stays in the box: correct the address first.
@@ -532,7 +532,7 @@ index 98b724e4..af7773bb 100644
    unless you give it its own on the **Choose a hive** screen. They are for the
    AI tool chosen now: each tool has its own. The effort is `high` until you
    choose another. **Effort** is not shown for a tool that keeps the effort of its
-@@ -352,6 +357,8 @@ value again.
+@@ -357,6 +362,8 @@ value again.
  - **Memory limit** and **CPU limit**, also defaults: how much of this computer
    each relay may use. A task that needs more memory is stopped. Without a choice
    a relay gets 4 GB and 2 CPUs.
@@ -542,10 +542,10 @@ index 98b724e4..af7773bb 100644
    stops taking tasks when this much is left. It starts at 20% and is the same
    for all hives together. With 0%, Forager takes tasks until none of your usage
 diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
-index 66bfef45..476aaf1f 100644
+index 091d03ff..831233e5 100644
 --- a/src-tauri/src/commands.rs
 +++ b/src-tauri/src/commands.rs
-@@ -869,11 +869,12 @@ pub fn tool_models(tool: String) -> Vec<&'static str> {
+@@ -878,11 +878,12 @@ pub fn tool_models(tool: String) -> Vec<&'static str> {
      models_for(&tool).to_vec()
  }
  
@@ -598,22 +598,6 @@ index 4670bdf5..a1dad580 100644
  /// Fill the AI tool list and show the tool of `state`. The list is disabled
  /// while the tool is `locked`.
  export function showTool(
-diff --git a/ui/app.css b/ui/app.css
-index f0c3333e..5bb4e5f1 100644
---- a/ui/app.css
-+++ b/ui/app.css
-@@ -622,6 +622,11 @@ summary:focus-visible {
-   border-block-start: 1px solid var(--border);
- }
- 
-+/* The first row shown has the card's own line above it. */
-+.row[hidden]:first-child + .row {
-+  border-block-start: 0;
-+}
-+
- .row-text {
-   flex: 1;
-   min-inline-size: 0;
 diff --git a/ui/choose-hive-limits.ts b/ui/choose-hive-limits.ts
 index 958bccad..52be56f8 100644
 --- a/ui/choose-hive-limits.ts

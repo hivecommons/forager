@@ -1,5 +1,5 @@
 diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
-index c37f6748..588b720d 100644
+index e1b57ee2..0d85ee4b 100644
 --- a/crates/forager-core/src/hive/hivectl.rs
 +++ b/crates/forager-core/src/hive/hivectl.rs
 @@ -108,6 +108,11 @@ const AGENT_BACKEND_ENV: &str = "AGENT_BACKEND";
@@ -144,10 +144,10 @@ index 5c8ee1cd..5b977dcb 100644
      };
      let offered = models_for(tool);
 diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
-index cdff4948..9417a9b7 100644
+index 889b83f3..89f4369e 100644
 --- a/crates/forager-core/src/service/relay.rs
 +++ b/crates/forager-core/src/service/relay.rs
-@@ -976,12 +976,13 @@ fn wait_for_start(
+@@ -1071,12 +1071,13 @@ fn wait_for_start(
  }
  
  /// What hive's container says before it ends because its AI tool is not signed
@@ -165,7 +165,7 @@ index cdff4948..9417a9b7 100644
  
  /// The command that signs in to `tool` on this computer, for a tool that is
  /// signed in to that way.
-@@ -994,7 +995,7 @@ fn sign_in_command(tool: &str) -> Option<&'static str> {
+@@ -1089,7 +1090,7 @@ fn sign_in_command(tool: &str) -> Option<&'static str> {
  
  /// `reason` in the words that fit `tool`: a tool that is signed in to on this
  /// computer has its own command to do so, and its own cause for a missing
@@ -174,7 +174,7 @@ index cdff4948..9417a9b7 100644
  fn for_tool(reason: Reason, tool: &str) -> Reason {
      let Some(tool) = tools::find(tool) else {
          return reason;
-@@ -1005,6 +1006,9 @@ fn for_tool(reason: Reason, tool: &str) -> Reason {
+@@ -1100,6 +1101,9 @@ fn for_tool(reason: Reason, tool: &str) -> Reason {
              SignIn::Computer { command },
              _,
          ) => Reason::tool_sign_in_needed(command),
@@ -184,7 +184,7 @@ index cdff4948..9417a9b7 100644
          (
              Reason::QuotaUnmeasurable { .. },
              SignIn::Computer { command },
-@@ -1053,10 +1057,11 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
+@@ -1148,10 +1152,11 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
              _ => {}
          }
      }
@@ -199,10 +199,10 @@ index cdff4948..9417a9b7 100644
              "Choose a model first: this AI tool does not start without one",
          );
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index d15d4495..76cba80c 100644
+index 30d78866..36dd0ba0 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
-@@ -3189,6 +3189,8 @@ impl ServiceStateMachine {
+@@ -3397,6 +3397,8 @@ impl ServiceStateMachine {
              }
          };
          let model = match crate::settings::checked_model(&model, &effort) {
@@ -272,10 +272,10 @@ index 82e9ce19..9d19e0ac 100644
      }
  }
 diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
-index 5a69b180..0b21c336 100644
+index d2545e47..bcd0acf1 100644
 --- a/crates/forager-core/src/settings.rs
 +++ b/crates/forager-core/src/settings.rs
-@@ -395,9 +395,12 @@ impl Settings {
+@@ -398,9 +398,12 @@ impl Settings {
          self.model_for_tool(hive, self.tool())
      }
  
@@ -291,7 +291,7 @@ index 5a69b180..0b21c336 100644
          let default = self.default_models.get(tool).cloned().unwrap_or_default();
          let first = |values: [&str; 3]| values.into_iter().find(|v| !v.is_empty()).map(str::to_string);
 diff --git a/crates/forager-core/src/tools.rs b/crates/forager-core/src/tools.rs
-index e4a33dfb..54391465 100644
+index 3878ed74..5a81e64d 100644
 --- a/crates/forager-core/src/tools.rs
 +++ b/crates/forager-core/src/tools.rs
 @@ -29,6 +29,10 @@ pub struct Tool {
@@ -507,7 +507,7 @@ index e4a33dfb..54391465 100644
      },
  ];
  
-@@ -280,6 +416,10 @@ pub fn optional_key(name: &str) -> Option<&'static str> {
+@@ -291,6 +427,10 @@ pub fn optional_key(name: &str) -> Option<&'static str> {
  /// that needs a later release than the others.
  pub fn min_hivectl(name: &str) -> Option<&'static str> {
      match backend_of(name) {
@@ -518,7 +518,7 @@ index e4a33dfb..54391465 100644
          // From this one on hivectl uses the address it is given at a start. An
          // older one puts an address that hive's own setup saved on this computer
          // before it, and would send the API key there.
-@@ -293,18 +433,28 @@ pub fn models_for(name: &str) -> &'static [&'static str] {
+@@ -304,18 +444,28 @@ pub fn models_for(name: &str) -> &'static [&'static str] {
      find(name).map_or(&[], |tool| tool.models)
  }
  
@@ -551,7 +551,7 @@ index e4a33dfb..54391465 100644
  
  /// hivectl's name for what runs the tool called `name`.
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index 98b724e4..88253046 100644
+index 695bbcdc..4f832817 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
 @@ -17,7 +17,7 @@ The first launch has three steps:
@@ -675,7 +675,7 @@ index 98b724e4..88253046 100644
  ## Running more than one relay
  
  A relay takes tasks from your hive and works on them one at a time. To work
-@@ -256,9 +322,13 @@ it keeps the role it was started with, which Forager cannot see.
+@@ -260,9 +326,13 @@ another of them, remove the relay and add it in Forager.
  
  Each relay you add has its own **AI tool**, chosen when you add it. hivectl
  adds one only for a tool that is installed on this computer. For OpenRouter,
@@ -692,7 +692,7 @@ index 98b724e4..88253046 100644
  missing, a red line in **Add a relay** says so, with the link **Enter it in
  Preferences**, and **Start** is refused. It is also refused when
  your hivectl is too old for the tool: see
-@@ -278,6 +348,10 @@ the relay works on as if nobody looked. The window says when the relay stops,
+@@ -283,6 +353,10 @@ the relay works on as if nobody looked. The window says when the relay stops,
  and shows its session again when it runs again. Nothing of the session is saved
  or logged.
  
@@ -703,7 +703,7 @@ index 98b724e4..88253046 100644
  **Take control** in that window lets you type to the AI, for example to answer
  a question. Do not press Ctrl+C or type `exit`: that can interrupt the AI or
  end it. While you are in control, the relay does not answer the AI's questions
-@@ -310,17 +384,19 @@ value again.
+@@ -315,17 +389,19 @@ value again.
  
  - **AI tool**: the AI tool Forager lends, the same for every hive.
    For another tool than Claude Code,
@@ -725,7 +725,7 @@ index 98b724e4..88253046 100644
    LiteLLM, llm-d and vLLM work without a key if your server asks for none. For
    vLLM it is the one you gave its `--api-key` option. A key for llm-d or vLLM is
    sent as a bearer token, and one for LiteLLM as `x-api-key`. If a relay with your own server does no work, see
-@@ -346,9 +422,10 @@ value again.
+@@ -351,9 +427,10 @@ value again.
    unless you give it its own on the **Choose a hive** screen. They are for the
    AI tool chosen now: each tool has its own. The effort is `high` until you
    choose another. **Effort** is not shown for a tool that keeps the effort of its
@@ -739,7 +739,7 @@ index 98b724e4..88253046 100644
  - **Memory limit** and **CPU limit**, also defaults: how much of this computer
    each relay may use. A task that needs more memory is stopped. Without a choice
    a relay gets 4 GB and 2 CPUs.
-@@ -357,8 +434,8 @@ value again.
+@@ -362,8 +439,8 @@ value again.
    for all hives together. With 0%, Forager takes tasks until none of your usage
    is left, then waits for it to reset.
  - **Stop after**: takes the place of **Keep for myself** for an AI tool that
@@ -750,7 +750,7 @@ index 98b724e4..88253046 100644
    Each start allows the same number again. Forager counts tasks, not money:
    one big task can still use much of your plan or cost a lot. If your provider
    has a spending limit, set one there too. The number is saved for each tool.
-@@ -496,9 +573,13 @@ such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
+@@ -525,9 +602,13 @@ such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
  number is **Stop after** in [Preferences](#preferences).
  
  The **AI tool** card names the model and effort you chose. For a tool that keeps
@@ -767,7 +767,7 @@ index 98b724e4..88253046 100644
  
  More about using Forager:
 diff --git a/docs/permissions.md b/docs/permissions.md
-index 616a3578..0cd773ea 100644
+index fb166008..1b43ca26 100644
 --- a/docs/permissions.md
 +++ b/docs/permissions.md
 @@ -28,13 +28,19 @@ Forager requests the following permissions beyond the standard app sandbox. Each
@@ -811,10 +811,10 @@ index b815ae54..df7c10fd 100644
  - About 5 GB of free disk space. The first start downloads about 2 GB.
  
 diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
-index 06662e5e..b260089f 100644
+index 53fb0418..c37baf4b 100644
 --- a/docs/troubleshooting.md
 +++ b/docs/troubleshooting.md
-@@ -123,6 +123,31 @@ hivectl does not notice that Pi is not signed in: its relay runs, and says that
+@@ -135,6 +135,31 @@ hivectl does not notice that Pi is not signed in: its relay runs, and says that
  there is no work. If that lasts, run `pi` in a terminal and check that it
  answers with the model you chose.
  
@@ -846,7 +846,7 @@ index 06662e5e..b260089f 100644
  ### `TOOL_KEY_NEEDED` — "This AI tool needs an API key"
  
  The AI tool you lend has no sign-in. It needs an API key, or the address of
-@@ -215,6 +240,9 @@ whether that sign-in is still valid (a browser sign-in is kept by
+@@ -227,6 +252,9 @@ whether that sign-in is still valid (a browser sign-in is kept by
  about it, so rely on the app's own state). After signing in, the app recovers
  on its own; the notice fires once per expiry.
  
@@ -857,7 +857,7 @@ index 06662e5e..b260089f 100644
  
  The hive does not accept the model (or effort) you chose for it.
 diff --git a/docs/using-forager.md b/docs/using-forager.md
-index 75a7e779..9010fa07 100644
+index 4c874bd1..d01a8dcf 100644
 --- a/docs/using-forager.md
 +++ b/docs/using-forager.md
 @@ -74,7 +74,13 @@ walks through that screen, the consent statement and joining a hive.
@@ -1036,10 +1036,10 @@ index 4670bdf5..14799189 100644
  
  /// Say in `box` what the tool of `state` needs, with the command that signs in
 diff --git a/ui/app.css b/ui/app.css
-index f0c3333e..4d01e113 100644
+index 5bb4e5f1..348c6145 100644
 --- a/ui/app.css
 +++ b/ui/app.css
-@@ -926,13 +926,19 @@ summary:focus-visible {
+@@ -931,13 +931,19 @@ summary:focus-visible {
    min-inline-size: 0;
  }
  
@@ -1381,10 +1381,10 @@ index 793e6c87..46443584 100644
    listenForKeys();
    const dialog = byId<HTMLDialogElement>("take-dialog");
 diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
-index c9045223..078bf029 100644
+index 2aebadaa..72481c0a 100644
 --- a/ui/simple-view-model.ts
 +++ b/ui/simple-view-model.ts
-@@ -185,9 +185,11 @@ export function roleText(state: SimpleState): string | null {
+@@ -213,9 +213,11 @@ export function roleText(state: SimpleState): string | null {
  /// The model and effort on the AI tool card. A running relay keeps what it was
  /// started with, so a choice saved since then is named as the next start's.
  /// With no relay running, or one that was given none, it is the saved choice.

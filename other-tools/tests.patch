@@ -80,7 +80,7 @@ index e7d98d49..ade9701c 100644
  async fn the_command_ends_when_forager_stops_watching() {
      let folder = tempfile::tempdir().unwrap();
 diff --git a/crates/forager-core/tests/tool_access.rs b/crates/forager-core/tests/tool_access.rs
-index 0d34ee6e..a3534d87 100644
+index 897d3d82..901c276e 100644
 --- a/crates/forager-core/tests/tool_access.rs
 +++ b/crates/forager-core/tests/tool_access.rs
 @@ -1,11 +1,12 @@
@@ -92,7 +92,7 @@ index 0d34ee6e..a3534d87 100644
  
  use forager_core::hive::fake::FakeHiveClient;
  use forager_core::hive::hivectl::HivectlClient;
--use forager_core::hive::Hive;
+-use forager_core::hive::{Hive, RelayModel};
 +use forager_core::hive::{Admission, Hive, HiveError, RelayModel};
 +use forager_core::join::{check_hive_rules, check_rules, ModelChoice};
  use forager_core::keys::{FakeSecretStore, Secret, ToolKeys};
@@ -399,7 +399,7 @@ index 0d34ee6e..a3534d87 100644
  #[tokio::test]
  async fn litellm_starts_with_the_address_that_was_given() {
 diff --git a/tests/ui/session.spec.ts b/tests/ui/session.spec.ts
-index e12d82bf..3b0ce667 100644
+index 301b8ec2..91498b1e 100644
 --- a/tests/ui/session.spec.ts
 +++ b/tests/ui/session.spec.ts
 @@ -21,6 +21,7 @@ const live = (...lines: string[]) => ({

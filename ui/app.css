@@ -931,11 +931,17 @@ summary:focus-visible {
   min-inline-size: 0;
 }
 
-.labelled > label {
+.labelled > label,
+.labelled > .label {
   color: var(--text-muted);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1rem;
+}
+
+/* Words in the place of a box. */
+.labelled > .hint {
+  line-height: 2rem;
 }
 
 .field-row {

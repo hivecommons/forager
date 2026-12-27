@@ -1,0 +1,1400 @@
+diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
+index c37f6748..588b720d 100644
+--- a/crates/forager-core/src/hive/hivectl.rs
++++ b/crates/forager-core/src/hive/hivectl.rs
+@@ -108,6 +108,11 @@ const AGENT_BACKEND_ENV: &str = "AGENT_BACKEND";
+ const AGENT_MODEL_ENV: &str = "AGENT_MODEL";
+ const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
+ 
++/// The variable goose itself reads its model from. hive tells the hub the
++/// value of `AGENT_MODEL`, but does not give it to goose, so goose gets the
++/// same model this way.
++const GOOSE_MODEL_ENV: &str = "GOOSE_MODEL";
++
+ /// The environment variable that has hivectl keep the Google sign-in made in
+ /// an agy relay's container, in that relay's own folder on this computer, and
+ /// give it to the relay's next container. hivectl does not save this setting
+@@ -573,10 +578,14 @@ impl HivectlClient {
+             env.push((QUOTA_GUARD_ENV, "off"));
+             env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
+         }
++        let model = model.filter(|_| !crate::tools::chooses_model(tool));
+         if let Some(RelayModel { model, effort }) = model {
+             check_relay_env_value("model", model)?;
+             check_relay_env_value("effort", effort)?;
+             env.push((AGENT_MODEL_ENV, model));
++            if crate::tools::backend_of(tool) == "goose" {
++                env.push((GOOSE_MODEL_ENV, model));
++            }
+             env.push((AGENT_EFFORT_ENV, crate::tools::effort_for(tool, effort)));
+         }
+         // Without a chosen limit none is added, so hivectl's own applies.
+@@ -974,7 +983,8 @@ impl Hive for HivectlClient {
+         // <url>` saves the hive itself. Until it prints a JSON result, exit
+         // code 0 is success. Nothing reads `hives list` back here; a name that
+         // was not saved is caught at start time by `named_start_refusal`.
+-        // hivectl refuses a relay without a backend and a model.
++        // hivectl refuses a relay without a backend and, for now, one without
++        // a model, also for a tool that is given none.
+         // It also refuses one whose backend it has not checked on this
+         // machine, which joining a hive does not do, so ask for that check
+         // first. It looks for the tool's program on this computer, also for a
+@@ -994,21 +1004,22 @@ impl Hive for HivectlClient {
+             }
+         }
+         // The registration environment names Forager here too.
+-        let add = [
+-            "hives",
+-            "add",
+-            hive,
+-            "--relay",
+-            name,
+-            "--backend",
+-            backend,
+-            "--model",
+-            model.model,
+-            "--effort",
+-            crate::tools::effort_for(tool, model.effort),
+-        ];
+-        self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[])
+-            .map(|_| ())
++        let mut add = vec!["hives", "add", hive, "--relay", name, "--backend", backend];
++        let without_model = crate::tools::chooses_model(tool);
++        if !without_model {
++            let effort = crate::tools::effort_for(tool, model.effort);
++            add.extend(["--model", model.model, "--effort", effort]);
++        }
++        match self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[]) {
++            Err(HiveError::HivectlFailed { stderr, .. })
++                if without_model && stderr.contains("needs a model") =>
++            {
++                Err(HiveError::Other(
++                    "this AI tool chooses its model itself, and this hivectl cannot save a relay without a model. A newer hivectl may be able to. Until then, lend the tool with the hive's own relay, on the Hives page".to_string(),
++                ))
++            }
++            done => done.map(|_| ()),
++        }
+     }
+ 
+     fn hive_remove_relay(&self, name: &str) -> Result<(), HiveError> {
+diff --git a/crates/forager-core/src/join.rs b/crates/forager-core/src/join.rs
+index 5c8ee1cd..5b977dcb 100644
+--- a/crates/forager-core/src/join.rs
++++ b/crates/forager-core/src/join.rs
+@@ -105,6 +105,16 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+         any_model: false,
+     };
+ 
++    // Without a model and effort the hive's answer is all there is to go by.
++    let itself = crate::tools::chooses_model(&choice.tool);
++    if itself && !admission.allowed {
++        if let Some(min) = &admission.min_effort {
++            return refuse(format!(
++                "This hive needs effort {min} or higher. This AI tool chooses its effort itself and does not say which, so the hive gives it no tasks."
++            ));
++        }
++    }
++
+     if !admission.allowed {
+         let why = admission
+             .reason
+@@ -114,9 +124,15 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+         return refuse(why);
+     }
+ 
++    // The note is what a hive with a model list in force adds: it holds back
++    // every task until the relay names a model that is on the list.
++    if itself && admission.note.is_some() {
++        return refuse("This hive gives tasks only to the models it lists. This AI tool chooses its model itself and names it only once it works, so it gets no tasks here.".to_string());
++    }
++
+     // No model chosen yet: nothing can start, and the answer says what the
+     // hive accepts. A hive with a model list in force sends a note with it.
+-    if choice.model.trim().is_empty() {
++    if !itself && choice.model.trim().is_empty() {
+         return RulesCheck {
+             any_model: admission.note.is_none() && admission.accepted_models.is_empty(),
+             ..refuse(NO_MODEL_YET.to_string())
+@@ -124,7 +140,8 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+     }
+ 
+     // Patterns are the hive's to match; its answer already applied them.
+-    if !admission.accepted_models.is_empty()
++    if !itself
++        && !admission.accepted_models.is_empty()
+         && !admission.accepted_models_are_patterns
+         && !admission.accepted_models.iter().any(|m| m == &choice.model)
+     {
+@@ -135,7 +152,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+         ));
+     }
+ 
+-    if let Some(min) = &admission.min_effort {
++    if let Some(min) = admission.min_effort.as_ref().filter(|_| !itself) {
+         match (effort_rank(&choice.effort), effort_rank(min)) {
+             (Some(chosen), Some(minimum)) if chosen < minimum => {
+                 return refuse(format!(
+@@ -205,7 +222,7 @@ pub fn offered_models_for(
+     // hive has no `max` for these tools, and one that refuses an effort it does
+     // not know would refuse every model.
+     let highest = match tool {
+-        "codex" => "xhigh",
++        "cline" | "codex" => "xhigh",
+         _ => EFFORT_LEVELS[EFFORT_LEVELS.len() - 1],
+     };
+     let offered = models_for(tool);
+diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
+index cdff4948..9417a9b7 100644
+--- a/crates/forager-core/src/service/relay.rs
++++ b/crates/forager-core/src/service/relay.rs
+@@ -976,12 +976,13 @@ fn wait_for_start(
+ }
+ 
+ /// What hive's container says before it ends because its AI tool is not signed
+-/// in (bin/contributor-agent.sh in hivecommons/hive).
+-const NOT_SIGNED_IN: &str = "is installed but not authenticated";
++/// in (bin/contributor-agent.sh in hivecommons/hive), and what hivectl says
++/// when Cline has no keys (src/pkg/hivectl/relay_launch.go).
++const NOT_SIGNED_IN: [&str; 2] = ["is installed but not authenticated", "is not signed in: "];
+ 
+ /// What hive's launcher prints when an AI tool does not start without a model
+-/// (bin/pi-backend.js in hivecommons/hive).
+-const NEEDS_MODEL: &str = "AGENT_MODEL is required";
++/// (bin/pi-backend.js and src/crux/cline/worker.go in hivecommons/hive).
++const NEEDS_MODEL: [&str; 2] = ["AGENT_MODEL is required", "requires model provider/model"];
+ 
+ /// The command that signs in to `tool` on this computer, for a tool that is
+ /// signed in to that way.
+@@ -994,7 +995,7 @@ fn sign_in_command(tool: &str) -> Option<&'static str> {
+ 
+ /// `reason` in the words that fit `tool`: a tool that is signed in to on this
+ /// computer has its own command to do so, and its own cause for a missing
+-/// usage reading.
++/// usage reading. One that uses the GitHub sign-in needs that one renewed.
+ fn for_tool(reason: Reason, tool: &str) -> Reason {
+     let Some(tool) = tools::find(tool) else {
+         return reason;
+@@ -1005,6 +1006,9 @@ fn for_tool(reason: Reason, tool: &str) -> Reason {
+             SignIn::Computer { command },
+             _,
+         ) => Reason::tool_sign_in_needed(command),
++        (Reason::LoginExpired { which: LoginType::Claude, .. }, SignIn::GitHub, _) => {
++            Reason::login_expired(LoginType::Github)
++        }
+         (
+             Reason::QuotaUnmeasurable { .. },
+             SignIn::Computer { command },
+@@ -1053,10 +1057,11 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
+             _ => {}
+         }
+     }
+-    if let (true, Some(command)) = (stderr.contains(NOT_SIGNED_IN), sign_in_command(tool)) {
++    let says = |texts: [&str; 2]| texts.iter().any(|text| stderr.contains(text));
++    if let (true, Some(command)) = (says(NOT_SIGNED_IN), sign_in_command(tool)) {
+         return Reason::tool_sign_in_needed(command);
+     }
+-    if stderr.contains(NEEDS_MODEL) {
++    if says(NEEDS_MODEL) {
+         return Reason::relay_start_failed(
+             "Choose a model first: this AI tool does not start without one",
+         );
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index d15d4495..76cba80c 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -3189,6 +3189,8 @@ impl ServiceStateMachine {
+             }
+         };
+         let model = match crate::settings::checked_model(&model, &effort) {
++            // It is given none.
++            _ if tools::chooses_model(&tool) => Default::default(),
+             Ok(Some(model)) => model,
+             Ok(None) => match self.settings.model_for_tool(&hive, &tool) {
+                 Some(model) => model,
+diff --git a/crates/forager-core/src/session.rs b/crates/forager-core/src/session.rs
+index 82e9ce19..9d19e0ac 100644
+--- a/crates/forager-core/src/session.rs
++++ b/crates/forager-core/src/session.rs
+@@ -28,9 +28,11 @@ const END: &[u8] = b"\x1e\n";
+ /// What runs in the container: one snapshot for each line on its input, and
+ /// the end when the input ends, so it cannot outlive Forager. The first line
+ /// is the size of the pane and the cursor, the others are the screen with its
+-/// colours. It takes no value from outside.
++/// colours. Hive runs some AI tools without a session: where there is none, the
++/// tool the container was started with says whether that is why.
+ const SNAPSHOTS: &str = r"while read -r _; do
+-tmux display-message -p -t contributor '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}' \; capture-pane -p -e -N -t contributor 2>/dev/null
++tmux display-message -p -t contributor '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}' \; capture-pane -p -e -N -t contributor 2>/dev/null ||
++case $AGENT_BACKEND in cline|openhands|opencode) echo 'no screen' ;; esac
+ printf '\036\n'
+ done";
+ 
+@@ -108,6 +110,7 @@ pub struct Watch {
+     input: ChildStdin,
+     output: BufReader<ChildStdout>,
+     _child: Child,
++    no_screen: bool,
+ }
+ 
+ impl Watch {
+@@ -118,16 +121,24 @@ impl Watch {
+             input,
+             output,
+             _child,
++            no_screen: false,
+         })
+     }
+ 
+     /// Ask for one snapshot and wait for it, at most `patience`. After `None`
+-    /// the watch is of no more use: start another.
++    /// the watch is of no more use, unless there is [no screen](Self::no_screen):
++    /// start another.
+     pub async fn snapshot(&mut self, patience: Duration) -> Option<Snapshot> {
+         tokio::time::timeout(patience, self.ask()).await.ok()?
+     }
+ 
++    /// Whether the last answer was that this AI tool works without a screen.
++    pub fn no_screen(&self) -> bool {
++        self.no_screen
++    }
++
+     async fn ask(&mut self) -> Option<Snapshot> {
++        self.no_screen = false;
+         self.input.write_all(b"\n").await.ok()?;
+         self.input.flush().await.ok()?;
+         let mut answer = Vec::new();
+@@ -138,6 +149,7 @@ impl Watch {
+             }
+         }
+         answer.truncate(answer.len() - END.len());
++        self.no_screen = answer == b"no screen\n";
+         parse(&String::from_utf8_lossy(&answer))
+     }
+ }
+diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
+index 5a69b180..0b21c336 100644
+--- a/crates/forager-core/src/settings.rs
++++ b/crates/forager-core/src/settings.rs
+@@ -395,9 +395,12 @@ impl Settings {
+         self.model_for_tool(hive, self.tool())
+     }
+ 
+-    /// [`Self::model_for`] with `tool` as the AI tool. One that keeps its own
+-    /// effort has the first.
++    /// [`Self::model_for`] with `tool` as the AI tool. One that chooses its
++    /// model itself has none, and one that keeps its own effort has the first.
+     pub fn model_for_tool(&self, hive: &str, tool: &str) -> Option<SavedModel> {
++        if crate::tools::chooses_model(tool) {
++            return None;
++        }
+         let own = self.relay_model_for(hive, tool).cloned().unwrap_or_default();
+         let default = self.default_models.get(tool).cloned().unwrap_or_default();
+         let first = |values: [&str; 3]| values.into_iter().find(|v| !v.is_empty()).map(str::to_string);
+diff --git a/crates/forager-core/src/tools.rs b/crates/forager-core/src/tools.rs
+index e4a33dfb..54391465 100644
+--- a/crates/forager-core/src/tools.rs
++++ b/crates/forager-core/src/tools.rs
+@@ -29,6 +29,10 @@ pub struct Tool {
+     /// Whether the name of one of its models ends in the effort it runs at.
+     /// The window has the same rule (`effortInName` in `ui/ai-tool.ts`).
+     pub effort_in_name: bool,
++    /// Whether it chooses its model and effort itself. Then it is given
++    /// neither, and a hive is asked about it without them. The window has the
++    /// same rule (`choosesModel` in `ui/ai-tool.ts`).
++    pub chooses_model: bool,
+ }
+ 
+ /// Where the contributor signs in to an AI tool.
+@@ -45,6 +49,9 @@ pub enum SignIn {
+         /// What to run in a terminal.
+         command: &'static str,
+     },
++    /// With the contributor's GitHub sign-in, which Forager checks before a
++    /// start and hivectl gives every relay's container.
++    GitHub,
+     /// With a key, an address or both, given in Preferences before the start.
+     /// There is no sign-in: whoever runs the server bills the key.
+     Preferences { key: Key, address: Address },
+@@ -67,6 +74,8 @@ pub enum Address {
+     Fixed(&'static str),
+     /// The contributor's own server, given in Preferences.
+     Asked,
++    /// The tool knows it itself.
++    Known,
+ }
+ 
+ /// Whether hive can read how much of a tool's usage is left.
+@@ -104,6 +113,7 @@ pub const TOOLS: &[Tool] = &[
+             "claude-sonnet-5-5",
+         ],
+         effort_in_name: false,
++        chooses_model: false,
+     },
+     // The name of an agy model ends in the effort it runs at.
+     Tool {
+@@ -122,6 +132,45 @@ pub const TOOLS: &[Tool] = &[
+             "claude-sonnet-5-5-high",
+         ],
+         effort_in_name: true,
++        chooses_model: false,
++    },
++    // IBM Bob. A `--model` ends it with an error, so hive passes none, but its
++    // relay would tell the hub that Bob works with the model and effort it was
++    // given. Without them the relay reads the model from Bob's own recording.
++    Tool {
++        name: "bob",
++        backend: "bob",
++        sign_in: SignIn::Preferences {
++            key: Key {
++                name: "BOB_API_KEY",
++                required: true,
++            },
++            address: Address::Known,
++        },
++        usage: Usage::NotReadable,
++        models: &[],
++        effort_in_name: false,
++        chooses_model: true,
++    },
++    // hivectl gives the relay the entry of the chosen model's provider from
++    // ~/.cline/data/settings/providers.json, and refuses a sign-in with an
++    // account there. A model is provider/model, with Cline's own names for the
++    // providers. These are in the list of cline 3.0.77, the one hive runs.
++    Tool {
++        name: "cline",
++        backend: "cline",
++        sign_in: SignIn::Computer {
++            command: "cline auth",
++        },
++        usage: Usage::NotReadable,
++        models: &[
++            "anthropic/claude-opus-5-5",
++            "anthropic/claude-sonnet-5-5",
++            "openai-native/gpt-6.3-astra",
++            "openai-native/gpt-6.2-sol",
++        ],
++        effort_in_name: false,
++        chooses_model: false,
+     },
+     // The models are those Codex itself lists, as hive has them in
+     // codexStaticModels (src/pkg/dashboard/cli_models.go).
+@@ -146,6 +195,51 @@ pub const TOOLS: &[Tool] = &[
+             "gpt-5.5",
+         ],
+         effort_in_name: false,
++        chooses_model: false,
++    },
++    // hive can read what is left only when it is told the plan's allowance
++    // (HIVE_CONTRIBUTOR_COPILOT_MONTHLY_ALLOWANCE). The models are some of hive's
++    // copilotStaticModels (src/pkg/dashboard/cli_models.go), by Copilot's own
++    // names: claude-opus-5.5, not claude-opus-5-5.
++    Tool {
++        name: "copilot",
++        backend: "copilot",
++        sign_in: SignIn::GitHub,
++        usage: Usage::NotReadable,
++        models: &[
++            "claude-opus-5.5",
++            "claude-sonnet-5.5",
++            "claude-haiku-5.5",
++            "gpt-6.2-sol",
++            "gpt-6.1-sol",
++            "gpt-6.1-terra",
++            "gemini-3.8-flash",
++        ],
++        effort_in_name: false,
++        chooses_model: false,
++    },
++    // hivectl copies ~/.config/goose. Of the plans goose can use, that has only
++    // the ChatGPT one (chatgpt_codex/tokens.json): goose keeps its other
++    // secrets in the desktop's password store. So the models are ones goose
++    // lists for that plan, as Codex has them.
++    Tool {
++        name: "goose",
++        backend: "goose",
++        sign_in: SignIn::Computer {
++            command: "goose configure",
++        },
++        usage: Usage::NotReadable,
++        models: &[
++            "gpt-6.3-astra",
++            "gpt-6.2-sol",
++            "gpt-6.2-astra",
++            "gpt-6.1-terra",
++            "gpt-6.1-sol",
++            "gpt-6-luna",
++            "gpt-5.5",
++        ],
++        effort_in_name: false,
++        chooses_model: false,
+     },
+     // Claude Code with the contributor's own LiteLLM proxy. The models are
+     // whatever that proxy calls them, so there are none to offer.
+@@ -162,6 +256,7 @@ pub const TOOLS: &[Tool] = &[
+         usage: Usage::NotReadable,
+         models: &[],
+         effort_in_name: false,
++        chooses_model: false,
+     },
+     // Claude Code with the contributor's own llm-d, whose endpoint picker takes
+     // Anthropic's messages API and has vLLM answer it. A gateway in front of it
+@@ -179,6 +274,44 @@ pub const TOOLS: &[Tool] = &[
+         usage: Usage::NotReadable,
+         models: &[],
+         effort_in_name: false,
++        chooses_model: false,
++    },
++    // Oh My Pi takes a model as provider/model. hivectl copies the sign-ins of
++    // that provider from ~/.omp. openai-codex is a ChatGPT plan, and anthropic a
++    // Claude plan or an API key.
++    Tool {
++        name: "omp",
++        backend: "omp",
++        sign_in: SignIn::Computer { command: "omp" },
++        usage: Usage::NotReadable,
++        models: &[
++            "anthropic/claude-opus-5-6",
++            "anthropic/claude-sonnet-5-6",
++            "openai-codex/gpt-6.3-astra",
++            "openai-codex/gpt-6.2-sol",
++        ],
++        effort_in_name: false,
++        chooses_model: false,
++    },
++    // hivectl copies ~/.openhands, where OpenHands keeps the one provider and
++    // key it was set up with. hive gives it the chosen model in place of the one
++    // saved there. A model is provider/model, by LiteLLM's names. These are ones
++    // OpenHands 1.16.0 lists itself, the version hive runs.
++    Tool {
++        name: "openhands",
++        backend: "openhands",
++        sign_in: SignIn::Computer {
++            command: "openhands",
++        },
++        usage: Usage::NotReadable,
++        models: &[
++            "anthropic/claude-opus-4-7",
++            "anthropic/claude-sonnet-4-6",
++            "openai/gpt-5.5",
++            "openai/gpt-5.4",
++        ],
++        effort_in_name: false,
++        chooses_model: false,
+     },
+     // Claude Code with OpenRouter in place of Anthropic. Claude Code adds
+     // /v1/messages to the address itself.
+@@ -199,6 +332,7 @@ pub const TOOLS: &[Tool] = &[
+             "openai/gpt-6.2-sol",
+         ],
+         effort_in_name: false,
++        chooses_model: false,
+     },
+     // Pi takes a model as provider/model, and does not start without one.
+     Tool {
+@@ -213,6 +347,7 @@ pub const TOOLS: &[Tool] = &[
+             "openai/gpt-6.2-sol",
+         ],
+         effort_in_name: false,
++        chooses_model: false,
+     },
+     // Claude Code with the contributor's own vLLM server, which has Anthropic's
+     // messages API. It takes the key of its --api-key only as a bearer token.
+@@ -229,6 +364,7 @@ pub const TOOLS: &[Tool] = &[
+         usage: Usage::NotReadable,
+         models: &[],
+         effort_in_name: false,
++        chooses_model: false,
+     },
+ ];
+ 
+@@ -280,6 +416,10 @@ pub fn optional_key(name: &str) -> Option<&'static str> {
+ /// that needs a later release than the others.
+ pub fn min_hivectl(name: &str) -> Option<&'static str> {
+     match backend_of(name) {
++        // The first one that knows it.
++        "cline" => Some("6.431.1"),
++        // An older one copies earlier conversations for the relay too.
++        "openhands" => Some("6.441.0"),
+         // From this one on hivectl uses the address it is given at a start. An
+         // older one puts an address that hive's own setup saved on this computer
+         // before it, and would send the API key there.
+@@ -293,18 +433,28 @@ pub fn models_for(name: &str) -> &'static [&'static str] {
+     find(name).map_or(&[], |tool| tool.models)
+ }
+ 
++/// Whether the tool called `name` chooses its model and effort itself.
++pub fn chooses_model(name: &str) -> bool {
++    find(name).is_some_and(|tool| tool.chooses_model)
++}
++
+ /// Whether the effort chosen in Forager reaches the tool called `name`. hive
+ /// passes none to these: they keep the effort of their own setup. The window
+ /// has the same list (`ownEffort` in `ui/ai-tool.ts`).
+ pub fn takes_effort(name: &str) -> bool {
+-    let own = ["litellm", "llm-d", "openrouter", "pi", "vllm"];
++    let own = ["goose", "litellm", "llm-d", "omp", "openhands", "openrouter", "pi", "vllm"];
+     !own.contains(&name)
+ }
+ 
+ /// The effort the tool called `name` is given for `effort`. One that keeps its
+-/// own is always given the first one: the hive wants to be told an effort.
++/// own is always given the first one: the hive wants to be told an effort. Cline has no `max`,
++/// and hive's runner for it ends every task that asks for one it does not have.
+ pub fn effort_for<'a>(name: &str, effort: &'a str) -> &'a str {
+-    if takes_effort(name) { effort } else { crate::settings::FIRST_EFFORT }
++    match (name, effort) {
++        ("cline", "max") => "xhigh",
++        _ if !takes_effort(name) => crate::settings::FIRST_EFFORT,
++        _ => effort,
++    }
+ }
+ 
+ /// hivectl's name for what runs the tool called `name`.
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 98b724e4..88253046 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -17,7 +17,7 @@ The first launch has three steps:
+ ## 1. Setup checks
+ 
+ Choose the **AI tool** you want to lend at the top of the screen: Claude Code,
+-agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM. You can change it later, in **Preferences** or on the **Choose a hive**
++agy, Bob, Cline, Codex, GitHub Copilot, Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi or vLLM. You can change it later, in **Preferences** or on the **Choose a hive**
+ screen, while no relay runs.
+ 
+ The **Welcome to Forager** screen shows what your computer needs as numbered
+@@ -51,11 +51,15 @@ container runtime."
+   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
+   the code Claude shows you back into Forager. When you lend another tool, this step
+   says how to sign in to that one: agy
+-  [after the first Start](#signing-in-to-agy), Codex by running
+-  `codex login --device-auth` in a terminal before it, and Pi by
+-  running `pi`. Forager does not check those sign-ins. OpenRouter, LiteLLM, llm-d
+-  and vLLM have none. For those the step is called, for example, **OpenRouter API key**
+-  or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
++  [after the first Start](#signing-in-to-agy), Cline by running `cline auth`
++  and giving it an API key, Codex by running
++  `codex login --device-auth` in a terminal before it, Goose by
++  running `goose configure`, Oh My Pi with `/login` in `omp`, OpenHands and
++  Pi by running `openhands` or `pi`. Forager does not check those sign-ins. GitHub Copilot uses the
++  sign-in of step 3, so there is nothing more to do. More about each is in
++  [Signing in to the other AI tools](#signing-in-to-the-other-ai-tools).
++  Bob, OpenRouter, LiteLLM, llm-d and vLLM have none. For those the step is called, for
++  example, **OpenRouter API key** or **LiteLLM address and key**. It says what is missing, with the link **Enter it in
+   Preferences**, and **Saved** once it is there.
+ 
+ After you do what the open step asks, choose **Recheck setup**: the checks
+@@ -144,7 +148,9 @@ and whether it is online.
+ 
+ After you join, the **Before you start** section asks for these choices:
+ 
+-- **AI tool**: Claude Code, agy, Codex, LiteLLM, llm-d, OpenRouter, Pi or vLLM.
++- **AI tool**: Claude Code, agy, Bob, Cline, Codex, GitHub Copilot, Goose, LiteLLM, llm-d,
++  Oh My Pi, OpenHands, OpenRouter, Pi or vLLM. The text below the choices says how to sign in to it
++  ([more about that](#signing-in-to-the-other-ai-tools)).
+   Each keeps its own model and effort. When the
+   tool still needs an API key or the address of your server, a red line below the
+   choices says so, with the link **Enter it in Preferences**. **Start** does
+@@ -156,9 +162,14 @@ After you join, the **Before you start** section asks for these choices:
+ - **Effort**: how much reasoning the model spends on each task, from `low`
+   to `max`. It starts at `high`. The name of an agy model says its effort,
+   such as `gemini-helium-high`, so there is nothing to choose for those. The list
+-  is not shown for LiteLLM, llm-d, OpenRouter, Pi and vLLM: no effort reaches them,
+-  and they keep the one of their own setup. The hive is told `high` for them, so a
+-  hive with a higher minimum does not accept them.
++  is not shown for Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi and
++  vLLM: no effort reaches them, and they keep the one of their own setup. The hive
++  is told `high` for them, so a hive with a higher minimum does not accept them.
++  Cline has no `max`: with that choice it works at `xhigh`.
++- **Model and effort**, in place of those two for Bob: Bob chooses both itself and
++  takes neither from Forager. What you chose for another tool stays. A hive that
++  gives tasks only to the models it lists, or that wants to know the effort, has no
++  tasks for Bob. The screen then says so, and **Start** stays unavailable.
+ - **Memory limit** and **CPU limit**: how much of this computer the relay may
+   use for this hive. They are saved as soon as you change them.
+ 
+@@ -234,6 +245,61 @@ gives it to the next one. You sign in again when you work for another hive,
+ when Google ends the sign-in, or when the computer or the container stopped
+ without the relay being stopped first.
+ 
++## Signing in to the other AI tools
++
++Sign in before you choose **Start**. Forager does not check these sign-ins. If
++the relay says for a long time that there is no work, or its tasks fail at once,
++choose **Open session** and read what the AI tool says there. Cline and OpenHands have no
++screen to show: see [Watching the AI at work](#watching-the-ai-at-work).
++
++- **Cline**: it works here with an API key of a provider such as Anthropic, OpenAI
++  or OpenRouter, which charges you for each task. Run `cline auth` in a terminal,
++  choose to use your own API key, and give the provider and the key. A sign-in
++  with an account, such as Cline's own or a ChatGPT plan, does not work here: a start
++  then fails and says "OAuth". Cline does not start without a model. The first part of the model's name
++  is the provider whose key it uses, by Cline's own name for it: `anthropic/`,
++  `openai-native/` for OpenAI, or `openrouter/`, as in
++  `openrouter/anthropic/claude-opus-5.5`. When the reason says that a provider "is
++  not configured", run `cline auth` for that one. Cline needs hivectl 6.431.1
++  or newer.
++- **Codex**: run `codex login --device-auth` in a terminal.
++- **GitHub Copilot**: nothing to do. It uses the GitHub account Forager works
++  with, the one of step 3 on the Welcome screen, and that account needs a Copilot
++  plan. Each task uses the plan's allowance or costs money. A sign-in you made
++  with `copilot login`, perhaps for another account, is not used. Copilot refuses
++  a classic personal access token: if you gave the GitHub CLI one, choose **Renew
++  GitHub sign-in** on the Welcome screen.
++- **Goose**: it works here with a ChatGPT plan. Run `goose configure` in a
++  terminal, choose **Configure Providers**, then **ChatGPT Codex**, and sign in
++  in your browser. Each task uses the plan's allowance. Then choose the model in
++  Forager. Goose normally keeps API keys and a GitHub Copilot sign-in in your
++  desktop's password store, which a relay cannot read, and for a Claude plan it
++  needs Claude Code's own sign-in, which its relay does not get. To lend one of
++  those plans, choose GitHub Copilot or Claude Code as the AI tool. If you told
++  Goose to ask before it changes files, set it back to **Auto Mode** in
++  `goose configure`, under **goose settings**, or the relay waits for an answer.
++- **Oh My Pi**: run `omp` in a terminal, type `/login` and sign in. A Claude
++  Pro or Max, ChatGPT Plus or Pro, or GitHub Copilot plan works, and so does an
++  API key. Each task uses the plan's allowance or costs money. The first part of
++  the model's name is the sign-in it uses: `anthropic/` is Claude,
++  `openai-codex/` a ChatGPT plan and `github-copilot/` a Copilot plan. If the
++  start fails with "could not stage" and `.omp` in the reason, do `/login` again.
++- **OpenHands**: it works here with an API key, which your provider charges you
++  for. Run `openhands` in a terminal once and give it the provider, a model and
++  the key. It keeps one provider and one key, so in Forager choose a model of the
++  same provider: the first part of its name, such as `anthropic/` or `openai/`. The list
++  has models that OpenHands itself knows; type the name of another one. With a key of an
++  OpenHands account, type the name with `litellm_proxy/` in place of
++  `openhands/`. hivectl gives the relay's container a copy of the file with
++  this setup, and nothing else of OpenHands.
++- **Bob**: there is no sign-in. It uses an API key, which you make at
++  `bob.ibm.com` with a Bob plan or trial: choose the kind
++  **Inference**. A **General** key does not work here, because it also needs a team
++  ID. Save the key in **Preferences**. Each task uses Bobcoins of that plan or
++  trial.
++- **Pi**: run `pi` in a terminal and sign in to the provider of the model you
++  want to lend.
++
+ ## Running more than one relay
+ 
+ A relay takes tasks from your hive and works on them one at a time. To work
+@@ -256,9 +322,13 @@ it keeps the role it was started with, which Forager cannot see.
+ 
+ Each relay you add has its own **AI tool**, chosen when you add it. hivectl
+ adds one only for a tool that is installed on this computer. For OpenRouter,
+-LiteLLM, llm-d and vLLM it looks for `claude`, which runs them, so adding such a relay
+-fails where that is not installed. The hive's own relay does not need it. A relay
+-uses the API key and the address saved for its tool in **Preferences**: while one is
++LiteLLM, llm-d and vLLM it looks for `claude`, which runs them. Adding such a relay fails where that is
++not installed. For GitHub Copilot it looks for the program
++`copilot`, for Cline `cline`, for Goose `goose`, for Oh My Pi `omp`, for OpenHands `openhands`, and for Bob `bob`. Bob has no
++model and effort to choose, because it chooses them itself. A hivectl that cannot
++save a relay without a model refuses to add one for Bob, and Forager says so: lend
++Bob with the hive's own relay then. The hive's own relay does
++not need them. A relay uses the API key and the address saved for its tool in **Preferences**: while one is
+ missing, a red line in **Add a relay** says so, with the link **Enter it in
+ Preferences**, and **Start** is refused. It is also refused when
+ your hivectl is too old for the tool: see
+@@ -278,6 +348,10 @@ the relay works on as if nobody looked. The window says when the relay stops,
+ and shows its session again when it runs again. Nothing of the session is saved
+ or logged.
+ 
++Cline and OpenHands work without a screen, so there is no session to show. The
++window says so, and under **Use your own terminal** it has the command that shows
++what the relay does. Ctrl+C ends that view, not the relay.
++
+ **Take control** in that window lets you type to the AI, for example to answer
+ a question. Do not press Ctrl+C or type `exit`: that can interrupt the AI or
+ end it. While you are in control, the relay does not answer the AI's questions
+@@ -310,17 +384,19 @@ value again.
+ 
+ - **AI tool**: the AI tool Forager lends, the same for every hive.
+   For another tool than Claude Code,
+-  the text below it says how to sign in,
++  the text below it says how to sign in ([more about that](#signing-in-to-the-other-ai-tools)),
+   or what else it needs.
+   You cannot change it while a relay runs.
+ - **Address**: shown for LiteLLM, llm-d and vLLM. Type where your own server is, without `/v1`
+   at the end, and press Enter or leave the box to save it. Empty the box to
+   remove it. A task runs in a container, so `localhost` does not reach a server
+   on this computer: use this computer's name or address on your network.
+-- **API key**: shown for a tool that has no sign-in, such as OpenRouter. Paste
++- **API key**: shown for a tool that has no sign-in, such as OpenRouter or Bob. Paste
+   the key and choose **Save**. The box is then emptied, and the row says that
+   the key is saved in your desktop's password store. Forager never shows it
+   again. **Remove** deletes it; to change it, remove it and save the new one.
++  For Bob it is a key of the kind **Inference** from
++  `bob.ibm.com`.
+   LiteLLM, llm-d and vLLM work without a key if your server asks for none. For
+   vLLM it is the one you gave its `--api-key` option. A key for llm-d or vLLM is
+   sent as a bearer token, and one for LiteLLM as `x-api-key`. If a relay with your own server does no work, see
+@@ -346,9 +422,10 @@ value again.
+   unless you give it its own on the **Choose a hive** screen. They are for the
+   AI tool chosen now: each tool has its own. The effort is `high` until you
+   choose another. **Effort** is not shown for a tool that keeps the effort of its
+-  own setup, such as OpenRouter: see [Choosing a hive](#3-choosing-a-hive).
+-  For LiteLLM, llm-d and vLLM the list of models is empty: type the name your
+-  server has for the model.
++  own setup, such as OpenRouter or Goose: see [Choosing a hive](#3-choosing-a-hive).
++  Cline works at `xhigh` when you choose `max`. For LiteLLM, llm-d and vLLM the list of models is empty: type the name your
++  server has for the model. For Bob there is one row, **Model and effort**, with
++  nothing to choose: Bob chooses these itself.
+ - **Memory limit** and **CPU limit**, also defaults: how much of this computer
+   each relay may use. A task that needs more memory is stopped. Without a choice
+   a relay gets 4 GB and 2 CPUs.
+@@ -357,8 +434,8 @@ value again.
+   for all hives together. With 0%, Forager takes tasks until none of your usage
+   is left, then waits for it to reset.
+ - **Stop after**: takes the place of **Keep for myself** for an AI tool that
+-  does not say how much is left, such as Pi. A relay takes this many new tasks,
+-  3 unless you change it, then fixes only its own pull requests, and stops.
++  does not say how much is left, such as GitHub Copilot or Pi. A relay takes
++  this many new tasks, 3 unless you change it, then fixes only its own pull requests, and stops.
+   Each start allows the same number again. Forager counts tasks, not money:
+   one big task can still use much of your plan or cost a lot. If your provider
+   has a spending limit, set one there too. The number is saved for each tool.
+@@ -496,9 +573,13 @@ such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
+ number is **Stop after** in [Preferences](#preferences).
+ 
+ The **AI tool** card names the model and effort you chose. For a tool that keeps
+-the effort of its own setup, such as OpenRouter, it names the model only.
++the effort of its own setup, such as OpenRouter or Goose, it names the model only.
++For Bob it says "Bob chooses its model and effort", also while a relay runs.
+ 
+-If the relay finds no work for a long time with your own LiteLLM, llm-d or vLLM server, see
++If the relay finds no work for a long time, or its tasks fail at once, the AI
++tool may not be signed in: see
++[Signing in to the other AI tools](#signing-in-to-the-other-ai-tools). With your
++own LiteLLM, llm-d or vLLM server, see
+ [A relay with your own server does no work](troubleshooting.md#a-relay-with-your-own-server-does-no-work).
+ 
+ More about using Forager:
+diff --git a/docs/permissions.md b/docs/permissions.md
+index 616a3578..0cd773ea 100644
+--- a/docs/permissions.md
++++ b/docs/permissions.md
+@@ -28,13 +28,19 @@ Forager requests the following permissions beyond the standard app sandbox. Each
+ **Details:**
+ - Profile creation, listing, and switching
+ - Joining a hive at its own address: `hivectl hives add <hive> --hub <address>` registers with the hive there and saves the profile. The address is the one you typed, in the form hivectl keeps, and one without encryption waits for your acceptance before Forager runs the join (see "Host network access")
+-- Named relays beside the hive's own: `hives add <hive> --relay <name> --backend <tool> --model <model> --effort <effort>` saves one, after `backends check <tool>` has hivectl look for the tool's program and record that it is there, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
++- Named relays beside the hive's own: `hives add <hive> --relay <name> --backend <tool> --model <model> --effort <effort>` saves one (without `--model` and `--effort` for Bob, which chooses both itself), after `backends check <tool>` has hivectl look for the tool's program and record that it is there, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
+ - An API key saved for an AI tool is given to `hivectl relay start` in that program's environment, inside the Flatpak through a pipe, never on a command line. hivectl hands it to the relay's container by name
+ - Relay start, stop, pause, resume, status, drain
+ - When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
+ - When a relay is started with a model and effort, Forager adds `AGENT_BACKEND=claude`, `AGENT_MODEL=<model>` and `AGENT_REASONING_EFFORT=<effort>` to the environment of that one `hivectl relay start` call; without them it adds none of the three. Forager refuses, before it runs hivectl, a model or effort that is empty or contains a space, a single or double quote, `$`, a backtick, a backslash, a comma or a control character. A profile that saves its own model or effort in hivectl keeps it: hivectl uses the saved value and not the one Forager adds. The same goes for a saved backend, so Forager reads `hivectl hives list` before the start and refuses to start a profile that saves another AI tool than the chosen one; for Claude Code, a list that cannot be read does not stop the start
+ - When agy is the AI tool, Forager adds `AGENT_BACKEND=agy` and `HIVE_AGY_PERSIST_AUTH=1` to the environment of the `hivectl relay start` call, also without a model. The second has hivectl keep the Google sign-in you make inside the relay's container in its own folder on this computer, and give it to the next one. Forager never reads it
++- When Bob is the AI tool, Forager adds `AGENT_BACKEND=bob` to the environment of the `hivectl relay start` call, and your API key as `BOB_API_KEY`. It never adds a model or an effort: Bob chooses both itself
++- When Cline is the AI tool, Forager adds `AGENT_BACKEND=cline` to the environment of the `hivectl relay start` call, also without a model, and reads `hivectl version` before it. hivectl copies the API key of the chosen model's provider, and no other, from the Cline folder on this computer (`~/.cline/data/settings/providers.json`, or in `HIVE_CLINE_CONFIG_DIR`) for the relay's container. Forager never reads it
+ - When Codex is the AI tool, Forager adds `AGENT_BACKEND=codex` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Codex folder on this computer (`~/.codex`, or `CODEX_HOME`), with the sign-in in it, for the relay's container. Forager never reads it
++- When GitHub Copilot is the AI tool, Forager adds `AGENT_BACKEND=copilot` to the environment of the `hivectl relay start` call, also without a model. Copilot works with the GitHub sign-in that hivectl gives every relay's container. hivectl also copies Copilot's folder on this computer (`~/.copilot`), if there is one, for the container. Forager never reads it
++- When Goose is the AI tool, Forager adds `AGENT_BACKEND=goose` to the environment of the `hivectl relay start` call, also without a model, and the chosen model a second time as `GOOSE_MODEL`, where Goose reads it. hivectl copies the Goose folder on this computer (`~/.config/goose`), with the ChatGPT sign-in in it, for the relay's container. Forager never reads it
++- When Oh My Pi is the AI tool, Forager adds `AGENT_BACKEND=omp` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the settings and the sign-in of the chosen model's provider, or without one that of the model Oh My Pi is set to, or all of them, from the Oh My Pi folder on this computer (`~/.omp`) for the relay's container, and writes a sign-in that was renewed there back. Forager never reads it
++- When OpenHands is the AI tool, Forager adds `AGENT_BACKEND=openhands` to the environment of the `hivectl relay start` call, also without a model, and reads `hivectl version` before it. hivectl copies one file of OpenHands on this computer (`agent_settings.json` in `~/.openhands`, or in `OPENHANDS_PERSISTENCE_DIR`), with the API key in it, for the relay's container. Forager never reads it
+ - When Pi is the AI tool, Forager adds `AGENT_BACKEND=pi` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Pi folder on this computer (`~/.pi`), with the sign-in of the chosen model's provider in it, for the relay's container. Forager never reads it. hivectl gives a Pi container this computer's network, so it can reach programs that listen on this computer
+ - When OpenRouter, LiteLLM, llm-d or vLLM is the AI tool, Forager adds `AGENT_BACKEND=litellm` to the environment of the `hivectl relay start` call, also without a model, and the address Claude Code talks to as `HIVE_LITELLM_ENDPOINT`: always `https://openrouter.ai/api` for OpenRouter, and the one you gave in Preferences for LiteLLM, llm-d and vLLM. Forager reads `hivectl version` before that call. hive runs Claude Code with that address in place of Anthropic's. When no key is saved for your own server, Forager adds `ANTHROPIC_API_KEY=unused`, because Claude Code sends nothing without a key. A key saved for llm-d or vLLM goes in `ANTHROPIC_AUTH_TOKEN`; for the others it goes in `ANTHROPIC_API_KEY`. Forager empties the other of the two, and `HIVE_LITELLM_API_KEY`, so a key in your own environment does not go to this server
+ - For an AI tool that does not say how much is left, such as Pi, Forager adds `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a usage reading, and `HIVE_MAX_NEW_TASKS=<number>`, unless you chose no limit. It adds neither for any other tool
+diff --git a/docs/testing.md b/docs/testing.md
+index b815ae54..df7c10fd 100644
+--- a/docs/testing.md
++++ b/docs/testing.md
+@@ -31,7 +31,13 @@ starts it, and collects what a bug report needs.
+ - An AI tool: **Claude Code**, installed on your computer, or a Google account
+   that can use **agy** (Antigravity). agy itself needs no installation. Or
+   **Codex**, installed on your computer and signed in with a ChatGPT account.
+-  Or an API key of **OpenRouter**, which charges you for each task. Or your own
++  Or a **GitHub Copilot** plan on the GitHub account you use; Copilot itself
++  needs no installation. Or **Goose**, installed on your computer and signed in
++  with a ChatGPT plan. Or **Oh My Pi**, installed on your computer and signed in
++  with a Claude, ChatGPT or GitHub Copilot plan.
++  Or **Cline** or **OpenHands**, installed on your computer and set up with an API key.
++  Or an API key of **OpenRouter**, which charges you for each task, or of IBM's
++  **Bob**, with a Bob plan or trial. Or your own
+   **LiteLLM**, **llm-d** or **vLLM** server.
+ - About 5 GB of free disk space. The first start downloads about 2 GB.
+ 
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 06662e5e..b260089f 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -123,6 +123,31 @@ hivectl does not notice that Pi is not signed in: its relay runs, and says that
+ there is no work. If that lasts, run `pi` in a terminal and check that it
+ answers with the model you chose.
+ 
++The same goes for Goose: run `goose configure` and sign in to **ChatGPT Codex**
++again. When Goose's session names `ollama`, Goose has not been set up on this
++computer yet.
++
++For Oh My Pi, run `omp` and type `/login`. Do the same when the relay could not
++be started and the reason has "could not stage" and `.omp`: often the sign-in of
++the chosen model's provider has ended.
++
++For Cline, run `cline auth` and give it an API key. A sign-in with an account does
++not work: the reason then says "OAuth". When the provider does not take the key,
++each task fails, and only the relay's log says so: `hivectl relay logs`, with the
++relay's name.
++
++hivectl does not notice that OpenHands is not set up: its relay runs, and each
++task fails at once. The relay's log then has "LLM_MODEL: The model to use", which
++is the end of what OpenHands says without a key. Run `openhands` in a terminal, and give it the provider and the key. When it answers
++there, but not in the relay, check that the model you chose in Forager is one of the same
++provider.
++
++GitHub Copilot uses your GitHub sign-in. If its relay finds no work for a long
++time or its tasks fail at once, choose **Open session** and read what Copilot
++says. When it says that you are not licensed, the GitHub account Forager works
++with has no Copilot plan: sign in with the account that has one, or lend another
++AI tool.
++
+ ### `TOOL_KEY_NEEDED` — "This AI tool needs an API key"
+ 
+ The AI tool you lend has no sign-in. It needs an API key, or the address of
+@@ -215,6 +240,9 @@ whether that sign-in is still valid (a browser sign-in is kept by
+ about it, so rely on the app's own state). After signing in, the app recovers
+ on its own; the notice fires once per expiry.
+ 
++While you lend GitHub Copilot, the GitHub message can also mean that Copilot
++refused your GitHub account. Check that the account has a Copilot plan.
++
+ ### `MODEL_NOT_ACCEPTED` — "Chosen model not accepted by this hive"
+ 
+ The hive does not accept the model (or effort) you chose for it.
+diff --git a/docs/using-forager.md b/docs/using-forager.md
+index 75a7e779..9010fa07 100644
+--- a/docs/using-forager.md
++++ b/docs/using-forager.md
+@@ -74,7 +74,13 @@ walks through that screen, the consent statement and joining a hive.
+   the relay's container, where you
+   [sign in to it](getting-started.md#signing-in-to-agy) after the first
+   Start. Codex has to be installed on the host and signed in to there, with
+-  `codex login --device-auth`. OpenRouter and your own LiteLLM, llm-d or vLLM server need no
++  `codex login --device-auth`. GitHub Copilot needs no program on the host: it
++  uses your GitHub sign-in, and that account needs a Copilot plan. Goose
++  has to be installed on the host and signed in to a ChatGPT plan there, with
++  `goose configure`. Oh My Pi has to be installed there too, and signed in with
++  `/login` in `omp`, and Cline, set up with an API key in `cline auth`. Cline also
++  needs hivectl 6.431.1 or newer. OpenHands has to be installed there and set up
++  with an API key, by running `openhands`, and needs hivectl 6.441.0 or newer. Bob, OpenRouter and your own LiteLLM, llm-d or vLLM server need no
+   program on the host, only an API key or an address, which you give Forager in
+   **Preferences**. OpenRouter and your own server also need hivectl 6.438.2 or
+   newer.
+diff --git a/src-tauri/src/session.rs b/src-tauri/src/session.rs
+index 198e5357..7da8f587 100644
+--- a/src-tauri/src/session.rs
++++ b/src-tauri/src/session.rs
+@@ -171,6 +171,8 @@ enum Seen {
+     Stopped,
+     /// The relay runs where Forager cannot look: in a krun microVM.
+     Closed,
++    /// The relay runs, and its AI tool works without a screen.
++    NoScreen,
+     /// The session gave no answer this time.
+     NoAnswer,
+ }
+@@ -323,13 +325,15 @@ pub async fn session_view(
+             };
+             let seen = if snapshot.is_some() {
+                 Seen::Live
++            } else if watch.as_ref().is_some_and(Watch::no_screen) {
++                Seen::NoScreen
+             } else {
+                 Seen::NoAnswer
+             };
+             (seen, snapshot)
+         }
+     };
+-    if snapshot.is_none() {
++    if snapshot.is_none() && seen != Seen::NoScreen {
+         *watch = None;
+     }
+     let (control, ended) = watched.held(isolation.is_some()).await;
+diff --git a/ui/ai-tool.ts b/ui/ai-tool.ts
+index 4670bdf5..14799189 100644
+--- a/ui/ai-tool.ts
++++ b/ui/ai-tool.ts
+@@ -23,6 +23,8 @@ export interface AiTool {
+   note: string | null;
+   /// The command that signs in to it on this computer, if that is the way.
+   signIn: string | null;
++  /// Whether it uses the GitHub sign-in Forager needs anyway.
++  withGitHub?: boolean;
+   /// What it is given in Preferences in place of a sign-in.
+   access?: ToolAccess;
+   /// What the name of one of its models looks like. A hive also lists other
+@@ -36,6 +38,9 @@ export interface AiTool {
+   /// Whether it does not say how much is left: its relays stop after a number
+   /// of new tasks.
+   countsTasks?: boolean;
++  /// Whether it chooses its model and effort itself: then there are none to
++  /// pick, and it is given none.
++  choosesModel?: boolean;
+ }
+ 
+ /// The API key, and the address of a server, an AI tool is given.
+@@ -65,6 +70,27 @@ export const TOOLS: readonly AiTool[] = [
+     modelName: new RegExp(`^(gemini-\\S+|claude-\\S+-${EFFORT_ALTERNATION})$`),
+     effortInName: true,
+   },
++  {
++    name: "bob",
++    label: "Bob",
++    short: "Bob",
++    note: "It uses your Bob API key. Each task uses Bobcoins of your Bob plan or trial.",
++    signIn: null,
++    access: { key: { name: "BOB_API_KEY", required: true }, address: false },
++    // No name is a model for it.
++    modelName: /^$/,
++    countsTasks: true,
++    choosesModel: true,
++  },
++  {
++    name: "cline",
++    label: "Cline",
++    short: "Cline",
++    note: "Cline uses the API key you set up in it on this computer, and needs a model. A sign-in with an account, such as Cline's own or ChatGPT, does not work here. Each task costs money.",
++    signIn: "cline auth",
++    modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
++    countsTasks: true,
++  },
+   {
+     name: "codex",
+     label: "Codex (OpenAI)",
+@@ -73,6 +99,26 @@ export const TOOLS: readonly AiTool[] = [
+     signIn: "codex login --device-auth",
+     modelName: /^(gpt|codex)-\S+$/,
+   },
++  {
++    name: "copilot",
++    label: "GitHub Copilot",
++    short: "Copilot",
++    note: "Copilot uses the GitHub account Forager works with, which needs a Copilot plan. Each task uses that plan's allowance or costs money.",
++    signIn: null,
++    withGitHub: true,
++    modelName: /^(claude-[a-z]+-\d+(\.\d+)?|(gpt|gemini)-\S+)$/,
++    countsTasks: true,
++  },
++  {
++    name: "goose",
++    label: "Goose",
++    short: "Goose",
++    note: "Goose uses the ChatGPT plan you set up in it on this computer. Each task uses that plan's allowance.",
++    signIn: "goose configure",
++    modelName: /^(gpt|codex)-\S+$/,
++    ownEffort: true,
++    countsTasks: true,
++  },
+   {
+     name: "litellm",
+     label: "LiteLLM",
+@@ -95,6 +141,26 @@ export const TOOLS: readonly AiTool[] = [
+     ownEffort: true,
+     countsTasks: true,
+   },
++  {
++    name: "omp",
++    label: "Oh My Pi",
++    short: "Oh My Pi",
++    note: "Oh My Pi uses the plan or account you signed in to in it on this computer, with /login. Each task uses that plan's allowance or costs money.",
++    signIn: "omp",
++    modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
++    ownEffort: true,
++    countsTasks: true,
++  },
++  {
++    name: "openhands",
++    label: "OpenHands",
++    short: "OpenHands",
++    note: "OpenHands uses the provider and API key you set up in it on this computer. Choose a model of that provider. Each task costs money.",
++    signIn: "openhands",
++    modelName: /^[a-z0-9][a-z0-9_.-]*\/\S+$/i,
++    ownEffort: true,
++    countsTasks: true,
++  },
+   {
+     name: "openrouter",
+     label: "OpenRouter",
+@@ -202,12 +268,19 @@ export function showTool(
+   select.disabled = state === null || locked;
+ }
+ 
+-/// Show the page's box for an effort, but not for a `tool` that it does not
+-/// reach.
+-export function showModelChoice(tool: string): void {
+-  const { ownEffort = false } = toolInfo(tool);
++/// Show the page's boxes for a model and an effort, or for a `tool` that
++/// chooses them itself the line that says so. No box for an effort that does not
++/// reach the tool. Says whether there is a model to choose.
++export function showModelChoice(tool: string): boolean {
++  const { choosesModel = false, ownEffort = false, short } = toolInfo(tool);
++  for (const part of document.querySelectorAll<HTMLElement>("[data-model-choice]"))
++    part.hidden = choosesModel;
+   for (const part of document.querySelectorAll<HTMLElement>("[data-effort]"))
+-    part.hidden = ownEffort;
++    part.hidden = choosesModel || ownEffort;
++  const line = document.getElementById("model-itself") as HTMLElement;
++  line.hidden = !choosesModel;
++  for (const name of line.querySelectorAll("[data-tool]")) name.textContent = short;
++  return !choosesModel;
+ }
+ 
+ /// Say in `box` what the tool of `state` needs, with the command that signs in
+diff --git a/ui/app.css b/ui/app.css
+index f0c3333e..4d01e113 100644
+--- a/ui/app.css
++++ b/ui/app.css
+@@ -926,13 +926,19 @@ summary:focus-visible {
+   min-inline-size: 0;
+ }
+ 
+-.labelled > label {
++.labelled > label,
++.labelled > .label {
+   color: var(--text-muted);
+   font-size: 0.75rem;
+   font-weight: 600;
+   line-height: 1rem;
+ }
+ 
++/* Words in the place of a box. */
++.labelled > .hint {
++  line-height: 2rem;
++}
++
+ .field-row {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/ui/choose-hive-setup.ts b/ui/choose-hive-setup.ts
+index e122c572..cfe2ab55 100644
+--- a/ui/choose-hive-setup.ts
++++ b/ui/choose-hive-setup.ts
+@@ -136,7 +136,8 @@ function renderTryAgain(): void {
+   models.setAttribute("aria-disabled", String(offerAgain));
+   if (!focused || !check.hidden || !models.hidden) return;
+   const start = byId<HTMLButtonElement>("btn-start");
+-  (start.disabled ? byId("model") : start).focus();
++  const list = byId(byId("model-itself").hidden ? "model" : "tool");
++  (start.disabled ? list : start).focus();
+ }
+ 
+ export function renderSetup(): void {
+@@ -167,7 +168,13 @@ export function renderSetup(): void {
+ 
+   // While a start is on its way, Start is unavailable and needs no reason.
+   const busy = page.starting || Boolean(page.state?.starting);
+-  const blocked = startBlockedReason(hive, consent, page.rules, startWaitsForHttp());
++  const blocked = startBlockedReason(
++    hive,
++    consent,
++    page.rules,
++    startWaitsForHttp(),
++    toolOf(page.state),
++  );
+   const refused = consent === "Ok" ? refusedDefault() : null;
+   const asking = page.rules === null && page.rulesAsked === page.rulesRequest;
+   const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;
+diff --git a/ui/choose-hive.html b/ui/choose-hive.html
+index 58176836..bdbb91b8 100644
+--- a/ui/choose-hive.html
++++ b/ui/choose-hive.html
+@@ -184,6 +184,10 @@
+                   <select id="tool" aria-describedby="tool-note" disabled></select>
+                 </span>
+               </div>
++              <div class="labelled" id="model-itself" hidden>
++                <span class="label">Model and effort</span>
++                <span class="hint"><span data-tool></span> chooses these itself.</span>
++              </div>
+               <div class="labelled" data-model-choice>
+                 <label for="model">Model<span id="model-own" class="own"></span></label>
+                 <span class="select">
+diff --git a/ui/default-model.ts b/ui/default-model.ts
+index c55ae450..ecfd30b8 100644
+--- a/ui/default-model.ts
++++ b/ui/default-model.ts
+@@ -17,10 +17,12 @@ export const FIRST_EFFORT = "high";
+ export const USES_DEFAULTS = "This hive uses your defaults.";
+ 
+ /// What a hive with its `own` values starts with. The service decides it at a
+-/// start; the window has to ask the hive about it before that. A tool that keeps
+-/// its own effort is asked for at the first one, whatever is saved.
++/// start; the window has to ask the hive about it before that. Nothing for a
++/// tool that chooses both itself. A tool that keeps its own effort is asked for
++/// at the first one, whatever is saved.
+ export function startsWith(tool: string, own: ModelEffort, defaults: ModelEffort): ModelEffort {
+-  const { ownEffort } = toolInfo(tool);
++  const { choosesModel, ownEffort } = toolInfo(tool);
++  if (choosesModel) return { model: "", effort: "" };
+   const model = own.model || defaults.model;
+   if (ownEffort) return { model, effort: FIRST_EFFORT };
+   const effort = effortInName(tool, model) ?? (own.effort || defaults.effort || FIRST_EFFORT);
+diff --git a/ui/first-run.ts b/ui/first-run.ts
+index 31de7aee..e20d5f83 100644
+--- a/ui/first-run.ts
++++ b/ui/first-run.ts
+@@ -199,7 +199,8 @@ function renderTool(): void {
+   document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
+   const what = !tool.access ? "sign-in" : tool.access.address ? "address and key" : "API key";
+   document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} ${what}`;
+-  const where = tool.signIn === null ? "After Start" : "In a terminal";
++  const other = tool.withGitHub ? "Same as step 3" : "After Start";
++  const where = tool.signIn === null ? other : "In a terminal";
+   const given = missingAccess(toolState) === null ? "Saved" : "In Preferences";
+   document.querySelector("#check-tool-status")!.textContent = tool.access ? given : where;
+   showToolNote(document.querySelector<HTMLElement>("#tool-sign-in")!, toolState);
+diff --git a/ui/hive-choice.ts b/ui/hive-choice.ts
+index 2fa28832..39f7c242 100644
+--- a/ui/hive-choice.ts
++++ b/ui/hive-choice.ts
+@@ -231,7 +231,8 @@ export function modelsNote(
+   checks: (RulesCheck | null)[],
+   tool = "claude",
+ ): string {
+-  const kind = toolInfo(tool).short;
++  const { short: kind, choosesModel } = toolInfo(tool);
++  if (choosesModel) return "";
+   // The names are the server's own, so Forager has none to ask the hive about.
+   if (toolInfo(tool).access?.address)
+     return `Choose "Another model…" and type the name your ${kind} server has for the model.`;
+@@ -281,10 +282,12 @@ export function startBlockedReason(
+   consent: CheckResult,
+   check: RulesCheck | null,
+   unencrypted = false,
++  tool = "claude",
+ ): string | null {
+   if (!joinedHive) return "Join a hive first.";
+   if (consent !== "Ok") return "Read and agree to the statement about what Forager will do first.";
+   if (unencrypted) return "Tick the box above to accept the unencrypted connection first.";
++  if (!check && toolInfo(tool).choosesModel) return "Asking the hive about its rules…";
+   if (!check) return "Choose a model and effort to check them against the hive's rules.";
+   if (!check.can_start) return check.why ?? "This hive does not accept this setup.";
+   return null;
+@@ -311,14 +314,15 @@ export function roleSavedText(role: string | null, relayRunning: boolean): strin
+ 
+ // What to say while a relay runs and the model and effort picked are not the
+ // ones it was started with, or "" when they are. `running` is null when that is
+-// not known. hivectl does not change a relay that is already up. No effort for
+-// a tool that keeps its own.
++// not known. hivectl does not change a relay that is already up. Nothing for a
++// tool that is given no model, and no effort for one that keeps its own.
+ export function modelKeptText(
+   picked: { model: string; effort: string },
+   running: { model: string; effort: string } | null,
+   tool = "claude",
+ ): string {
+   const { ownEffort } = toolInfo(tool);
++  if (picked.model === "") return "";
+   if (running && running.model === picked.model && running.effort === picked.effort) return "";
+   const own = running ? ` (${running.model}${ownEffort ? "" : `, ${running.effort}`})` : "";
+   return `The relay running now keeps its model${ownEffort ? "" : " and effort"}${own} until it is stopped and started again. Start saves your choice for that next start.`;
+diff --git a/ui/preferences.html b/ui/preferences.html
+index 4fb5d8c5..f44e41b0 100644
+--- a/ui/preferences.html
++++ b/ui/preferences.html
+@@ -267,6 +267,14 @@
+               <select id="effort" aria-describedby="effort-status" disabled></select>
+             </span>
+           </div>
++          <div class="row" id="model-itself" hidden>
++            <div class="row-text">
++              <span class="row-label">Model and effort</span>
++              <p class="row-desc">
++                <span data-tool></span> chooses these itself. Forager cannot set them.
++              </p>
++            </div>
++          </div>
+           <div class="row">
+             <div class="row-text">
+               <label class="row-label" for="memory-limit">Memory limit</label>
+diff --git a/ui/relays.html b/ui/relays.html
+index 55b97953..acc92f8f 100644
+--- a/ui/relays.html
++++ b/ui/relays.html
+@@ -176,6 +176,10 @@
+               <label for="tool">AI tool</label>
+               <span class="select"><select id="tool"></select></span>
+             </div>
++            <div class="labelled" id="model-itself" hidden>
++              <span class="label">Model and effort</span>
++              <span class="hint"><span data-tool></span> chooses these itself.</span>
++            </div>
+             <div class="labelled" data-model-choice>
+               <label for="model">Model</label>
+               <span class="select">
+diff --git a/ui/relays.ts b/ui/relays.ts
+index bb094217..bfc75785 100644
+--- a/ui/relays.ts
++++ b/ui/relays.ts
+@@ -181,7 +181,8 @@ function render(): void {
+   const tasks = tasksHint(tool);
+   byId("tasks-hint").hidden = tasks === null;
+   byId("tasks-hint").textContent = tasks;
+-  showModelChoice(tool);
++  // A hidden list that must be filled in would stop the form without a word.
++  byId<HTMLSelectElement>("model").required = showModelChoice(tool);
+   if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool);
+ }
+ 
+@@ -242,7 +243,10 @@ function renderModels(): void {
+   byId("model-note").textContent = modelsNote(offer, [accepts], chosenTool());
+   // Patterns are of use only when Forager has no model of its own to offer.
+   const withPatterns = offer !== null && offer.models.length === 0;
+-  byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, chosenTool()) : "";
++  // Without a model to pick, a refusal of the hive is final.
++  const refused = toolInfo(chosenTool()).choosesModel && accepts?.can_start === false;
++  const summary = accepts ? rulesSummary(accepts, withPatterns, chosenTool()) : "";
++  byId("rules").textContent = refused ? (accepts?.why ?? "") : summary;
+   renderEffort();
+ }
+ 
+@@ -383,10 +387,11 @@ async function add(): Promise<void> {
+   const box = byId<HTMLInputElement>("name");
+   const name = box.value.trim();
+   const role = cleanRole(byId<HTMLInputElement>("role").value);
+-  const model = chosenModel();
+   const tool = chosenTool();
+-  const { ownEffort } = toolInfo(tool);
+-  const effort = ownEffort ? FIRST_EFFORT : byId<HTMLSelectElement>("effort").value;
++  const model = chosenModel();
++  const { choosesModel, ownEffort } = toolInfo(tool);
++  const picked = ownEffort ? FIRST_EFFORT : byId<HTMLSelectElement>("effort").value;
++  const effort = choosesModel ? "" : picked;
+   const added = await run(
+     `Adding ${name}…`,
+     `Added ${name}. Choose Start to run it.`,
+diff --git a/ui/session-command.ts b/ui/session-command.ts
+index b5fac636..449c191c 100644
+--- a/ui/session-command.ts
++++ b/ui/session-command.ts
+@@ -25,6 +25,11 @@ export function watchCommand(relay: string, isolation: string): string {
+   return `${inContainer(relay, isolation)} sh -c '${steps.join("; ")}'`;
+ }
+ 
++/// The command that shows what a relay does whose AI tool works without a screen.
++export function logsCommand(relay: string): string {
++  return `hivectl relay logs ${relay}`;
++}
++
+ /// The command for a relay in a krun microVM, which has no other way in than
+ /// its console.
+ export function consoleCommand(relay: string): string {
+diff --git a/ui/session.html b/ui/session.html
+index 389555b0..d95e9b30 100644
+--- a/ui/session.html
++++ b/ui/session.html
+@@ -49,7 +49,7 @@
+             </div>
+             <p class="hint">Keys you press do nothing.</p>
+           </div>
+-          <div>
++          <div id="control-part">
+             <h2 class="terminal-title" id="control-title">To take control</h2>
+             <div class="command">
+               <code id="control-command"></code>
+@@ -62,6 +62,16 @@
+               <kbd>exit</kbd>: that can interrupt the AI or end it.
+             </p>
+           </div>
++          <div id="logs-part" hidden>
++            <h2 class="terminal-title" id="logs-title">To see what the relay does</h2>
++            <div class="command">
++              <code id="logs-command"></code>
++              <button class="btn" id="copy-logs" type="button" aria-describedby="logs-title">
++                Copy
++              </button>
++            </div>
++            <p class="hint"><kbd>Ctrl</kbd>+<kbd>C</kbd> ends this view, not the relay.</p>
++          </div>
+           <p id="copied" class="hint" role="status"></p>
+           <p id="leave-tmux">
+             To leave, hold <kbd>Ctrl</kbd> and press <kbd>B</kbd>, let go of both, then press the
+diff --git a/ui/session.ts b/ui/session.ts
+index 793e6c87..46443584 100644
+--- a/ui/session.ts
++++ b/ui/session.ts
+@@ -2,7 +2,7 @@
+ // while the window can be seen, and more often while the contributor is in
+ // control. Only then do keys go to the AI.
+ 
+-import { consoleCommand, controlCommand, watchCommand } from "./session-command.js";
++import { consoleCommand, controlCommand, logsCommand, watchCommand } from "./session-command.js";
+ import { LEAVE_KEY, LONGEST_PASTE, keyText, pasteText } from "./session-keys.js";
+ import { readScreen } from "./session-screen.js";
+ import type { Piece } from "./session-screen.js";
+@@ -18,7 +18,7 @@ interface Snapshot {
+ interface SessionView {
+   relay: string;
+   isolation: string | null;
+-  state: "live" | "stopped" | "closed" | "no_answer";
++  state: "live" | "stopped" | "closed" | "no_screen" | "no_answer";
+   snapshot: Snapshot | null;
+   control: boolean;
+   /// Why control ended by itself.
+@@ -52,6 +52,8 @@ let again = false;
+ let timer: number | undefined;
+ // The runtime the relay last ran in, so the commands stay when it stops.
+ let isolation: string | null = null;
++// Whether its AI tool works without a screen. That stays too.
++let noScreen = false;
+ let control = false;
+ // Keys not sent yet. They go one call at a time, so they stay in order. They are
+ // dropped when control ends.
+@@ -130,10 +132,13 @@ function showScreen(): void {
+ function showCommands(relay: string, closed: boolean): void {
+   if (isolation === null) return;
+   byId("terminal").hidden = false;
+-  byId("watch-part").hidden = closed;
+-  byId("leave-tmux").hidden = closed;
+-  byId("holds").hidden = closed;
++  byId("logs-part").hidden = !noScreen;
++  byId("control-part").hidden = noScreen;
++  byId("watch-part").hidden = closed || noScreen;
++  byId("leave-tmux").hidden = closed || noScreen;
++  byId("holds").hidden = closed || noScreen;
+   byId("leave-console").hidden = !closed;
++  setText("logs-command", logsCommand(relay));
+   setText("watch-command", watchCommand(relay, isolation));
+   setText("control-command", closed ? consoleCommand(relay) : controlCommand(relay, isolation));
+ }
+@@ -166,6 +171,7 @@ function show(view: SessionView): void {
+   document.title = `Forager — Session of ${relay}`;
+   byId("screen").setAttribute("aria-label", `Session of ${relay}`);
+   isolation = view.isolation ?? isolation;
++  if (view.state === "live" || view.state === "no_screen") noScreen = view.state === "no_screen";
+   showCommands(relay, isolation === "krun");
+ 
+   if (view.snapshot) {
+@@ -182,6 +188,11 @@ function show(view: SessionView): void {
+     );
+   } else if (view.state === "stopped") {
+     setText("seen", `${relay} is not running. Its session shows here when it runs again.`);
++  } else if (view.state === "no_screen") {
++    setText(
++      "seen",
++      `The AI of ${relay} works without a screen, so there is no session to show. The command below shows what the relay does.`,
++    );
+   } else if (view.state === "closed") {
+     setText(
+       "seen",
+@@ -321,6 +332,7 @@ async function copy(id: string): Promise<void> {
+ 
+ document.addEventListener("DOMContentLoaded", () => {
+   byId("copy-watch").addEventListener("click", () => void copy("watch-command"));
++  byId("copy-logs").addEventListener("click", () => void copy("logs-command"));
+   byId("copy-control").addEventListener("click", () => void copy("control-command"));
+   listenForKeys();
+   const dialog = byId<HTMLDialogElement>("take-dialog");
+diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
+index c9045223..078bf029 100644
+--- a/ui/simple-view-model.ts
++++ b/ui/simple-view-model.ts
+@@ -185,9 +185,11 @@ export function roleText(state: SimpleState): string | null {
+ /// The model and effort on the AI tool card. A running relay keeps what it was
+ /// started with, so a choice saved since then is named as the next start's.
+ /// With no relay running, or one that was given none, it is the saved choice.
+-/// Null when there is neither. A tool that keeps its own effort has none here.
++/// Null when there is neither. A tool that chooses both itself has none, and one
++/// that keeps its own effort has no effort here.
+ export function modelText(state: SimpleState): string | null {
+-  const { ownEffort } = toolInfo(toolOf(state));
++  const { choosesModel, ownEffort, short } = toolInfo(toolOf(state));
++  if (choosesModel) return `${short} chooses its model and effort`;
+   const next = state.relay_model ?? null;
+   const running = relayRunning(state) ? (state.relay?.model ?? null) : null;
+   const words = ({ model, effort }: { model: string; effort: string }) =>

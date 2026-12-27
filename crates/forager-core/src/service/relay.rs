@@ -319,10 +319,10 @@ impl Relay {
         let started = match watch {
             Some(watch) => {
                 let wait = &mut |ask: &dyn Fn() -> _| wait_for_start(hive, profile, watch, ask);
-                hive.relay_start_steps(profile, reserve_percent, role, tool, model, max_new_tasks, wait)
+                hive.relay_start_steps(profile, 0, role, tool, model, None, wait)
             }
             None => {
-                hive.relay_start_with_tool(profile, reserve_percent, role, tool, model, max_new_tasks)
+                hive.relay_start_with_tool(profile, 0, role, tool, model, max_new_tasks)
             }
         };
         if let Err(e) = started {

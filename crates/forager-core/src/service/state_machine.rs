@@ -1142,11 +1142,11 @@ impl ServiceStateMachine {
             return StartPlan::Relay {
                 client: self.with_limits(client),
                 profile,
-                reserve: self.settings.quota_reserve_percent,
+                reserve: 0,
                 role,
                 tool: self.settings.tool().to_string(),
                 model,
-                max_new_tasks: self.settings.max_new_tasks(self.settings.tool()),
+                max_new_tasks: None,
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -1274,7 +1274,7 @@ impl ServiceStateMachine {
         StartPlan::Relay {
             client: self.with_limits(client),
             profile: name.to_string(),
-            reserve: self.settings.quota_reserve_percent,
+            reserve: 0,
             role,
             max_new_tasks: self.settings.max_new_tasks(&tool),
             tool,
@@ -3455,7 +3455,6 @@ impl ServiceStateMachine {
             // account, so each relay is held at the same threshold and none
             // can spend past it while another waits for a reset.
             for entry in &mut self.named {
-                entry.relay.set_reserve_percent(p);
                 if let Some(quota) = entry.view.quota.as_mut() {
                     quota.reserve_percent = p;
                 }

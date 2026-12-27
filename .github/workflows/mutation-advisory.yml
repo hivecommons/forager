@@ -15,13 +15,22 @@ jobs:
   mutants:
     name: Mutants in the changed Rust code (advisory)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # A backstop that should never fire: a job cancelled by its own
+    # timeout-minutes reports a cancelled check, and a failed job a failed
+    # one, and the merge automation reads either as a failed context. The
+    # cargo-mutants step carries its own bound below this one and is
+    # continue-on-error, so the job concludes success and the last step says
+    # the mutants were not measured.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Run cargo-mutants on the diff
+        id: mutants
+        timeout-minutes: 45
+        continue-on-error: true
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -37,6 +46,9 @@ jobs:
               cargo install --locked --version 27.1.0 cargo-mutants
               cargo mutants --in-diff target/pr.diff -p forager-core --output target
             ' || status=$?
+          # Written only when the container returned: its absence below means
+          # the step bound stopped the run.
+          echo "$status" > "$RUNNER_TEMP/mutation.status"
           {
             echo '### Mutants no test caught'
             echo '```'
@@ -45,3 +57,24 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           # 2: missed mutants, 3: timeouts. Both are advice, not a failure.
           case $status in 0|2|3) ;; *) exit "$status" ;; esac
+
+      # Never fails the job: it only turns unmeasured mutants into a warning
+      # and a job summary line, so a green advisory check is not read as a
+      # measured one. cargo-mutants writes missed.txt as it goes, so a run the
+      # step bound stopped still shows the mutants it had found by then.
+      - name: Report unmeasured mutants
+        if: ${{ !cancelled() && steps.mutants.outcome == 'failure' }}
+        run: |
+          if [ -f "$RUNNER_TEMP/mutation.status" ]; then
+            reason="cargo-mutants exited $(cat "$RUNNER_TEMP/mutation.status")"
+          else
+            reason="timed out at the 45-minute step bound"
+            {
+              echo '### Mutants no test caught, before the run was stopped'
+              echo '```'
+              cat target/mutants.out/missed.txt 2>/dev/null || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "::warning title=Mutation testing (advisory)::mutants not measured: $reason"
+          echo "**Mutants not measured: $reason.** This job is advisory and concludes success; the changed code has no complete mutation result on this head." >> "$GITHUB_STEP_SUMMARY"

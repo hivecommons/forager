@@ -179,8 +179,8 @@ test("each row shows the saved value", async ({ page }) => {
   await expect(row(page, "Forager")).toContainText("Version 1.2.3");
   // The sections in their order; a section with no row is not there.
   await expect(page.locator(".section-title:visible")).toHaveText([
-    "Contributing",
     "Defaults for every hive",
+    "Contributing",
     "For all hives together",
     "Setup and privacy",
     "About",

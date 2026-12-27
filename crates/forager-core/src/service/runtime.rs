@@ -189,6 +189,7 @@ impl Shared {
             ServiceCommand::SetToolKey { tool, name, key } => {
                 return self.change_tool_key(tool, name, Some(key)).await;
             }
+            ServiceCommand::ResumeLending => return self.resume_lending().await,
             ServiceCommand::RemoveToolKey { tool, name } => {
                 return self.change_tool_key(tool, name, None).await;
             }
@@ -487,8 +488,9 @@ impl Shared {
     /// Adopt a relay hivectl already runs for one of the contributor's
     /// profiles, so a relay that outlived a previous service instance — its
     /// detached supervisor kept it taking tasks — is supervised again
-    /// instead of consuming quota unsupervised. Runs once, when the service
-    /// starts, and only reads hivectl: nothing is started. The caller holds
+    /// instead of consuming quota unsupervised. Runs when the service starts,
+    /// and again while hivectl gave no answer about that relay. It only reads
+    /// hivectl: nothing is started. The caller holds
     /// `starting`, so a Start that arrives meanwhile sees the adopted relay
     /// instead of starting beside it.
     async fn adopt_orphaned_relay(self: &Arc<Self>) {
@@ -543,6 +545,58 @@ impl Shared {
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_adopt_named(found).await;
         self.publish(&sm, events);
+    }
+
+    /// Start the relays again that ran until a restart, one after another. The
+    /// answer is that of the first one that did not start, if any.
+    async fn resume_lending(self: &Arc<Self>) -> Event {
+        // The startup work finds out first which of them still run.
+        drop(self.starting.lock().await);
+        let shared = Arc::clone(self);
+        let resumed = tokio::spawn(async move {
+            let (names, own) = {
+                let sm = shared.state_machine.lock().await;
+                (sm.to_resume(), sm.joined_hive_name())
+            };
+            let mut failed = None;
+            for name in names {
+                // A stop meanwhile is one for the relays still to start too.
+                if !shared.state_machine.lock().await.to_resume().contains(&name) {
+                    continue;
+                }
+                let named = (own.as_ref() != Some(&name)).then_some(name);
+                let answer = shared.start(named).await;
+                if matches!(answer, Event::Error { .. }) {
+                    failed.get_or_insert(answer);
+                }
+            }
+            match failed {
+                Some(error) => error,
+                None => Event::Reply(shared.current_state().await),
+            }
+        });
+        resumed.await.unwrap_or_else(|e| Event::Error {
+            code: "RELAY_START_FAILED".into(),
+            text: e.to_string(),
+        })
+    }
+
+    /// Look again for the relays of a lost service that hivectl gave no answer
+    /// about. Not beside a start: that would supervise one relay twice.
+    async fn adopt_unanswered_relays(self: &Arc<Self>) {
+        let Ok(_not_while_starting) = self.starting.clone().try_lock_owned() else {
+            return;
+        };
+        let own = self.state_machine.lock().await.own_unanswered();
+        if let Some((client, name)) = own {
+            let runs = tokio::task::spawn_blocking(move || relay::runs(client.as_ref(), &name)).await;
+            match runs {
+                Ok(Some(true)) => self.adopt_orphaned_relay().await,
+                Ok(Some(false)) => self.state_machine.lock().await.own_has_ended(),
+                _ => {}
+            }
+        }
+        self.adopt_named_relays().await;
     }
 
     /// Send a command's observer events and pick out its terminal reply.
@@ -869,7 +923,10 @@ impl ForagerService {
         let supervised = shared.clone();
         every(RELAY_POLL_INTERVAL, shutdown_tx.subscribe(), move || {
             let shared = supervised.clone();
-            async move { shared.poll_relay().await }
+            async move {
+                shared.adopt_unanswered_relays().await;
+                shared.poll_relay().await
+            }
         });
 
         // The listener task owns the socket outright: nothing else locks it.

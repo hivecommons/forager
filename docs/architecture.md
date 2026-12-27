@@ -119,7 +119,12 @@ relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
 shutdown sends is refused by the adoption's window, and the process it
-leaves behind would run the relay unsupervised. An `Exit` is not refused
+leaves behind would run the relay unsupervised. When hivectl gives no answer
+about a relay the lost service had started, that relay is asked for again at
+each status poll until it does (`adopt_unanswered_relays`), its name stays
+saved, and a quit puts it on the list of the relays to stop (`left_running`,
+below). A hive whose version cannot be read does not end its relay either: the
+version is asked for again at each poll. An `Exit` is not refused
 that way: one that does not finish the task is answered at once, and the
 relay the search then finds is stopped the same way; one that finishes
 the task first waits for the search and drains the relay it finds, so
@@ -233,6 +238,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | --- | --- |
 | `Hello` | Handshake: version and token. |
 | `Start` | Start contributing to the joined hive (starts the relay, or adopts one already running for the profile). |
+| `ResumeLending` | Start the relays again that ran until a logout, a crash or a restart, one after another. The reply is the error of the first that did not start, if any. |
 | `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
@@ -451,12 +457,12 @@ no such profile, the active profile (the hive the relay asks for work
 first) as the joined hive, with its
 consent and the role saved for its relay read from the persisted
 settings, so the window shows the role Start will ask the hive for. When
-the last service ended while a relay was lending to that hive (`lending_for`
-in the settings, set by a start and cleared when the contributor stops or
-quits), the service enters
+the last service ended while the hive's own relay was lending (`lending_for`
+in the settings, set by its start and cleared when the contributor stops it or
+quits), or while a named relay was (below), the service enters
 `NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
 auto-starting work: the
-tray asks for attention and one Start resumes lending. Otherwise it is `Idle`
+tray asks for attention and one `ResumeLending` starts those relays again. Otherwise it is `Idle`
 without a relay, and the page says that Forager is not contributing. A logout
 or a newer window stops the relay with `StopForShutdown`, which keeps
 `lending_for`. Cancelling the slow start of the hive's own relay is a stop
@@ -480,7 +486,10 @@ keeps their names and AI tools in its settings (`named_running`). After a crash,
 `adopt_named_relays` supervises the ones that still run, with the checks of the
 hive's own relay, so that the quota reserve and the pause limits hold for them
 again. It asks only for those names: a relay that was started in a terminal is
-left alone. A quit and a logout stop the named relays, which empties the list.
+left alone. A quit stops the named relays, which empties the list. A logout stops
+them too and keeps it: the names in it that do not run are the ones that
+"Resume lending" starts again, and the reason `LENDING_PAUSED_AFTER_RESTART`
+names them.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

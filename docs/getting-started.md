@@ -384,7 +384,8 @@ The card at the top has one of these states, and a line that says why:
 - **Working**: the AI works on a task. The link goes to the issue or pull
   request on GitHub, and below it is how long the task has run.
 - **Idle**: no task runs right now. The line says whether Forager waits for a
-  task from the hive or is not contributing. While it waits, one of your pull
+  task from the hive, waits for agy's first usage reading, or is not
+  contributing. While it waits, one of your pull
   requests that needs it may still be repaired.
 - **Paused**: you paused the relay. **Resume** goes on.
 - **Finishing the current task**: no new task is taken after this one.
@@ -397,6 +398,9 @@ If the card says that Forager is not connected, choose **Restart service**.
 
 What you can do here:
 
+- **Resume lending**, after you logged out or restarted the computer, starts the
+  relays again that ran until then. Forager does not do that by itself. The line
+  above the button names them when it is not only the hive's own relay.
 - **Start contributing** starts the relay with the choices you saved. Without
   a hive the button is **Choose a hive**. **Review consent** means that you
   have to agree to what Forager will do first.

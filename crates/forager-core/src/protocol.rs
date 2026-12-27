@@ -51,6 +51,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relay: Option<String>,
     },
+    /// Start the relays again that ran until the service or the computer was
+    /// restarted.
+    ResumeLending,
     /// Pause the current task. `relay` names the relay to pause; without
     /// one it is the joined hive's own.
     Pause {

@@ -687,14 +687,17 @@ pub async fn restart_service() -> Result<(), String> {
 }
 
 /// Start contributing to the joined hive. `relay` names a named relay to
-/// start instead of the hive's own.
+/// start instead of the hive's own. `resume` starts the relays again that ran
+/// until a restart.
 #[tauri::command]
 pub async fn start_contributing(
     signin: State<'_, SignInState>,
     relay: Option<String>,
+    resume: Option<bool>,
 ) -> Result<ForagerState, String> {
     run_setup_checks_cmd(signin).await?;
-    send_command(Command::Start { relay }).await
+    let resume = resume.unwrap_or(false);
+    send_command(if resume { Command::ResumeLending } else { Command::Start { relay } }).await
 }
 
 /// Pause the current task, on the named relay when one is given.

@@ -172,6 +172,17 @@ function renderAgySignIn(): void {
   byId("agy-command").textContent = signInCommand(state.hive.hive_name, state.relay.isolation);
 }
 
+// Start the relays again that ran until a restart.
+async function resumeLending(): Promise<void> {
+  if (starting) return;
+  starting = true;
+  // So that the outcome is said also when it is the same as before.
+  shown = null;
+  render();
+  byId("announce").textContent = STARTING;
+  await send("start_contributing", { resume: true }, "Could not start");
+}
+
 // Copy the command, or select it where the clipboard cannot be written.
 async function copyCommand(): Promise<void> {
   const command = byId("agy-command");
@@ -352,14 +363,14 @@ function render(): void {
     action.textContent = step.words;
     action.hidden = false;
   } else if (reason?.LendingPausedAfterRestart) {
-    // The one action that resumes a lending a restart paused: the same
-    // Start the choose-hive screen offers, with the setup checks it runs.
+    // The one action that resumes a lending a restart paused: a Start of
+    // every relay that ran until then, with the setup checks it runs.
     action.href = "#";
     action.textContent = "Resume lending";
     action.setAttribute("aria-disabled", mustWait);
     action.onclick = (event) => {
       event.preventDefault();
-      void startContributing();
+      if (action.getAttribute("aria-disabled") !== "true") void resumeLending();
     };
     action.hidden = false;
   }

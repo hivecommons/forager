@@ -710,6 +710,11 @@ impl Hive for FakeHiveClient {
         {
             status.status = "stopped".to_string();
         }
+        // It says `draining` only while a drained relay finishes a task.
+        if status.status == "draining" && status.current_task.is_none() {
+            status.status = "idle".to_string();
+            status.idle_reason = Some("drained".to_string());
+        }
         Ok(status)
     }
 

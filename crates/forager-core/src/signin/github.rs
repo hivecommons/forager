@@ -52,6 +52,16 @@ async fn authorize_at(
     client_id: &str,
     show_code: impl FnOnce(&str) -> Result<(), &'static str>,
 ) -> Result<String, &'static str> {
+    device_flow(endpoints, client_id, show_code)
+        .await
+        .inspect_err(|e| super::log_failure("GitHub", e))
+}
+
+async fn device_flow(
+    endpoints: &Endpoints<'_>,
+    client_id: &str,
+    show_code: impl FnOnce(&str) -> Result<(), &'static str>,
+) -> Result<String, &'static str> {
     let client = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(20))
@@ -370,8 +380,13 @@ mod tests {
             device_code: &device_code,
             access_token: &access_token,
         };
+        crate::captured_log::start();
         let result = authorize_at(&endpoints, "client-1", |_| Err("no window")).await;
         assert_eq!(result, Err("no window"));
+        assert_eq!(
+            crate::captured_log::take(&["sign-in"]),
+            ["WARN GitHub sign-in failed: no window"]
+        );
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
 

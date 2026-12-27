@@ -910,6 +910,7 @@ impl Hive for HivectlClient {
 
     fn github_sign_in(&self, token: &str) -> Result<(), HiveError> {
         auth::store_github_sign_in(crate::host::command(&self.hivectl_path), token)
+            .inspect_err(|e| crate::signin::log_failure("GitHub", e))
     }
 }
 
@@ -1203,6 +1204,19 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
 mod tests {
     use super::*;
     use crate::hive::HiveError;
+
+    #[test]
+    fn a_github_sign_in_hivectl_cannot_save_is_logged() {
+        crate::captured_log::start();
+        let client = HivectlClient::lazy(Some("/nonexistent/hivectl".into()));
+
+        let error = client.github_sign_in("oauth-fixture").unwrap_err();
+
+        assert_eq!(
+            crate::captured_log::take(&["sign-in"]),
+            [format!("WARN GitHub sign-in failed: {error}")]
+        );
+    }
 
     #[test]
     fn joined_hives_parse_from_hivectl_rows() {

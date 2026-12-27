@@ -483,7 +483,9 @@ where
         drive_claude_login(command, open_browser, request_code),
     )
     .await
-    .map_err(|_| "Claude Code sign-in timed out. Start sign-in again.")?
+    .map_err(|_| "Claude Code sign-in timed out. Start sign-in again.".to_string())
+    .and_then(|ended| ended)
+    .inspect_err(|e| crate::signin::log_failure("Claude Code", e))
 }
 
 async fn drive_claude_login<F>(
@@ -575,6 +577,24 @@ mod tests {
     fn hivectl_program_defaults_to_the_path_lookup() {
         assert_eq!(hivectl_program(None), "hivectl");
         assert_eq!(hivectl_program(Some("/opt/hive/hivectl")), "/opt/hive/hivectl");
+    }
+
+    #[tokio::test]
+    async fn a_failed_claude_sign_in_is_logged() {
+        crate::captured_log::start();
+
+        let result = sign_in_claude_with(
+            Some("/nonexistent/hivectl"),
+            |_| Ok(()),
+            || ready(None),
+        )
+        .await;
+
+        assert_eq!(result, Err(CLAUDE_ERROR.into()));
+        assert_eq!(
+            crate::captured_log::take(&["sign-in"]),
+            [format!("WARN Claude Code sign-in failed: {CLAUDE_ERROR}")]
+        );
     }
 
     #[tokio::test]

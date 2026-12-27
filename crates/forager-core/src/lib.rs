@@ -27,3 +27,7 @@ pub use state::{ForagerState, Mode, HiveRef, RelayView, RelayStatus, TaskView, Q
 mod tests {
     // Integration tests live in the tests/ directory
 }
+
+#[cfg(test)]
+#[path = "../tests/captured_log/mod.rs"]
+mod captured_log;

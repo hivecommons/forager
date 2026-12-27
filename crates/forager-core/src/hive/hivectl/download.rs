@@ -284,10 +284,6 @@ async fn install_with(
 }
 
 #[cfg(test)]
-#[path = "../../../tests/captured_log/mod.rs"]
-mod captured_log;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -328,14 +324,14 @@ mod tests {
 
     #[test]
     fn how_an_install_ended_is_logged() {
-        super::captured_log::start();
+        crate::captured_log::start();
 
         let refused = "The hivectl download does not match its checksum. Nothing was installed.";
         assert_eq!(logged(Err(refused.into())), Err(refused.to_string()));
         assert_eq!(logged(Ok(())), Ok(()));
 
         assert_eq!(
-            super::captured_log::take(&["hivectl"]),
+            crate::captured_log::take(&["hivectl"]),
             [
                 format!("WARN hivectl was not installed: {refused}"),
                 "INFO hivectl was installed to ~/.local/bin".to_string(),

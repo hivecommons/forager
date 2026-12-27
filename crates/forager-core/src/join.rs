@@ -22,15 +22,15 @@ use std::collections::HashMap;
 /// first task runs. It covers every hive and AI tool. Each paragraph is one
 /// point of the spec's "Consent before work starts" requirement.
 pub const CONSENT_STATEMENT: [&str; 4] = [
-    "An AI agent will run commands on this computer, inside a container that Forager starts for each task. It can read and change only what is in that container.",
-    "It opens public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.",
-    "Your GitHub and AI tool sign-ins stay on this computer. Forager and hivectl pass them to the task's container and never send them to the hive.",
-    "You can stop at any time: Pause holds the current task, \"No new tasks\" finishes it and takes nothing more, and Quit lets you finish it or hand it back now.",
+    "An AI agent will run commands on this computer, inside a container that Forager starts for each relay and its tasks share. It can use your network, but not your files, apart from what the relay needs.",
+    "It opens and changes public pull requests and writes public comments on GitHub under your GitHub name. Anyone can see them, and they stay after you stop.",
+    "Your GitHub and AI tool sign-ins stay on this computer. Forager and hivectl pass them to the relay's container and never send them to the hive.",
+    "You can stop at any time: Stop contributing and Quit let the current task finish first, or hand all work back now. Pause holds the current task, and \"No new tasks\" finishes it and takes no new one. Until you stop, the agent may still repair pull requests that need it.",
 ];
 
 /// Which statement this is. Raise it when what the statement says changes,
 /// and everyone is asked again; new words for the same points keep it.
-pub const CONSENT_STATEMENT_NUMBER: u32 = 1;
+pub const CONSENT_STATEMENT_NUMBER: u32 = 2;
 
 /// The confirmation the contributor gives, worded as the action they take.
 pub const CONSENT_CONFIRMATION: &str =

@@ -11,8 +11,10 @@ use forager_core::state::Capabilities;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Made up.
 const KEY: &str = "made-up-key-0123456789";
@@ -84,6 +86,13 @@ esac
     );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // A forking test thread can make exec fail briefly with "text file busy".
+    for _ in 0..500 {
+        if Command::new(&path).status().is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     path.display().to_string()
 }
 

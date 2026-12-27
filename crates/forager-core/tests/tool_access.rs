@@ -1,11 +1,12 @@
 //! AI tools that are given a key and the address of a server in Preferences,
-//! in place of a sign-in. The tests talk to the service the way the window
+//! and tools that use a sign-in the contributor has already. The tests talk to the service the way the window
 //! does, in the protocol's JSON.
 #![cfg(unix)]
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::HivectlClient;
-use forager_core::hive::Hive;
+use forager_core::hive::{Admission, Hive, HiveError, RelayModel};
+use forager_core::join::{check_hive_rules, check_rules, ModelChoice};
 use forager_core::keys::{FakeSecretStore, Secret, ToolKeys};
 use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::state_machine::ServiceStateMachine;
@@ -25,7 +26,8 @@ fn keys(store: &Arc<FakeSecretStore>, dir: &Path) -> Arc<ToolKeys> {
 }
 
 /// What a relay start of `tool` hands hivectl: its AI tool, the address, the
-/// key and the usage guard. The stand-in writes them down and starts nothing.
+/// key and the usage guard, and in `hivectl.model` the two variables of its
+/// model. The stand-in writes them down and starts nothing.
 fn handed_on(tool: &str, store: &Arc<FakeSecretStore>, dir: &Path) -> String {
     let program = dir.join("hivectl");
     let script = r#"#!/bin/sh
@@ -33,7 +35,11 @@ case "$1 $2" in
 "hives list") echo '[]' ;;
 "version -o") cat "$0.version" ;;
 "relay start") echo "${ANTHROPIC_API_KEY-unset} ${ANTHROPIC_AUTH_TOKEN-unset} ${HIVE_LITELLM_API_KEY-unset}" > "$0.both"
-    echo "$AGENT_BACKEND ${HIVE_LITELLM_ENDPOINT-none} ${ANTHROPIC_API_KEY-none} $HIVE_CONTRIBUTOR_QUOTA_GUARD" > "$0.start" ;;
+    echo "$AGENT_BACKEND ${HIVE_LITELLM_ENDPOINT-none} ${ANTHROPIC_API_KEY-none} $HIVE_CONTRIBUTOR_QUOTA_GUARD" > "$0.start"
+    echo "$AGENT_MODEL ${GOOSE_MODEL-none}" > "$0.model"
+    echo "${BOB_API_KEY-none} ${AGENT_MODEL-none} ${AGENT_REASONING_EFFORT-none}" > "$0.bob" ;;
+"hives add") echo "$*" > "$0.add"
+    [ "$5" != Old ] || { echo 'relay "Old" needs a model' >&2; exit 2; } ;;
 esac
 "#;
     std::fs::write(&program, script).unwrap();
@@ -46,7 +52,8 @@ esac
         std::thread::sleep(Duration::from_millis(10));
     }
     let client = HivectlClient::lazy(Some(program.display().to_string())).with_tool_keys(keys(store, dir));
-    client.relay_start_with_tool("bees", 20, None, tool, None, Some(3)).unwrap();
+    let model = Some(RelayModel { model: "gpt-6.3-astra", effort: "high" });
+    client.relay_start_with_tool("bees", 20, None, tool, model, Some(3)).unwrap();
     std::fs::read_to_string(dir.join("hivectl.start")).unwrap()
 }
 
@@ -98,6 +105,161 @@ fn set_address(address: &str) -> Value {
     json!({"type": "SetToolAddress", "tool": "litellm", "address": address})
 }
 
+/// GitHub Copilot uses the GitHub sign-in every relay gets, so nothing is asked
+/// for before a start. When it does not accept that one, the contributor signs
+/// in to GitHub again, not to Claude Code.
+#[tokio::test]
+async fn copilot_starts_with_the_github_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "copilot").await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["task_limit"]), (None, &json!(3)));
+    assert_eq!(hive.relay_start_tools(), ["copilot"]);
+    assert_eq!(handed_on("copilot", &store, dir.path()), "copilot none none off\n");
+
+    let mut status = serde_json::to_value(hive.get_relay_status()).unwrap();
+    status["status"] = json!("idle");
+    status["idle_reason"] = json!("login_expired");
+    hive.set_relay_status(serde_json::from_value(status).unwrap());
+    sm.poll_relay().await;
+    let state = serde_json::to_value(sm.current_state()).unwrap();
+    assert_eq!(state["reason"]["LoginExpired"]["which"], "github", "{}", state["reason"]);
+}
+
+/// goose reads its model from a variable of its own. Without it, it would run
+/// the model of its own setup while the hive is told the chosen one.
+#[tokio::test]
+async fn goose_runs_the_chosen_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "goose").await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["task_limit"]), (None, &json!(3)));
+    assert_eq!(hive.relay_start_tools(), ["goose"]);
+
+    let model = || std::fs::read_to_string(dir.path().join("hivectl.model")).unwrap();
+    assert_eq!(handed_on("goose", &store, dir.path()), "goose none none off\n");
+    assert_eq!(model(), "gpt-6.3-astra gpt-6.3-astra\n");
+    // Another tool does not get it.
+    handed_on("codex", &store, dir.path());
+    assert_eq!(model(), "gpt-6.3-astra none\n");
+}
+
+/// Oh My Pi starts with the sign-in it has on this computer. When that one has
+/// ended, the reason names Oh My Pi's own command.
+#[tokio::test]
+async fn omp_starts_with_its_own_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "omp").await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["task_limit"]), (None, &json!(3)));
+    assert_eq!(hive.relay_start_tools(), ["omp"]);
+    assert_eq!(handed_on("omp", &store, dir.path()), "omp none none off\n");
+
+    let mut status = serde_json::to_value(hive.get_relay_status()).unwrap();
+    status["status"] = json!("idle");
+    status["idle_reason"] = json!("login_expired");
+    hive.set_relay_status(serde_json::from_value(status).unwrap());
+    sm.poll_relay().await;
+    let state = serde_json::to_value(sm.current_state()).unwrap();
+    assert_eq!(
+        state["reason"]["ToolSignInNeeded"]["action"],
+        "Run omp in a terminal, then start again"
+    );
+}
+
+/// Cline starts with the API key it has on this computer. It knows no effort
+/// `max`: hive would end each of its tasks with an error.
+#[tokio::test]
+async fn cline_starts_with_its_own_key_and_an_effort_it_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "cline").await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["task_limit"]), (None, &json!(3)));
+    assert_eq!(hive.relay_start_tools(), ["cline"]);
+    assert_eq!(handed_on("cline", &store, dir.path()), "cline none none off\n");
+
+    let program = dir.path().join("hivectl");
+    let client = HivectlClient::lazy(Some(program.display().to_string()));
+    let given = |file: &str| std::fs::read_to_string(dir.path().join(file)).unwrap();
+    let model = "anthropic/claude-opus-5-5";
+    let highest = RelayModel { model, effort: "max" };
+    client.relay_start_with_tool("bees", 20, None, "cline", Some(highest), Some(3)).unwrap();
+    assert_eq!(given("hivectl.bob"), format!("none {model} xhigh\n"));
+    client.hive_add_relay("bees", "Scan", "cline", highest).unwrap();
+    assert_eq!(
+        given("hivectl.add"),
+        format!("hives add bees --relay Scan --backend cline --model {model} --effort xhigh\n")
+    );
+    // Another tool keeps it.
+    client.relay_start_with_tool("bees", 20, None, "codex", Some(highest), None).unwrap();
+    assert_eq!(given("hivectl.bob"), format!("none {model} max\n"));
+
+    // The hive is asked about the effort Cline gets, not the one chosen.
+    let refusal = Admission { allowed: false, reason: Some("needs max".into()), ..Default::default() };
+    hive.set_admission("bees", "cline", model, "xhigh", refusal);
+    let choice = ModelChoice { tool: "cline".into(), model: model.into(), effort: "max".into() };
+    let check = check_hive_rules(hive.as_ref(), "bees", &choice).unwrap();
+    assert_eq!((check.can_start, check.why.as_deref()), (false, Some("needs max")));
+}
+
+/// OpenHands starts with the key it has on this computer, and with the chosen
+/// model, which hive gives it in a variable of its own.
+#[tokio::test]
+async fn openhands_starts_with_its_own_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "openhands").await;
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["task_limit"]), (None, &json!(3)));
+    assert_eq!(hive.relay_start_tools(), ["openhands"]);
+    assert_eq!(handed_on("openhands", &store, dir.path()), "openhands none none off\n");
+    let model = std::fs::read_to_string(dir.path().join("hivectl.model")).unwrap();
+    assert_eq!(model, "gpt-6.3-astra none\n");
+}
+
+/// hivectl refuses to start Cline without its file of API keys, and without a
+/// model. The reasons say what to do, not where the file is.
+#[tokio::test]
+async fn a_cline_start_that_hivectl_refuses_says_what_to_do() {
+    for (printed, reason, action) in [
+        (
+            "cline is not signed in: /home/me/.cline/data/settings/providers.json does not exist; \
+             run cline auth on this machine with an API-key provider, then start the relay again",
+            "ToolSignInNeeded",
+            "Run cline auth in a terminal, then start again",
+        ),
+        (
+            "could not stage the cline sign-in for the container: cline-turn: Cline requires model \
+             provider/model (for example openrouter/anthropic/claude-sonnet-4-6); authenticate that \
+             provider with cline auth: exit status 1",
+            "RelayStartFailed",
+            "Choose a model first: this AI tool does not start without one",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let hive = Arc::new(FakeHiveClient::new());
+        let failure = HiveError::HivectlFailed {
+            command: "hivectl relay start".into(),
+            code: 1,
+            stderr: format!("Error: {printed}\n"),
+        };
+        hive.set_fail("relay_start", failure);
+        let mut sm = service(&hive, &Default::default(), dir.path()).await;
+        choose(&mut sm, "cline").await;
+        let (state, _) = send(&mut sm, json!({"type": "Start"})).await;
+        assert_eq!(state["reason"][reason]["action"], action, "{}", state["reason"]);
+    }
+}
+
 /// OpenRouter is Claude Code with another address and a key. Without the key a
 /// start is refused before hivectl is asked.
 #[tokio::test]
@@ -145,6 +307,8 @@ async fn a_tool_this_hivectl_is_too_old_for_says_which_one_it_needs() {
         ("litellm", "6.438.1", "6.438.2"),
         ("vllm", "6.438.1", "6.438.2"),
         ("llm-d", "6.438.1", "6.438.2"),
+        ("cline", "6.431.0", "6.431.1"),
+        ("openhands", "6.440.9", "6.441.0"),
     ] {
         let refused = start(tool, older);
         assert!(refused.contains(&format!("needs hivectl {first} or newer")), "{tool}: {refused}");
@@ -155,6 +319,95 @@ async fn a_tool_this_hivectl_is_too_old_for_says_which_one_it_needs() {
         }
     }
     assert_eq!(start("codex", "6.400.0"), "");
+}
+
+/// Bob takes no model or effort, and its relay would tell the hive it works with
+/// the ones it was given. So it gets neither, whatever is saved, and the choices
+/// for another tool stay.
+#[tokio::test]
+async fn bob_starts_with_its_key_and_without_a_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    let model = json!({"model": "claude-opus-5-5", "effort": "low"});
+    let mut save = json!({"type": "SetDefaultModel"});
+    save.as_object_mut().unwrap().extend(model.as_object().unwrap().clone());
+    assert_eq!(send(&mut sm, save.clone()).await.0["relay_model"], model);
+
+    choose(&mut sm, "bob").await;
+    assert_eq!(send(&mut sm, save).await.0["relay_model"], Value::Null);
+    let (state, _) = send(&mut sm, json!({"type": "SetTool", "tool": "claude"})).await;
+    assert_eq!(state["relay_model"], model);
+    choose(&mut sm, "bob").await;
+
+    let refused = send(&mut sm, json!({"type": "Start"})).await.1.unwrap_or_default();
+    assert!(refused.starts_with("TOOL_KEY_NEEDED: "), "{refused}");
+    assert_eq!(hive.relay_start_tools(), [""; 0]);
+    let key = json!({"type": "SetToolKey", "tool": "bob", "name": "BOB_API_KEY", "key": KEY});
+    assert_eq!(send(&mut sm, key).await.1, None);
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["task_limit"]), (None, &json!(3)));
+    assert_eq!(hive.relay_start_tools(), ["bob"]);
+    assert_eq!(hive.relay_start_models(), [None]);
+
+    assert_eq!(handed_on("bob", &store, dir.path()), "bob none none off\n");
+    let given = std::fs::read_to_string(dir.path().join("hivectl.bob")).unwrap();
+    assert_eq!(given, format!("{KEY} none none\n"));
+}
+
+/// A relay beside the hive's own. hivectl is asked for one without a model, and
+/// when it cannot save that, the reason says what still works.
+#[tokio::test]
+async fn bob_is_added_as_a_relay_without_a_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    let add = |tool: &str| json!({"type": "AddRelay", "name": "Scan", "tool": tool, "model": "", "effort": ""});
+    let refused = send(&mut sm, add("codex")).await.1.unwrap_or_default();
+    assert!(refused.starts_with("MODEL_REQUIRED: "), "{refused}");
+    assert_eq!(send(&mut sm, add("bob")).await.1, None);
+    assert_eq!(hive.relay_add_models(), [(String::new(), String::new())]);
+
+    handed_on("bob", &store, dir.path());
+    let program = dir.path().join("hivectl");
+    let client = HivectlClient::lazy(Some(program.display().to_string()));
+    let none = RelayModel { model: "", effort: "" };
+    client.hive_add_relay("bees", "Scan", "bob", none).unwrap();
+    let given = std::fs::read_to_string(dir.path().join("hivectl.add")).unwrap();
+    assert_eq!(given, "hives add bees --relay Scan --backend bob\n");
+    let refused = client.hive_add_relay("bees", "Old", "bob", none).unwrap_err().to_string();
+    assert!(refused.contains("the hive's own relay"), "{refused}");
+}
+
+/// The hive is asked without a model and effort, and what it answers is all
+/// there is to go by. One that hands out work only for a model it knows gives
+/// Bob none: Bob names its model only once it works.
+#[test]
+fn the_rules_of_a_hive_are_checked_without_a_model_for_bob() {
+    let choice = ModelChoice { tool: "bob".into(), model: "".into(), effort: "".into() };
+    let any = Admission { allowed: true, ..Default::default() };
+    let check = check_rules(&choice, &any);
+    assert_eq!((check.can_start, check.why), (true, None));
+
+    let listed = Admission {
+        note: Some("No model reported: this hive accepts only listed models. Set AGENT_MODEL".into()),
+        accepted_models: vec!["claude-opus*".into()],
+        accepted_models_are_patterns: true,
+        ..any
+    };
+    let check = check_rules(&choice, &listed);
+    let why = check.why.unwrap_or_default();
+    assert!(!check.can_start && why.contains("only to the models it lists"), "{why}");
+    assert!(!why.contains("AGENT_MODEL"), "{why}");
+
+    let effort = Admission {
+        allowed: false,
+        reason: Some("No reasoning effort specified".into()),
+        min_effort: Some("high".into()),
+        ..Default::default()
+    };
+    let why = check_rules(&choice, &effort).why.unwrap_or_default();
+    assert!(why.contains("effort high or higher") && why.contains("itself"), "{why}");
 }
 
 /// The contributor's own server: its address is needed, a key is not.

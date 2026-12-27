@@ -417,8 +417,10 @@ While a relay you added runs too, the page is about all of them:
   [Your relays](#running-more-than-one-relay), which also has the relays that
   do not run.
 - A relay's name leads to its own page, in the list and under **Status** in
-  the sidebar. Everything above is there for that relay alone, **No new tasks**
-  and **Open session** too. **Stop this relay** leaves the others running.
+  the sidebar. Its state, task, **Details** and controls are there for that relay
+  alone, **No new tasks** and **Open session** too. **Usage** and **Recent work**
+  are not: they are only on **All relays**. **Stop this relay** leaves the others
+  running.
 - A relay that you added and that stopped by itself, or in a terminal, stays in
   the list and says why. **Start** starts it again. **Dismiss** takes it off the
   list; it stays on [Your relays](#running-more-than-one-relay).

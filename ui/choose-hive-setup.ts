@@ -136,7 +136,8 @@ function renderTryAgain(): void {
   models.setAttribute("aria-disabled", String(offerAgain));
   if (!focused || !check.hidden || !models.hidden) return;
   const start = byId<HTMLButtonElement>("btn-start");
-  (start.disabled ? byId("model") : start).focus();
+  const list = byId(byId("model-itself").hidden ? "model" : "tool");
+  (start.disabled ? list : start).focus();
 }
 
 export function renderSetup(): void {
@@ -167,7 +168,13 @@ export function renderSetup(): void {
 
   // While a start is on its way, Start is unavailable and needs no reason.
   const busy = page.starting || Boolean(page.state?.starting);
-  const blocked = startBlockedReason(hive, consent, page.rules, startWaitsForHttp());
+  const blocked = startBlockedReason(
+    hive,
+    consent,
+    page.rules,
+    startWaitsForHttp(),
+    toolOf(page.state),
+  );
   const refused = consent === "Ok" ? refusedDefault() : null;
   const asking = page.rules === null && page.rulesAsked === page.rulesRequest;
   const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;

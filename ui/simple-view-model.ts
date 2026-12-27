@@ -185,9 +185,11 @@ export function roleText(state: SimpleState): string | null {
 /// The model and effort on the AI tool card. A running relay keeps what it was
 /// started with, so a choice saved since then is named as the next start's.
 /// With no relay running, or one that was given none, it is the saved choice.
-/// Null when there is neither. A tool that keeps its own effort has none here.
+/// Null when there is neither. A tool that chooses both itself has none, and one
+/// that keeps its own effort has no effort here.
 export function modelText(state: SimpleState): string | null {
-  const { ownEffort } = toolInfo(toolOf(state));
+  const { choosesModel, ownEffort, short } = toolInfo(toolOf(state));
+  if (choosesModel) return `${short} chooses its model and effort`;
   const next = state.relay_model ?? null;
   const running = relayRunning(state) ? (state.relay?.model ?? null) : null;
   const words = ({ model, effort }: { model: string; effort: string }) =>

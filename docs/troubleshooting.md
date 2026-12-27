@@ -123,6 +123,31 @@ hivectl does not notice that Pi is not signed in: its relay runs, and says that
 there is no work. If that lasts, run `pi` in a terminal and check that it
 answers with the model you chose.
 
+The same goes for Goose: run `goose configure` and sign in to **ChatGPT Codex**
+again. When Goose's session names `ollama`, Goose has not been set up on this
+computer yet.
+
+For Oh My Pi, run `omp` and type `/login`. Do the same when the relay could not
+be started and the reason has "could not stage" and `.omp`: often the sign-in of
+the chosen model's provider has ended.
+
+For Cline, run `cline auth` and give it an API key. A sign-in with an account does
+not work: the reason then says "OAuth". When the provider does not take the key,
+each task fails, and only the relay's log says so: `hivectl relay logs`, with the
+relay's name.
+
+hivectl does not notice that OpenHands is not set up: its relay runs, and each
+task fails at once. The relay's log then has "LLM_MODEL: The model to use", which
+is the end of what OpenHands says without a key. Run `openhands` in a terminal, and give it the provider and the key. When it answers
+there, but not in the relay, check that the model you chose in Forager is one of the same
+provider.
+
+GitHub Copilot uses your GitHub sign-in. If its relay finds no work for a long
+time or its tasks fail at once, choose **Open session** and read what Copilot
+says. When it says that you are not licensed, the GitHub account Forager works
+with has no Copilot plan: sign in with the account that has one, or lend another
+AI tool.
+
 ### `TOOL_KEY_NEEDED` — "This AI tool needs an API key"
 
 The AI tool you lend has no sign-in. It needs an API key, or the address of
@@ -214,6 +239,9 @@ whether that sign-in is still valid (a browser sign-in is kept by
 `hivectl` separately from the terminal's `gh`, which then reports nothing
 about it, so rely on the app's own state). After signing in, the app recovers
 on its own; the notice fires once per expiry.
+
+While you lend GitHub Copilot, the GitHub message can also mean that Copilot
+refused your GitHub account. Check that the account has a Copilot plan.
 
 ### `MODEL_NOT_ACCEPTED` — "Chosen model not accepted by this hive"
 

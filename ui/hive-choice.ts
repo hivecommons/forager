@@ -231,7 +231,8 @@ export function modelsNote(
   checks: (RulesCheck | null)[],
   tool = "claude",
 ): string {
-  const kind = toolInfo(tool).short;
+  const { short: kind, choosesModel } = toolInfo(tool);
+  if (choosesModel) return "";
   // The names are the server's own, so Forager has none to ask the hive about.
   if (toolInfo(tool).access?.address)
     return `Choose "Another model…" and type the name your ${kind} server has for the model.`;
@@ -281,10 +282,12 @@ export function startBlockedReason(
   consent: CheckResult,
   check: RulesCheck | null,
   unencrypted = false,
+  tool = "claude",
 ): string | null {
   if (!joinedHive) return "Join a hive first.";
   if (consent !== "Ok") return "Read and agree to the statement about what Forager will do first.";
   if (unencrypted) return "Tick the box above to accept the unencrypted connection first.";
+  if (!check && toolInfo(tool).choosesModel) return "Asking the hive about its rules…";
   if (!check) return "Choose a model and effort to check them against the hive's rules.";
   if (!check.can_start) return check.why ?? "This hive does not accept this setup.";
   return null;
@@ -311,14 +314,15 @@ export function roleSavedText(role: string | null, relayRunning: boolean): strin
 
 // What to say while a relay runs and the model and effort picked are not the
 // ones it was started with, or "" when they are. `running` is null when that is
-// not known. hivectl does not change a relay that is already up. No effort for
-// a tool that keeps its own.
+// not known. hivectl does not change a relay that is already up. Nothing for a
+// tool that is given no model, and no effort for one that keeps its own.
 export function modelKeptText(
   picked: { model: string; effort: string },
   running: { model: string; effort: string } | null,
   tool = "claude",
 ): string {
   const { ownEffort } = toolInfo(tool);
+  if (picked.model === "") return "";
   if (running && running.model === picked.model && running.effort === picked.effort) return "";
   const own = running ? ` (${running.model}${ownEffort ? "" : `, ${running.effort}`})` : "";
   return `The relay running now keeps its model${ownEffort ? "" : " and effort"}${own} until it is stopped and started again. Start saves your choice for that next start.`;

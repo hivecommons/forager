@@ -23,6 +23,8 @@ export interface AiTool {
   note: string | null;
   /// The command that signs in to it on this computer, if that is the way.
   signIn: string | null;
+  /// Whether it uses the GitHub sign-in Forager needs anyway.
+  withGitHub?: boolean;
   /// What it is given in Preferences in place of a sign-in.
   access?: ToolAccess;
   /// What the name of one of its models looks like. A hive also lists other
@@ -36,6 +38,9 @@ export interface AiTool {
   /// Whether it does not say how much is left: its relays stop after a number
   /// of new tasks.
   countsTasks?: boolean;
+  /// Whether it chooses its model and effort itself: then there are none to
+  /// pick, and it is given none.
+  choosesModel?: boolean;
 }
 
 /// The API key, and the address of a server, an AI tool is given.
@@ -66,12 +71,53 @@ export const TOOLS: readonly AiTool[] = [
     effortInName: true,
   },
   {
+    name: "bob",
+    label: "Bob",
+    short: "Bob",
+    note: "It uses your Bob API key. Each task uses Bobcoins of your Bob plan or trial.",
+    signIn: null,
+    access: { key: { name: "BOB_API_KEY", required: true }, address: false },
+    // No name is a model for it.
+    modelName: /^$/,
+    countsTasks: true,
+    choosesModel: true,
+  },
+  {
+    name: "cline",
+    label: "Cline",
+    short: "Cline",
+    note: "Cline uses the API key you set up in it on this computer, and needs a model. A sign-in with an account, such as Cline's own or ChatGPT, does not work here. Each task costs money.",
+    signIn: "cline auth",
+    modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
+    countsTasks: true,
+  },
+  {
     name: "codex",
     label: "Codex (OpenAI)",
     short: "Codex",
     note: "Codex uses your ChatGPT sign-in on this computer.",
     signIn: "codex login --device-auth",
     modelName: /^(gpt|codex)-\S+$/,
+  },
+  {
+    name: "copilot",
+    label: "GitHub Copilot",
+    short: "Copilot",
+    note: "Copilot uses the GitHub account Forager works with, which needs a Copilot plan. Each task uses that plan's allowance or costs money.",
+    signIn: null,
+    withGitHub: true,
+    modelName: /^(claude-[a-z]+-\d+(\.\d+)?|(gpt|gemini)-\S+)$/,
+    countsTasks: true,
+  },
+  {
+    name: "goose",
+    label: "Goose",
+    short: "Goose",
+    note: "Goose uses the ChatGPT plan you set up in it on this computer. Each task uses that plan's allowance.",
+    signIn: "goose configure",
+    modelName: /^(gpt|codex)-\S+$/,
+    ownEffort: true,
+    countsTasks: true,
   },
   {
     name: "litellm",
@@ -92,6 +138,26 @@ export const TOOLS: readonly AiTool[] = [
     signIn: null,
     access: { key: { name: "ANTHROPIC_AUTH_TOKEN", required: false }, address: true },
     modelName: /^\S+$/,
+    ownEffort: true,
+    countsTasks: true,
+  },
+  {
+    name: "omp",
+    label: "Oh My Pi",
+    short: "Oh My Pi",
+    note: "Oh My Pi uses the plan or account you signed in to in it on this computer, with /login. Each task uses that plan's allowance or costs money.",
+    signIn: "omp",
+    modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
+    ownEffort: true,
+    countsTasks: true,
+  },
+  {
+    name: "openhands",
+    label: "OpenHands",
+    short: "OpenHands",
+    note: "OpenHands uses the provider and API key you set up in it on this computer. Choose a model of that provider. Each task costs money.",
+    signIn: "openhands",
+    modelName: /^[a-z0-9][a-z0-9_.-]*\/\S+$/i,
     ownEffort: true,
     countsTasks: true,
   },
@@ -202,12 +268,19 @@ export function showTool(
   select.disabled = state === null || locked;
 }
 
-/// Show the page's box for an effort, but not for a `tool` that it does not
-/// reach.
-export function showModelChoice(tool: string): void {
-  const { ownEffort = false } = toolInfo(tool);
+/// Show the page's boxes for a model and an effort, or for a `tool` that
+/// chooses them itself the line that says so. No box for an effort that does not
+/// reach the tool. Says whether there is a model to choose.
+export function showModelChoice(tool: string): boolean {
+  const { choosesModel = false, ownEffort = false, short } = toolInfo(tool);
+  for (const part of document.querySelectorAll<HTMLElement>("[data-model-choice]"))
+    part.hidden = choosesModel;
   for (const part of document.querySelectorAll<HTMLElement>("[data-effort]"))
-    part.hidden = ownEffort;
+    part.hidden = choosesModel || ownEffort;
+  const line = document.getElementById("model-itself") as HTMLElement;
+  line.hidden = !choosesModel;
+  for (const name of line.querySelectorAll("[data-tool]")) name.textContent = short;
+  return !choosesModel;
 }
 
 /// Say in `box` what the tool of `state` needs, with the command that signs in

@@ -2,7 +2,7 @@
 // while the window can be seen, and more often while the contributor is in
 // control. Only then do keys go to the AI.
 
-import { consoleCommand, controlCommand, watchCommand } from "./session-command.js";
+import { consoleCommand, controlCommand, logsCommand, watchCommand } from "./session-command.js";
 import { LEAVE_KEY, LONGEST_PASTE, keyText, pasteText } from "./session-keys.js";
 import { readScreen } from "./session-screen.js";
 import type { Piece } from "./session-screen.js";
@@ -18,7 +18,7 @@ interface Snapshot {
 interface SessionView {
   relay: string;
   isolation: string | null;
-  state: "live" | "stopped" | "closed" | "no_answer";
+  state: "live" | "stopped" | "closed" | "no_screen" | "no_answer";
   snapshot: Snapshot | null;
   control: boolean;
   /// Why control ended by itself.
@@ -52,6 +52,8 @@ let again = false;
 let timer: number | undefined;
 // The runtime the relay last ran in, so the commands stay when it stops.
 let isolation: string | null = null;
+// Whether its AI tool works without a screen. That stays too.
+let noScreen = false;
 let control = false;
 // Keys not sent yet. They go one call at a time, so they stay in order. They are
 // dropped when control ends.
@@ -130,10 +132,13 @@ function showScreen(): void {
 function showCommands(relay: string, closed: boolean): void {
   if (isolation === null) return;
   byId("terminal").hidden = false;
-  byId("watch-part").hidden = closed;
-  byId("leave-tmux").hidden = closed;
-  byId("holds").hidden = closed;
+  byId("logs-part").hidden = !noScreen;
+  byId("control-part").hidden = noScreen;
+  byId("watch-part").hidden = closed || noScreen;
+  byId("leave-tmux").hidden = closed || noScreen;
+  byId("holds").hidden = closed || noScreen;
   byId("leave-console").hidden = !closed;
+  setText("logs-command", logsCommand(relay));
   setText("watch-command", watchCommand(relay, isolation));
   setText("control-command", closed ? consoleCommand(relay) : controlCommand(relay, isolation));
 }
@@ -166,6 +171,7 @@ function show(view: SessionView): void {
   document.title = `Forager — Session of ${relay}`;
   byId("screen").setAttribute("aria-label", `Session of ${relay}`);
   isolation = view.isolation ?? isolation;
+  if (view.state === "live" || view.state === "no_screen") noScreen = view.state === "no_screen";
   showCommands(relay, isolation === "krun");
 
   if (view.snapshot) {
@@ -182,6 +188,11 @@ function show(view: SessionView): void {
     );
   } else if (view.state === "stopped") {
     setText("seen", `${relay} is not running. Its session shows here when it runs again.`);
+  } else if (view.state === "no_screen") {
+    setText(
+      "seen",
+      `The AI of ${relay} works without a screen, so there is no session to show. The command below shows what the relay does.`,
+    );
   } else if (view.state === "closed") {
     setText(
       "seen",
@@ -321,6 +332,7 @@ async function copy(id: string): Promise<void> {
 
 document.addEventListener("DOMContentLoaded", () => {
   byId("copy-watch").addEventListener("click", () => void copy("watch-command"));
+  byId("copy-logs").addEventListener("click", () => void copy("logs-command"));
   byId("copy-control").addEventListener("click", () => void copy("control-command"));
   listenForKeys();
   const dialog = byId<HTMLDialogElement>("take-dialog");

@@ -85,20 +85,27 @@ export function renderRole(): void {
   if (document.activeElement !== box) box.value = page.state?.relay_role ?? "";
 }
 
+const ROLE_NOT_SAVED = "Could not save the role:";
+
 // Save the role in the box, if it differs from the saved one. Says whether
 // the box and the service now agree, so Start never runs with another role
 // than the one shown.
 export async function saveRole(): Promise<boolean> {
   const role = cleanRole(byId<HTMLInputElement>("role").value);
-  if (role === (page.state?.relay_role ?? null)) return true;
+  const line = byId("role-status");
+  if (role === (page.state?.relay_role ?? null)) {
+    // The box has what is saved again. That another role was not saved is over.
+    if (line.textContent?.startsWith(ROLE_NOT_SAVED)) line.textContent = "";
+    return true;
+  }
   try {
     const answer = await invoke<ForagerState>("set_relay_role", { role });
     page.state = answer;
-    byId("role-status").textContent = roleSavedText(role, answer.relay !== null);
+    line.textContent = roleSavedText(role, answer.relay !== null);
     renderRelay();
     return true;
   } catch (err) {
-    byId("role-status").textContent = `Could not save the role: ${err}`;
+    line.textContent = `${ROLE_NOT_SAVED} ${err}`;
     return false;
   }
 }

@@ -1,10 +1,9 @@
 # Getting started: what Forager asks of you
 
 Forager lends your AI tool to a hive: a project that takes help from
-contributors' AI tools. The tool is Claude Code, or if you choose it
-Codex, Pi, or agy (Google's Antigravity CLI). This page describes what you see the first time you
-start Forager, and what you agree to before any work runs, so you can decide
-before you install it.
+contributors' AI tools. The tool is Claude Code or another one you choose.
+This page describes what you see the first time you start Forager, and what
+you agree to before any work runs, so you can decide before you install it.
 
 The first launch has three steps:
 
@@ -161,7 +160,8 @@ and shows what the hive accepts, such as its models and its minimum effort.
 If the hive does not accept your choice, the screen says why, and **Start**
 stays unavailable until you pick a model and effort it accepts. A hive that
 does not accept your default model says so, and needs one of its own: Forager
-never picks another for you.
+never picks another for you. While the hive is being asked, the line under
+**Start** says that.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,
@@ -330,7 +330,7 @@ value again.
   Each start allows the same number again. Forager counts tasks, not money:
   one big task can still use much of your plan or cost a lot. If your provider
   has a spending limit, set one there too. The number is saved for each tool.
-- **Setup checks**: whether the four checks of the Welcome screen pass.
+- **Setup checks**: whether the checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
 - **Permissions**: **View** lists what Forager can access and why.

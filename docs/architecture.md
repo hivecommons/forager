@@ -111,8 +111,10 @@ window shows — the one the restore picked, else the active profile, else
 the first listed — (or stops it if it fails the first-observation checks
 or belongs to another hive; an agy relay without a quota reading is kept,
 drained, since it may still wait for its sign-in); a relay running for any further profile is
-stopped, as Forager supervises one. Extra named relays (`<hive>-review`)
-are never looked for, so they are left alone. Adoption needs hivectl's
+stopped, as Forager works for one hive at a time. Then it looks for the
+named relays (`<hive>-review`) that ran under the previous service, and
+supervises those again too (`adopt_named_relays`, below). One started in a
+terminal is left alone. Adoption needs hivectl's
 relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
@@ -127,10 +129,9 @@ A command whose effect depends on that relay (joining a hive, a pause, a
 resume, "no new tasks", a stop, "keep contributing", changing the AI tool,
 adding or removing a relay, an `Exit` that finishes the task first) waits
 for this startup work, for 3 s at most, and then acts on the relay that was
-found. "No new tasks" or a stop aimed at a named relay waits as well, and
-is then told no relay of that name is running unless a `Start` of it came
-first; a pause or resume aimed at a named relay is answered at once, for
-the search never looks for one. The commands that wait, and
+found. A pause, a resume, "no new tasks" or a stop aimed at a named relay
+waits as well, and is told that no relay of that name is running when none
+was found and no `Start` of it came first. The commands that wait, and
 a `Start`, run in the order they came. If the work takes longer, the command
 is refused with `START_IN_PROGRESS` and "Forager is still starting up. Try
 again in a moment." If its window goes away meanwhile, the command is

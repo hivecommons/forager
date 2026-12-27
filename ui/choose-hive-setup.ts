@@ -39,6 +39,13 @@ let offerRequest = 0;
 // The hive the lists were last filled in for.
 let choiceFor: string | null = null;
 const NONE: ModelEffort = { model: "", effort: "" };
+// Stands for the answer about the hive's rules while the hive is being asked.
+const ASKING: Answer = {
+  can_start: false,
+  why: "Asking the hive about its rules…",
+  accepted_models: [],
+  min_effort: null,
+};
 
 // The model picked in the Model list, or the one typed in the Model name box
 // when the list is on "Another model…". "" when there is none yet, and when the
@@ -161,7 +168,9 @@ export function renderSetup(): void {
   const busy = page.starting || Boolean(page.state?.starting);
   const blocked = startBlockedReason(hive, consent, page.rules, startWaitsForHttp());
   const refused = consent === "Ok" ? refusedDefault() : null;
-  const why = busy ? "" : (refused ?? blocked);
+  const asking = page.rules === null && page.rulesAsked === page.rulesRequest;
+  const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;
+  const why = busy ? "" : (refused ?? waits);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   renderModelKept();
@@ -265,6 +274,7 @@ export async function checkRules(): Promise<void> {
   const { model, effort } = startsWith(toolOf(page.state), own, defaults);
   // The last answer was for another model or effort: Start waits for this one.
   const request = ++page.rulesRequest;
+  if (hive) page.rulesAsked = request;
   if (page.rules?.again !== "asking") page.rules = null;
   renderSetup();
   // With no model typed the hive is still asked: that answer starts nothing,

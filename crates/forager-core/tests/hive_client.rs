@@ -142,47 +142,6 @@ fn hive_error_converts_to_appropriate_reasons() {
 }
 
 #[test]
-fn no_token_in_command_line_for_github_signin() {
-    let client = FakeHiveClient::new();
-
-    // The github_sign_in method takes token as parameter, not on command line
-    // This test verifies the API design - token is passed as function argument
-    let result = client.github_sign_in("ghp_test_token_12345");
-    assert!(result.is_ok());
-
-    // Verify the token is not stored in any accessible field
-    // (FakeHiveClient doesn't store the token)
-}
-
-#[test]
-fn no_token_in_command_line_for_hivectl_operations() {
-    // HivectlClient passes the sign-in token via stdin
-    // This is tested by the API design - token never on command line
-    let client = FakeHiveClient::new();
-
-    // All relay operations don't take tokens
-    client.relay_start("default", 20, None, None).unwrap();
-    client.relay_pause("default").unwrap();
-    client.relay_resume("default").unwrap();
-    client.relay_drain("default").unwrap();
-    client.relay_hand_back("default").unwrap();
-    client.relay_stop("default").unwrap();
-
-    // No token parameters in any of these methods
-}
-
-#[test]
-fn http_client_rejects_redirects() {
-    // HttpClient is configured with redirect::Policy::none()
-    // This is verified by the HttpClient::new implementation
-    let result = forager_core::hive::http::HttpClient::new(
-        "https://example.com".to_string(),
-        None,
-    );
-    assert!(result.is_ok());
-}
-
-#[test]
 fn http_client_requires_https() {
     let result = forager_core::hive::http::HttpClient::new(
         "http://example.com".to_string(),

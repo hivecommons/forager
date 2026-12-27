@@ -150,7 +150,7 @@ once, a lower one when it is stopped and started again.
 
 The page offers 0% to 50% in steps of ten. For another value, set
 `quota_reserve_percent` (a whole number from 0
-to 100; anything larger is held at 100) in Forager's settings file,
+to 100, without quotation marks) in Forager's settings file,
 `$XDG_CONFIG_HOME/forager/settings.json` — `~/.config/forager/settings.json`
 on a normal install. Under the Flatpak install the sandbox keeps its own
 config, so the file is
@@ -159,7 +159,8 @@ and editing `~/.config/forager/settings.json` on the host does nothing.
 
 The file must stay a complete settings file: `start_at_login` is required,
 so a file holding only `quota_reserve_percent` does not load. Instead, add
-the key to the file Forager wrote, or write the smallest file that loads:
+the key to the file Forager wrote. When there is no file yet, this is the
+smallest one that loads:
 
 ```json
 {
@@ -169,9 +170,11 @@ the key to the file Forager wrote, or write the smallest file that loads:
 ```
 
 A file the service cannot parse is moved aside as
-`settings.json.unreadable` and the defaults — including the 20% reserve —
-come back, so a mistake here quietly undoes the change rather than
-stopping Forager.
+`settings.json.unreadable`, and Forager starts with the defaults. The reserve
+is then 20% again, and every other setting is gone too: your agreement, the AI
+tool, models, limits, roles and the hive you chose. So keep a copy of the file
+before you edit it. To get everything back, choose "Quit Forager", put the copy
+back as `settings.json`, and start Forager again.
 
 The file is read only when the background service starts. That service is
 a separate `forager --service` process which keeps running after the
@@ -256,7 +259,8 @@ which is the one the next start asks for. The relay stops when you choose
 task is running, or when you log out. If Forager's background service ends
 *without* stopping the relay — it crashed, or it was killed with `kill -9` — hivectl
 keeps the relay going; when the service starts again it adopts that relay
-and supervises it again (it does not adopt the extra named relays below).
+and supervises it again, and so it does with the relays you added (see
+below) if Forager had started them.
 The ordinary exits stop the relay first: Ctrl-C, logging out, or a newer
 Forager window taking over. Each hands the task back and stops it. Adopting
 needs hivectl's relay control verbs; with an older hivectl that lacks

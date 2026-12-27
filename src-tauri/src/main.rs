@@ -46,8 +46,8 @@ fn main() -> tauri::Result<()> {
         .manage(feedback::Kept::default())
         .on_page_load(|webview, page| {
             if webview.label() == "main" && page.event() == PageLoadEvent::Started {
-                // A reload or navigation abandons the previous page's device flow.
-                webview.state::<commands::SignInState>().cancel_github(None);
+                // A reload or navigation abandons the previous page's sign-in.
+                webview.state::<commands::SignInState>().page_left();
             }
         })
         .setup(|app| {

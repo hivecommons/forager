@@ -234,6 +234,11 @@ async function runChecks(): Promise<void> {
     showSteps(lastChecks);
   } catch (err) {
     console.error("Failed to run setup checks:", err);
+    // Nothing is being checked any more, and nothing is known.
+    for (const el of CHECK_ORDER.map(getCheckElement)) {
+      delete el.dataset.state;
+      el.querySelector(".check-status")!.textContent = "";
+    }
     note(`Could not complete setup checks: ${err}`, true);
   }
 }

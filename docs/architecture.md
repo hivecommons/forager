@@ -466,6 +466,13 @@ does not stop is adopted, so that its quota is watched, and shown as
 `NeedsAttention` with a `RELAY_STOP_FAILED` error; a named one stays on the
 list for the next service. A start takes its relay off the list.
 
+**The named relays come back after a restart too.** While they run, the service
+keeps their names and AI tools in its settings (`named_running`). After a crash,
+`adopt_named_relays` supervises the ones that still run, with the checks of the
+hive's own relay, so that the quota reserve and the pause limits hold for them
+again. It asks only for those names: a relay that was started in a terminal is
+left alone. A quit and a logout stop the named relays, which empties the list.
+
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container
 launch — which outlasts a window's ordinary 5 s reply wait. The service

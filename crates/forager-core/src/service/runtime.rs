@@ -494,6 +494,24 @@ impl Shared {
         }
     }
 
+    /// Supervise the named relays again that ran when an earlier service was
+    /// lost. A named relay the contributor started in a terminal is not one of
+    /// them, so it is left alone.
+    async fn adopt_named_relays(self: &Arc<Self>) {
+        let Some((client, reserve, relays)) = self.state_machine.lock().await.begin_adopt_named()
+        else {
+            return;
+        };
+        let found =
+            tokio::task::spawn_blocking(move || relay::adopt_named(client.as_ref(), reserve, relays))
+                .await
+                .unwrap_or_default();
+        let _not_while_polling = self.polling.lock().await;
+        let mut sm = self.state_machine.lock().await;
+        let events = sm.finish_adopt_named(found).await;
+        self.publish(&sm, events);
+    }
+
     /// Send a command's observer events and pick out its terminal reply.
     fn publish(&self, sm: &ServiceStateMachine, events: Vec<Event>) -> Event {
         let mut snapshot = None;
@@ -839,6 +857,7 @@ impl ForagerService {
         let startup = tokio::spawn(async move {
             restorer.restore_joined_hive().await;
             restorer.adopt_orphaned_relay().await;
+            restorer.adopt_named_relays().await;
             // The commands that wait go first, in their order.
             drop(first_turn);
             drop(starting_up);

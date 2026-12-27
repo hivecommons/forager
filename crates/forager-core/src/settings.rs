@@ -1,7 +1,7 @@
 //! Forager's own settings (not shared with hivectl).
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 /// Persistent settings for Forager.
@@ -99,6 +99,11 @@ pub struct Settings {
     /// The next service stops them instead of going on with them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_running: Vec<String>,
+
+    /// The named relays that run now, each with its AI tool. A service that is
+    /// started after this one was lost supervises these again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub named_running: BTreeMap<String, String>,
 
     /// Window geometry/state preferences.
     #[serde(default)]

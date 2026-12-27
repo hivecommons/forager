@@ -18,6 +18,7 @@ use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Rel
 use crate::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -410,6 +411,9 @@ pub struct ServiceStateMachine {
     /// Every relay is stopped for a quit of Forager: the service ends now,
     /// and starts no relay any more.
     leaving: bool,
+    /// The named relays an earlier service left running were looked for. Until
+    /// then the saved list of them is not replaced.
+    named_looked_for: bool,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
@@ -467,6 +471,7 @@ impl ServiceStateMachine {
             shutdown_rx: shutdown_tx.subscribe(),
             exiting: false,
             leaving: false,
+            named_looked_for: false,
             shutdown_tx,
             outbox: Vec::new(),
             hive_client: None,
@@ -787,6 +792,56 @@ impl ServiceStateMachine {
         self.settings.left_running = left;
         if let Err(e) = self.save_settings() {
             warn!("Cannot save which relays are still running: {}", e);
+        }
+    }
+
+    /// The named relays that ran when an earlier service was lost, each with
+    /// its AI tool, and what supervising them again needs.
+    pub(super) fn begin_adopt_named(&self) -> Option<(Arc<dyn Hive>, u8, BTreeMap<String, String>)> {
+        let client = self.hive_client.clone()?;
+        let running = self.settings.named_running.clone();
+        Some((client, self.settings.quota_reserve_percent, running))
+    }
+
+    /// Supervise `found`, the named relays that still run. One found while the
+    /// service ends is stopped, as [`Self::finish_adopt`] does. Returns the
+    /// events to publish.
+    pub(super) async fn finish_adopt_named(&mut self, found: Vec<(Relay, Observation)>) -> Vec<Event> {
+        self.outbox.clear();
+        self.named_looked_for = true;
+        let ending = self.leaving || self.shutdown_signalled();
+        for (relay, observation) in found {
+            let name = relay.profile().to_string();
+            info!("relay {name}: found running, supervised again");
+            self.record_named_start(relay, observation).await;
+            if ending {
+                if let Some(client) = self.hive_client.clone() {
+                    log_stop_asked(Some(&name), Some("its service is ending"), HANDS_BACK);
+                    self.finish_named_quit(self.named.len() - 1, &client).await;
+                }
+            }
+        }
+        if self.leaving {
+            self.leave_behind();
+        }
+        self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// Save which named relays run, for a service started after this one is
+    /// lost. A quit empties the list, because it stops them.
+    fn save_named_running(&mut self) {
+        let running: BTreeMap<String, String> = self
+            .named
+            .iter()
+            .map(|entry| (entry.name.clone(), entry.relay.tool().to_string()))
+            .collect();
+        if !self.named_looked_for || running == self.settings.named_running {
+            return;
+        }
+        self.settings.named_running = running;
+        if let Err(e) = self.save_settings() {
+            warn!("Cannot save which named relays run: {}", e);
         }
     }
 
@@ -1302,11 +1357,22 @@ impl ServiceStateMachine {
     /// Record a named relay [`Self::begin_start_named`] started, replacing
     /// whatever the entry held and showing the relay's first observation.
     async fn record_named_start(&mut self, relay: Relay, observation: Observation) {
+        self.named_looked_for = true;
         let name = relay.profile().to_string();
+        // As in `install_relay`: one that was found running may be drained by
+        // the contributor, or paused since an unknown time.
+        let drained = relay.contributor_held() && !relay.is_paused();
+        let paused_at = relay.is_paused().then(|| {
+            let now = (self.clock)();
+            match observation.hold_deadline {
+                Some(_) => now,
+                None => now.checked_sub(relay::UNHELD_PAUSE_LIMIT).unwrap_or(now),
+            }
+        });
         let view = RelaySummary {
             name: name.clone(),
-            mode: observation.mode,
-            reason: observation.reason,
+            mode: if drained { Mode::Draining } else { observation.mode },
+            reason: if drained { Some(Reason::no_work()) } else { observation.reason },
             relay: Some(observation.relay),
             task: observation.task,
             quota: observation.quota,
@@ -1318,10 +1384,10 @@ impl ServiceStateMachine {
             name,
             relay,
             backup: None,
-            paused_at: None,
+            paused_at,
             hold_deadline,
             quitting: false,
-            before_no_new_tasks: None,
+            before_no_new_tasks: drained.then_some((Mode::Idle, None)),
             poll_failures: 0,
             view,
         });
@@ -3849,6 +3915,7 @@ impl ServiceStateMachine {
             hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
         let own = hive.and_then(|h| self.settings.relay_model(&h.hive_name));
         self.state.hive_model = own.cloned().unwrap_or_default();
+        self.save_named_running();
     }
 }
 

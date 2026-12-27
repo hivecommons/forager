@@ -1150,6 +1150,37 @@ pub fn adopt_running(
     }))
 }
 
+/// Supervise the named relays `relays`, each with its AI tool, that a service
+/// lost since then had started: the ones that still run, with the checks of
+/// [`adopt_running`]. One that fails them is stopped. Nothing is started.
+pub fn adopt_named(
+    hive: &dyn Hive,
+    reserve_percent: u8,
+    relays: std::collections::BTreeMap<String, String>,
+) -> Vec<(Relay, Observation)> {
+    if relays.is_empty() {
+        return Vec::new();
+    }
+    let capabilities = match hive.capabilities() {
+        Ok(capabilities) => capabilities,
+        Err(e) => {
+            log_warning(&format!("could not read hivectl's capabilities: {e}"));
+            return Vec::new();
+        }
+    };
+    let supervised = |(name, tool): (String, String)| {
+        if !relay_runs_for(&capabilities, hive, &name) {
+            return None;
+        }
+        adopt_profile(hive, &capabilities, &name, reserve_percent, &tool)
+            .inspect_err(|reason| {
+                log_warning(&format!("stopped the relay {name}, found running: {}", reason.code()))
+            })
+            .ok()
+    };
+    relays.into_iter().filter_map(supervised).collect()
+}
+
 /// Stop the relays called `names`, which the contributor quit and which did
 /// not stop then. Returns the ones that still run.
 pub fn stop_left_running(hive: &dyn Hive, names: Vec<String>) -> Vec<String> {

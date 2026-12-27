@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reasonText, relayRows, relayStatusLines, roleLine } from "./relay-status.ts";
-import type { RelayState } from "./relay-status.ts";
+import { reasonText, relayLine, relayRows, relayStatusLines, roleLine } from "./relay-status.ts";
+import type { Reason, RelayState, RelaySummary } from "./relay-status.ts";
 
 // State as the service serializes it.
 const state = (json: string): RelayState => JSON.parse(json);
@@ -122,6 +122,16 @@ test("a withdrawn release is said before the newer-release line", () => {
     "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
     "Forager 0.2.2 is available. Update it from your package source.",
   ]);
+});
+
+test("a relay in the list that finishes its last task is not said to have no work", () => {
+  const row = (mode: RelaySummary["mode"], reason: Reason) =>
+    relayLine({ name: "docs", mode, relay: null, task: null, reason, quota: null });
+  const noWork = { NoWork: { action: "Wait for work to become available" } };
+  assert.equal(row("Draining", noWork), "Finishing the current task");
+  assert.match(row("Idle", noWork), /^Idle — No work available from the hive\./);
+  const paused = { Paused: { action: "Click Resume to continue" } };
+  assert.match(row("Draining", paused), / — Paused by you\./);
 });
 
 test("with No new tasks on, the window says so instead of telling the user to wait for work", () => {

@@ -169,10 +169,15 @@ test("the sidebar marks Status as the section, and its links and Help work", asy
 
 test("the foot of the sidebar follows what Forager is doing", async ({ page }) => {
   await open(page, working, saved);
-  await expect(foot(page)).toHaveText(/^\s*Working\s*example-hive\s*$/);
+  await expect(foot(page)).toHaveText(/^\s*2 of 2 working\s*example-hive\s*$/);
   await expect(foot(page)).toHaveAttribute("data-kind", "working");
 
-  await send(page, "forager://state", { ...working, mode: "Paused" });
+  await send(page, "forager://state", {
+    ...working,
+    mode: "Paused",
+    task: null,
+    relays: [row("example-hive", { mode: "Paused", task: null })],
+  });
   await expect(foot(page)).toHaveText(/^\s*Paused\s*example-hive\s*$/);
   await expect(foot(page)).toHaveAttribute("data-kind", "paused");
 
@@ -183,7 +188,7 @@ test("the foot of the sidebar follows what Forager is doing", async ({ page }) =
   await expect(relayRow(page, "docs-review")).toBeVisible();
 
   await send(page, "forager://state", working);
-  await expect(foot(page)).toHaveText(/^\s*Working\s*example-hive\s*$/);
+  await expect(foot(page)).toHaveText(/^\s*2 of 2 working\s*example-hive\s*$/);
 });
 
 test("each relay is a row of one list, with its buttons beside or under its text", async ({
@@ -270,7 +275,7 @@ test("the look works under the app's content security policy", async ({ page }) 
     if (message.type() === "error") refused.push(message.text());
   });
   await open(page, working, saved);
-  await expect(foot(page)).toHaveText(/^\s*Working\s*example-hive\s*$/);
+  await expect(foot(page)).toHaveText(/^\s*2 of 2 working\s*example-hive\s*$/);
   await expect(relayRow(page, "docs-scan")).toBeVisible();
   expect(refused).toEqual([]);
 });

@@ -42,6 +42,13 @@ fn a_hive_that_refuses_unknown_efforts_still_offers_codex_models() {
     all_are_offered("codex", &["minimal", "low", "medium", "high", "xhigh"], &["high", "xhigh", "max"]);
 }
 
+/// Nor for Cline.
+#[test]
+fn a_hive_that_refuses_unknown_efforts_still_offers_cline_models() {
+    assert!(!models_for("cline").is_empty());
+    all_are_offered("cline", &["none", "low", "medium", "high", "xhigh"], &["high", "xhigh", "max"]);
+}
+
 /// A hive can ask for `max`, so Claude Code's models are asked for at `max`.
 #[test]
 fn claude_code_models_are_offered_where_the_minimum_is_max() {

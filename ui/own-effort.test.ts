@@ -13,9 +13,9 @@ const model = "anthropic/claude-sonnet-5.6";
 test("the window and the service agree on which tools keep their own effort", () => {
   const file = new URL("../crates/forager-core/src/tools.rs", import.meta.url);
   const own = readFileSync(file, "utf8").match(/fn takes_effort[^[]*\[([^\]]*)\]/)?.[1] ?? "";
-  assert.match(own, /openrouter/);
   const names = TOOLS.filter((tool) => "ownEffort" in tool).map((tool) => tool.name);
   assert.deepEqual([...own.matchAll(/"(.*?)"/g)].map((match) => match[1]).sort(), names.sort());
+  assert.equal(names.length, 8);
 });
 
 test("a hive is asked at high for such a tool, whatever is saved", () => {

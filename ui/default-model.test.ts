@@ -19,6 +19,8 @@ test("a hive starts with its own values, and the defaults for the rest", () => {
   // The name of an agy model says its effort.
   const helium = { model: "gemini-helium-medium", effort: "" };
   assert.equal(startsWith("agy", helium, max).effort, "medium");
+  // Bob gets neither, whatever is saved.
+  assert.deepEqual(startsWith("bob", max, max), none);
 });
 
 test("only a refusal of the default model itself asks for another", () => {

@@ -7,12 +7,13 @@ use forager_core::join::{check_hive_rules, ModelChoice};
 use forager_core::settings::{SavedModel, Settings};
 use forager_core::tools::effort_for;
 
-const OWN: &[&str] = &["litellm", "llm-d", "openrouter", "pi", "vllm"];
+const OWN: [&str; 8] =
+    ["goose", "litellm", "llm-d", "omp", "openhands", "openrouter", "pi", "vllm"];
 
 /// An effort that was saved while Forager still offered one is not used.
 #[test]
 fn a_saved_effort_is_not_used_for_a_tool_it_does_not_reach() {
-    for &tool in OWN.iter().chain(&["claude"]) {
+    for tool in OWN.into_iter().chain(["claude"]) {
         let mut settings = Settings::default();
         let saved = SavedModel { model: "some-model".into(), effort: "low".into() };
         settings.default_models.insert(tool.into(), saved);
@@ -27,7 +28,7 @@ fn a_saved_effort_is_not_used_for_a_tool_it_does_not_reach() {
 #[test]
 fn a_hive_with_a_minimum_is_asked_at_high() {
     for (minimum, accepted) in [("high", true), ("max", false)] {
-        for &tool in OWN {
+        for tool in OWN {
             let hive = FakeHiveClient::default();
             for effort in ["low", "high"] {
                 let allowed = effort == "high" && accepted;

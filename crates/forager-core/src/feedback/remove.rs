@@ -83,12 +83,21 @@ fn word(parts: Vec<Part>, word: &str, label: &str) -> Vec<Part> {
         let before = text[..whole.start()].chars().next_back();
         let after = text[whole.end()..].chars().next();
         let joined = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-        if joined(before) || joined(after) {
+        if joined(before) || joined(after) || in_a_code(text, whole.range()) {
             None
         } else {
             done(label)
         }
     })
+}
+
+/// Whether the word at `at` is a part of a reason code, as WORK in NO_WORK.
+fn in_a_code(text: &str, at: std::ops::Range<usize>) -> bool {
+    let part = |c: char| c.is_ascii_uppercase() || c == '_';
+    let start = text[..at.start].trim_end_matches(part).len();
+    let end = text.len() - text[at.end..].trim_start_matches(part).len();
+    let more = text[start..at.start].contains('_') || text[at.end..end].contains('_');
+    more && text[start..end].chars().all(part)
 }
 
 /// Take out what is shaped like a credential.
@@ -193,6 +202,9 @@ enum Kind {
     Repository,
 }
 
+/// Words of Forager's own lines, which say nothing when they are also a name.
+const OWN_WORDS: [&str; 5] = ["forager", "hive", "hivectl", "relay", "localhost"];
+
 /// Takes out what is private, and gives a name the same number each time.
 pub struct Removal {
     private: Private,
@@ -219,11 +231,20 @@ impl Removal {
             &mut private.repositories,
         ]
         .map(std::mem::take);
+        let addresses = std::mem::take(&mut private.addresses);
         let mut removal = Self {
             private,
             names,
             known: Vec::new(),
         };
+        for address in addresses {
+            // An IPv6 address has more colons, and a rule of its own in `text`.
+            let with_port = address.split_once(':');
+            if let Some((name, _)) = with_port.filter(|(_, port)| !port.contains(':')) {
+                removal.server(name);
+            }
+            removal.server(&address);
+        }
         for (kind, list) in [Kind::Hive, Kind::Relay, Kind::Repository]
             .into_iter()
             .zip(lists)
@@ -276,6 +297,17 @@ impl Removal {
         label
     }
 
+    /// Take `name` out as the address of a server, unless it says nothing.
+    fn server(&mut self, name: &str) {
+        let addresses = &mut self.private.addresses;
+        let own = OWN_WORDS.iter().any(|own| own.eq_ignore_ascii_case(name));
+        if name.len() > 2 && !own && !addresses.iter().any(|known| known == name) {
+            addresses.push(name.to_string());
+            // Longest first, as in `new`.
+            addresses.sort_by_key(|name| std::cmp::Reverse(name.len()));
+        }
+    }
+
     /// Learn the names a line has where Forager writes one, also of a relay or
     /// a hive that is gone since.
     pub fn learn(&mut self, line: &str) {
@@ -292,12 +324,25 @@ impl Removal {
             pattern!(r"\bthe relay ([^\s:]+?)'s "),
             pattern!(r"\bthe relay ([^\s:]+) (?:failed|take)\b"),
             pattern!(r"\bthe relay ([^\s:]+): "),
+            pattern!(r"\brelay ([^\s:,]+)[:,] found running"),
+            pattern!(r"\bthe relay ([^\s:]+) that was quit"),
+            pattern!(r"\bthe relay (?:running )?for ([^\s:]+): "),
             pattern!(r"\bpaused task on (.+?): "),
             pattern!(r"\brelay status for (.+?): "),
             pattern!(r"\bhivectl relay [a-z-]+ ([^\s,-][^\s,]*)"),
             pattern!(r"--relay[ =]([^\s,]+)"),
             pattern!(r"/instances/([^/\s]+)"),
         ];
+        // The name of a server without a dot. No other rule finds it where it
+        // stands alone.
+        let server = pattern!(
+            r"(?i)\bhttps?://([a-z0-9][\w-]*)(?:[^\w.@-]|$)|\blookup ([a-z0-9][\w-]*)(?: on |:)"
+        );
+        for found in server.captures_iter(line) {
+            if let Some(name) = found.get(1).or_else(|| found.get(2)) {
+                self.server(name.as_str());
+            }
+        }
         for (kind, patterns) in [(Kind::Hive, &hive[..]), (Kind::Relay, &relay[..])] {
             for found in patterns
                 .iter()
@@ -330,11 +375,18 @@ impl Removal {
             parts.extend(shown_path(&found[2], &homes)?);
             Some(parts)
         });
+        // A hive can be called like its server. It is told as a hive then.
+        let is_a_hive = |name: &String| {
+            let mut known = self.known.iter();
+            known.any(|known| known.0 != Kind::Repository && known.1.eq_ignore_ascii_case(name))
+        };
+        let mut servers = self.private.addresses.clone();
+        servers.retain(|name| !is_a_hive(name));
         for (names, label) in [
             (&self.private.logins, "[account removed]"),
             (&self.private.user, "[user removed]"),
             (&self.private.computer, "[computer removed]"),
-            (&self.private.addresses, "[address removed]"),
+            (&servers, "[address removed]"),
         ] {
             for name in names {
                 parts = word(parts, name, label);
@@ -413,7 +465,7 @@ impl Removal {
         for part in [first, name] {
             // The owner and the name go where they stand alone too, unless
             // Forager's own lines have the word.
-            let own = ["forager", "hive", "hivectl", "relay"].contains(&part);
+            let own = OWN_WORDS.contains(&part);
             let known = self
                 .known
                 .iter()

@@ -148,8 +148,8 @@ For questions, use the [Discord](https://hivecommons.dev/discord).
   quota.
 - **The first start takes long**: it downloads about 2 GB. The Status page
   says so, and later starts are quick.
-- **Forager shows a code** such as `HIVE_UNREACHABLE`: see
-  [Troubleshooting](troubleshooting.md).
+- **Forager needs attention**: the Status page says why. Search for that
+  sentence in [Troubleshooting](troubleshooting.md), which says what to do.
 
 ## Remove it
 

@@ -1,14 +1,4 @@
-import { defineConfig, devices, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
-
-// For one run: each check by axe in these two files is as slow as on a busy
-// computer.
-const { analyze } = AxeBuilder.prototype;
-AxeBuilder.prototype.analyze = async function () {
-  const slow = /\/(session|start-again)\.spec/.test(test.info().file);
-  if (slow) await new Promise((done) => setTimeout(done, 4000));
-  return analyze.call(this);
-};
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests/ui",

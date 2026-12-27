@@ -1012,6 +1012,13 @@ fn for_tool(reason: Reason, tool: &str) -> Reason {
         ) => Reason::QuotaUnmeasurable {
             action: format!("{why}. Run {command} in a terminal, then start again"),
         },
+        // Such a tool has no sign-in. hive reports a key that its server refused
+        // as an expired one.
+        (
+            Reason::LoginExpired { which: LoginType::Claude, .. },
+            SignIn::Preferences { .. },
+            _,
+        ) => Reason::tool_key_refused(),
         (other, ..) => other,
     }
 }

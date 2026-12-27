@@ -183,6 +183,9 @@ fn from_state(state: Option<&ForagerState>) -> Private {
         private.addresses.push(host_of(&hive.hub_url));
     }
     private
+        .addresses
+        .extend(state.tool_addresses.values().map(|address| host_of(address)));
+    private
         .relays
         .extend(state.relays.iter().map(|relay| relay.name.clone()));
     private

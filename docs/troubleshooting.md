@@ -125,9 +125,10 @@ answers with the model you chose.
 
 ### `TOOL_KEY_NEEDED` — "This AI tool needs an API key"
 
-The AI tool you lend has no sign-in. It needs an API key before a relay of it can start.
+The AI tool you lend has no sign-in. It needs an API key, or the address of
+your own server, before a relay of it can start.
 
-*What to do:* open **Preferences** and fill in **API key** under the AI
+*What to do:* open **Preferences** and fill in **API key** or **Address** under the AI
 tool.
 
 If the key cannot be saved, or a start says that the password store cannot be
@@ -145,12 +146,43 @@ used, the row or the message says why:
   more. Forager keeps no key without a password store.
 - **The key is no longer in the store:** enter it again in **Preferences**.
 
+### `TOOL_KEY_REFUSED` — "The AI server refused the API key"
+
+The server of the AI tool did not accept the API key saved in **Preferences**:
+it was mistyped, has run out or was withdrawn. A server of your own can also say
+this when it asks for a key and you saved none. The relay runs, but it takes no
+tasks. Forager says so only after the AI tool has tried for some minutes, and
+the task it had can fail.
+
+*What to do:* choose **Open Preferences**. Next to **API key**, choose
+**Remove**, paste a working key and choose **Save**. Then stop the relay and
+start it again: a relay keeps the key it was started with.
+
+### A relay with your own server does no work
+
+The relay runs, with LiteLLM, llm-d or vLLM as the AI tool, but no task gets
+anywhere. Forager says why only when the server refused the API key, see above:
+the server answers Claude Code, not Forager.
+
+*What to do:* choose **Open session** on the **Status** page, which shows what
+Claude Code says, and check these:
+
+- **The address:** the server has to answer other computers on your network, not
+  only this one.
+- **The model:** its name has to be the one the server has for it, for vLLM the
+  `--served-model-name`. It has to be able to use tools: vLLM needs
+  `--enable-auto-tool-choice` and a `--tool-call-parser` for that.
+- **The key:** the one saved in **Preferences** has to be the one the server
+  asks for. For llm-d and vLLM it is sent as a bearer token, and for LiteLLM as
+  `x-api-key`. See **API key** under [Preferences](getting-started.md#preferences).
+
 ### An AI tool needs a newer hivectl
 
 The reason says which version of hivectl the AI tool needs, and which one this
-computer has. Forager starts nothing with the older one. OpenRouter needs 6.438.2
-or newer: an older hivectl can send your API key to another server, the one that
-hive's own setup (`just contribute-setup litellm`) saved on this computer.
+computer has. Forager starts nothing with the older one. OpenRouter and
+your own server need 6.438.2 or newer: an older hivectl can send your API key to
+another server, the one that hive's own setup (`just contribute-setup litellm`)
+saved on this computer.
 
 *What to do:* update hivectl the way you installed it, then start again. If
 Forager downloaded it, delete `~/.local/bin/hivectl` and choose **Check again**

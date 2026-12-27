@@ -192,6 +192,11 @@ impl Shared {
             ServiceCommand::RemoveToolKey { tool, name } => {
                 return self.change_tool_key(tool, name, None).await;
             }
+            ServiceCommand::SetToolAddress { tool, address } => {
+                let keys = self.state_machine.lock().await.tool_keys();
+                let changed = super::state_machine::change_tool_address(keys, tool, address).await;
+                return self.finish_tool_key(changed).await;
+            }
             other => other,
         };
         if let Some(refusal) = self.cancel_slow_start(&cmd).await {
@@ -216,7 +221,7 @@ impl Shared {
         reply
     }
 
-    /// Change an API key without the state lock: the desktop may be asking the
+    /// Change an API key or an address without the state lock: the desktop may be asking the
     /// contributor to unlock its password store, and other windows keep their
     /// answers meanwhile.
     async fn change_tool_key(
@@ -227,6 +232,10 @@ impl Shared {
     ) -> Event {
         let keys = self.state_machine.lock().await.tool_keys();
         let changed = super::state_machine::change_tool_key(keys, tool, name, key).await;
+        self.finish_tool_key(changed).await
+    }
+
+    async fn finish_tool_key(&self, changed: Result<(), crate::keys::KeyError>) -> Event {
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_tool_key(changed).await;
         self.publish(&sm, events)

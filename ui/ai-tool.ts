@@ -30,15 +30,20 @@ export interface AiTool {
   modelName: RegExp;
   /// Whether the name of a model ends in the effort it runs at.
   effortInName?: boolean;
+  /// Whether the effort chosen in Forager does not reach it: it keeps the one of
+  /// its own setup, so there is none to pick.
+  ownEffort?: boolean;
   /// Whether it does not say how much is left: its relays stop after a number
   /// of new tasks.
   countsTasks?: boolean;
 }
 
-/// The API key an AI tool is given.
+/// The API key, and the address of a server, an AI tool is given.
 export interface ToolAccess {
   /// The variable the key is for, and whether the tool works without one.
   key: { name: string; required: boolean };
+  /// Whether the contributor gives the address of their own server.
+  address: boolean;
 }
 
 /// Claude Code first, then in the order of the labels.
@@ -69,13 +74,36 @@ export const TOOLS: readonly AiTool[] = [
     modelName: /^(gpt|codex)-\S+$/,
   },
   {
+    name: "litellm",
+    label: "LiteLLM",
+    short: "LiteLLM",
+    note: "It runs Claude Code through your own LiteLLM server, which needs a model that server knows. Whoever runs the server pays for each task.",
+    signIn: null,
+    access: { key: { name: "ANTHROPIC_API_KEY", required: false }, address: true },
+    modelName: /^\S+$/,
+    ownEffort: true,
+    countsTasks: true,
+  },
+  {
+    name: "llm-d",
+    label: "llm-d",
+    short: "llm-d",
+    note: "It runs Claude Code through your own llm-d server, which needs a model that server knows. Whoever runs the server pays for each task.",
+    signIn: null,
+    access: { key: { name: "ANTHROPIC_AUTH_TOKEN", required: false }, address: true },
+    modelName: /^\S+$/,
+    ownEffort: true,
+    countsTasks: true,
+  },
+  {
     name: "openrouter",
     label: "OpenRouter",
     short: "OpenRouter",
     note: "It runs Claude Code through your OpenRouter account, and needs a model. OpenRouter charges you for each task.",
     signIn: null,
-    access: { key: { name: "ANTHROPIC_API_KEY", required: true } },
+    access: { key: { name: "ANTHROPIC_API_KEY", required: true }, address: false },
     modelName: /^[a-z0-9@~][a-z0-9.-]*\/\S+$/i,
+    ownEffort: true,
     countsTasks: true,
   },
   {
@@ -85,6 +113,18 @@ export const TOOLS: readonly AiTool[] = [
     note: "Pi uses the provider you signed in to on this computer, and needs a model. Its container shares this computer's network.",
     signIn: "pi",
     modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
+    ownEffort: true,
+    countsTasks: true,
+  },
+  {
+    name: "vllm",
+    label: "vLLM",
+    short: "vLLM",
+    note: "It runs Claude Code through your own vLLM server, which needs a model that server knows. Whoever runs the server pays for each task.",
+    signIn: null,
+    access: { key: { name: "ANTHROPIC_AUTH_TOKEN", required: false }, address: true },
+    modelName: /^\S+$/,
+    ownEffort: true,
     countsTasks: true,
   },
 ];
@@ -100,11 +140,12 @@ export function toolOf(state: { tool?: string } | null): string {
   return state?.tool ?? "claude";
 }
 
-/// The keys the service has saved, in its state.
+/// The keys and addresses the service has saved, in its state.
 export interface AccessState {
   tool?: string;
   /// The variables a key is saved for, by AI tool. Never the keys.
   tool_keys?: Record<string, string[]>;
+  tool_addresses?: Record<string, string>;
 }
 
 /// Whether a key is saved for the tool of `state`.
@@ -117,8 +158,13 @@ export function keySaved(state: AccessState | null): boolean {
 /// start, in a sentence. Null when there is nothing.
 export function missingAccess(state: AccessState | null): string | null {
   const { access, short } = toolInfo(toolOf(state));
-  const missing = access?.key.required && !keySaved(state);
-  return missing ? `${short} needs an API key before it can start.` : null;
+  const missing = [
+    access?.address && !state?.tool_addresses?.[toolOf(state)] ? "the address of your server" : "",
+    access?.key.required && !keySaved(state) ? "an API key" : "",
+  ].filter(Boolean);
+  return missing.length === 0
+    ? null
+    : `${short} needs ${missing.join(" and ")} before it can start.`;
 }
 
 /// What the pages with the AI tool list read of the service's state.
@@ -156,9 +202,17 @@ export function showTool(
   select.disabled = state === null || locked;
 }
 
+/// Show the page's box for an effort, but not for a `tool` that it does not
+/// reach.
+export function showModelChoice(tool: string): void {
+  const { ownEffort = false } = toolInfo(tool);
+  for (const part of document.querySelectorAll<HTMLElement>("[data-effort]"))
+    part.hidden = ownEffort;
+}
+
 /// Say in `box` what the tool of `state` needs, with the command that signs in
-/// to it, if there is one, or a link to Preferences while a key is
-/// missing there. Left alone while nothing of that changes.
+/// to it, if there is one, or a link to Preferences while a key or an address
+/// is missing there. Left alone while nothing of that changes.
 export function showToolNote(box: HTMLElement, state: AccessState | null): void {
   const { name, note, signIn } = toolInfo(toolOf(state));
   const missing = missingAccess(state);
@@ -169,7 +223,7 @@ export function showToolNote(box: HTMLElement, state: AccessState | null): void 
   const line = (text: string) =>
     Object.assign(document.createElement("p"), { className: "row-desc", textContent: text });
   box.replaceChildren(line(note ?? ""));
-  // The Preferences page has the box itself.
+  // The Preferences page has the boxes themselves.
   if (missing !== null && document.getElementById("tool-key") === null) {
     const needed = line(`${missing} `);
     needed.className = "row-desc text-danger";

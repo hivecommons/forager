@@ -21,6 +21,8 @@ export interface RelayRow {
 export interface RelaysPageState extends RelaysState {
   /// The role saved for each relay, by name, running or not.
   relay_roles?: Record<string, string>;
+  /// The AI tool of a relay, where hivectl's own record does not say it.
+  relay_tools?: Record<string, string>;
 }
 
 /// The words on an action's button. "Stop" says what happens to the task
@@ -43,11 +45,17 @@ export function actionLabel(action: RelayAction, taskRunning: boolean): string {
 }
 
 // "Codex (OpenAI): " before what a relay does, when hivectl says which AI tool
-// it has saved for that relay.
-function toolPrefix(name: string, profile: JoinedHive | undefined): string {
+// it has saved for that relay. Two tools can have one name there; `added` has
+// the tool Forager added such a relay with.
+function toolPrefix(
+  name: string,
+  profile: JoinedHive | undefined,
+  added: Record<string, string> = {},
+): string {
   const saved = Object.entries(profile?.relay_tools ?? {}).find(([relay]) => sameName(relay, name));
   if (saved === undefined) return "";
-  return `${TOOLS.find((tool) => tool.name === saved[1])?.label ?? saved[1]}: `;
+  const known = added[name.toLowerCase()] ?? saved[1];
+  return `${TOOLS.find((tool) => tool.name === known)?.label ?? known}: `;
 }
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -83,7 +91,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     rows.push({
       name: row.name,
       own: false,
-      text: toolPrefix(row.name, profile) + relayLine(row),
+      text: toolPrefix(row.name, profile, state.relay_tools) + relayLine(row),
       actions,
     });
   }
@@ -102,7 +110,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     rows.push({
       name,
       own: false,
-      text: toolPrefix(name, profile) + text,
+      text: toolPrefix(name, profile, state.relay_tools) + text,
       actions: ["start", "remove"],
     });
   }

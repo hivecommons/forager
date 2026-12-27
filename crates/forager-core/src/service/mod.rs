@@ -84,6 +84,10 @@ pub enum ServiceCommand {
         tool: String,
         name: String,
     },
+    SetToolAddress {
+        tool: String,
+        address: String,
+    },
     JoinHive {
         hub: String,
         address: Option<String>,
@@ -224,6 +228,9 @@ impl From<Command> for ServiceCommand {
                 ServiceCommand::SetToolKey { tool, name, key }
             }
             Command::RemoveToolKey { tool, name } => ServiceCommand::RemoveToolKey { tool, name },
+            Command::SetToolAddress { tool, address } => {
+                ServiceCommand::SetToolAddress { tool, address }
+            }
             Command::GiveConsent { statement } => ServiceCommand::GiveConsent { statement },
             Command::UpdateSetup { checks } => ServiceCommand::UpdateSetup { checks },
             Command::StartSignIn { which } => match which {

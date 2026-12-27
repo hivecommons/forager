@@ -143,10 +143,10 @@ function showSteps(checks: SetupView): void {
   }
   continueButton.disabled = failingChecks(checks, tool).length > 0;
   continueButton.textContent = "Continue";
-  const { short } = toolInfo(tool);
+  const { short, access } = toolInfo(tool);
   note(
     missing && !continueButton.disabled
-      ? `One step left: ${short} API key. You can enter it in Preferences.`
+      ? `One step left: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
       : continueNote(checks, checks.help ?? {}, tool),
   );
 }
@@ -197,7 +197,7 @@ function renderTool(): void {
   const claude = tool.name === "claude";
   document.querySelector<HTMLElement>("#check-claude-code")!.hidden = !claude;
   document.querySelector<HTMLElement>("#check-tool")!.hidden = claude;
-  const what = tool.access ? "API key" : "sign-in";
+  const what = !tool.access ? "sign-in" : tool.access.address ? "address and key" : "API key";
   document.querySelector("#check-tool-title")!.textContent = `4. ${tool.short} ${what}`;
   const where = tool.signIn === null ? "After Start" : "In a terminal";
   const given = missingAccess(toolState) === null ? "Saved" : "In Preferences";

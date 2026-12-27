@@ -45,8 +45,8 @@ pub enum SignIn {
         /// What to run in a terminal.
         command: &'static str,
     },
-    /// With a key, given in Preferences before the start. There is no sign-in:
-    /// whoever runs the server bills the key.
+    /// With a key, an address or both, given in Preferences before the start.
+    /// There is no sign-in: whoever runs the server bills the key.
     Preferences { key: Key, address: Address },
 }
 
@@ -65,6 +65,8 @@ pub struct Key {
 pub enum Address {
     /// It is always the same one.
     Fixed(&'static str),
+    /// The contributor's own server, given in Preferences.
+    Asked,
 }
 
 /// Whether hive can read how much of a tool's usage is left.
@@ -81,6 +83,10 @@ pub enum Usage {
     /// ([`crate::settings::Settings::task_limit`]).
     NotReadable,
 }
+
+/// The variable of a key that Claude Code sends as a bearer token. It sends the
+/// one in `ANTHROPIC_API_KEY` as `x-api-key`.
+pub const BEARER_KEY: &str = "ANTHROPIC_AUTH_TOKEN";
 
 /// Claude Code first, then by the label the window has for them.
 pub const TOOLS: &[Tool] = &[
@@ -141,6 +147,39 @@ pub const TOOLS: &[Tool] = &[
         ],
         effort_in_name: false,
     },
+    // Claude Code with the contributor's own LiteLLM proxy. The models are
+    // whatever that proxy calls them, so there are none to offer.
+    Tool {
+        name: "litellm",
+        backend: "litellm",
+        sign_in: SignIn::Preferences {
+            key: Key {
+                name: "ANTHROPIC_API_KEY",
+                required: false,
+            },
+            address: Address::Asked,
+        },
+        usage: Usage::NotReadable,
+        models: &[],
+        effort_in_name: false,
+    },
+    // Claude Code with the contributor's own llm-d, whose endpoint picker takes
+    // Anthropic's messages API and has vLLM answer it. A gateway in front of it
+    // asks for a bearer token.
+    Tool {
+        name: "llm-d",
+        backend: "litellm",
+        sign_in: SignIn::Preferences {
+            key: Key {
+                name: "ANTHROPIC_AUTH_TOKEN",
+                required: false,
+            },
+            address: Address::Asked,
+        },
+        usage: Usage::NotReadable,
+        models: &[],
+        effort_in_name: false,
+    },
     // Claude Code with OpenRouter in place of Anthropic. Claude Code adds
     // /v1/messages to the address itself.
     Tool {
@@ -175,6 +214,22 @@ pub const TOOLS: &[Tool] = &[
         ],
         effort_in_name: false,
     },
+    // Claude Code with the contributor's own vLLM server, which has Anthropic's
+    // messages API. It takes the key of its --api-key only as a bearer token.
+    Tool {
+        name: "vllm",
+        backend: "litellm",
+        sign_in: SignIn::Preferences {
+            key: Key {
+                name: "ANTHROPIC_AUTH_TOKEN",
+                required: false,
+            },
+            address: Address::Asked,
+        },
+        usage: Usage::NotReadable,
+        models: &[],
+        effort_in_name: false,
+    },
 ];
 
 /// The tool called `name`, if Forager can lend it.
@@ -182,10 +237,12 @@ pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|tool| tool.name == name)
 }
 
-/// Forager's name for the tool hivectl calls `backend`. A backend Forager
-/// cannot lend keeps hivectl's name.
+/// Forager's name for the tool hivectl calls `backend`: the same one. Several
+/// tools can share a backend; which of them a relay was added with, hivectl
+/// does not say ([`crate::settings::Settings::relay_tool`]).
 pub fn name_of_backend(backend: &str) -> &str {
-    TOOLS.iter().find(|tool| tool.backend == backend).map_or(backend, |tool| tool.name)
+    let tool = TOOLS.iter().find(|tool| tool.backend == backend && tool.name == backend);
+    tool.map_or(backend, |tool| tool.name)
 }
 
 /// The address of the tool called `name`, if it is always the same one.
@@ -196,10 +253,25 @@ pub fn fixed_address(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether the contributor gives the address of the tool called `name`.
+pub fn asks_address(name: &str) -> bool {
+    find(name).is_some_and(|tool| {
+        matches!(tool.sign_in, SignIn::Preferences { address: Address::Asked, .. })
+    })
+}
+
 /// The variable of the key the tool called `name` cannot work without.
 pub fn required_key(name: &str) -> Option<&'static str> {
     match &find(name)?.sign_in {
         SignIn::Preferences { key, .. } if key.required => Some(key.name),
+        _ => None,
+    }
+}
+
+/// The variable of the key the tool called `name` also works without.
+pub fn optional_key(name: &str) -> Option<&'static str> {
+    match &find(name)?.sign_in {
+        SignIn::Preferences { key, .. } if !key.required => Some(key.name),
         _ => None,
     }
 }
@@ -219,6 +291,20 @@ pub fn min_hivectl(name: &str) -> Option<&'static str> {
 /// The models Forager offers for the tool called `name`.
 pub fn models_for(name: &str) -> &'static [&'static str] {
     find(name).map_or(&[], |tool| tool.models)
+}
+
+/// Whether the effort chosen in Forager reaches the tool called `name`. hive
+/// passes none to these: they keep the effort of their own setup. The window
+/// has the same list (`ownEffort` in `ui/ai-tool.ts`).
+pub fn takes_effort(name: &str) -> bool {
+    let own = ["litellm", "llm-d", "openrouter", "pi", "vllm"];
+    !own.contains(&name)
+}
+
+/// The effort the tool called `name` is given for `effort`. One that keeps its
+/// own is always given the first one: the hive wants to be told an effort.
+pub fn effort_for<'a>(name: &str, effort: &'a str) -> &'a str {
+    if takes_effort(name) { effort } else { crate::settings::FIRST_EFFORT }
 }
 
 /// hivectl's name for what runs the tool called `name`.

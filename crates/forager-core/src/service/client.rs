@@ -52,6 +52,8 @@ const STOP_REPLY_TIMEOUT: Duration = Duration::from_secs(180);
 /// How long to wait for the service to answer `cmd`.
 fn reply_timeout(cmd: &Command) -> Duration {
     match cmd {
+        // Another server's address also removes the key saved for the last one.
+        Command::SetToolAddress { .. } => KEY_REPLY_TIMEOUT,
         Command::JoinHive { .. } => JOIN_REPLY_TIMEOUT,
         Command::Start { .. } => START_REPLY_TIMEOUT,
         Command::Pause { .. } => PAUSE_REPLY_TIMEOUT,

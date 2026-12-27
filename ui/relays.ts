@@ -11,12 +11,20 @@ import {
   tasksHint,
 } from "./hive-choice.js";
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
+import { FIRST_EFFORT } from "./default-model.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import { startCancelled, startFailure } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
-import { effortInName, showTool, showToolNote, toolOf } from "./ai-tool.js";
+import {
+  effortInName,
+  showModelChoice,
+  showTool,
+  showToolNote,
+  toolInfo,
+  toolOf,
+} from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -173,6 +181,7 @@ function render(): void {
   const tasks = tasksHint(tool);
   byId("tasks-hint").hidden = tasks === null;
   byId("tasks-hint").textContent = tasks;
+  showModelChoice(tool);
   if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool);
 }
 
@@ -375,8 +384,9 @@ async function add(): Promise<void> {
   const name = box.value.trim();
   const role = cleanRole(byId<HTMLInputElement>("role").value);
   const model = chosenModel();
-  const effort = byId<HTMLSelectElement>("effort").value;
   const tool = chosenTool();
+  const { ownEffort } = toolInfo(tool);
+  const effort = ownEffort ? FIRST_EFFORT : byId<HTMLSelectElement>("effort").value;
   const added = await run(
     `Adding ${name}…`,
     `Added ${name}. Choose Start to run it.`,

@@ -179,7 +179,7 @@
           <div class="choice">
             <div class="field-row">
               <div class="labelled">
-                <label for="tool">AI tool</label>
+                <label for="tool">AI tool<span id="tool-own" class="own"></span></label>
                 <span class="select">
                   <select id="tool" aria-describedby="tool-note" disabled></select>
                 </span>
@@ -282,8 +282,8 @@
             <p id="limits-status" class="hint card-hint" aria-live="polite"></p>
             <div class="why-line">
               <p id="limits-hint" class="hint card-hint">
-                The <span data-model-choice>model<span data-effort>, effort</span> and </span>limits
-                you choose here are saved for this hive only. The
+                The AI tool<span data-model-choice>, model<span data-effort>, effort</span></span>
+                and limits you choose here are saved for this hive only. The
                 <a href="preferences.html">defaults</a> are in Preferences. The limits are for each
                 relay: a task that needs more memory is stopped.
               </p>

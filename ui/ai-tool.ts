@@ -240,6 +240,19 @@ export interface ToolState {
   relay: { status?: unknown } | null;
   // The hive's own relay, by the hive's name, and each relay beside it.
   relays?: { name: string }[];
+  // The AI tool the chosen hive has of its own.
+  hive_tool?: string;
+  // The one of every other hive, with what is chosen for it. A service from
+  // before a hive could have its own does not send it.
+  defaults?: { tool: string; model: { model: string; effort: string }; task_limit?: number };
+}
+
+/// `state` as the pages for every hive show it: with the default AI tool, and
+/// what is chosen for it, in place of the chosen hive's.
+export function withDefaults<T extends ToolState>(state: T): T {
+  if (state.defaults === undefined) return state;
+  const { tool, model, task_limit } = state.defaults;
+  return { ...state, tool, default_model: model, task_limit };
 }
 
 /// Why the AI tool cannot be changed: a relay runs, the hive's own or one
@@ -252,6 +265,11 @@ export function toolLock(state: ToolState | null): string | null {
   return (state.relays ?? []).some((row) => row.name !== state.hive?.hive_name)
     ? "To change the AI tool, stop your other relays first, on the Your relays page."
     : null;
+}
+
+/// [`toolLock`] for the default AI tool, which a hive with its own does not use.
+export function defaultToolLock(state: ToolState | null): string | null {
+  return state?.hive_tool === undefined ? toolLock(state) : null;
 }
 
 /// Fill the AI tool list and show the tool of `state`. The list is disabled

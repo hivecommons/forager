@@ -252,7 +252,8 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
-| `SetDefaultModel` | Save the model and effort, for the chosen AI tool, of every hive without its own; an empty one is not chosen. |
+| `SetDefaultModel` | Save the model and effort, for the default AI tool, of every hive without its own; an empty one is not chosen. |
+| `SetTool` | Choose the AI tool of the joined hive, or the default without a `hive`; an empty tool has the hive follow the default. Refused with `TOOL_WHILE_RUNNING` when a relay runs whose tool that would change. |
 | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
@@ -600,8 +601,14 @@ was given none and for an adopted relay, so the two differ after a change
 until the next start. A profile that saves its own model or effort
 in hivectl keeps it.
 
+`tool` in the settings is the default AI tool, and `hive_tools` has the tool of
+each hive that has its own (`Settings::tool_for`). The snapshot carries the
+joined hive's as `tool`, what it has of its own as `hive_tool`, and the default
+tool with its model and task limit as `defaults`, for the pages that are for
+every hive.
+
 `default_models` in the settings has the model and effort, by AI tool, of every
-hive without its own; `SetDefaultModel` saves the chosen tool's. An empty value
+hive without its own; `SetDefaultModel` saves the default tool's. An empty value
 in `relay_models` is not chosen: the hive's own relay then takes the default
 (`Settings::model_for`), and effort `high` when there is none. The effort in
 the name of an agy model wins over both. A tool the effort does not reach

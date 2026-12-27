@@ -124,14 +124,17 @@
 
       <p id="error" class="text-danger" role="alert"></p>
 
-      <section aria-labelledby="contributing-heading">
-        <h2 class="section-title" id="contributing-heading">Contributing</h2>
+      <section aria-labelledby="defaults-heading">
+        <h2 class="section-title" id="defaults-heading">Defaults for every hive</h2>
+        <p class="hint defaults-hint">
+          A hive uses these unless you give it its own on the Hives page. Used from the next start.
+        </p>
         <div class="row-list">
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="tool">AI tool</label>
               <p class="row-desc" id="tool-desc">
-                What Forager lends to the hive. Each tool keeps its own model and effort.
+                What Forager lends. Each tool has its own default model and effort.
               </p>
               <p class="row-desc" id="tool-status" aria-live="polite"></p>
               <p class="row-desc" id="tool-consent" hidden>
@@ -191,47 +194,6 @@
             </button>
           </div>
 
-          <!-- In place of the row below while no hive is chosen. -->
-          <div class="row" id="no-hive" hidden>
-            <div class="row-text">
-              <p class="row-label" id="no-hive-label">Agent role</p>
-              <p class="row-desc" id="no-hive-desc">
-                This is saved for the hive you work for. You have not chosen one yet.
-              </p>
-            </div>
-            <a class="btn" href="choose-hive.html" aria-describedby="no-hive-label no-hive-desc"
-              >Choose a hive</a
-            >
-          </div>
-
-          <div class="row" data-of-hive hidden>
-            <div class="row-text">
-              <label class="row-label" for="role">Role</label>
-              <p class="row-desc" id="role-desc">
-                Leave the role empty to take general work. The hive's owner has to allow a role for
-                your GitHub login first.
-              </p>
-              <p class="row-desc" id="role-status" aria-live="polite"></p>
-            </div>
-            <input
-              class="field"
-              id="role"
-              placeholder="None, general work"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              aria-describedby="role-desc"
-            />
-          </div>
-        </div>
-      </section>
-
-      <section aria-labelledby="defaults-heading">
-        <h2 class="section-title" id="defaults-heading">Defaults for every hive</h2>
-        <p class="hint defaults-hint">
-          A hive uses these unless you give it its own on the Hives page. Used from the next start.
-        </p>
-        <div class="row-list">
           <div class="row" data-model-choice>
             <div class="row-text">
               <label class="row-label" for="model">Model</label>
@@ -304,6 +266,44 @@
                 disabled
               ></select>
             </span>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="contributing-heading">
+        <h2 class="section-title" id="contributing-heading">Contributing</h2>
+        <div class="row-list">
+          <!-- In place of the row below while no hive is chosen. -->
+          <div class="row" id="no-hive" hidden>
+            <div class="row-text">
+              <p class="row-label" id="no-hive-label">Agent role</p>
+              <p class="row-desc" id="no-hive-desc">
+                This is saved for the hive you work for. You have not chosen one yet.
+              </p>
+            </div>
+            <a class="btn" href="choose-hive.html" aria-describedby="no-hive-label no-hive-desc"
+              >Choose a hive</a
+            >
+          </div>
+
+          <div class="row" data-of-hive hidden>
+            <div class="row-text">
+              <label class="row-label" for="role">Role</label>
+              <p class="row-desc" id="role-desc">
+                Leave the role empty to take general work. The hive's owner has to allow a role for
+                your GitHub login first.
+              </p>
+              <p class="row-desc" id="role-status" aria-live="polite"></p>
+            </div>
+            <input
+              class="field"
+              id="role"
+              placeholder="None, general work"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-describedby="role-desc"
+            />
           </div>
         </div>
       </section>

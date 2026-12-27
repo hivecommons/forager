@@ -107,11 +107,24 @@
             <p class="check-status" aria-live="polite"></p>
           </li>
 
+          <!-- While another tool than Claude Code is chosen. Forager does not check
+               that sign-in: it is made in a terminal. -->
+          <li class="check" id="check-tool" hidden>
+            <span class="check-icon" aria-hidden="true"></span>
+            <div class="check-content">
+              <h2 class="check-title" id="check-tool-title"></h2>
+              <div class="tool-note" id="tool-sign-in" hidden></div>
+            </div>
+            <p class="check-status" id="check-tool-status"></p>
+          </li>
+
+          <!-- In place of the row above while Claude Code is chosen, and below it
+               for a hive or a relay that uses Claude Code all the same. -->
           <li class="check" id="check-claude-code" data-check="claude_signin">
             <span class="check-icon" aria-hidden="true"></span>
             <div class="check-content">
-              <h2 class="check-title">4. Claude Code sign-in</h2>
-              <p class="check-desc">
+              <h2 class="check-title" id="claude-title">4. Claude Code sign-in</h2>
+              <p class="check-desc" id="claude-desc">
                 Needed to run the AI tasks. You need a Claude plan that includes Claude Code; the
                 free plan does not.
               </p>
@@ -123,17 +136,6 @@
               </button>
             </div>
             <p class="check-status" aria-live="polite"></p>
-          </li>
-
-          <!-- In place of the row above while another tool is chosen. Forager
-               does not check that sign-in: it is made in a terminal. -->
-          <li class="check" id="check-tool" hidden>
-            <span class="check-icon" aria-hidden="true"></span>
-            <div class="check-content">
-              <h2 class="check-title" id="check-tool-title"></h2>
-              <div class="tool-note" id="tool-sign-in" hidden></div>
-            </div>
-            <p class="check-status" id="check-tool-status"></p>
           </li>
         </ul>
 

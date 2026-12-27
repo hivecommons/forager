@@ -691,18 +691,41 @@ impl ServiceStateMachine {
         // long this run has been up.
         self.state.update_check_last_ok = self.settings.update_check_last_ok;
         self.state.relay_roles = self.settings.relay_roles.clone();
-        self.state.default_model = self.settings.default_model();
         self.state.default_limits = self.settings.default_limits;
         self.state.relay_limits = self.settings.relay_limits.clone();
         self.state.relay_copies = self.settings.relay_copies.clone();
         self.state.relay_tools = self.settings.relay_tools.clone();
-        self.state.tool = self.settings.tool().to_string();
         self.state.setup.consent = self.consent();
-        self.state.task_limit = self.settings.task_limit(self.settings.tool());
+        self.sync_tool();
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
         self.settings_file = Some(path);
         self
+    }
+
+    /// The AI tool Forager lends to the joined hive, or without one the default.
+    fn tool(&self) -> &str {
+        match &self.state.hive {
+            Some(hive) => self.settings.tool_for(&hive.hive_name),
+            None => self.settings.tool(),
+        }
+    }
+
+    /// Put the AI tool of the joined hive, what is chosen for it, and the
+    /// defaults in the state.
+    fn sync_tool(&mut self) {
+        let tool = self.tool().to_string();
+        let own = self.state.hive.as_ref().and_then(|h| self.settings.own_tool(&h.hive_name));
+        self.state.hive_tool = own.map(str::to_string);
+        self.state.task_limit = self.settings.task_limit(&tool);
+        self.state.default_model = self.settings.default_model_for(&tool);
+        self.state.tool = tool;
+        let default = self.settings.tool();
+        self.state.defaults = Some(crate::state::Defaults {
+            tool: default.to_string(),
+            model: self.settings.default_model(),
+            task_limit: self.settings.task_limit(default),
+        });
     }
 
     fn save_settings(&self) -> Result<()> {
@@ -764,6 +787,8 @@ impl ServiceStateMachine {
             after_task: None,
             starting: None,
             hold_deadline: None,
+            hive_tool: None,
+            defaults: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {
                     container_runtime: checking.clone(),
@@ -869,8 +894,8 @@ impl ServiceStateMachine {
             ServiceCommand::SetDefaultModel { model, effort } => {
                 self.handle_set_default_model(model, effort).await?;
             }
-            ServiceCommand::SetTool { tool } => {
-                self.handle_set_tool(tool).await?;
+            ServiceCommand::SetTool { hive, tool } => {
+                self.handle_set_tool(hive, tool).await?;
             }
             ServiceCommand::SetLimits { hive, limits } => {
                 self.handle_set_limits(hive, limits).await?;
@@ -1330,7 +1355,7 @@ impl ServiceStateMachine {
 
     async fn plan_start(&mut self) -> StartPlan {
         self.outbox.clear();
-        if let Some((code, text)) = self.start_gates(self.settings.tool()) {
+        if let Some((code, text)) = self.start_gates(self.tool()) {
             self.outbox.push(Event::Error {
                 code: code.into(),
                 text,
@@ -1367,9 +1392,9 @@ impl ServiceStateMachine {
                 profile,
                 reserve: self.settings.quota_reserve_percent,
                 role,
-                tool: self.settings.tool().to_string(),
+                tool: self.tool().to_string(),
                 model,
-                max_new_tasks: self.settings.max_new_tasks(self.settings.tool()),
+                max_new_tasks: self.settings.max_new_tasks(self.tool()),
             };
         }
         // A relay Forager already supervises goes back to work: continue
@@ -1821,7 +1846,7 @@ impl ServiceStateMachine {
         }
         let client = self.hive_client.clone()?;
         self.starting = Some(StartKind::Adoption);
-        let tool = self.settings.tool().to_string();
+        let tool = self.tool().to_string();
         Some((client, self.settings.quota_reserve_percent, tool))
     }
 
@@ -3429,7 +3454,7 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return Ok(());
         }
-        let tool = tool.unwrap_or_else(|| self.settings.tool().to_string());
+        let tool = tool.unwrap_or_else(|| self.tool().to_string());
         if tools::find(&tool).is_none() {
             self.outbox.push(unknown_tool(&tool));
             return Ok(());
@@ -4151,7 +4176,7 @@ impl ServiceStateMachine {
         Ok(())
     }
 
-    /// Save the default model and effort for the chosen AI tool. A hive with
+    /// Save the default model and effort for the default AI tool. A hive with
     /// none of its own follows them from its next start; a relay that is
     /// running keeps what it started with.
     async fn handle_set_default_model(&mut self, model: String, effort: String) -> Result<()> {
@@ -4222,11 +4247,21 @@ impl ServiceStateMachine {
         }
     }
 
-    /// Choose the AI tool Forager lends. The model and effort shown become the
-    /// ones saved for the new tool. Refused while a relay runs, which would go
-    /// on with the old tool.
-    async fn handle_set_tool(&mut self, tool: String) -> Result<()> {
-        if tools::find(&tool).is_none() {
+    /// Choose the AI tool of `hive`, the joined one, or without it the default
+    /// for every hive without its own; an empty `tool` has the hive follow the
+    /// default. The model and effort shown become the ones saved for the new
+    /// tool. Refused while a relay runs that would go on with the old tool.
+    async fn handle_set_tool(&mut self, hive: Option<String>, tool: String) -> Result<()> {
+        let joined = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
+        if let Some(name) = hive.as_deref().filter(|name| joined != Some(*name)) {
+            self.outbox.push(Event::Error {
+                code: "TOOL_NOT_JOINED".to_string(),
+                text: format!("Join {name} before choosing an AI tool for it"),
+            });
+            return Ok(());
+        }
+        let follows = hive.is_some() && tool.is_empty();
+        if !follows && tools::find(&tool).is_none() {
             self.outbox.push(unknown_tool(&tool));
             return Ok(());
         }
@@ -4234,11 +4269,12 @@ impl ServiceStateMachine {
             self.outbox.push(error);
             return Ok(());
         }
-        if tool == self.settings.tool() {
-            self.broadcast_state().await;
-            return Ok(());
-        }
-        if self.relay.is_some() || !self.named.is_empty() {
+        let running = self.tool().to_string();
+        let before = (self.settings.tool.clone(), self.settings.hive_tools.clone());
+        self.settings.set_tool(hive.as_deref(), &tool);
+        let changed = self.tool() != running;
+        if changed && (self.relay.is_some() || !self.named.is_empty()) {
+            (self.settings.tool, self.settings.hive_tools) = before;
             self.outbox.push(Event::Error {
                 code: "TOOL_WHILE_RUNNING".to_string(),
                 text: "Stop contributing before you change the AI tool".to_string(),
@@ -4246,19 +4282,15 @@ impl ServiceStateMachine {
             return Ok(());
         }
         // Saved first: a tool that cannot be saved is not used.
-        let before = self.settings.tool.clone();
-        self.settings.set_tool(&tool);
         if let Err(e) = self.save_settings() {
-            self.settings.tool = before;
+            (self.settings.tool, self.settings.hive_tools) = before;
             return Err(e);
         }
-        self.state.tool = tool;
-        self.state.task_limit = self.settings.task_limit(self.settings.tool());
         if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
             self.state.relay_model = self.settings.model_for(&hive);
         }
         // What stopped the other tool's relay says nothing about this one.
-        if self.state.mode == Mode::NeedsAttention {
+        if changed && self.state.mode == Mode::NeedsAttention {
             self.state.mode = Mode::Idle;
             self.state.reason = None;
         }
@@ -4293,7 +4325,6 @@ impl ServiceStateMachine {
             };
             return Err(e);
         }
-        self.state.task_limit = self.settings.task_limit(self.settings.tool());
         self.broadcast_state().await;
         Ok(())
     }
@@ -4746,7 +4777,7 @@ impl ServiceStateMachine {
         self.state.relay_limits = self.settings.relay_limits.clone();
         self.state.relay_copies = self.settings.relay_copies.clone();
         self.state.default_limits = self.settings.default_limits;
-        self.state.default_model = self.settings.default_model();
+        self.sync_tool();
         let hive = self.state.hive.as_ref();
         self.state.hive_limits =
             hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
@@ -6415,7 +6446,7 @@ mod tests {
         let fake = Arc::new(crate::hive::fake::FakeHiveClient::new());
         let mut sm = ready_machine().with_hive(fake.clone());
         sm.handle_command(join("test-hive")).await.unwrap();
-        sm.handle_command(ServiceCommand::SetTool { tool: "codex".into() })
+        sm.handle_command(ServiceCommand::SetTool { hive: None, tool: "codex".into() })
             .await
             .unwrap();
         sm.handle_command(ServiceCommand::GiveConsent {

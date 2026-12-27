@@ -899,11 +899,12 @@ pub fn tool_models(tool: String) -> Vec<&'static str> {
     models_for(&tool).to_vec()
 }
 
-/// Choose the AI tool Forager lends, one of `forager_core::tools::TOOLS`. Refused while a relay
-/// runs.
+/// Choose the AI tool Forager lends to `hive`, which must be the joined hive,
+/// one of `forager_core::tools::TOOLS`, or an empty one for the default; without
+/// a `hive`, the default. Refused while a relay runs whose tool that would change.
 #[tauri::command]
-pub async fn set_tool(tool: String) -> Result<ForagerState, String> {
-    send_command(Command::SetTool { tool }).await
+pub async fn set_tool(hive: Option<String>, tool: String) -> Result<ForagerState, String> {
+    send_command(Command::SetTool { hive, tool }).await
 }
 
 /// Set the limits of the relays of `hive`, which must be the joined hive, from

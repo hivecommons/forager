@@ -476,7 +476,12 @@ pub async fn sign_in_claude_with<F>(
 where
     F: Future<Output = Option<String>>,
 {
-    let mut command = Command::from(crate::host::command(hivectl_program(hivectl_path)));
+    // Claude Code would open a page of its own with this program. That page
+    // gives no code, so hivectl would wait for one for ever. `true` opens
+    // nothing; Forager opens the page that has the code.
+    let env = [("BROWSER", "true")];
+    let program = hivectl_program(hivectl_path);
+    let mut command = Command::from(crate::host::command_with_env(program, &env));
     command.args(["ai-login", "claude", "-o", "json"]);
     timeout(
         Duration::from_secs(600),

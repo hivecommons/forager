@@ -507,7 +507,9 @@ The card at the top has one of these states, and a line that says why:
   task from the hive, waits for agy's first usage reading, or is not
   contributing. While it waits, one of your pull
   requests that needs it may still be repaired.
-- **Paused**: you paused the relay. **Resume** goes on.
+- **Paused**: you paused the relay, here or with `hivectl relay pause` in a
+  terminal. **Resume** goes on, and so does `hivectl relay resume` in a
+  terminal.
 - **Finishing the current task**: no new task is taken after this one.
 - **Needs attention**: Forager needs you. The line says what for, and often
   there is a button for it, such as **Open Preferences** when the AI server
@@ -525,8 +527,10 @@ What you can do here:
 - **Start contributing** starts the relay with the choices you saved. Without
   a hive the button is **Choose a hive**. **Review consent** means that you
   have to agree to what Forager will do first.
-- **Pause** holds the current task until you choose **Resume**. One of your
-  pull requests that needs it may still be repaired meanwhile.
+- **Pause** holds the current task until you choose **Resume** or run
+  `hivectl relay resume` in a terminal. The page shows a pause made or ended in
+  a terminal within about 15 seconds. One of your pull requests that needs it
+  may still be repaired meanwhile.
 - **No new tasks** finishes the current task and then waits, with the relay
   still running, until you turn it off again. Here too, one of your pull
   requests that needs it may still be repaired.

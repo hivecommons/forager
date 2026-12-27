@@ -18,9 +18,11 @@ code the bug report asks for.
 
 ### `PAUSED` — "Paused by you"
 
-You paused the task. Nothing is wrong.
+You paused the task, in Forager or with `hivectl relay pause` in a terminal.
+Nothing is wrong.
 
-*What to do:* click **Resume** to continue.
+*What to do:* click **Resume** to continue. `hivectl relay resume` in a
+terminal does it too: Forager shows it within about 15 seconds.
 
 ### `NO_WORK` — "No work available from the hive"
 

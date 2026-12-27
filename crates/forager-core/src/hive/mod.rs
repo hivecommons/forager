@@ -208,6 +208,9 @@ pub struct RelayModel<'a> {
     pub effort: &'a str,
 }
 
+/// What makes a call to hivectl once or several times, and says how it ended.
+pub type Repeat<'a> = &'a mut dyn FnMut(&dyn Fn() -> Result<(), HiveError>) -> Result<(), HiveError>;
+
 /// The single boundary to hive. All hivectl invocations and HTTP calls go through this.
 pub trait Hive: Send + Sync {
     /// Get combined capabilities of hivectl and the joined hive.
@@ -320,6 +323,23 @@ pub trait Hive: Send + Sync {
         max_new_tasks: Option<u32>,
     ) -> Result<(), HiveError> {
         self.relay_start_with_tool(profile, reserve_percent, role, tool, model, max_new_tasks)
+    }
+
+    /// Start a relay with `repeat`, which makes the call it is given, a
+    /// [`Hive::relay_start_step`], as often as it needs. What the start hands
+    /// on, such as a key from the password store, is read before the first.
+    #[allow(clippy::too_many_arguments)]
+    fn relay_start_steps(
+        &self,
+        profile: &str,
+        reserve_percent: u8,
+        role: Option<&str>,
+        tool: &str,
+        model: Option<RelayModel<'_>>,
+        max_new_tasks: Option<u32>,
+        repeat: Repeat<'_>,
+    ) -> Result<(), HiveError> {
+        repeat(&|| self.relay_start_step(profile, reserve_percent, role, tool, model, max_new_tasks))
     }
 
     /// Get the status of the relay saved as `name` (the profile it runs

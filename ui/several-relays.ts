@@ -65,8 +65,8 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
     relays: [],
     ended: [],
     relay_role: row.role ?? null,
-    // hivectl keeps the model it was added with: there is no other for later.
-    relay_model: null,
+    // What hivectl has saved for it. An older hivectl does not say.
+    relay_model: profile?.relay_models?.[name] ?? null,
     tool: savedTool(name, profile, state.relay_tools) ?? row.quota?.tool,
     task_limit: tasks?.limit,
   });

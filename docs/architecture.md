@@ -247,6 +247,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `JoinHive` | Join a hive on a hub, or at its own address. |
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
+| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
@@ -602,7 +603,9 @@ by hive name, for what a hive has of its own. `SetLimits` saves either, whole.
 A start takes the hive's own value for each limit, or else the default, and
 passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
 `HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
-applies. The hive's named relays get the same limits. The snapshot carries
+applies. The hive's named relays get the same limits, except for what a relay has
+of its own in `relay_limits`, which `EditRelay` saves. `started_limits` in the
+snapshot has what each relay was started with. The snapshot carries
 `default_limits` and the joined hive's `hive_limits`. The window reads what this
 computer has with the `computer` command, to offer only limits it can give.
 

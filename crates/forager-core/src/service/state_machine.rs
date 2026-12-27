@@ -676,6 +676,7 @@ impl ServiceStateMachine {
         self.state.relay_roles = self.settings.relay_roles.clone();
         self.state.default_model = self.settings.default_model();
         self.state.default_limits = self.settings.default_limits;
+        self.state.relay_limits = self.settings.relay_limits.clone();
         self.state.relay_tools = self.settings.relay_tools.clone();
         self.state.tool = self.settings.tool().to_string();
         self.state.setup.consent = self.consent();
@@ -732,6 +733,8 @@ impl ServiceStateMachine {
             relays: Vec::new(),
             relay_roles: Default::default(),
             ended: Default::default(),
+            relay_limits: Default::default(),
+            started_limits: Default::default(),
             http_unaccepted: false,
             http_accepted: Default::default(),
             default_model: Default::default(),
@@ -907,6 +910,15 @@ impl ServiceStateMachine {
                 tool,
             } => {
                 self.handle_add_relay(name, role, model, effort, tool).await?;
+            }
+            ServiceCommand::EditRelay {
+                name,
+                role,
+                model,
+                effort,
+                limits,
+            } => {
+                self.handle_edit_relay(name, role, model, effort, limits).await?;
             }
             ServiceCommand::RemoveRelay { name } => {
                 self.handle_remove_relay(name).await?;
@@ -1317,7 +1329,7 @@ impl ServiceStateMachine {
             // defaults. Without a model the relay is given neither.
             let model = self.settings.model_for(&profile);
             return StartPlan::Relay {
-                client: self.with_limits(client),
+                client: self.with_limits(client, &profile),
                 profile,
                 reserve: self.settings.quota_reserve_percent,
                 role,
@@ -1449,7 +1461,7 @@ impl ServiceStateMachine {
         // own relay's do.
         let model = self.settings.relay_model_for(name, &tool).cloned();
         StartPlan::Relay {
-            client: self.with_limits(client),
+            client: self.with_limits(client, name),
             profile: name.to_string(),
             reserve: self.settings.quota_reserve_percent,
             role,
@@ -1459,11 +1471,14 @@ impl ServiceStateMachine {
         }
     }
 
-    /// `client`, which starts a relay for the joined hive with the limits that
-    /// hive has. They are the hive's, so its named relays get them too.
-    fn with_limits(&self, client: Arc<dyn Hive>) -> Arc<dyn Hive> {
+    /// `client`, which starts the relay `relay` of the joined hive with the
+    /// limits saved for it: its own, or else the hive's. Keeps them for the
+    /// window, because a running relay does not follow a later change.
+    fn with_limits(&mut self, client: Arc<dyn Hive>, relay: &str) -> Arc<dyn Hive> {
         let hive = self.state.hive.as_ref().map_or("", |h| h.hive_name.as_str());
-        client.with_limits(self.settings.limits_for(hive)).unwrap_or(client)
+        let limits = self.settings.limits_for_relay(hive, relay);
+        self.state.started_limits.insert(relay.to_lowercase(), limits);
+        client.with_limits(limits).unwrap_or(client)
     }
 
     /// The AI tool the named relay `name` runs: the one it runs already, or
@@ -3516,6 +3531,122 @@ impl ServiceStateMachine {
         Ok(())
     }
 
+    /// Save what can be changed of a relay, for its next start. The hive's own
+    /// relay has all of it in Forager's settings; hivectl has the model and
+    /// effort of a named one.
+    async fn handle_edit_relay(
+        &mut self,
+        name: String,
+        role: Option<String>,
+        model: String,
+        effort: String,
+        limits: crate::settings::RelayLimits,
+    ) -> Result<()> {
+        let refuse = |code: &str, text: String| Event::Error { code: code.to_string(), text };
+        let hive = self.state.hive.as_ref().map(|h| h.hive_name.clone());
+        let (Some(hive), Some(client)) = (hive, self.hive_client.clone()) else {
+            let text = "Join a hive before changing one of its relays".to_string();
+            self.outbox.push(refuse("NO_HIVE", text));
+            return Ok(());
+        };
+        if let Some(error) = self.start_in_progress() {
+            self.outbox.push(error);
+            return Ok(());
+        }
+        // Everything is checked before anything is saved.
+        let role = match crate::settings::normalize_role(role.as_deref().unwrap_or("")) {
+            Ok(role) => role,
+            Err(text) => {
+                self.outbox.push(refuse("INVALID_ROLE", text));
+                return Ok(());
+            }
+        };
+        let choice = match crate::settings::checked_choice(&model, &effort) {
+            Ok(choice) => choice,
+            Err(text) => {
+                self.outbox.push(refuse("INVALID_MODEL", text));
+                return Ok(());
+            }
+        };
+        if !limits.is_valid() {
+            self.outbox.push(refuse("INVALID_LIMITS", "A limit has to be at least 1".to_string()));
+            return Ok(());
+        }
+        // What cannot be saved is not used.
+        let before = self.settings.clone();
+        if name.eq_ignore_ascii_case(&hive) {
+            let own = Some(choice).filter(|choice| *choice != Default::default());
+            self.settings.set_relay_model(&hive, own);
+            self.settings.set_relay_role(&hive, role.clone());
+            self.settings.set_limits(Some(&hive), limits);
+            self.save_settings().inspect_err(|_| self.settings = before)?;
+            self.state.relay_model = self.settings.model_for(&hive);
+            self.state.relay_role = role;
+            self.broadcast_state().await;
+            return Ok(());
+        }
+        let Some(name) = self.checked_relay_name(&name) else {
+            return Ok(());
+        };
+        let (list_client, wanted) = (client.clone(), name.clone());
+        let saved = tokio::task::spawn_blocking(move || {
+            saved_relay_name(list_client.as_ref(), &hive, &wanted)
+        })
+        .await;
+        let saved = match saved {
+            Ok(Ok(Some(saved))) => saved,
+            Ok(Ok(None)) => {
+                self.outbox.push(refuse("NO_RELAY", format!("No relay named {name} is saved")));
+                return Ok(());
+            }
+            Ok(Err(e)) => {
+                self.outbox.push(refuse("EDIT_RELAY_FAILED", e.to_string()));
+                return Ok(());
+            }
+            Err(e) => {
+                self.outbox.push(refuse("EDIT_RELAY_FAILED", e.to_string()));
+                return Ok(());
+            }
+        };
+        let tool = match self.named_relay_tool(&name).await {
+            Ok(tool) => tool,
+            Err(error) => {
+                self.outbox.push(error);
+                return Ok(());
+            }
+        };
+        let has_model = !choice.model.is_empty();
+        if has_model {
+            // One an earlier Forager kept itself would be used instead.
+            self.settings.forget_relay_model(&name, &tool);
+        }
+        self.settings.set_relay_role(&name, role);
+        self.settings.set_relay_limits(&name, limits);
+        if let Err(e) = self.save_settings() {
+            self.settings = before;
+            return Err(e);
+        }
+        if has_model {
+            let edited = tokio::task::spawn_blocking(move || {
+                let model = crate::hive::RelayModel {
+                    model: &choice.model,
+                    effort: &choice.effort,
+                };
+                client.hive_edit_relay(&saved, &tool, model)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|done| done.map_err(|e| e.to_string()));
+            if let Err(text) = edited {
+                self.outbox.push(refuse("EDIT_RELAY_FAILED", text));
+                self.settings = before;
+                return self.save_settings();
+            }
+        }
+        self.broadcast_state().await;
+        Ok(())
+    }
+
     /// Remove the relay saved as `name`, stopping it first if Forager
     /// supervises it, and take its role setting with it.
     async fn handle_remove_relay(&mut self, name: String) -> Result<()> {
@@ -3653,6 +3784,7 @@ impl ServiceStateMachine {
         match removed {
             Ok(Ok(())) => {
                 self.settings.set_relay_tool(&name, None);
+                self.settings.set_relay_limits(&name, Default::default());
                 self.state.relay_tools = self.settings.relay_tools.clone();
                 // `name` has the case hivectl saved it in; the role is kept
                 // under the lowercase name.
@@ -4363,6 +4495,7 @@ impl ServiceStateMachine {
         });
         self.state.after_task = self.after_task();
         self.state.relay_roles = self.settings.relay_roles.clone();
+        self.state.relay_limits = self.settings.relay_limits.clone();
         self.state.default_limits = self.settings.default_limits;
         self.state.default_model = self.settings.default_model();
         let hive = self.state.hive.as_ref();
@@ -4791,6 +4924,7 @@ mod tests {
                 disabled: false,
                 relays: Vec::new(),
                 relay_tools: Default::default(),
+                relay_models: Default::default(),
             },
             crate::hive::JoinedHive {
                 name: "beta".into(),
@@ -4799,6 +4933,7 @@ mod tests {
                 disabled: false,
                 relays: Vec::new(),
                 relay_tools: Default::default(),
+                relay_models: Default::default(),
             },
         ];
         sm.finish_restore(Ok(joined)).await;

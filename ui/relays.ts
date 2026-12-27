@@ -157,6 +157,14 @@ function renderList(): void {
         if (row.name === focusedRow && focusedAction === "session") target = button;
         actions.append(button);
       }
+      const settings = document.createElement("a");
+      settings.className = "btn";
+      settings.dataset.action = "settings";
+      settings.textContent = "Settings";
+      settings.href = `relay-settings.html#${encodeURIComponent(row.name)}`;
+      settings.setAttribute("aria-label", `Settings: ${row.name}`);
+      if (row.name === focusedRow && focusedAction === "settings") target = settings;
+      actions.append(settings);
       item.append(actions);
       return item;
     }),

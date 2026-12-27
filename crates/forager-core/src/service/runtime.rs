@@ -13,7 +13,7 @@ use super::{
 use crate::{
     hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
-    settings::{hivectl_path, settings_path},
+    settings::{hivectl_path, settings_path, shown_name},
     reason::Reason,
     state::{ForagerState, KnownBadRelease, Mode, StartingRelay},
 };
@@ -185,8 +185,23 @@ impl Shared {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 return self.join(hub, address, hive).await;
             }
-            ServiceCommand::Start => return self.start(None).await,
-            ServiceCommand::StartNamed { name } => return self.start(Some(name)).await,
+            ServiceCommand::Start => {
+                let reply = self.start(None).await;
+                let own = self.state_machine.lock().await.joined_hive_name();
+                self.start_copies(&reply, own.into_iter().collect(), true);
+                return reply;
+            }
+            ServiceCommand::StartNamed { name } => {
+                let reply = self.start(Some(name.clone())).await;
+                self.start_copies(&reply, vec![name], true);
+                return reply;
+            }
+            ServiceCommand::EditRelay { ref name, .. } => {
+                let name = name.clone();
+                let reply = self.handle_now(cmd).await;
+                self.start_copies(&reply, vec![name], false);
+                return reply;
+            }
             ServiceCommand::SetToolKey { tool, name, key } => {
                 return self.change_tool_key(tool, name, Some(key)).await;
             }
@@ -201,6 +216,11 @@ impl Shared {
             }
             other => other,
         };
+        self.handle_now(cmd).await
+    }
+
+    /// Handle a command that the state machine answers by itself.
+    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
         if let Some(refusal) = self.cancel_slow_start(&cmd).await {
             return refusal;
         }
@@ -278,7 +298,7 @@ impl Shared {
         if slow.watch.stop_failed() && !must_end {
             return Some(Event::Error {
                 code: "RELAY_STOP_FAILED".into(),
-                text: format!("The relay {} could not be stopped.", slow.relay),
+                text: format!("The relay {} could not be stopped.", shown_name(&slow.relay)),
             });
         }
         // A start that left no relay was all there was to stop. The hive's
@@ -314,7 +334,7 @@ impl Shared {
             log_start_refused(named.as_deref(), "START_IN_PROGRESS");
             return Event::Error {
                 code: "START_IN_PROGRESS".into(),
-                text: format!("Forager is still starting the relay {}.", slow.relay),
+                text: format!("Forager is still starting the relay {}.", shown_name(&slow.relay)),
             };
         }
         // A window may disappear while hivectl is running. The service must
@@ -328,6 +348,61 @@ impl Shared {
                 text: e.to_string(),
             },
         }
+    }
+
+    /// Start the copies of `relays` that should run and do not, one after
+    /// another, once the command answered with `reply` was done. Nobody waits
+    /// for them: a container can take minutes. The first one of a relay that does
+    /// not start ends it for that relay, and the state says why.
+    ///
+    /// How much memory is free is read once, before the first copy: a container
+    /// that has just started uses little of what it may use. Each copy takes its
+    /// share of that, and so do the relays themselves when they were `just_started`.
+    fn start_copies(self: &Arc<Self>, reply: &Event, relays: Vec<String>, just_started: bool) {
+        if matches!(reply, Event::Error { .. }) {
+            return;
+        }
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut room: Option<Option<u64>> = None;
+            for relay in &relays {
+                let (mut last, mut short) = (1, None);
+                loop {
+                    let sm = shared.state_machine.lock().await;
+                    let Some((copy, number, memory)) = sm.missing_copy(relay, last) else { break };
+                    let client = sm.hive_client();
+                    let fresh = relays.iter().filter(|_| just_started);
+                    let taken: u64 = fresh.map(|relay| sm.memory_of(relay)).sum();
+                    drop(sm);
+                    last = number;
+                    let shown = shown_name(&copy);
+                    if room.is_none() {
+                        let free =
+                            tokio::task::spawn_blocking(move || client?.free_memory_gb()).await;
+                        room = Some(free.ok().flatten().map(|free| free.saturating_sub(taken)));
+                    }
+                    if let Some(Some(room)) = &mut room {
+                        if *room < memory {
+                            short = Some(format!(
+                                "{shown} did not start: it may use {memory} GB of memory, and this computer has room for {room} GB."
+                            ));
+                            break;
+                        }
+                        *room -= memory;
+                    }
+                    if let Event::Error { text, .. } = shared.start(Some(copy)).await {
+                        short = Some(format!("{shown} did not start: {text}"));
+                        break;
+                    }
+                }
+                // Without a copy to start there was nothing to be short of.
+                if last > 1 {
+                    let mut sm = shared.state_machine.lock().await;
+                    let events = sm.copies_started(relay, last, short).await;
+                    shared.publish(&sm, events);
+                }
+            }
+        });
     }
 
     /// Read the joined hive's address from hivectl, so that a start is held to
@@ -559,22 +634,24 @@ impl Shared {
                 let sm = shared.state_machine.lock().await;
                 (sm.to_resume(), sm.joined_hive_name())
             };
-            let mut failed = None;
+            let (mut failed, mut started) = (None, Vec::new());
+            // The copies of a relay follow it, as after any other start.
             for name in names {
                 // A stop meanwhile is one for the relays still to start too.
                 if !shared.state_machine.lock().await.to_resume().contains(&name) {
                     continue;
                 }
-                let named = (own.as_ref() != Some(&name)).then_some(name);
+                let named = (own.as_ref() != Some(&name)).then(|| name.clone());
                 let answer = shared.start(named).await;
                 if matches!(answer, Event::Error { .. }) {
                     failed.get_or_insert(answer);
+                } else {
+                    started.push(name);
                 }
             }
-            match failed {
-                Some(error) => error,
-                None => Event::Reply(shared.current_state().await),
-            }
+            let reply = Event::Reply(shared.current_state().await);
+            shared.start_copies(&reply, started, true);
+            failed.unwrap_or(reply)
         });
         resumed.await.unwrap_or_else(|e| Event::Error {
             code: "RELAY_START_FAILED".into(),

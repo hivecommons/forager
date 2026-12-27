@@ -149,6 +149,7 @@ pub enum ServiceCommand {
         model: String,
         effort: String,
         limits: crate::settings::RelayLimits,
+        copies: Option<u32>,
     },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay {
@@ -227,12 +228,14 @@ impl From<Command> for ServiceCommand {
                 model,
                 effort,
                 limits,
+                copies,
             } => ServiceCommand::EditRelay {
                 name,
                 role,
                 model,
                 effort,
                 limits,
+                copies,
             },
             Command::RemoveRelay { name } => ServiceCommand::RemoveRelay { name },
             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {

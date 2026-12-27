@@ -138,6 +138,13 @@ pub struct ForagerState {
     /// lower case. A relay it found running has none here.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub started_limits: HashMap<String, crate::settings::RelayLimits>,
+    /// How many copies of a relay run at once, by relay name in lower case. A
+    /// relay without an entry runs once.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_copies: HashMap<String, u32>,
+    /// Why fewer copies run than were asked for, by relay name in lower case.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub copies_short: HashMap<String, String>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,
@@ -333,6 +340,10 @@ pub struct Capabilities {
     pub hivectl_relay_control: bool,
     /// hivectl can pause a running relay's agent and resume it (`relay.pause`).
     pub hivectl_relay_pause: bool,
+    /// hivectl can run copies of a relay and stop one of them alone
+    /// (`relay.copies`).
+    #[serde(default)]
+    pub hivectl_relay_copies: bool,
     /// hivectl supports machine-readable output for mutating commands.
     pub hivectl_json_output: bool,
     /// hivectl includes relays in its listings.

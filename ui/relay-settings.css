@@ -26,6 +26,11 @@
   padding-inline: 1.125rem 0;
 }
 
+.copies-sum {
+  padding: 0.75rem 0 0.375rem 1.125rem;
+  font-size: 0.8125rem;
+}
+
 .settings-actions {
   display: flex;
   gap: 0.5rem;

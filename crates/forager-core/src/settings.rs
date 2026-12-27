@@ -87,6 +87,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relay_limits: HashMap<String, RelayLimits>,
 
+    /// How many copies of a relay run at once: relay name in lower case ->
+    /// number. A relay without an entry runs once.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub relay_copies: HashMap<String, u32>,
+
     /// When a check for a newer Forager release last got an answer, as
     /// seconds since the Unix epoch, so a service restarted while the
     /// check keeps failing does not forget how stale the update channel's
@@ -141,6 +146,37 @@ pub const MAX_TASK_LIMIT: u32 = 1000;
 /// The longest role name Forager passes on. Hive's own role names are far
 /// shorter; the limit only keeps a pasted paragraph out of the environment.
 pub const MAX_ROLE_LENGTH: usize = 64;
+
+/// The memory hivectl gives a relay without a limit, in GB.
+pub const HIVECTL_MEMORY_GB: u16 = 4;
+
+/// The most copies of one relay hivectl runs.
+pub const MAX_COPIES: u32 = 32;
+
+/// The longest name of a copy: the hive cuts a longer one off, and two copies
+/// with one name would share a task.
+pub const MAX_COPY_NAME_LENGTH: usize = 32;
+
+/// hivectl's name for copy `number` of `relay`. The first copy is the relay.
+pub fn copy_name(relay: &str, number: u32) -> String {
+    if number <= 1 { relay.to_string() } else { format!("{relay}.{number}") }
+}
+
+/// The relay that `name` is a copy of, and the number of the copy. No relay
+/// Forager saves has a "." in its name.
+pub fn copy_of(name: &str) -> Option<(&str, u32)> {
+    let (relay, number) = name.rsplit_once('.')?;
+    let number: u32 = number.parse().ok()?;
+    let real = (2..=MAX_COPIES).contains(&number) && copy_name(relay, number) == name;
+    (real && !relay.is_empty()).then_some((relay, number))
+}
+
+/// The name of a relay for people: "docs 2" for the copy `docs.2`, as
+/// `shownName` in `ui/relay-copies.ts` has it. Commands, addresses, settings and
+/// the log keep hivectl's name.
+pub fn shown_name(name: &str) -> String {
+    copy_of(name).map_or_else(|| name.to_string(), |(relay, number)| format!("{relay} {number}"))
+}
 
 /// A role as the contributor typed it, in the form the hive compares:
 /// trimmed and lower-case. Empty text is `None`, no role. A name with
@@ -384,6 +420,21 @@ impl Settings {
             self.relay_limits.remove(&relay);
         } else {
             self.relay_limits.insert(relay, limits);
+        }
+    }
+
+    /// How many copies of `relay` run at once.
+    pub fn copies(&self, relay: &str) -> u32 {
+        self.relay_copies.get(&relay.to_lowercase()).copied().unwrap_or(1)
+    }
+
+    /// Set how many copies of `relay` run at once.
+    pub fn set_copies(&mut self, relay: &str, copies: u32) {
+        let relay = relay.to_lowercase();
+        if copies <= 1 {
+            self.relay_copies.remove(&relay);
+        } else {
+            self.relay_copies.insert(relay, copies);
         }
     }
 

@@ -10,6 +10,7 @@
 use crate::core::{
     join::validate_hive_name,
     session::{Control, MOST_KEYS, PATIENCE, RENEW, Session, Snapshot, Watch},
+    settings::shown_name,
     state::{ForagerState, RelayStatus, RelayView},
 };
 use crate::service::get_service_state;
@@ -55,6 +56,15 @@ pub fn kept_apart(
 /// name cannot have a ":".
 fn label(relay: &str) -> String {
     format!("{LABEL}{}", relay.to_ascii_lowercase().replace('.', ":"))
+}
+
+/// The title of the window for `relay`.
+fn title(relay: &str) -> String {
+    format!("Forager: Session of {}", shown_name(relay))
+}
+
+fn not_running(relay: &str) -> String {
+    format!("{} is not running.", shown_name(relay))
 }
 
 /// The open session windows, by label.
@@ -199,7 +209,7 @@ pub async fn open_session(
             .map_err(|e| format!("Failed to focus the session window: {e}"));
     }
     if running(&state, &relay).is_none() {
-        return Err(format!("{relay} is not running."));
+        return Err(not_running(&relay));
     }
 
     let watched = Watched {
@@ -214,7 +224,7 @@ pub async fn open_session(
         .insert(label.clone(), Arc::new(watched));
     let window =
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("session.html".into()))
-            .title(format!("Forager: Session of {relay}"))
+            .title(title(&relay))
             .inner_size(1200.0, 720.0)
             .min_inner_size(600.0, 400.0)
             .resizable(true)
@@ -253,7 +263,7 @@ pub async fn take_control(
     }
     let state = get_service_state().await?;
     let relay = running(&state, &watched.relay)
-        .ok_or_else(|| format!("{} is not running.", watched.relay))?;
+        .ok_or_else(|| not_running(&watched.relay))?;
     let session = Session::of(&watched.relay, &relay.isolation)
         .ok_or("Forager cannot open this session.")?;
     let line = Control::start(move || session.control_command(), RENEW)
@@ -368,6 +378,13 @@ mod tests {
                 assert!(!may_call(window, command), "{window}: {command}");
             }
         }
+    }
+
+    #[test]
+    fn a_session_window_names_a_copy_as_the_pages_do() {
+        assert_eq!(title("bees.2"), "Forager: Session of bees 2");
+        assert_eq!(not_running("bees.2"), "bees 2 is not running.");
+        assert_eq!(title("bees"), "Forager: Session of bees");
     }
 
     #[test]

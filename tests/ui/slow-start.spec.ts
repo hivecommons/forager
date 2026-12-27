@@ -287,6 +287,51 @@ test("a cancelled start of a named relay is no failure on Your relays", async ({
   await expect(page.locator("#error")).toHaveText("");
 });
 
+// The state that shows the end of the start comes before the answer to Cancel.
+for (const [name, url] of [
+  ["Status", "/simple-view"],
+  ["Your relays", "/relays"],
+] as const) {
+  test(`${name} says that a cancelled relay did not stop, and the next card does not`, async ({
+    page,
+  }) => {
+    await open(page, url, named);
+    await page.evaluate(() => {
+      const { core } = (window as unknown as { __TAURI__: { core: Record<string, unknown> } })
+        .__TAURI__;
+      const invoke = core.invoke as (command: string, args?: unknown) => unknown;
+      core.invoke = (command: string, args?: unknown) =>
+        command === "quit"
+          ? new Promise((_, refuse) => Object.assign(window, { refuseQuit: refuse }))
+          : invoke(command, args);
+    });
+    await cancel(page).click();
+    await sendState(page, {
+      ...idle,
+      relays: [
+        {
+          name: "docs",
+          mode: "NeedsAttention",
+          reason: { RelayStopFailed: { action: "Choose Stop to try again" } },
+          relay: { hive_name: "bees", status: "starting", isolation: "", version: "" },
+          task: null,
+          quota: null,
+        },
+      ],
+    });
+    await page.evaluate(() =>
+      (window as unknown as { refuseQuit(e: string): void }).refuseQuit(
+        "The relay docs could not be stopped. (RELAY_STOP_FAILED)",
+      ),
+    );
+    await expect(page.locator("main")).toContainText("could not be stopped");
+
+    await sendState(page, named);
+    await expect(cancel(page)).toBeVisible();
+    await expect(page.locator("#slow-start")).not.toContainText("Could not cancel");
+  });
+}
+
 test("the ring stands still when the desktop asks for less motion", async ({ page }) => {
   await open(page, "/simple-view", downloading);
   await expect(card(page)).toBeVisible();

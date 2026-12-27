@@ -181,3 +181,28 @@ async fn a_change_that_cannot_be_saved_is_not_used() {
     let file = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(!file.contains("fixer") && file.contains("reviewer"), "{file}");
 }
+
+/// hivectl looks for a hive with the name before a relay with it, so the change
+/// could reach that hive instead. Such a relay can only be saved in a shell.
+#[tokio::test]
+async fn a_relay_named_like_a_joined_hive_is_not_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = with_docs(&hive, dir.path()).await;
+    let docs = hive.joined_hives().unwrap()[0].relay_models["docs"].clone();
+    let own = forager_core::hive::RelayModel { model: &docs.model, effort: &docs.effort };
+    hive.hive_add_relay("bees", "wasps", "claude", own).unwrap();
+    hive.add_joined_externally("wasps", "https://other.example.com");
+    let before = (state(&sm), hive.joined_hives().unwrap()[0].relay_models.clone());
+
+    let with_model = json!({"role": "reviewer", "model": "m", "effort": "low", "limits": {"cpus": 1}});
+    let without_model = json!({"role": "reviewer", "limits": {"cpus": 1}});
+    for change in [with_model, without_model] {
+        for name in ["wasps", "Wasps"] {
+            let refused = send(&mut sm, edit(name, change.clone())).await;
+            assert_eq!(refused.as_deref(), Some("NO_RELAY"), "{name}: {change}");
+        }
+    }
+    let now = (state(&sm), hive.joined_hives().unwrap()[0].relay_models.clone());
+    assert_eq!(now, before);
+}

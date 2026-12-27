@@ -247,7 +247,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `JoinHive` | Join a hive on a hub, or at its own address. |
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
-| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). |
+| `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
@@ -302,11 +302,11 @@ quota reading — 20 one-second looks, each a hivectl call, with a pause
 asked for and given back at every sixth look; plus two hours for the
 download of the relay's container image, see [below](#a-relay-start-that-takes-long)), 180 s for `Quit` and `Exit`
 (hivectl's own 60 s limit for each relay stopped), 30 s for `Pause` (stopping the
-task's agent within its ten-second limit), and 120 s for `AddRelay` and
-`RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
+task's agent within its ten-second limit), and 120 s for `AddRelay`,
+`EditRelay` and `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
 first when removing). `JoinHive` and `Start` run off the service's state
-lock (below), so other windows keep getting answers meanwhile. `AddRelay`
-and `RemoveRelay` do not: they run under it, so polls and other windows'
+lock (below), so other windows keep getting answers meanwhile. `AddRelay`,
+`EditRelay` and `RemoveRelay` do not: they run under it, so polls and other windows'
 commands wait until hivectl answers.
 
 ### A relay start that takes long
@@ -594,7 +594,7 @@ the name of an agy model wins over both. A tool the effort does not reach
 (`tools::takes_effort`) always has `high`, and the window shows no effort for it. The snapshot carries the two as
 `default_model` and `hive_model`, for the window to show which value is the
 hive's own. A named relay does not follow the defaults: hivectl keeps the model
-it was added with. Whether the hive accepts the default is for the window to
+it was added with, or was last given with `EditRelay`. Whether the hive accepts the default is for the window to
 ask before a start, as for any other choice.
 
 **Limits.** How much memory and how many CPUs the container of a relay may use

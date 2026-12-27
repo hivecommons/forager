@@ -285,7 +285,9 @@ a task, you can let it finish the task and then stop, or hand the task back
 and stop now. The name keeps the
 relay's files, its container and its place on the hive apart from the
 others. hivectl keeps the relay's model and effort, and Forager keeps its
-role, so to change one of them, remove the relay and add it again. The quota
+role and its own memory and CPU limits. **Settings** on its row changes them,
+from its next start: see
+[Settings for one relay](getting-started.md#settings-for-one-relay). The quota
 reserve is one setting for all your relays: they share one AI account, and
 each is held at the same threshold. "Quit Forager", logging out and choosing
 another hive stop every relay Forager supervises, not only the hive's own.

@@ -114,9 +114,9 @@ fn saved_relay_name(client: &dyn Hive, hive: &str, name: &str) -> Result<Option<
 /// named like a profile is commanded as that hive: `relay start` runs its
 /// own relay under the joined hive's consent, and `hives remove` deletes
 /// the profile with its registration token. A name that collides is
-/// refused where a relay is saved, started or removed — including a
-/// relay saved with hivectl in a shell, which the guards on starting and
-/// removing still see.
+/// refused where a relay is saved, changed, started or removed — including
+/// a relay saved with hivectl in a shell, which the guards on changing,
+/// starting and removing still see.
 fn colliding_profile(client: &dyn Hive, name: &str) -> Result<Option<String>, HiveError> {
     Ok(client
         .joined_hives()?
@@ -3590,14 +3590,24 @@ impl ServiceStateMachine {
         let Some(name) = self.checked_relay_name(&name) else {
             return Ok(());
         };
+        // A name that is another hive's profile never reaches hivectl, as for
+        // a start or a removal: it resolves the profiles before relay names.
         let (list_client, wanted) = (client.clone(), name.clone());
-        let saved = tokio::task::spawn_blocking(move || {
-            saved_relay_name(list_client.as_ref(), &hive, &wanted)
+        let listed = tokio::task::spawn_blocking(move || -> Result<_, HiveError> {
+            let profile = colliding_profile(list_client.as_ref(), &wanted)?;
+            Ok((profile, saved_relay_name(list_client.as_ref(), &hive, &wanted)?))
         })
         .await;
-        let saved = match saved {
-            Ok(Ok(Some(saved))) => saved,
-            Ok(Ok(None)) => {
+        let saved = match listed {
+            Ok(Ok((Some(profile), _))) => {
+                let text = format!(
+                    "{name} is the name of the joined hive {profile}, which hivectl would change instead of a relay; change the relay with hivectl in a shell"
+                );
+                self.outbox.push(refuse("NO_RELAY", text));
+                return Ok(());
+            }
+            Ok(Ok((None, Some(saved)))) => saved,
+            Ok(Ok((None, None))) => {
                 self.outbox.push(refuse("NO_RELAY", format!("No relay named {name} is saved")));
                 return Ok(());
             }

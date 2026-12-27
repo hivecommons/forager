@@ -103,8 +103,8 @@ chose. That is so for the Claude models in agy. Forager could not keep your
 share, so the relay takes no task.
 
 *What to do:* choose a Gemini model for this relay. For the hive's own relay you
-do that on the **Choose a hive** screen or in **Preferences**. Remove another
-relay and add it again. A running relay keeps its model: choose **Stop
+do that on the **Choose a hive** screen or in **Preferences**. For another
+relay, choose **Settings** on its row on **Your relays**. A running relay keeps its model: choose **Stop
 contributing** and then **Start contributing**.
 
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"

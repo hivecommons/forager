@@ -355,7 +355,8 @@ what is saved for that relay:
 - **Role**: leave it empty for general work. The hive's owner has to allow a
   role first.
 - **Advanced: memory and CPU**: how much of this computer the relay may use. A
-  task that needs more memory than this is stopped. "Default" is what the hive
+  task that needs more memory than this is stopped. For the hive's own relay
+  "Default" is what is in **Preferences**. For a relay you added it is what the hive
   has on the **Hives** page, or else what is in **Preferences**.
 
 **Save** saves all of it. A relay that runs keeps what it was started with until
@@ -538,7 +539,8 @@ What else is on the page:
   [Signing in to agy](#signing-in-to-agy).
 - **Hive** and **AI tool**: what the relay works for, and the model and effort (not every tool has them)
   it was started with. "From the next start" is a choice you saved since then.
-- **Limits**: how much memory and how many CPUs the relay may use. **Settings**
+- **Limits**: how much memory and how many CPUs the relay may use, as it was
+  started. "From the next start" is a choice you saved since then. **Settings**
   changes them, and the model, effort and role: see
   [Settings for one relay](#settings-for-one-relay).
 - **Recent work**: your last three tasks on this hive. **See all** opens

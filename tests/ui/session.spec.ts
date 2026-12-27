@@ -294,18 +294,30 @@ test("the keyboard reaches the session and leaves it, and it is not read out", a
   await expect(session(page)).not.toHaveAttribute("aria-live", /./);
 });
 
+// One test for each view and size: a check of the whole page takes long, and
+// all of them in one test took more than its time on a busy computer.
+const wide = live("\x1b[32mworking\x1b[39m " + "x".repeat(180));
+const VIEWS = [
+  { name: "a live session", view: wide, says: "Watching." },
+  { name: "a stopped relay", view: stopped, says: "Bees is not running." },
+  { name: "a krun relay", view: krun, says: "Bees runs in a krun microVM" },
+];
+const SIZES = [
+  { width: 1000, height: 700 },
+  { width: 800, height: 600 },
+  { width: 600, height: 400 },
+];
 for (const colorScheme of ["light", "dark"] as const)
-  test(`every state fits the window and is accessible, ${colorScheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    await open(page, live("\x1b[32mworking\x1b[39m " + "x".repeat(180)));
-    for (const size of [
-      { width: 1000, height: 700 },
-      { width: 800, height: 600 },
-      { width: 600, height: 400 },
-    ])
-      for (const view of [live("\x1b[32mworking\x1b[39m " + "x".repeat(180)), stopped, krun]) {
+  for (const { name, view, says } of VIEWS)
+    for (const size of SIZES)
+      test(`${name} fits ${size.width} x ${size.height} and is accessible, ${colorScheme}`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ colorScheme });
         await page.setViewportSize(size);
+        await open(page, wide);
         await next(page, view);
+        await expect(seen(page)).toContainText(says);
         for (const opened of [false, true]) {
           await terminal(page).evaluate((el: HTMLDetailsElement, opened) => {
             el.open = opened;
@@ -320,8 +332,7 @@ for (const colorScheme of ["light", "dark"] as const)
           const { violations } = await new AxeBuilder({ page }).analyze();
           expect(violations.map((violation) => violation.id)).toEqual([]);
         }
-      }
-  });
+      });
 
 // ---------- The buttons that open it ----------
 

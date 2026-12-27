@@ -395,11 +395,35 @@ test("a connection lost during a start leaves no start button behind", async ({ 
   await expect(start(page)).toBeEnabled();
 });
 
+// What leads from a stopped relay to each new button. One test for each: a
+// check of the whole page takes long, and all of them in one test took more
+// than its time on a busy computer.
+const BUTTONS: Record<string, (page: Page) => Promise<void>> = {
+  "Start contributing": async (page) => {
+    await expect(start(page)).toBeEnabled();
+  },
+  "Start contributing, pressed": async (page) => {
+    await start(page).click();
+    await expect(start(page)).toBeDisabled();
+    await expect(start(page)).toHaveCSS("cursor", "not-allowed");
+  },
+  "Start contributing after a failed start": async (page) => {
+    await start(page).click();
+    await expect(start(page)).toBeDisabled();
+    await answerStart(page, startFailed);
+    await expect(start(page)).toBeEnabled();
+  },
+  "Choose a hive": async (page) => {
+    await sendState(page, { ...neverStarted, hive: null });
+    await expect(banner(page).getByRole("link", { name: "Choose a hive" })).toBeVisible();
+  },
+};
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`the page fits and is accessible with each new button, ${colorScheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    await open(page, stopped);
-    const fits = async () => {
+  for (const [name, show] of Object.entries(BUTTONS)) {
+    test(`the page fits and is accessible with ${name}, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await open(page, stopped);
+      await show(page);
       for (const [width, height] of [
         [800, 600],
         [600, 500],
@@ -411,20 +435,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         if (width === 800) await expect(page.locator("#btn-stop")).toBeInViewport({ ratio: 1 });
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       }
-    };
-    await expect(start(page)).toBeVisible();
-    await fits();
-    await start(page).click();
-    await expect(start(page)).toBeDisabled();
-    await expect(start(page)).toHaveCSS("cursor", "not-allowed");
-    await fits();
-    await answerStart(page, startFailed);
-    await expect(start(page)).toBeEnabled();
-    await fits();
-    await sendState(page, { ...neverStarted, hive: null });
-    await expect(banner(page).getByRole("link", { name: "Choose a hive" })).toBeVisible();
-    await fits();
-  });
+    });
+  }
 }
 
 // Consent is given for a hive and an AI tool, so it is missing after a join and

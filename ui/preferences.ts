@@ -21,6 +21,7 @@ import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from ".
 import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
 import { effortInName, showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
+import { connectAccess, showAccess } from "./tool-access.js";
 import { invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState {
@@ -98,6 +99,7 @@ function renderTool(): void {
   else if (byId("tool-status").textContent?.startsWith("To change")) say("tool-status", "");
   showToolNote(byId("tool-sign-in"), state);
   byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
+  showAccess(state);
   const consent = state?.setup?.consent ?? "Ok";
   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
 }
@@ -368,6 +370,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   effort.value = FIRST_EFFORT;
 
   byId("tool").addEventListener("change", () => void saveTool());
+  connectAccess((next) => receive(next as PreferencesState));
   byId("reserve").addEventListener("change", () => void saveReserve());
   for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][])
     byId(id).addEventListener("change", () => void saveLimit(limit));

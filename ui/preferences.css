@@ -18,11 +18,6 @@
   position: absolute;
 }
 
-/* `.row-desc` in app.css has a colour of its own. */
-.row-desc.text-danger {
-  color: var(--danger-text);
-}
-
 .defaults-hint {
   margin: 0 0 0.5rem 0.125rem;
 }

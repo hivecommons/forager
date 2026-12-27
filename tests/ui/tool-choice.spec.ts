@@ -263,6 +263,7 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
       "Claude Code",
       "agy (Google Antigravity)",
       "Codex (OpenAI)",
+      "OpenRouter",
       "Pi",
     ]);
     await expect(tool(page).locator("optgroup")).toHaveCount(0);

@@ -64,6 +64,14 @@ impl SignInState {
         Ok(true)
     }
 
+    /// The page that began a sign-in is gone, and with it what it showed: nobody
+    /// can finish that sign-in.
+    pub(crate) fn page_left(&self) {
+        self.cancel_github(None);
+        // Dropping the sender ends the wait for Claude Code's code.
+        self.claude_prompt.lock().unwrap().take();
+    }
+
     pub(crate) fn cancel_github(&self, attempt_id: Option<u32>) {
         let mut pending = self.github_cancel.lock().unwrap();
         if pending
@@ -75,6 +83,10 @@ impl SignInState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "sign_in_tests.rs"]
+mod sign_in_tests;
 
 #[cfg(test)]
 mod tests {

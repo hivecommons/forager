@@ -23,6 +23,8 @@ export interface AiTool {
   note: string | null;
   /// The command that signs in to it on this computer, if that is the way.
   signIn: string | null;
+  /// What it is given in Preferences in place of a sign-in.
+  access?: ToolAccess;
   /// What the name of one of its models looks like. A hive also lists other
   /// tools' models, and names to read, such as "Claude Opus 5".
   modelName: RegExp;
@@ -31,6 +33,12 @@ export interface AiTool {
   /// Whether it does not say how much is left: its relays stop after a number
   /// of new tasks.
   countsTasks?: boolean;
+}
+
+/// The API key an AI tool is given.
+export interface ToolAccess {
+  /// The variable the key is for, and whether the tool works without one.
+  key: { name: string; required: boolean };
 }
 
 /// Claude Code first, then in the order of the labels.
@@ -61,6 +69,16 @@ export const TOOLS: readonly AiTool[] = [
     modelName: /^(gpt|codex)-\S+$/,
   },
   {
+    name: "openrouter",
+    label: "OpenRouter",
+    short: "OpenRouter",
+    note: "It runs Claude Code through your OpenRouter account, and needs a model. OpenRouter charges you for each task.",
+    signIn: null,
+    access: { key: { name: "ANTHROPIC_API_KEY", required: true } },
+    modelName: /^[a-z0-9@~][a-z0-9.-]*\/\S+$/i,
+    countsTasks: true,
+  },
+  {
     name: "pi",
     label: "Pi",
     short: "Pi",
@@ -80,6 +98,27 @@ export function toolInfo(name: string): AiTool {
 /// The chosen tool in the service's state: Claude Code when it names none.
 export function toolOf(state: { tool?: string } | null): string {
   return state?.tool ?? "claude";
+}
+
+/// The keys the service has saved, in its state.
+export interface AccessState {
+  tool?: string;
+  /// The variables a key is saved for, by AI tool. Never the keys.
+  tool_keys?: Record<string, string[]>;
+}
+
+/// Whether a key is saved for the tool of `state`.
+export function keySaved(state: AccessState | null): boolean {
+  const name = toolInfo(toolOf(state)).access?.key.name;
+  return name !== undefined && (state?.tool_keys?.[toolOf(state)] ?? []).includes(name);
+}
+
+/// What the tool of `state` still has to be given in Preferences before a
+/// start, in a sentence. Null when there is nothing.
+export function missingAccess(state: AccessState | null): string | null {
+  const { access, short } = toolInfo(toolOf(state));
+  const missing = access?.key.required && !keySaved(state);
+  return missing ? `${short} needs an API key before it can start.` : null;
 }
 
 /// What the pages with the AI tool list read of the service's state.
@@ -118,15 +157,28 @@ export function showTool(
 }
 
 /// Say in `box` what the tool of `state` needs, with the command that signs in
-/// to it, if there is one. Left alone while the tool stays the same.
-export function showToolNote(box: HTMLElement, state: { tool?: string } | null): void {
+/// to it, if there is one, or a link to Preferences while a key is
+/// missing there. Left alone while nothing of that changes.
+export function showToolNote(box: HTMLElement, state: AccessState | null): void {
   const { name, note, signIn } = toolInfo(toolOf(state));
+  const missing = missingAccess(state);
   box.hidden = note === null;
-  if (box.dataset.tool === name) return;
-  box.dataset.tool = name;
+  const shown = `${name} ${missing ?? ""}`;
+  if (box.dataset.shown === shown) return;
+  box.dataset.shown = shown;
   const line = (text: string) =>
     Object.assign(document.createElement("p"), { className: "row-desc", textContent: text });
   box.replaceChildren(line(note ?? ""));
+  // The Preferences page has the box itself.
+  if (missing !== null && document.getElementById("tool-key") === null) {
+    const needed = line(`${missing} `);
+    needed.className = "row-desc text-danger";
+    const link = document.createElement("a");
+    link.href = "preferences.html";
+    link.textContent = "Enter it in Preferences";
+    needed.append(link);
+    box.append(needed);
+  }
   if (signIn === null) return;
   const code = Object.assign(document.createElement("code"), { textContent: signIn });
   const copy = Object.assign(document.createElement("button"), {

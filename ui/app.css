@@ -645,6 +645,10 @@ summary:focus-visible {
   line-height: 1.0625rem;
 }
 
+.row-desc.text-danger {
+  color: var(--danger-text);
+}
+
 .row-meta {
   flex: none;
   color: var(--text-muted);
@@ -674,6 +678,17 @@ summary:focus-visible {
 
 .command .btn {
   flex: none;
+}
+
+/* The box for an API key, with its button. */
+.key-form {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 0.5rem;
+}
+
+.key-form[hidden] {
+  display: none;
 }
 
 /* What the chosen AI tool needs. */

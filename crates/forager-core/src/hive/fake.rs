@@ -816,7 +816,9 @@ impl Hive for FakeHiveClient {
         match state.joined.iter_mut().find(|j| j.name == hive) {
             Some(joined) if !joined.relays.iter().any(|r| r == name) => {
                 joined.relays.push(name.to_string());
-                joined.relay_tools.insert(name.to_string(), tool.to_string());
+                // As hivectl does, by its own name for the tool.
+                let backend = crate::tools::backend_of(tool);
+                joined.relay_tools.insert(name.to_string(), backend.to_string());
                 Ok(())
             }
             Some(_) => Err(HiveError::Other(format!(

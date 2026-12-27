@@ -11,7 +11,7 @@ import {
   startBlockedReason,
 } from "./hive-choice.js";
 import type { ModelOffer } from "./hive-choice.js";
-import { effortInName, toolOf } from "./ai-tool.js";
+import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
 import { defaultRefusedText, FIRST_EFFORT, startsWith } from "./default-model.js";
 import type { ModelEffort } from "./default-model.js";
@@ -153,6 +153,7 @@ export function renderSetup(): void {
   byId("consent-line").hidden = consent === "Ok";
   byId("btn-consent").classList.toggle("btn-primary", consent !== "Ok");
 
+  showModelChoice(toolOf(page.state));
   renderModels();
   byId("model-note").textContent = modelsNote(
     offerAgain ? null : offer,

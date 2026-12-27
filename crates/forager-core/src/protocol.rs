@@ -177,6 +177,9 @@ pub enum Command {
     },
     /// Forget the API key kept for an AI tool as the variable `name`.
     RemoveToolKey { tool: String, name: String },
+    /// Save the address of the contributor's own server for an AI tool, or
+    /// forget it when it is empty. A relay started afterwards uses it.
+    SetToolAddress { tool: String, address: String },
     /// Agree to the consent statement with this number, for every hive and AI
     /// tool. Refused when the service has another statement.
     GiveConsent { statement: u32 },
@@ -285,6 +288,8 @@ mod tests {
             relay_model: None,
             tool: crate::join::DEFAULT_TOOL.into(),
             tool_keys: Default::default(),
+            tool_addresses: Default::default(),
+            relay_tools: Default::default(),
             quota_reserve_percent: None,
             task_limit: None,
             update_check_failing: false,

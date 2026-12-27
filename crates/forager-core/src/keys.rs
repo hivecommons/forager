@@ -17,10 +17,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The variables a key can be saved for: the ones hivectl hands to a relay's
-/// container by name (hive's `relayProviderEnvNames`) that hold a key. Any
+/// container by name (hive's `relayProviderEnvNames`, and for the backend
+/// `litellm` `ANTHROPIC_AUTH_TOKEN`) that hold a key. Any
 /// other name is refused, since the variable goes to a program on the host.
-pub const KEY_NAMES: [&str; 14] = [
+pub const KEY_NAMES: [&str; 15] = [
     "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
     "BOBSHELL_API_KEY",
     "BOB_API_KEY",
     "GEMINI_API_KEY",
@@ -101,6 +103,9 @@ pub struct ToolKeys {
     changing: Mutex<()>,
 }
 
+/// The addresses of the contributor's own servers, by AI tool.
+pub type Addresses = BTreeMap<String, String>;
+
 impl ToolKeys {
     pub fn new(store: Arc<dyn SecretStore>, names_file: PathBuf) -> Self {
         Self {
@@ -154,6 +159,19 @@ impl ToolKeys {
         self.write(&names)
     }
 
+    /// What a start of `tool` is given: the keys saved for it, and the address
+    /// of its server. A change of either waits until both are read, also while
+    /// the desktop asks for the password store to be unlocked, so that no
+    /// server is given the key of another one.
+    #[allow(clippy::type_complexity)]
+    pub fn for_start(
+        &self,
+        tool: &str,
+    ) -> Result<(Vec<(String, Secret)>, Option<String>), KeyError> {
+        let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        Ok((self.load(tool)?, self.addresses().remove(tool)))
+    }
+
     /// Every key saved for `tool`, with the variable each is for. Fails when
     /// one that was saved is gone, so that a relay never starts without it.
     pub fn load(&self, tool: &str) -> Result<Vec<(String, Secret)>, KeyError> {
@@ -175,16 +193,111 @@ impl ToolKeys {
     }
 
     fn write(&self, names: &KeyNames) -> Result<(), KeyError> {
-        let written = (|| {
-            if let Some(parent) = self.names_file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            crate::settings::write_atomically(&self.names_file, &serde_json::to_string_pretty(names)?)
-        })();
-        written.map_err(|e: std::io::Error| {
-            KeyError::Store(format!("{}: {e}", self.names_file.display()))
+        write_json(&self.names_file, names)
+            .map_err(|e| KeyError::Store(format!("{}: {e}", self.names_file.display())))
+    }
+
+    /// Addresses are no secret: they are in a file of their own, beside the
+    /// names.
+    fn addresses_file(&self) -> PathBuf {
+        self.names_file.with_file_name("tool-addresses.json")
+    }
+
+    /// The addresses saved for AI tools.
+    pub fn addresses(&self) -> Addresses {
+        let Ok(text) = std::fs::read_to_string(self.addresses_file()) else {
+            return Addresses::new();
+        };
+        serde_json::from_str(&text).unwrap_or_else(|e| {
+            tracing::warn!("cannot read the addresses saved for AI tools: {e}");
+            Addresses::new()
         })
     }
+
+    /// Save the address of the server `tool` uses; an empty one forgets it. A
+    /// key saved for one server is for no other: when the address was that of
+    /// another server, or is emptied, the key is removed first. If that fails,
+    /// the address stays too.
+    pub fn save_address(&self, tool: &str, address: &str) -> Result<(), KeyError> {
+        if !crate::tools::asks_address(tool) {
+            return Err(KeyError::Refused(format!("{tool} has no address to choose")));
+        }
+        let address = checked_address(address)?;
+        let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        let mut addresses = self.addresses();
+        let stays = |old: &String| address.as_ref().is_some_and(|new| same_server(old, new));
+        if addresses.get(tool).is_some_and(|old| !stays(old)) {
+            let mut names = self.names();
+            // The store is asked only when it has a key for this tool.
+            if let Some(saved) = names.remove(tool) {
+                for name in saved {
+                    self.store.remove(tool, &name)?;
+                }
+                self.write(&names)?;
+            }
+        }
+        match address {
+            Some(address) => addresses.insert(tool.into(), address),
+            None => addresses.remove(tool),
+        };
+        write_json(&self.addresses_file(), &addresses)
+            .map_err(|e| KeyError::Refused(format!("{}: {e}", self.addresses_file().display())))
+    }
+}
+
+/// Whether two addresses are of one server: only what follows the host and the
+/// port may differ.
+fn same_server(one: &str, other: &str) -> bool {
+    match (reqwest::Url::parse(one), reqwest::Url::parse(other)) {
+        (Ok(one), Ok(other)) => one.origin() == other.origin(),
+        _ => false,
+    }
+}
+
+fn write_json(file: &std::path::Path, value: &impl Serialize) -> std::io::Result<()> {
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    crate::settings::write_atomically(file, &serde_json::to_string_pretty(value)?)
+}
+
+/// An address as it was typed, in the form Claude Code takes: it adds
+/// `/v1/messages` itself. `None` for an empty one. A user name or password in
+/// it is refused: an address is shown, saved and logged as it is.
+pub fn checked_address(address: &str) -> Result<Option<String>, KeyError> {
+    let address = address.trim();
+    if address.is_empty() {
+        return Ok(None);
+    }
+    let refused = |text: &str| Err(KeyError::Refused(text.into()));
+    let Ok(url) = reqwest::Url::parse(address) else {
+        return refused("Enter the whole address, such as https://litellm.example.com");
+    };
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return refused("The address has to start with https:// or http://");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return refused("Leave the user name and password out of the address");
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return refused("Leave out what follows ? or # in the address");
+    }
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let this_computer = match host.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback() || ip.is_unspecified(),
+        Err(_) => host == "localhost" || host.ends_with(".localhost"),
+    };
+    if this_computer {
+        return refused(
+            "A task runs in a container, where that address is the container itself. Use this computer's name or address on your network",
+        );
+    }
+    let address = url.as_str().trim_end_matches('/');
+    let address = address.strip_suffix("/v1").unwrap_or(address).trim_end_matches('/');
+    if crate::hive::hivectl::check_relay_env_value("address", address).is_err() {
+        return refused("That address has a character a relay cannot be given");
+    }
+    Ok(Some(address.to_string()))
 }
 
 /// Refuse a tool or a variable a key cannot be for.

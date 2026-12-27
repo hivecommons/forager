@@ -87,6 +87,19 @@ const CONTAINER_CPUS_ENV: &str = "HIVE_CONTAINER_CPUS";
 /// on in.
 const TOOL_ADDRESS_ENV: &str = "HIVE_LITELLM_ENDPOINT";
 
+/// What a relay is given as the key of a server that asks for none. Without
+/// any, Claude Code says that it is not logged in and sends nothing. It also
+/// keeps a key in hivectl's own environment, which is for another server, from
+/// going to this one.
+const NO_KEY: &str = "unused";
+
+/// Where Claude Code reads the key it sends as `x-api-key`.
+const API_KEY_ENV: &str = "ANTHROPIC_API_KEY";
+
+/// The key of the server in hive's own setup. hivectl hands it on too, and the
+/// relay sends it to the address it is given, to ask what the models are.
+const OWN_SERVER_KEY_ENV: &str = "HIVE_LITELLM_API_KEY";
+
 /// The environment variables hivectl reads a relay's AI tool, model and
 /// reasoning effort from, for each of the three that the profile it starts
 /// does not save itself (hive's `relayLaunchEnv.value`). A value the
@@ -564,7 +577,7 @@ impl HivectlClient {
             check_relay_env_value("model", model)?;
             check_relay_env_value("effort", effort)?;
             env.push((AGENT_MODEL_ENV, model));
-            env.push((AGENT_EFFORT_ENV, effort));
+            env.push((AGENT_EFFORT_ENV, crate::tools::effort_for(tool, effort)));
         }
         // Without a chosen limit none is added, so hivectl's own applies.
         let memory = self.limits.memory_gb.map(|gb| format!("{gb}g"));
@@ -575,15 +588,25 @@ impl HivectlClient {
         self.refuse_another_saved_tool(profile, tool)?;
         // hivectl hands these on to the relay's container by name. They are
         // read for each start, so a key changed since is the one used.
-        let secrets = match &self.tool_keys {
-            Some(keys) => keys.load(tool).map_err(|e| HiveError::HivectlFailed {
+        let (secrets, saved_address) = match &self.tool_keys {
+            Some(keys) => keys.for_start(tool).map_err(|e| HiveError::HivectlFailed {
                 command: "hivectl relay start".to_string(),
                 code: 1,
                 stderr: format!("Error: {e}"),
             })?,
-            None => Vec::new(),
+            None => (Vec::new(), None),
         };
-        if let Some(address) = crate::tools::fixed_address(tool) {
+        let bearer = secrets.iter().any(|(saved, _)| saved == crate::tools::BEARER_KEY);
+        if crate::tools::optional_key(tool).is_some() && secrets.is_empty() {
+            env.push((API_KEY_ENV, NO_KEY));
+        }
+        // hivectl hands both variables on. The one without a key of Forager's is
+        // emptied: a key in the service's own environment is for another server.
+        if crate::tools::backend_of(tool) == "litellm" {
+            env.push((if bearer { API_KEY_ENV } else { crate::tools::BEARER_KEY }, ""));
+            env.push((OWN_SERVER_KEY_ENV, ""));
+        }
+        if let Some(address) = crate::tools::fixed_address(tool).or(saved_address.as_deref()) {
             env.push((TOOL_ADDRESS_ENV, address));
         }
         // hivectl picks Docker whenever a `docker` program is installed.
@@ -955,16 +978,18 @@ impl Hive for HivectlClient {
         // It also refuses one whose backend it has not checked on this
         // machine, which joining a hive does not do, so ask for that check
         // first. It looks for the tool's program on this computer, also for a
-        // tool that runs only in the relay's container. Any other failure is
-        // not reported here: the add then says why it refuses, and an older
-        // hivectl may not have the command.
+        // tool that runs only in the relay's container. That program can have
+        // another name than the backend, so hivectl's words name it. Any other
+        // failure is not reported here: the add then says why it refuses, and
+        // an older hivectl may not have the command.
         let backend = crate::tools::backend_of(tool);
         if let Err(HiveError::HivectlFailed { stderr, .. }) =
             self.run_checked(&["backends", "check", backend, "-o", "json"])
         {
-            if stderr.contains("not found on PATH") {
+            if let Some((before, _)) = stderr.split_once(" not found on PATH") {
+                let program = before.split_whitespace().last().unwrap_or(backend);
                 return Err(HiveError::Other(format!(
-                    "hivectl adds a relay only for an AI tool that is installed on this computer, and it did not find {backend}. Install it, then add the relay again"
+                    "hivectl adds a relay only for an AI tool that is installed on this computer, and it did not find {program}. Install it, then add the relay again"
                 )));
             }
         }
@@ -980,7 +1005,7 @@ impl Hive for HivectlClient {
             "--model",
             model.model,
             "--effort",
-            model.effort,
+            crate::tools::effort_for(tool, model.effort),
         ];
         self.run_raw_with_env(HIVECTL_TIMEOUT, &add, &REGISTERING_CLIENT, &[])
             .map(|_| ())

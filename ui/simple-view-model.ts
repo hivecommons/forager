@@ -2,7 +2,7 @@
 // tests. The words for each mode match forager-core's `status` module, which
 // sets the window title and the tray icon from the same state.
 
-import { toolInfo } from "./ai-tool.ts";
+import { toolInfo, toolOf } from "./ai-tool.ts";
 import { afterTaskText, newTasks, relayStopped, stoppedText } from "./relay-status.ts";
 import { reasonText } from "./relay-status.ts";
 import type { QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
@@ -185,15 +185,17 @@ export function roleText(state: SimpleState): string | null {
 /// The model and effort on the AI tool card. A running relay keeps what it was
 /// started with, so a choice saved since then is named as the next start's.
 /// With no relay running, or one that was given none, it is the saved choice.
-/// Null when there is neither.
+/// Null when there is neither. A tool that keeps its own effort has none here.
 export function modelText(state: SimpleState): string | null {
+  const { ownEffort } = toolInfo(toolOf(state));
   const next = state.relay_model ?? null;
   const running = relayRunning(state) ? (state.relay?.model ?? null) : null;
-  if (!running) return next ? `Chosen: ${next.model} · effort ${next.effort}` : null;
-  const now = `Started with ${running.model} · effort ${running.effort}`;
-  if (!next || (next.model === running.model && next.effort === running.effort)) return now;
-  const effort = `effort ${next.effort}`;
-  const change = next.model === running.model ? effort : `${next.model} · ${effort}`;
+  const words = ({ model, effort }: { model: string; effort: string }) =>
+    ownEffort ? model : `${model} · effort ${effort}`;
+  if (!running) return next ? `Chosen: ${words(next)}` : null;
+  const now = `Started with ${words(running)}`;
+  if (!next || words(next) === words(running)) return now;
+  const change = next.model === running.model ? `effort ${next.effort}` : words(next);
   return `${now} (${change} from the next start)`;
 }
 
@@ -340,6 +342,17 @@ export function startOffer(state: SimpleState): "start" | "choose" | "consent" |
   if (relayRunning(state) || state.after_task || HAS_ACTION.includes(reason ?? "")) return null;
   if (!state.hive) return "choose";
   return consentMissing(state) ? "consent" : "start";
+}
+
+/// Where a relay that cannot take tasks sends the contributor first, if anywhere.
+export function firstStep(state: SimpleState): { href: string; words: string } | null {
+  const reason = state.mode === "NeedsAttention" ? state.reason : null;
+  if (reason?.ConsentNeeded || startOffer(state) === "consent")
+    return { href: "consent.html", words: "Review consent" };
+  if (reason?.SetupIncomplete || reason?.LoginExpired)
+    return { href: "first-run.html", words: "Open setup checklist" };
+  if (reason?.ToolKeyRefused) return { href: "preferences.html", words: "Open Preferences" };
+  return null;
 }
 
 /// Whether the Pause control resumes, and whether it can be used at all. The

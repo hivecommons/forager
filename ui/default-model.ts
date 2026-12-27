@@ -1,6 +1,6 @@
 // The model and effort of a hive: its own, on the Hives page, or the defaults,
 // on the Preferences page. Kept free of the DOM for tests.
-import { effortInName } from "./ai-tool.ts";
+import { effortInName, toolInfo } from "./ai-tool.ts";
 import { EFFORT_LEVELS } from "./hive-choice.ts";
 import type { ModelOffer, RulesCheck } from "./hive-choice.ts";
 
@@ -17,9 +17,12 @@ export const FIRST_EFFORT = "high";
 export const USES_DEFAULTS = "This hive uses your defaults.";
 
 /// What a hive with its `own` values starts with. The service decides it at a
-/// start; the window has to ask the hive about it before that.
+/// start; the window has to ask the hive about it before that. A tool that keeps
+/// its own effort is asked for at the first one, whatever is saved.
 export function startsWith(tool: string, own: ModelEffort, defaults: ModelEffort): ModelEffort {
+  const { ownEffort } = toolInfo(tool);
   const model = own.model || defaults.model;
+  if (ownEffort) return { model, effort: FIRST_EFFORT };
   const effort = effortInName(tool, model) ?? (own.effort || defaults.effort || FIRST_EFFORT);
   return { model, effort };
 }

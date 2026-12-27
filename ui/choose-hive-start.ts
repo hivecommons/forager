@@ -7,7 +7,7 @@ import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
-import { showTool, showToolNote, toolLock } from "./ai-tool.js";
+import { showTool, showToolNote, toolLock, toolOf } from "./ai-tool.js";
 import { invoke } from "./tauri.js";
 import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
@@ -51,7 +51,7 @@ export function renderModelKept(): void {
   const relay = page.state && !relayStopped(page.state) ? page.state.relay : null;
   byId("model-status").textContent =
     relay && page.checked && page.rules?.can_start
-      ? modelKeptText(page.checked, relay.model ?? null)
+      ? modelKeptText(page.checked, relay.model ?? null, toolOf(page.state))
       : "";
 }
 

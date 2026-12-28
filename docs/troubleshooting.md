@@ -9,8 +9,7 @@ these name the first one that needs something. This page is
 the runbook for those reasons: what each one means, what to try first, and
 what to attach to a bug report when nothing here fixes it.
 
-The reason codes below are the ones the app surfaces today, in the order
-they appear in `crates/forager-core/src/reason.rs`. The text
+The reason codes below are the ones the app surfaces today. The text
 in the window is quoted from the app; search for the text you see, or the
 code the bug report asks for.
 
@@ -104,8 +103,8 @@ share, so the relay takes no task.
 
 *What to do:* choose a Gemini model for this relay. For the hive's own relay you
 do that on the **Choose a hive** screen or in **Preferences**. For another
-relay, choose **Settings** on its row on **Your relays**. A running relay keeps its model: choose **Stop
-contributing** and then **Start contributing**.
+relay, choose **Settings** on its row on **Your relays**. A running relay keeps
+its model: stop it and start it again.
 
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
 
@@ -374,9 +373,9 @@ the relay has stopped.
 
 *What to do:* choose **Stop contributing** on the Status page again, or **Stop**
 for a relay on the Your relays page. If it keeps failing, run
-`hivectl relay stop <name>` in a terminal, with the name the window shows: it
-says what `hivectl` itself sees. To keep the relay instead, choose **Pause** and
-then **Resume**.
+`hivectl relay stop <name>` in a terminal, with the name the window shows; for
+a copy such as "docs 2" type `docs.2`. It says what `hivectl` itself sees. To
+keep the relay instead, choose **Pause** and then **Resume**.
 
 ### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
 
@@ -456,7 +455,7 @@ may briefly show Working until the next poll reports the pause again:
 | "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
-| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows) says what hivectl itself sees. |
+| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows; for a copy such as "docs 2", `docs.2`) says what hivectl itself sees. |
 
 The "…" stands for what hivectl said. The window does not show the code:
 look a failure up by the words, in the window or in the log (see
@@ -495,8 +494,9 @@ If a task is finished first, Forager quits when that task is done; until then
 the window says so and **Keep contributing** takes it back. If Forager says
 that it has not quit, a relay could not be stopped. **Quit anyway** then ends
 Forager and may leave that relay running and using your quota: stop it with
-`hivectl relay stop <name>` in a terminal. When Forager starts again it stops
-that relay too, and does not go on contributing with it.
+`hivectl relay stop <name>` in a terminal; for a copy such as "docs 2" type
+`docs.2`. When Forager starts again it stops that relay too, and does not go on
+contributing with it.
 
 ## Forager forgot your settings
 

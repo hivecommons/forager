@@ -133,11 +133,13 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     const ended = state.ended?.find((row) => sameName(row.name, name));
     const why = ended ? endedText(ended.reason) : "Not started by Forager";
     const text = role ? `${why} (role: ${role})` : why;
+    // Removing it would stop its copies too.
+    const copyRuns = named.some((row) => sameName(copyOf(row.name, known).relay, name));
     rows.push({
       name,
       own: false,
       text: toolPrefix(name, profile, state.relay_tools) + text,
-      actions: ["start", "remove"],
+      actions: copyRuns ? ["start"] : ["start", "remove"],
     });
   }
   return rows;

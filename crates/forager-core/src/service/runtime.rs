@@ -177,6 +177,7 @@ impl Shared {
                 | ServiceCommand::Quit { .. }
                 | ServiceCommand::QuitNamed { .. }
                 | ServiceCommand::KeepContributing
+                | ServiceCommand::KeepContributingNamed { .. }
                 | ServiceCommand::Exit { finish_first: true, anyway: false }
                 | ServiceCommand::AddRelay { .. }
                 | ServiceCommand::EditRelay { .. }

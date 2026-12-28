@@ -5,7 +5,7 @@ import type { AllRow } from "./several-relays.ts";
 import { KIND_ICON } from "./simple-view-model.ts";
 import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
 
-export type RowAction = "pause" | "resume" | "stop" | "start" | "dismiss";
+export type RowAction = "pause" | "resume" | "stop" | "start" | "resume-lending" | "dismiss";
 
 /// Where a relay has its own page.
 export const relayAddress = (name: string): string => `#relay=${encodeURIComponent(name)}`;
@@ -129,7 +129,8 @@ export function relayList(
           link.dataset.control = "step";
           actions.append(link);
         }
-        if (row.start) button(row.start, "start", row.wait);
+        if (row.start)
+          button(row.start, row.start === "Start" ? "start" : "resume-lending", row.wait);
         if (row.pause) button(row.pause, row.pause === "Pause" ? "pause" : "resume");
         if (row.stop) button("Stop", "stop");
         if (row.dismiss) button("Dismiss", "dismiss");
@@ -140,7 +141,12 @@ export function relayList(
     if (!focused) return;
     const item = [...list.children].find((each) => (each as HTMLElement).dataset.relay === relay);
     const same = item?.querySelector<HTMLElement>(`[data-control="${control}"]`);
-    (same ?? item?.querySelector<HTMLElement>("a") ?? list.querySelector("a"))?.focus();
+    // In the same row the page stays where it is. WebKit scrolls to what gets
+    // the focus only later, and an error that was brought into view meanwhile
+    // would be out of sight again.
+    const inRow = same ?? item?.querySelector<HTMLElement>("a");
+    if (inRow) inRow.focus({ preventScroll: true });
+    else list.querySelector("a")?.focus();
   };
 }
 

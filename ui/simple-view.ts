@@ -26,7 +26,7 @@ import {
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
 import { failureText, startCancelled, startFailure, works } from "./relay-status.ts";
-import { whyRelay } from "./several-relays.ts";
+import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
 import { knownNames, shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
 import { slowStartCard } from "./slow-start.ts";
@@ -69,11 +69,11 @@ const nextControl = (): HTMLElement =>
 const showSlowStart = slowStartCard(nextControl);
 
 // Start the relays again that ran until a restart.
-async function resumeLending(): Promise<void> {
+export async function resumeLending(): Promise<void> {
   if (page.starting) return;
   page.starting = true;
-  // Not for the relay that was started from the list before.
-  page.startOf = page.relay;
+  // In the list it is the row of the hive's own relay that has the button.
+  page.startOf = page.relay ?? (several() ? (page.all?.hive?.hive_name ?? null) : null);
   // So that the outcome is said also when it is the same as before.
   page.shown = null;
   render();
@@ -85,8 +85,11 @@ export function render(): void {
   if (!page.state || !page.all) return;
   const running = works(page.state);
   // A start pressed here is on its way before the service's state says so.
-  const begins =
-    page.starting && !relayRunning(page.state) && (page.startOf ?? page.relay) === page.relay;
+  const pressed = page.starting && (page.startOf ?? page.relay) === page.relay;
+  // The hive's own relay has a card in place of the banner while it starts.
+  const elsewhere =
+    page.relay !== null && page.all.starting?.relay === page.relay && !ownRelayStarts(page.state);
+  const begins = !relayRunning(page.state) && (pressed || elsewhere);
   const kind = begins ? "working" : sidebarKind(page.state, running);
   const label = begins && !ownRelayStarts(page.state) ? "Starting…" : sidebarLabel(page.state);
   showInBanner(kind, label, begins);
@@ -136,7 +139,7 @@ export function render(): void {
   start.hidden = offer !== "start";
   // Not `disabled`, which would lose the keyboard focus. The service starts
   // one relay at a time.
-  const mustWait = String(page.starting || Boolean(page.state.starting));
+  const mustWait = String(page.starting || Boolean(page.all.starting));
   start.setAttribute("aria-disabled", mustWait);
   const chooseFirst = byId<HTMLAnchorElement>("start-choose");
   chooseFirst.hidden = offer !== "choose";
@@ -150,7 +153,7 @@ export function render(): void {
 
   // The way back from a stop that waits for its task.
   const keep = byId<HTMLButtonElement>("btn-keep");
-  keep.hidden = !page.state.after_task;
+  keep.hidden = !page.state.after_task || Boolean(page.state.taken_away);
 
   const session = byId<HTMLButtonElement>("btn-session");
   session.disabled = !relayRunning(page.state);
@@ -327,12 +330,20 @@ export async function send(
     if (command === "start_contributing") page.starting = false;
     if (now) receive(now);
     else render();
-    const text = failureText(err, page.state);
+    // A relay in the list shows its own reason, not that of the hive's own.
+    const name = args?.relay as string | undefined;
+    const about =
+      page.all && name && relayNames(page.all).includes(name)
+        ? viewOf(page.all, name, [])
+        : page.state;
+    const text = failureText(err, about);
     // A cancelled start is no failure: the line that announces a change says
     // it, not the alert.
     const cancelled = text !== null && startCancelled(text);
     if (cancelled) byId("announce").textContent = text;
     byId("error").textContent = text === null || cancelled ? "" : startFailure(failed, text);
+    // The button may be far below it.
+    if (byId("error").textContent) byId("error").scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -348,7 +359,12 @@ export async function startContributing(name = page.relay): Promise<void> {
   byId("announce").textContent = STARTING;
   // The hive's own relay is the one started without a name.
   const named = name !== null && name !== page.all?.hive?.hive_name;
-  await send("start_contributing", named ? { relay: name } : undefined, "Could not start");
+  // Among several the message says which one.
+  const failed =
+    name !== null && page.relay === null
+      ? `Could not start ${shownName(name, knownNames(page.all?.hive?.hive_name))}`
+      : "Could not start";
+  await send("start_contributing", named ? { relay: name } : undefined, failed);
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -361,8 +377,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-restart-service").addEventListener("click", () => {
     void restartService();
   });
+  // On the page of one of several relays it is for that one, the hive's own too.
   for (const id of ["btn-keep", "btn-keep-all"])
-    byId(id).addEventListener("click", () => void send("keep_contributing"));
+    byId(id).addEventListener("click", () => {
+      void send("keep_contributing", page.relay === null ? undefined : { relay: page.relay });
+    });
   byId("task-link").addEventListener("click", (event) => void openTask(event));
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {

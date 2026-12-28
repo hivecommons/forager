@@ -129,7 +129,7 @@ function renderList(): void {
         const note = document.createElement("p");
         note.className = "row-desc";
         note.textContent =
-          "The hive's own relay. Start it on the Hives page; pause it, or stop it with Stop contributing, on the Status page.";
+          "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.";
         about.append(note);
         return item;
       }

@@ -130,6 +130,10 @@ pub struct RelayStatus {
     pub intake_stopped: bool,
 }
 
+/// The [`RelayStatus::idle_reason`] of a relay that is `stopped` and that
+/// hivectl still starts, such as while its container image is downloaded.
+pub const STILL_STARTING: &str = "still_starting";
+
 /// The new tasks of a relay that was started with a limit. Work on its own
 /// pull requests does not count.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]

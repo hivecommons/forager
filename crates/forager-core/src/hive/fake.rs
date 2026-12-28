@@ -4,6 +4,7 @@ use crate::hive::{
     Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
     RelayQuota, RelayStatus,
 };
+use crate::hive::openrouter::KeyCredit;
 use crate::settings::RelayLimits;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -67,6 +68,7 @@ struct FakeState {
     relay_start_limits: Vec<RelayLimits>,
     relay_start_task_limits: Vec<Option<u32>>,
     tool_keys: Option<Arc<crate::keys::ToolKeys>>,
+    key_credit: Option<KeyCredit>,
     relay_started: bool,
     free_memory_gb: Option<u64>,
     relay_paused: bool,
@@ -270,6 +272,7 @@ impl Default for FakeState {
             relay_start_models: Vec::new(),
             relay_start_tools: Vec::new(),
             tool_keys: None,
+            key_credit: None,
             relay_start_limits: Vec::new(),
             relay_start_task_limits: Vec::new(),
             relay_started: false,
@@ -305,6 +308,11 @@ impl FakeHiveClient {
     /// Keep the keys and addresses of AI tools in `keys`.
     pub fn set_tool_keys(&self, keys: Arc<crate::keys::ToolKeys>) {
         self.inner.lock().unwrap().tool_keys = Some(keys);
+    }
+
+    /// What OpenRouter says of the saved key; `None` when it cannot be read.
+    pub fn set_key_credit(&self, credit: Option<KeyCredit>) {
+        self.inner.lock().unwrap().key_credit = credit;
     }
 
     /// Create a fake client with minimal capabilities (for testing fallbacks).
@@ -629,6 +637,11 @@ fn saved_model(model: RelayModel<'_>) -> crate::settings::SavedModel {
 }
 
 impl Hive for FakeHiveClient {
+    fn key_credit(&self, tool: &str) -> Option<KeyCredit> {
+        let credit = self.inner.lock().unwrap().key_credit;
+        credit.filter(|_| tool == crate::hive::openrouter::TOOL)
+    }
+
     fn tool_keys(&self) -> Option<Arc<crate::keys::ToolKeys>> {
         self.inner.lock().unwrap().tool_keys.clone()
     }

@@ -35,6 +35,9 @@ pub enum Reason {
     /// The server of the AI tool refused the API key saved in Preferences, or
     /// asks for one and none is saved.
     ToolKeyRefused { action: String },
+    /// Nothing is left of the credit limit of the OpenRouter key, so no new
+    /// relay starts.
+    KeyLimitReached { action: String },
     /// The relay took as many new tasks as it was started with. It works on
     /// its own pull requests until it ends by itself, or it has ended.
     TasksTaken {
@@ -123,6 +126,7 @@ impl Reason {
             Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
             Reason::ToolSignInNeeded { .. } => "TOOL_SIGN_IN_NEEDED",
             Reason::ToolKeyRefused { .. } => "TOOL_KEY_REFUSED",
+            Reason::KeyLimitReached { .. } => "KEY_LIMIT_REACHED",
             Reason::TasksTaken { .. } => "TASKS_TAKEN",
             Reason::LoginExpired { .. } => "LOGIN_EXPIRED",
             Reason::ModelNotAccepted { .. } => "MODEL_NOT_ACCEPTED",
@@ -166,6 +170,7 @@ impl Reason {
             Reason::AgySignInNeeded { .. } => "Waiting for agy: its sign-in, or its first usage reading",
             Reason::ToolSignInNeeded { .. } => "The AI tool is not signed in",
             Reason::ToolKeyRefused { .. } => "The AI server refused the API key",
+            Reason::KeyLimitReached { .. } => "The OpenRouter key has nothing left of its limit",
             Reason::LoginExpired { which, .. } => match which {
                 LoginType::Github => "GitHub login expired",
                 LoginType::Claude => "Claude Code login expired",
@@ -218,6 +223,7 @@ impl Reason {
             Reason::AgySignInNeeded { action } => Some(action),
             Reason::ToolSignInNeeded { action } => Some(action),
             Reason::ToolKeyRefused { action } => Some(action),
+            Reason::KeyLimitReached { action } => Some(action),
             Reason::TasksTaken { action, .. } => Some(action),
             Reason::LoginExpired { action, .. } => Some(action),
             Reason::ModelNotAccepted { action } => Some(action),
@@ -322,6 +328,14 @@ impl Reason {
     pub fn tool_key_refused() -> Self {
         Reason::ToolKeyRefused {
             action: "Enter a working one in Preferences, then stop the relay and start it again"
+                .to_string(),
+        }
+    }
+
+    /// Create a KeyLimitReached reason with default action.
+    pub fn key_limit_reached() -> Self {
+        Reason::KeyLimitReached {
+            action: "Raise the key's limit at openrouter.ai or save another key in Preferences, then start again"
                 .to_string(),
         }
     }

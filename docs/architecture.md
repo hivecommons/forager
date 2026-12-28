@@ -424,6 +424,7 @@ suggested action:
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
 | `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
 | `TOOL_KEY_REFUSED` | The server of the AI tool refused the API key saved in Preferences, or asks for one and none is saved. |
+| `KEY_LIMIT_REACHED` | Nothing is left of the OpenRouter key's own limit, so no new relay starts. |
 | `TASKS_TAKEN` | The relay took as many new tasks as it was started with. It ends by itself, or has ended. |
 | `LOGIN_EXPIRED` | Login expired (GitHub or Claude Code). |
 | `MODEL_NOT_ACCEPTED` | Model not accepted by the hive. |
@@ -606,6 +607,14 @@ it was started with. After the last task the relay takes only fixes to its own
 pull requests, then ends. Forager remembers that it had taken them all, shows
 `TASKS_TAKEN` and does not start another: each start allows the whole number
 again, so only the contributor makes one.
+
+**The limit of an OpenRouter key.** Forager reads
+`GET https://openrouter.ai/api/v1/key` with the saved key when the key is
+saved and when a relay starts, and the snapshot carries the answer as
+`openrouter_credit`: `cents_left` is what is left of the key's own limit, or
+`null` for a key without one. With nothing left, no new relay starts
+(`KEY_LIMIT_REACHED`). A running relay is adopted and goes on, and an answer
+that cannot be read holds no start back. Nothing reads the figure in between.
 
 **Agent roles.** A relay can ask its hive for an agent role (hive's
 `HIVE_AGENT_ROLE`). The contributor's choice is kept in Forager's settings

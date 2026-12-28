@@ -7,6 +7,7 @@ pub mod descriptions;
 pub mod fake;
 pub mod hivectl;
 pub mod http;
+pub mod openrouter;
 
 use crate::state::{Capabilities, HiveRef, ImagePull};
 use crate::reason::Reason;
@@ -284,6 +285,12 @@ pub trait Hive: Send + Sync {
     /// The API keys saved for AI tools, when this client gives them to the
     /// relays it starts.
     fn tool_keys(&self) -> Option<std::sync::Arc<crate::keys::ToolKeys>> {
+        None
+    }
+
+    /// What OpenRouter says is left of the limit of the key saved for the AI
+    /// tool `tool`. `None` for any other tool, and when that cannot be read.
+    fn key_credit(&self, _tool: &str) -> Option<openrouter::KeyCredit> {
         None
     }
 

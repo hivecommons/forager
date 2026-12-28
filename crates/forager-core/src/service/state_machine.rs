@@ -10,6 +10,7 @@ use crate::{
     },
 };
 use crate::hive::address::HiveAddress;
+use crate::hive::openrouter::{self, KeyCredit};
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
 use crate::tools;
@@ -292,6 +293,7 @@ pub enum StartPlan {
 /// there is none. The desktop may ask the contributor to unlock its password
 /// store first, so the service does this outside the state lock.
 pub(super) async fn change_tool_key(
+    client: Option<Arc<dyn Hive>>,
     keys: Option<Arc<ToolKeys>>,
     tool: String,
     name: String,
@@ -301,11 +303,28 @@ pub(super) async fn change_tool_key(
         return Err(KeyError::Store("this service was started without one".into()));
     };
     tokio::task::spawn_blocking(move || match key {
-        Some(key) => keys.save(&tool, &name, &key),
+        Some(key) => {
+            keys.save(&tool, &name, &key)?;
+            if let Some(client) = client {
+                read_key_credit(client.as_ref(), &tool);
+            }
+            Ok(())
+        }
         None => keys.remove(&tool, &name),
     })
     .await
     .unwrap_or_else(|e| Err(KeyError::Store(e.to_string())))
+}
+
+/// Ask what is left of the limit of the key saved for `tool`, and keep the
+/// answer for the window. `None` for a tool whose key has none to read. Blocks.
+fn read_key_credit(client: &dyn Hive, tool: &str) -> Option<KeyCredit> {
+    if tool != openrouter::TOOL {
+        return None;
+    }
+    client
+        .tool_keys()?
+        .read_openrouter_credit(|| client.key_credit(tool))
 }
 
 /// Save the address of the server `tool` uses, or forget it when it is empty.
@@ -357,8 +376,14 @@ pub(super) async fn start_relay_watched(
         // — is adopted rather than doubled, so no second relay takes tasks
         // beside the first.
         let running = Relay::adopt(client.as_ref(), &capabilities, &profile, reserve, &tool)?;
+        // Read for an adopted relay too, for the window; only a new relay is
+        // refused.
+        let credit = read_key_credit(client.as_ref(), &tool);
         if let Some(adopted) = running {
             return Ok(adopted);
+        }
+        if credit.is_some_and(KeyCredit::is_spent) {
+            return Err(Reason::key_limit_reached());
         }
         let model = model.as_ref().map(|saved| crate::hive::RelayModel {
             model: &saved.model,
@@ -637,6 +662,7 @@ impl ServiceStateMachine {
         if let Some(keys) = &self.tool_keys {
             self.state.tool_keys = keys.names();
             self.state.tool_addresses = keys.addresses();
+            self.state.openrouter_credit = keys.openrouter_credit();
         }
     }
 
@@ -794,6 +820,7 @@ impl ServiceStateMachine {
             relay_tools: Default::default(),
             quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
             task_limit: None,
+            openrouter_credit: None,
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
@@ -929,11 +956,13 @@ impl ServiceStateMachine {
                 self.handle_set_task_limit(&tool, limit).await?;
             }
             ServiceCommand::SetToolKey { tool, name, key } => {
-                let changed = change_tool_key(self.tool_keys(), tool, name, Some(key)).await;
+                let client = self.hive_client();
+                let changed =
+                    change_tool_key(client, self.tool_keys(), tool, name, Some(key)).await;
                 self.tool_key_changed(changed).await;
             }
             ServiceCommand::RemoveToolKey { tool, name } => {
-                let changed = change_tool_key(self.tool_keys(), tool, name, None).await;
+                let changed = change_tool_key(None, self.tool_keys(), tool, name, None).await;
                 self.tool_key_changed(changed).await;
             }
             ServiceCommand::SetToolAddress { tool, address } => {
@@ -1742,6 +1771,8 @@ impl ServiceStateMachine {
         started: Result<Result<(Relay, Observation), Reason>, tokio::task::JoinError>,
     ) -> Vec<Event> {
         self.outbox.clear();
+        // The start may have read what is left on a key.
+        self.show_tool_keys();
         // Which relay the start was for, as `begin_start` or
         // `begin_start_named` recorded it.
         let is_own = self.starting.take().is_none_or(|kind| kind == StartKind::Own);

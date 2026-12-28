@@ -260,6 +260,7 @@ fn forager_state_serialization() {
         tool: "claude".into(),
         quota_reserve_percent: None,
         task_limit: None,
+        openrouter_credit: None,
         update_check_failing: false,
         update_check_last_ok: None,
         relays: Vec::new(),

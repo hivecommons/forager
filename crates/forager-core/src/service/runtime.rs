@@ -335,8 +335,12 @@ impl Shared {
         name: String,
         key: Option<crate::keys::Secret>,
     ) -> Event {
-        let keys = self.state_machine.lock().await.tool_keys();
-        let changed = super::state_machine::change_tool_key(keys, tool, name, key).await;
+        let (client, keys) = {
+            let sm = self.state_machine.lock().await;
+            (sm.hive_client(), sm.tool_keys())
+        };
+        let changed =
+            super::state_machine::change_tool_key(client, keys, tool, name, key).await;
         self.finish_tool_key(changed).await
     }
 

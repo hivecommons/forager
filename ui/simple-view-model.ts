@@ -379,7 +379,8 @@ export function firstStep(state: SimpleState): { href: string; words: string } |
     return { href: "consent.html", words: "Review consent" };
   if (reason?.SetupIncomplete || reason?.LoginExpired)
     return { href: "first-run.html", words: "Open setup checklist" };
-  if (reason?.ToolKeyRefused) return { href: "preferences.html", words: "Open Preferences" };
+  if (reason?.ToolKeyRefused || reason?.KeyLimitReached)
+    return { href: "preferences.html", words: "Open Preferences" };
   return null;
 }
 

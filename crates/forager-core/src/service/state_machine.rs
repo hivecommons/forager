@@ -49,6 +49,24 @@ pub(super) fn unix_now() -> u64 {
 /// about a minute of the display being unverifiable.
 const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
 
+/// The answer to a command that needs what the startup work has not found yet.
+const STILL_STARTING_UP: &str = "Forager is still starting up. Try again in a moment.";
+
+/// Whether `cmd` changes something of the chosen hive or its relays. That has to
+/// wait while hivectl has not listed the hives. A start has gates of its own.
+fn needs_the_hive(cmd: &ServiceCommand) -> bool {
+    matches!(
+        cmd,
+        ServiceCommand::SetRole { .. }
+            | ServiceCommand::SetModel { .. }
+            | ServiceCommand::SetTool { hive: Some(_), .. }
+            | ServiceCommand::SetLimits { hive: Some(_), .. }
+            | ServiceCommand::AddRelay { .. }
+            | ServiceCommand::EditRelay { .. }
+            | ServiceCommand::RemoveRelay { .. }
+    )
+}
+
 /// How many checks for a newer Forager release in a row may fail before the
 /// state says that updates cannot be checked. One failed check is common (no
 /// network at startup). A failed check is tried again in an hour, so three
@@ -600,6 +618,9 @@ pub struct ServiceStateMachine {
     /// How many checks for a newer Forager release in a row have failed.
     /// Reset by the first check that gets an answer.
     update_check_failures: u32,
+    /// How often in a row hivectl did not list the hives for the restore. Until
+    /// it does, it is not known whether one is joined.
+    lists_failed: u32,
 }
 
 impl ServiceStateMachine {
@@ -639,6 +660,7 @@ impl ServiceStateMachine {
             starting: None,
             poll_failures: 0,
             update_check_failures: 0,
+            lists_failed: 0,
         }
     }
 
@@ -883,6 +905,9 @@ impl ServiceStateMachine {
             ServiceCommand::Quit { .. } | ServiceCommand::Exit { .. }
         );
         let lent = self.supervises_own();
+        if self.hives_unread() && needs_the_hive(&cmd) {
+            return Ok(vec![Self::still_starting_up()]);
+        }
 
         match cmd {
             ServiceCommand::Hello { version, token: _ } => {
@@ -921,9 +946,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::StopForShutdown => {
                 // Only what runs now is started again, and what "Resume lending"
-                // would have started next.
+                // would have started next, or could not offer yet.
                 if self.supervises() {
-                    if !self.resuming {
+                    if !self.resuming && !self.hives_unread() {
                         self.named_to_resume.clear();
                         if !self.supervises_own() && self.own_unanswered.is_none() {
                             self.record_lending(false);
@@ -1284,15 +1309,16 @@ impl ServiceStateMachine {
 
     /// Save which named relays run or start, for a service started after this one
     /// is lost. A quit empties the list, because it stops them. It also has the
-    /// ones that "Resume lending" starts again, while it does so and while
-    /// nothing runs: a later service offers only what ran last.
+    /// ones that "Resume lending" starts again, while it does so, while it is not
+    /// known for which hive, and while nothing runs: a later service offers only
+    /// what ran last.
     fn save_named_running(&mut self) {
         // One the contributor quit is on the list of those to stop instead.
         let mut running = self.named_unanswered.clone();
         running.retain(|name, _| !self.settings.left_running.contains(name));
         let named = self.named.iter();
         running.extend(named.map(|entry| (entry.name.clone(), entry.relay.tool().to_string())));
-        if self.resuming || !self.supervises() {
+        if self.resuming || self.hives_unread() || !self.supervises() {
             running.extend(self.named_to_resume.clone());
         }
         running.extend(self.named_starting.clone());
@@ -1379,6 +1405,8 @@ impl ServiceStateMachine {
 
         if let Some(text) = missing.filter(|_| !runs) {
             Some(("SETUP_INCOMPLETE", text))
+        } else if self.hives_unread() {
+            Some(("START_IN_PROGRESS", STILL_STARTING_UP.into()))
         } else if self.state.hive.is_none() {
             Some(("NO_HIVE", "No hive joined".into()))
         } else if setup.consent != CheckResult::Ok {
@@ -1843,6 +1871,9 @@ impl ServiceStateMachine {
             Ok(Ok((relay, observation))) => {
                 let of = of_relay((!is_own).then_some(relay.profile()));
                 info!("relay start{of}: done");
+                if relay.was_found() {
+                    self.state.started_limits.remove(&relay.profile().to_lowercase());
+                }
                 if is_own {
                     self.install_relay(relay, observation).await;
                 } else {
@@ -2689,13 +2720,12 @@ impl ServiceStateMachine {
         self.state.ended.retain(|row| !row.name.eq_ignore_ascii_case(name));
     }
 
-    /// Queue a notice when a login has newly expired, for the hive's own relay
-    /// or one beside it.
+    /// Queue a notice for each login that has newly expired, for the hive's own
+    /// relay or one beside it.
     fn announce_expired_login(&mut self) {
         let named = self.named.iter().map(|entry| entry.view.reason.as_ref());
-        let mut reasons = std::iter::once(self.state.reason.as_ref()).chain(named).flatten();
-        let expired = reasons.find(|reason| notify::needs_sign_in(reason));
-        if let Some(reason) = self.login_notifier.observe(expired) {
+        let reasons = std::iter::once(self.state.reason.as_ref()).chain(named).flatten();
+        for reason in self.login_notifier.observe_all(reasons) {
             self.outbox.push(Event::Notice { reason });
         }
     }
@@ -4738,7 +4768,7 @@ impl ServiceStateMachine {
     pub(super) fn still_starting_up() -> Event {
         Event::Error {
             code: "START_IN_PROGRESS".to_string(),
-            text: "Forager is still starting up. Try again in a moment.".to_string(),
+            text: STILL_STARTING_UP.to_string(),
         }
     }
 
@@ -4833,6 +4863,7 @@ impl ServiceStateMachine {
         // And its own model and effort.
         self.state.relay_model = self.settings.model_for(&joined.hive_name);
         self.record_chosen_hive(&joined.hive_name);
+        self.hives_listed().await;
         self.state.hive = Some(joined);
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
@@ -4856,6 +4887,9 @@ impl ServiceStateMachine {
         joined: Result<Vec<crate::hive::JoinedHive>, HiveError>,
     ) -> Vec<Event> {
         self.outbox.clear();
+        if joined.is_ok() {
+            self.hives_listed().await;
+        }
         // A join that landed first, or work already begun, must not be
         // replaced by the restored view.
         if self.state.hive.is_some()
@@ -4870,11 +4904,23 @@ impl ServiceStateMachine {
             Err(e) => {
                 // The setup checklist reports a missing hivectl; a read
                 // that failed here says nothing about the profiles, so
-                // nothing is restored and nothing is claimed.
-                warn!("Cannot read the joined hives at startup: {}", e);
+                // nothing is restored and nothing is claimed. The next check
+                // asks again.
+                if self.lists_failed == 0 {
+                    warn!("Cannot read the joined hives at startup: {}", e);
+                }
+                self.lists_failed += 1;
+                let had_one =
+                    self.settings.chosen_hive.is_some() || self.settings.lending_for.is_some();
+                if had_one && self.lists_failed >= POLL_FAILURES_BEFORE_ATTENTION {
+                    self.state.mode = Mode::NeedsAttention;
+                    self.state.reason = Some(Reason::relay_status_unreadable());
+                    self.broadcast_state().await;
+                }
                 return std::mem::take(&mut self.outbox);
             }
         };
+        self.lists_failed = 0;
         let chosen = self.settings.chosen_hive.as_deref();
         let Some(profile) = joined
             .iter()
@@ -4893,26 +4939,36 @@ impl ServiceStateMachine {
             description: None,
             open_work_count: 0,
         });
-        let interrupted = self.settings.lending_for.as_deref() == Some(profile.name.as_str());
         // The model and effort saved for this hive's relay come back with
         // the hive, as they do on a join: the window shows what Start will
         // give the relay.
         self.state.relay_model = self.settings.model_for(&profile.name);
-        if interrupted {
+        if !self.to_resume().is_empty() {
             // Forager was lending when the last service ended, and the
             // contributor had not stopped it: say so instead of looking
             // like a setup that was never started. Work is not auto-started; one
             // Start resumes it. After an update that asks for the agreement
             // again, that comes first.
-            self.state.mode = Mode::NeedsAttention;
-            self.state.reason = Some(if self.state.setup.consent == CheckResult::Ok {
-                Reason::lending_paused_after_restart()
-            } else {
-                Reason::consent_needed()
-            });
+            self.state.reason = Some(Reason::lending_paused_after_restart());
+            self.renew_offer();
         }
         self.broadcast_state().await;
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Whether hivectl has not listed the hives yet, so that none is known. That
+    /// does not say that none is joined.
+    pub(super) fn hives_unread(&self) -> bool {
+        self.lists_failed > 0 && self.state.hive.is_none()
+    }
+
+    /// hivectl lists the hives again: take back what was said meanwhile.
+    async fn hives_listed(&mut self) {
+        if self.hives_unread() && self.state.reason == Some(Reason::relay_status_unreadable()) {
+            self.state.mode = Mode::Idle;
+            self.state.reason = None;
+            self.broadcast_state().await;
+        }
     }
 
     async fn handle_join_hive(

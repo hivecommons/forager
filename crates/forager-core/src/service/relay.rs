@@ -155,6 +155,9 @@ pub struct Relay {
     /// The version of the relay's hive could not be read when the relay was
     /// found running, so it is still to be checked.
     version_unchecked: bool,
+    /// It ran already when Forager took it over, so Forager does not know what
+    /// it was started with.
+    found: bool,
 }
 
 /// A running task and the count of new tasks first read with it, which tells
@@ -197,6 +200,7 @@ impl Relay {
             reached_limit: None,
             first_seen_task: None,
             version_unchecked: false,
+            found: false,
         }
     }
 
@@ -581,6 +585,11 @@ impl Relay {
     /// The AI tool the relay runs.
     pub fn tool(&self) -> &str {
         &self.tool
+    }
+
+    /// Whether the relay ran already when Forager took it over.
+    pub fn was_found(&self) -> bool {
+        self.found
     }
 
     /// The agent role the relay asked its hive for when it started, if any.
@@ -1320,6 +1329,7 @@ fn adopt_profile(
     }
     let observation = relay.first_observation(hive, true)?;
     relay.version_unchecked = version.is_err();
+    relay.found = true;
     Ok((relay, observation))
 }
 

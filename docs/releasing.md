@@ -197,7 +197,9 @@ root in the same change:
 Installed apps fetch that file from the default branch at startup and once
 a day, sending no credentials and following no redirects, and when the
 running version is on the list the window says so and names the `install`
-version to go back to. Once the fix-forward release is out, point the
+version to go back to. A running app drops the warning at its next check
+once its version is no longer listed, so an entry added by mistake can be
+taken back. Once the fix-forward release is out, point the
 entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
 it does not know ignores the list rather than guessing, so a newer schema
 would silently reach no one. Remove the entry only when no install base can

@@ -992,8 +992,8 @@ impl Shared {
     }
 
     /// Show that the running Forager version was withdrawn as faulty, and
-    /// which version to install instead.
-    pub async fn set_known_bad(&self, known_bad: KnownBadRelease) {
+    /// which version to install instead, or with `None` stop showing it.
+    pub async fn set_known_bad(&self, known_bad: Option<KnownBadRelease>) {
         let mut sm = self.state_machine.lock().await;
         let events = sm.set_known_bad(known_bad).await;
         if !events.is_empty() {
@@ -1177,8 +1177,7 @@ impl ForagerService {
                 let wait = next_update_check(&checked, &known_bad);
                 shared.record_update_check(checked).await;
                 match known_bad {
-                    Ok(Some(withdrawn)) => shared.set_known_bad(withdrawn).await,
-                    Ok(None) => {}
+                    Ok(withdrawn) => shared.set_known_bad(withdrawn).await,
                     Err(e) => warn!("Cannot check for withdrawn Forager releases: {}", e),
                 }
                 tokio::select! {

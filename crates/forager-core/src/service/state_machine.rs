@@ -2769,12 +2769,14 @@ impl ServiceStateMachine {
         self.record_update_check(Ok(Some(version))).await
     }
 
-    /// Record that the running Forager version was withdrawn as faulty,
-    /// with the version to install instead. Returns the events to publish.
-    pub async fn set_known_bad(&mut self, known_bad: KnownBadRelease) -> Vec<Event> {
+    /// Record what the withdrawn-release list says of the running Forager
+    /// version: the version to install instead, or `None` when it is not
+    /// listed, so a withdrawal taken back stops being shown. Returns the
+    /// events to publish.
+    pub async fn set_known_bad(&mut self, known_bad: Option<KnownBadRelease>) -> Vec<Event> {
         self.outbox.clear();
-        if self.state.known_bad.as_ref() != Some(&known_bad) {
-            self.state.known_bad = Some(known_bad);
+        if self.state.known_bad != known_bad {
+            self.state.known_bad = known_bad;
             self.broadcast_state().await;
         }
         std::mem::take(&mut self.outbox)
@@ -6804,10 +6806,24 @@ mod tests {
             version: "0.2.1".into(),
             install: "0.2.0".into(),
         };
-        let events = sm.set_known_bad(withdrawn.clone()).await;
+        let events = sm.set_known_bad(Some(withdrawn.clone())).await;
         assert_eq!(sm.state.known_bad, Some(withdrawn.clone()));
         assert_eq!(events.len(), 1);
-        assert!(sm.set_known_bad(withdrawn).await.is_empty());
+        assert!(sm.set_known_bad(Some(withdrawn)).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_taken_back_is_no_longer_shown() {
+        let mut sm = ready_machine();
+        sm.set_known_bad(Some(KnownBadRelease {
+            version: "0.2.1".into(),
+            install: "0.2.0".into(),
+        }))
+        .await;
+        let events = sm.set_known_bad(None).await;
+        assert_eq!(sm.state.known_bad, None);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+        assert!(sm.set_known_bad(None).await.is_empty());
     }
 
     #[tokio::test]

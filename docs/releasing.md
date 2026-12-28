@@ -56,6 +56,39 @@ already proved that each bundle installs and starts, so focus on the
 keyboard-only and screen-reader checks and the permissions documented in
 [permissions.md](permissions.md).
 
+### The reference desktop check
+
+The [Reference desktop check](../.github/workflows/desktop-check.yml)
+workflow does the part of that test that needs nobody at the screen. Start it
+by hand from Actions, with a release tag, or with no tag for the newest
+bundle of `main`. It starts three virtual machines on the runner, each with
+its own kernel and a GNOME session of a logged-in user: Fedora with the
+Workstation package set, the current Ubuntu LTS desktop with Flatpak set up
+as [Flathub's page for Ubuntu](https://flathub.org/setup/Ubuntu) says, and
+the published Bluefin image. On each one it:
+
+- checks the bundle against its `.sha256`;
+- opens the bundle file as a double click does, and presses the software
+  center's buttons through the accessibility interface, typing the user's
+  password when the desktop asks for it;
+- starts Forager from its desktop entry and waits for the window and the
+  background service;
+- looks for the tray icon, where the desktop shows tray icons;
+- runs a command on the host from inside the sandbox, the way Forager runs
+  `hivectl`;
+- starts Forager a second time, stops it and starts it again.
+
+Each job's summary lists what was seen, and its artifact holds screenshots of
+the machine's screen at every step, the app's log and what the accessibility
+interface read. Look at the screenshots: a check that passed says a process
+runs, the picture says what the window shows.
+
+The check does not sign in to GitHub or to an AI tool, join a hive, run a
+task, or use Pause, Resume, No new tasks and Quit Forager: those need an
+account and a person. The machines are not installed from the desktops'
+own installers, have no graphics card, and log the user in automatically.
+So a person still does those steps on a desktop, once for each release.
+
 Upgrade over a running service as well. With the previous version's window
 closed on a desktop without a StatusNotifierItem host, its background
 service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).

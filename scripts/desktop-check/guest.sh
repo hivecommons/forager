@@ -131,11 +131,14 @@ if [[ -n $handler ]]; then
     for store in gnome-software Software org.gnome.Software bazaar Bazaar io.github.kolunmi.Bazaar; do
       # "Ignore" answers Fedora's question about third-party repositories
       # with no: the bundle names the repository of its runtime itself.
-      if said=$(python3 "$work/a11y.py" click "$store" 'Ignore' 'Install' 'Install…' 'Enable and Install' 2>/dev/null); then
-        pressed+="$said; "
-        sleep 15
-        shot store-after-a-button
-      fi
+      for names in 'Ignore' 'Install|Install…|Enable and Install'; do
+        IFS='|' read -r -a buttons <<< "$names"
+        if said=$(python3 "$work/a11y.py" click "$store" "${buttons[@]}" 2>/dev/null); then
+          pressed+="$said; "
+          sleep 15
+          shot store-after-a-button
+        fi
+      done
     done
     # The desktop asks for the user's password before it adds the runtime's
     # repository; type it, as the person at the keyboard would.

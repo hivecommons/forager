@@ -1,0 +1,828 @@
+diff --git a/crates/forager-core/tests/reasons.rs b/crates/forager-core/tests/reasons.rs
+index 909ae8ab..a92af839 100644
+--- a/crates/forager-core/tests/reasons.rs
++++ b/crates/forager-core/tests/reasons.rs
+@@ -210,6 +210,34 @@ fn lending_paused_after_restart_names_the_button_that_resumes_it() {
+     // hive page and in a notification too, so it names the page.
+     assert_eq!(
+         Reason::lending_paused_after_restart().action(),
+-        Some("Choose Resume lending on the Status page"),
++        Some("Choose Start again on the Status page"),
+     );
+ }
++
++#[test]
++fn a_restart_says_whether_one_relay_or_several_have_not_started_again() {
++    let several = ["bees".to_string(), "docs".to_string()];
++    for (reason, text, action) in [
++        (
++            Reason::lending_paused_after_restart(),
++            "Your relay has not started again",
++            "Choose Start again on the Status page",
++        ),
++        (
++            Reason::lending_paused_for(&several[1..]),
++            "Your relay has not started again",
++            "Start again on the Status page starts docs",
++        ),
++        (
++            Reason::lending_paused_for(&several),
++            "Your relays have not started again",
++            "Start again on the Status page starts bees and docs",
++        ),
++    ] {
++        assert_eq!((reason.text().as_ref(), reason.action()), (text, Some(action)));
++        assert_eq!(reason.code(), "LENDING_PAUSED_AFTER_RESTART");
++    }
++    // A state an older service sent has no `several`.
++    let old = r#"{"LendingPausedAfterRestart":{"action":"Choose Start again on the Status page"}}"#;
++    assert_eq!(serde_json::from_str::<Reason>(old).unwrap(), Reason::lending_paused_after_restart());
++}
+diff --git a/crates/forager-core/tests/resume_copies.rs b/crates/forager-core/tests/resume_copies.rs
+index ee51b612..a4c6efb7 100644
+--- a/crates/forager-core/tests/resume_copies.rs
++++ b/crates/forager-core/tests/resume_copies.rs
+@@ -1,4 +1,4 @@
+-//! After a logout or a restart "Resume lending" starts a relay with its copies,
++//! After a logout or a restart "Start again" starts a relay with its copies,
+ //! as any other start of it does.
+ 
+ use forager_core::hive::fake::FakeHiveClient;
+@@ -118,7 +118,7 @@ async fn each_relay_and_each_copy_starts_once_and_is_named() {
+     let before = hive.relay_starts().len();
+     assert_eq!(
+         offer(&next).await,
+-        "Resume lending on the Status page starts bees, bees 2, docs, docs 2 and docs 3 again"
++        "Start again on the Status page starts bees, bees 2, docs, docs 2 and docs 3"
+     );
+     runs(&next, &[]).await;
+     assert_eq!(hive.relay_starts().len(), before, "nothing starts by itself");
+@@ -141,7 +141,7 @@ async fn the_number_chosen_before_the_resume_counts() {
+         let hive = hivectl(dir.path());
+         let next = after_a_restart(&hive, dir.path()).await;
+         send(&next, copies("docs", number)).await.unwrap();
+-        let says = format!("Resume lending on the Status page starts {said} again");
++        let says = format!("Start again on the Status page starts {said}");
+         assert_eq!(offer(&next).await, says);
+         resume(&next).await.unwrap();
+         runs(&next, names).await;
+@@ -188,7 +188,7 @@ async fn a_copy_does_not_come_back_without_its_relay() {
+     first.shutdown_gracefully().await.unwrap();
+ 
+     let next = service(&hive, dir.path()).await;
+-    let says = "Resume lending on the Status page starts bees and bees 2 again";
++    let says = "Start again on the Status page starts bees and bees 2";
+     assert_eq!(offer(&next).await, says);
+     resume(&next).await.unwrap();
+     runs(&next, &["bees", "bees.2"]).await;
+@@ -211,3 +211,16 @@ fn a_copy_that_ended_while_no_service_ran_is_missed_at_its_relay() {
+         assert_eq!(hive.relay_starts().len(), before, "nothing starts by itself");
+     });
+ }
++
++#[tokio::test]
++async fn the_card_beside_a_relay_that_runs_names_each_copy() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let next = after_a_restart(&hive, dir.path()).await;
++    send(&next, json!({"type": "Start"})).await.unwrap();
++    runs(&next, &ALL[..2]).await;
++    assert_eq!(state(&next).await["not_started_again"], json!(["docs", "docs.2", "docs.3"]));
++    resume(&next).await.unwrap();
++    runs(&next, &ALL).await;
++    assert_eq!(state(&next).await.get("not_started_again"), None);
++}
+diff --git a/crates/forager-core/tests/resume_lending.rs b/crates/forager-core/tests/resume_lending.rs
+index 26c53045..7a60825d 100644
+--- a/crates/forager-core/tests/resume_lending.rs
++++ b/crates/forager-core/tests/resume_lending.rs
+@@ -1,4 +1,4 @@
+-//! After a logout or a restart "Resume lending" starts the relays again that
++//! After a logout or a restart "Start again" starts the relays again that
+ //! ran until then, and no other one.
+ 
+ use forager_core::hive::fake::FakeHiveClient;
+@@ -14,7 +14,7 @@ use std::sync::Arc;
+ use std::time::Duration;
+ 
+ const ALL: [&str; 3] = ["bees", "docs", "scan"];
+-const OWN_ONLY: &str = "Choose Resume lending on the Status page";
++const OWN_ONLY: &str = "Choose Start again on the Status page";
+ 
+ /// hivectl with the hive `bees` and its saved relays `docs` and `scan`.
+ fn hivectl(dir: &Path) -> Arc<FakeHiveClient> {
+@@ -82,7 +82,7 @@ fn running(hive: &FakeHiveClient) -> Vec<&'static str> {
+     ALL.into_iter().filter(|name| hive.relay_status(name).unwrap().status != "stopped").collect()
+ }
+ 
+-/// What the page says to do after "Lending is paused after a restart", or
++/// What the page says to do after "Your relays have not started again", or
+ /// nothing when it does not say that.
+ async fn paused(service: &ForagerService) -> Option<String> {
+     let state = serde_json::to_value(service.get_state().await).unwrap();
+@@ -95,9 +95,9 @@ async fn paused(service: &ForagerService) -> Option<String> {
+ async fn the_relays_that_ran_until_a_logout_are_started_again() {
+     for (ran, says) in [
+         (&["bees"][..], OWN_ONLY),
+-        (&["docs"][..], "Resume lending on the Status page starts docs again"),
+-        (&["bees", "docs"][..], "Resume lending on the Status page starts bees and docs again"),
+-        (&ALL[..], "Resume lending on the Status page starts bees, docs and scan again"),
++        (&["docs"][..], "Start again on the Status page starts docs"),
++        (&["bees", "docs"][..], "Start again on the Status page starts bees and docs"),
++        (&ALL[..], "Start again on the Status page starts bees, docs and scan"),
+     ] {
+         let dir = tempfile::tempdir().unwrap();
+         let hive = hivectl(dir.path());
+@@ -129,7 +129,7 @@ async fn a_relay_that_was_stopped_is_not_started_again() {
+     assert_eq!(running(&hive), ["docs"]);
+     first.shutdown_gracefully().await.unwrap();
+     let next = service(&hive, dir.path()).await;
+-    let says = "Resume lending on the Status page starts docs again";
++    let says = "Start again on the Status page starts docs";
+     assert_eq!(paused(&next).await.as_deref(), Some(says));
+ 
+     // Stop contributing takes the offer back for good.
+@@ -164,7 +164,7 @@ async fn a_relay_that_ended_with_the_service_is_offered_beside_one_that_works()
+     killed(|| async { start(&service(&hive, dir.path()).await, &["docs", "scan"]).await });
+     hive.relay_stop("scan").unwrap();
+     let next = service(&hive, dir.path()).await;
+-    let says = "Resume lending on the Status page starts scan again";
++    let says = "Start again on the Status page starts scan";
+     assert_eq!(paused(&next).await.as_deref(), Some(says));
+     send(&next, json!({"type": "ResumeLending"})).await;
+     assert_eq!(running(&hive), ["docs", "scan"]);
+@@ -188,7 +188,7 @@ async fn starting_one_relay_leaves_the_offer_for_the_others() {
+     first.shutdown_gracefully().await.unwrap();
+     let next = service(&hive, dir.path()).await;
+     start(&next, &["docs"]).await;
+-    let says = "Resume lending on the Status page starts scan again";
++    let says = "Start again on the Status page starts scan";
+     assert_eq!(paused(&next).await.as_deref(), Some(says));
+ 
+     // A relay that is removed is not offered any more.
+@@ -203,7 +203,7 @@ async fn another_ai_tool_for_the_hive_leaves_the_offer() {
+     let hive = hivectl(dir.path());
+     let next = after_a_logout(&hive, dir.path()).await;
+     send(&next, json!({"type": "SetTool", "hive": "bees", "tool": "codex"})).await;
+-    let says = "Resume lending on the Status page starts bees, docs and scan again";
++    let says = "Start again on the Status page starts bees, docs and scan";
+     assert_eq!(paused(&next).await.as_deref(), Some(says));
+     send(&next, json!({"type": "ResumeLending"})).await;
+     // The hive's own relay has the new tool, and the added ones keep theirs.
+@@ -243,3 +243,101 @@ async fn the_agreement_for_another_hive_offers_nothing_to_resume() {
+     let state = serde_json::to_value(next.get_state().await).unwrap();
+     assert_eq!((&state["mode"], &state["reason"]), (&json!("Idle"), &Value::Null));
+ }
++
++/// The relays the card of the Status page names.
++async fn card(service: &ForagerService) -> Value {
++    let state = serde_json::to_value(service.get_state().await).unwrap();
++    state.get("not_started_again").cloned().unwrap_or(json!([]))
++}
++
++/// Ends the service and starts the next one.
++async fn log_out(service: ForagerService, hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
++    service.shutdown_gracefully().await.unwrap();
++    self::service(hive, dir).await
++}
++
++#[tokio::test]
++async fn the_others_are_offered_beside_the_hives_own_relay() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let next = after_a_logout(&hive, dir.path()).await;
++    assert_eq!(card(&next).await, json!([]), "the reason says it while nothing runs");
++    start(&next, &["bees"]).await;
++    assert_eq!(card(&next).await, json!(["docs", "scan"]));
++    assert_eq!(paused(&next).await, None, "the reason is that of bees");
++
++    // One that is started, and one that is removed, is decided.
++    start(&next, &["docs"]).await;
++    assert_eq!(card(&next).await, json!(["scan"]));
++    send(&next, json!({"type": "RemoveRelay", "name": "scan"})).await;
++    assert_eq!(card(&next).await, json!([]));
++}
++
++#[tokio::test]
++async fn the_hives_own_relay_that_goes_on_after_a_crash_does_not_hide_the_others() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    // Otherwise the end of docs is that of bees too.
++    hive.set_named_relay_status("bees", hive.get_relay_status());
++    killed(|| async { start(&service(&hive, dir.path()).await, &["bees", "docs"]).await });
++    hive.relay_stop("docs").unwrap();
++    let next = service(&hive, dir.path()).await;
++    assert_eq!(running(&hive), ["bees"]);
++    assert_eq!(card(&next).await, json!(["docs"]));
++
++    // Neither the end of bees nor a logout is a decision about docs.
++    send(&next, json!({"type": "Quit", "finish_first": false, "relay": "bees"})).await;
++    assert_eq!(card(&next).await, json!(["docs"]));
++    start(&next, &["bees"]).await;
++    let last = log_out(next, &hive, dir.path()).await;
++    let says = "Start again on the Status page starts bees and docs";
++    assert_eq!(paused(&last).await.as_deref(), Some(says));
++}
++
++#[tokio::test]
++async fn start_again_starts_the_others_and_leaves_what_runs_alone() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let next = after_a_logout(&hive, dir.path()).await;
++    start(&next, &["bees"]).await;
++    let before = hive.relay_start_tools().len();
++    send(&next, json!({"type": "ResumeLending"})).await;
++    assert_eq!(running(&hive), ALL);
++    assert_eq!(hive.relay_start_tools().len(), before + 2);
++    assert_eq!(card(&next).await, json!([]));
++}
++
++/// While only an added relay runs, the hive's own is one of the others.
++#[tokio::test]
++async fn the_hives_own_relay_is_offered_beside_an_added_one() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let next = after_a_logout(&hive, dir.path()).await;
++    start(&next, &["scan"]).await;
++    assert_eq!(card(&next).await, json!(["bees", "docs"]));
++}
++
++#[tokio::test]
++async fn dismiss_and_stop_contributing_forget_the_others() {
++    for (decision, runs) in [
++        (json!({"type": "DismissNotStartedAgain"}), "bees"),
++        (json!({"type": "DismissNotStartedAgain"}), "docs"),
++        (json!({"type": "Quit", "finish_first": false}), "bees"),
++    ] {
++        let dir = tempfile::tempdir().unwrap();
++        let hive = hivectl(dir.path());
++        let next = after_a_logout(&hive, dir.path()).await;
++        start(&next, &[runs]).await;
++        assert_ne!(card(&next).await, json!([]));
++        send(&next, decision.clone()).await;
++        assert_eq!(card(&next).await, json!([]), "{decision}, {runs} runs");
++        let stopped = running(&hive).is_empty();
++        let last = log_out(next, &hive, dir.path()).await;
++        let says = match runs {
++            _ if stopped => None,
++            "bees" => Some(OWN_ONLY),
++            _ => Some("Start again on the Status page starts docs"),
++        };
++        assert_eq!(paused(&last).await.as_deref(), says, "{decision}, {runs} ran");
++    }
++}
+diff --git a/crates/forager-core/tests/stop_during_start.rs b/crates/forager-core/tests/stop_during_start.rs
+index 55f4a85f..80e9e23e 100644
+--- a/crates/forager-core/tests/stop_during_start.rs
++++ b/crates/forager-core/tests/stop_during_start.rs
+@@ -532,7 +532,7 @@ async fn a_logout_while_a_relay_starts_stops_every_relay() {
+     hive.answer("start docs");
+     end.await.unwrap().unwrap();
+     assert_eq!(hive.running(), Vec::<String>::new());
+-    // "Resume lending" is offered after the next login.
++    // "Start again" is offered after the next login.
+     assert_eq!(saved(dir.path())["lending_for"], "bees");
+ }
+ 
+@@ -784,7 +784,7 @@ fn no_new_tasks(on: bool) -> Value {
+     json!({"type": if on { "NoNewTasks" } else { "AllowNewTasks" }})
+ }
+ 
+-/// "Resume lending" is offered for bees, docs and scan.
++/// "Start again" is offered for bees, docs and scan.
+ fn three_ran() -> Value {
+     json!({"lending_for": "bees", "named_running": {"docs": "claude", "scan": "claude"}})
+ }
+@@ -860,7 +860,7 @@ async fn the_order_of_a_stop_and_a_start_is_kept_while_the_service_looks_for_rel
+     }
+ }
+ 
+-/// "Resume lending", a start of scan and the stop all wait until the service has
++/// "Start again", a start of scan and the stop all wait until the service has
+ /// looked for relays. bees is next while scan starts, and comes after the stop.
+ #[tokio::test]
+ async fn a_stop_ends_resume_lending_while_the_service_looks_for_relays() {
+@@ -891,7 +891,7 @@ async fn a_stop_ends_resume_lending_while_the_service_looks_for_relays() {
+ }
+ 
+ /// docs starts, and scan is next. The stop cancels docs, and other commands
+-/// come before it once docs has ended, so that "Resume lending" goes on first.
++/// come before it once docs has ended, so that "Start again" goes on first.
+ #[tokio::test]
+ async fn a_stop_during_resume_lending_ends_it() {
+     let dir = tempfile::tempdir().unwrap();
+@@ -950,7 +950,7 @@ async fn a_relay_that_did_not_stop_gets_no_copies_after_the_stop() {
+     assert!(!hive.was_asked("start docs.2"));
+ }
+ 
+-/// Press Start, or "Resume lending", as `start_contributing` does: it connects, and
++/// Press Start, or "Start again", as `start_contributing` does: it connects, and
+ /// checks the setup first. `all` is pressed meanwhile.
+ #[tokio::test]
+ async fn a_stop_while_the_setup_is_checked_ends_the_start() {
+@@ -991,7 +991,7 @@ async fn offered(dir: &Path) -> String {
+     state(&service).await["reason"]["LendingPausedAfterRestart"]["action"].to_string()
+ }
+ 
+-const ALL_THREE: &str = r#""Resume lending on the Status page starts bees, docs and scan again""#;
++const ALL_THREE: &str = r#""Start again on the Status page starts bees, docs and scan""#;
+ 
+ #[tokio::test]
+ async fn a_logout_during_resume_lending_forgets_no_relay_and_starts_none() {
+@@ -1013,9 +1013,9 @@ async fn a_logout_during_resume_lending_forgets_no_relay_and_starts_none() {
+     assert_eq!(offered(dir.path()).await, ALL_THREE);
+ }
+ 
+-/// The contributor started one relay alone. The others did not run any more.
++/// The contributor started one relay alone and did not decide about the others.
+ #[tokio::test]
+-async fn a_logout_later_offers_only_what_ran() {
++async fn a_logout_later_still_offers_what_was_not_decided() {
+     for (ran, resumed) in [("bees", false), ("docs", false), ("bees", true)] {
+         let dir = tempfile::tempdir().unwrap();
+         let hive = Hivectl::new();
+@@ -1030,14 +1030,16 @@ async fn a_logout_later_offers_only_what_ran() {
+             assert_eq!(send(&service, command("Start", ran)).await, "");
+         }
+         assert_eq!(hive.running(), [ran]);
+-        // The first check finds that the others have ended.
++        // The checks do not take the others away.
+         pause();
+         sleep(Duration::from_secs(20)).await;
+         resume();
+         service.shutdown_gracefully().await.unwrap();
+-        let says = match ran {
+-            "bees" => r#""Choose Resume lending on the Status page""#,
+-            _ => r#""Resume lending on the Status page starts docs again""#,
++        // scan was stopped, which is a decision.
++        let says = if resumed {
++            r#""Start again on the Status page starts bees and docs""#
++        } else {
++            ALL_THREE
+         };
+         assert_eq!(offered(dir.path()).await, says, "{ran}, resumed: {resumed}");
+     }
+diff --git a/tests/ui/failed-start.spec.ts b/tests/ui/failed-start.spec.ts
+index 3f5ce8b5..5fb14098 100644
+--- a/tests/ui/failed-start.spec.ts
++++ b/tests/ui/failed-start.spec.ts
+@@ -131,11 +131,11 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
+   await page.getByRole("button", { name: "Start", exact: true }).click();
+ };
+ 
+-// Lending a restart paused: the status page offers "Resume lending", which
++// Lending a restart paused: the status page offers "Start again", which
+ // sends Start.
+ const pausedAfterRestart = {
+   mode: "NeedsAttention",
+-  reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
++  reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
+   hive: { hub_url: "https://hub.example", hive_name: "example-hive" },
+   relay: null,
+   task: null,
+@@ -144,7 +144,7 @@ const pausedAfterRestart = {
+ 
+ test("the status page says a failed start once, and shows no code", async ({ page }) => {
+   await openSimpleView(page, pausedAfterRestart, "start_contributing", failedStart);
+-  await page.getByRole("link", { name: "Resume lending" }).click();
++  await page.getByRole("link", { name: "Start again" }).click();
+ 
+   // The reason line says it; the error line under the controls stays empty.
+   await expect(page.locator("#why")).toHaveText(reasonLine);
+diff --git a/tests/ui/first-run.spec.ts b/tests/ui/first-run.spec.ts
+index 5b506ded..829148c7 100644
+--- a/tests/ui/first-run.spec.ts
++++ b/tests/ui/first-run.spec.ts
+@@ -156,7 +156,7 @@ test("a restart that paused lending links to the resume prompt", async ({ page }
+   await open(page, {
+     relay: null,
+     mode: "NeedsAttention",
+-    reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
++    reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
+   });
+   await stateWasRead(page);
+ 
+diff --git a/tests/ui/not-started-again.spec.ts b/tests/ui/not-started-again.spec.ts
+new file mode 100644
+index 00000000..a024d976
+--- /dev/null
++++ b/tests/ui/not-started-again.spec.ts
+@@ -0,0 +1,157 @@
++import AxeBuilder from "@axe-core/playwright";
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++
++// After a restart one relay runs, and the Status page offers to start the
++// others again.
++
++const relay = { status: "working", isolation: "podman", version: "6.0.0" };
++const row = (name: string) => ({
++  name,
++  mode: "Working",
++  relay,
++  task: { repository: "example-org/garden-app", issue_or_pr: "#495", elapsed_seconds: 240 },
++  reason: null,
++  quota: null,
++});
++const state = {
++  ...row("bees"),
++  hive: { hub_url: "https://hub.example", hive_name: "bees" },
++  tool: "claude",
++  setup: { consent: "Ok" },
++  after_task: null,
++  starting: null as object | null,
++  relays: [row("bees")],
++  ended: [],
++  not_started_again: ["docs", "scan"],
++};
++
++type Scripted = { calls: [string, unknown][]; show: (state: object) => void };
++
++// `answers` has the state each command leads to. One that is not there fails.
++const open = async (page: Page, first: object, answers: Record<string, object> = {}, at = "") => {
++  await page.addInitScript(
++    ({ first, answers }) => {
++      const calls: [string, unknown][] = [];
++      let current = first;
++      let hear = (_: { payload: object }) => {};
++      Object.assign(window, {
++        calls,
++        show: (next: object) => hear({ payload: next }),
++        __TAURI__: {
++          core: {
++            async invoke(command: string, args?: unknown) {
++              if (command === "joined_hives") return [{ name: "bees", active: true }];
++              if (command === "finished_tasks") return [];
++              if (command === "start_contributing" || command.startsWith("dismiss")) {
++                calls.push([command, args ?? null]);
++                if (!answers[command]) throw "hivectl did not answer";
++                current = answers[command];
++              }
++              return current;
++            },
++          },
++          event: {
++            listen: async (name: string, each: typeof hear) => {
++              if (name === "forager://state") hear = each;
++              return () => {};
++            },
++          },
++        },
++      });
++    },
++    { first, answers },
++  );
++  await page.goto(`/simple-view${at}`);
++};
++const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted).calls);
++const show = (page: Page, next: object) =>
++  page.evaluate((next) => (window as unknown as Scripted).show(next), next);
++const card = (page: Page) => page.locator("#not-started .card");
++const button = (page: Page, name: string) => card(page).getByRole("button", { name });
++
++test("the card says which relays have not started again, and starts them", async ({ page }) => {
++  const all = { ...state, relays: ["bees", "docs", "scan"].map(row), not_started_again: undefined };
++  await open(page, state, { start_contributing: all });
++  await expect(card(page).getByRole("heading")).toHaveText("2 relays have not started again");
++  await expect(card(page)).toContainText(
++    "docs and scan ran until the restart. bees keeps going either way.",
++  );
++  await expect(page.locator("#state-label")).toHaveText("Working");
++  await button(page, "Start again").press("Enter");
++  expect(await calls(page)).toEqual([["start_contributing", { resume: true }]]);
++  await expect(card(page)).toHaveCount(0);
++  await expect(page.locator("#page-title")).toBeFocused();
++  await expect(page.locator("#page-title")).toHaveText("All relays");
++});
++
++test("Dismiss takes the card away and starts nothing", async ({ page }) => {
++  const after = { ...state, not_started_again: undefined };
++  await open(page, state, { dismiss_not_started_again: after });
++  await button(page, "Dismiss").press("Enter");
++  expect((await calls(page)).map(([command]) => command)).toEqual(["dismiss_not_started_again"]);
++  await expect(card(page)).toHaveCount(0);
++  await expect(page.locator("#page-title")).toBeFocused();
++});
++
++test("a start or a Dismiss that fails says so and leaves the card", async ({ page }) => {
++  await open(page, state);
++  await button(page, "Dismiss").click();
++  await expect(page.locator("#error")).toHaveText("Could not dismiss that: hivectl did not answer");
++  await button(page, "Start again").click();
++  await expect(page.locator("#error")).toHaveText("Could not start: hivectl did not answer");
++  await expect(button(page, "Start again")).toHaveAttribute("aria-disabled", "false");
++});
++
++test("Start again waits while another relay starts", async ({ page }) => {
++  await open(page, { ...state, starting: { relay: "docs", downloading: false, since: 1 } });
++  await expect(button(page, "Start again")).toHaveAttribute("aria-disabled", "true");
++  await button(page, "Start again").press("Enter");
++  expect(await calls(page)).toEqual([]);
++});
++
++test("the list of all relays has the card, and the page of one relay does not", async ({
++  page,
++}) => {
++  const two = { ...state, relays: [row("bees"), row("docs")], not_started_again: ["scan"] };
++  await open(page, two);
++  await expect(page.locator("#page-title")).toHaveText("All relays");
++  await expect(card(page)).toContainText("scan has not started again");
++  await expect(card(page)).toContainText("The other relays keep going either way.");
++  await page.evaluate(() => (window.location.hash = "#relay=docs"));
++  await expect(page.locator("#page-title")).toHaveText("docs");
++  await expect(card(page)).toHaveCount(0);
++});
++
++test("the keyboard focus stays when the card changes", async ({ page }) => {
++  await open(page, state);
++  await button(page, "Dismiss").focus();
++  await show(page, { ...state, not_started_again: ["scan"] });
++  await expect(card(page).getByRole("heading")).toHaveText("scan has not started again");
++  await expect(button(page, "Dismiss")).toBeFocused();
++});
++
++for (const scheme of ["light", "dark"] as const)
++  test(`${scheme}: the card fits the smallest window and is accessible`, async ({ page }) => {
++    await page.emulateMedia({ colorScheme: scheme });
++    await page.setViewportSize({ width: 600, height: 500 });
++    const names = ["documentation-reviewer", "documentation-reviewer.2", "security-scan"];
++    const starting = { relay: "security-scan", downloading: true, since: 1 };
++    await open(page, { ...state, not_started_again: names, starting });
++    await expect(card(page)).toBeVisible();
++    const boxes = await page.locator(".now .card:visible").evaluateAll((cards) =>
++      cards.map((each) => {
++        const { top, bottom, right } = each.getBoundingClientRect();
++        return { top, bottom, right };
++      }),
++    );
++    expect(boxes).toHaveLength(3);
++    // The distance the cards of every page have.
++    expect(boxes[1]!.top - boxes[0]!.bottom).toBeCloseTo(12, 0);
++    expect(boxes[2]!.top - boxes[1]!.bottom).toBeCloseTo(12, 0);
++    for (const { right } of boxes) expect(right).toBeLessThanOrEqual(600);
++    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
++      600,
++    );
++    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
++  });
+diff --git a/tests/ui/relay-commands.spec.ts b/tests/ui/relay-commands.spec.ts
+index a0c25c8f..e9b87786 100644
+--- a/tests/ui/relay-commands.spec.ts
++++ b/tests/ui/relay-commands.spec.ts
+@@ -76,17 +76,17 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted
+ const item = (page: Page, name: string) => page.locator(`#relay-rows li[data-relay="${name}"]`);
+ const error = (page: Page) => page.locator("#error");
+ 
+-test("Resume lending in the list asks for every relay that ran until the restart", async ({
++test("Start again in the list asks for every relay that ran until the restart", async ({
+   page,
+ }) => {
+   const reason = {
+     LendingPausedAfterRestart: {
+-      action: "Resume lending on the Status page starts bees and scan again",
++      action: "Start again on the Status page starts bees and scan",
+     },
+   };
+   const paused = { ...state, mode: "NeedsAttention", reason, relay: null, task: null };
+   await open(page, { ...paused, relays: [docs] }, { pending: "start_contributing" });
+-  await item(page, "bees").getByRole("button", { name: "Resume lending: bees" }).click();
++  await item(page, "bees").getByRole("button", { name: "Start again: bees" }).click();
+   expect(await calls(page)).toEqual([["start_contributing", { resume: true }]]);
+   await expect(item(page, "bees")).toContainText("Starting…");
+ });
+diff --git a/tests/ui/resume-lending.spec.ts b/tests/ui/resume-lending.spec.ts
+index 3a97eb22..8f02320e 100644
+--- a/tests/ui/resume-lending.spec.ts
++++ b/tests/ui/resume-lending.spec.ts
+@@ -1,14 +1,15 @@
+ import { expect, test } from "@playwright/test";
+ 
+-// After a restart the Status page says which relays "Resume lending" starts
++// After a restart the Status page says which relays "Start again" starts
+ // again, and one press asks the service for all of them.
+-test("Resume lending asks for every relay that ran until the restart", async ({ page }) => {
++test("Start again asks for every relay that ran until the restart", async ({ page }) => {
+   await page.addInitScript(() => {
+     const state = {
+       mode: "NeedsAttention",
+       reason: {
+         LendingPausedAfterRestart: {
+-          action: "Resume lending on the Status page starts bees and docs again",
++          action: "Start again on the Status page starts bees and docs",
++          several: true,
+         },
+       },
+       hive: { hub_url: "https://hub.example", hive_name: "bees" },
+@@ -33,21 +34,21 @@ test("Resume lending asks for every relay that ran until the restart", async ({
+   });
+   await page.goto("/simple-view");
+   await expect(page.locator("#why")).toHaveText(
+-    "Lending is paused after a restart. Resume lending on the Status page starts bees and docs again.",
++    "Your relays have not started again. Start again on the Status page starts bees and docs.",
+   );
+-  await page.getByRole("link", { name: "Resume lending" }).click();
++  await page.getByRole("link", { name: "Start again" }).click();
+   await expect
+     .poll(() => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls))
+     .toEqual([{ resume: true }]);
+ });
+ 
+-test("Resume lending says that it starts after a named relay was started", async ({ page }) => {
++test("Start again says that it starts after a named relay was started", async ({ page }) => {
+   await page.addInitScript(() => {
+     const paused = {
+       mode: "NeedsAttention",
+       reason: {
+         LendingPausedAfterRestart: {
+-          action: "Resume lending on the Status page starts bees again",
++          action: "Start again on the Status page starts bees",
+         },
+       },
+       hive: { hub_url: "https://hub.example", hive_name: "bees" },
+@@ -69,7 +70,7 @@ test("Resume lending says that it starts after a named relay was started", async
+         core: {
+           async invoke(command: string, args?: { resume?: boolean }) {
+             if (command === "finished_tasks") throw new Error("Not running");
+-            // The start that "Resume lending" asks for stays on its way.
++            // The start that "Start again" asks for stays on its way.
+             if (args?.resume) return new Promise(() => {});
+             // The service was started again after the start of the named relay.
+             if (command === "start_contributing") current = paused;
+@@ -82,6 +83,6 @@ test("Resume lending says that it starts after a named relay was started", async
+   });
+   await page.goto("/simple-view");
+   await page.getByRole("button", { name: "Start: docs" }).click();
+-  await page.getByRole("link", { name: "Resume lending" }).click();
++  await page.getByRole("link", { name: "Start again" }).click();
+   await expect(page.locator("#why")).toHaveText("Starting the relay. This can take a minute.");
+ });
+diff --git a/tests/ui/simple-view.spec.ts b/tests/ui/simple-view.spec.ts
+index 39b99c85..dac3dc19 100644
+--- a/tests/ui/simple-view.spec.ts
++++ b/tests/ui/simple-view.spec.ts
+@@ -190,12 +190,12 @@ test("offers one action to resume the lending a restart paused", async ({ page }
+     mode: "NeedsAttention",
+     task: null,
+     relay: null,
+-    reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
++    reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
+   });
+   await expect(page.locator("#why")).toHaveText(
+-    "Lending is paused after a restart. Click Start to resume lending.",
++    "Your relay has not started again. Choose Start again on the Status page.",
+   );
+-  const resume = page.getByRole("link", { name: "Resume lending" });
++  const resume = page.getByRole("link", { name: "Start again" });
+   await expect(resume).toBeVisible();
+ 
+   // The action is the Start the choose-hive screen offers, not navigation.
+diff --git a/tests/ui/slow-start.spec.ts b/tests/ui/slow-start.spec.ts
+index b0b13dd0..7883b451 100644
+--- a/tests/ui/slow-start.spec.ts
++++ b/tests/ui/slow-start.spec.ts
+@@ -249,17 +249,17 @@ test("a cancelled start is no failure", async ({ page }) => {
+   await expect(start).toBeEnabled();
+ });
+ 
+-// Lending a restart paused: the Status page offers "Resume lending", which
++// Lending a restart paused: the Status page offers "Start again", which
+ // sends Start.
+ const pausedAfterRestart = {
+   ...idle,
+   mode: "NeedsAttention",
+-  reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
++  reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
+ };
+ 
+ test("a cancelled start is no failure on the Status page", async ({ page }) => {
+   await open(page, "/simple-view", pausedAfterRestart);
+-  await page.getByRole("link", { name: "Resume lending" }).click();
++  await page.getByRole("link", { name: "Start again" }).click();
+ 
+   await page.evaluate(() =>
+     (window as unknown as { answerStart(e: string): void }).answerStart(
+diff --git a/tests/ui/start-again.spec.ts b/tests/ui/start-again.spec.ts
+index a9f8e145..441c227f 100644
+--- a/tests/ui/start-again.spec.ts
++++ b/tests/ui/start-again.spec.ts
+@@ -252,10 +252,12 @@ test("a start that fails says why, and can be tried again", async ({ page }) =>
+   expect(await calls(page, "start_contributing")).toHaveLength(3);
+ });
+ 
+-test("Resume lending says that the relay is starting too, and starts it once", async ({ page }) => {
+-  const lending = { LendingPausedAfterRestart: { action: "Click Start to resume lending" } };
++test("Start again says that the relay is starting too, and starts it once", async ({ page }) => {
++  const lending = {
++    LendingPausedAfterRestart: { action: "Choose Start again on the Status page" },
++  };
+   await open(page, attention(lending, { relay: null }));
+-  const resume = page.getByRole("link", { name: "Resume lending" });
++  const resume = page.getByRole("link", { name: "Start again" });
+   await resume.focus();
+   for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
+   await says(page, "Starting…", true);
+@@ -317,8 +319,8 @@ test("there is one primary action: a state's own comes before Start contributing
+   await shows(attention({ SetupIncomplete: { action: "See it" } }), "Open setup checklist");
+   const login = { LoginExpired: { which: "github", action: "Sign in" } };
+   await shows(attention(login), "Open setup checklist");
+-  const resume = { LendingPausedAfterRestart: { action: "Click Start to resume lending" } };
+-  await shows(attention(resume, { relay: null }), "Resume lending");
++  const resume = { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } };
++  await shows(attention(resume, { relay: null }), "Start again");
+   // Relays that finish their task first: named ones, beside the stopped own.
+   const finishing = { ...docs, mode: "Draining" };
+   for (const after_task of ["Stop", "Quit"])
+diff --git a/ui/not-started-again.test.ts b/ui/not-started-again.test.ts
+new file mode 100644
+index 00000000..7734d67c
+--- /dev/null
++++ b/ui/not-started-again.test.ts
+@@ -0,0 +1,71 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { notStartedText } from "./not-started-again.ts";
++import { reasonText } from "./relay-status.ts";
++import { allRows } from "./several-relays.ts";
++import type { AllState } from "./several-relays.ts";
++
++const relay = { status: "working", isolation: "podman", version: "6" };
++const row = (name: string) => ({
++  name,
++  mode: "Working",
++  relay,
++  task: null,
++  reason: null,
++  quota: null,
++});
++const state = (runs: string[], missing?: string[]) =>
++  ({
++    ...row("bees"),
++    relay: runs.includes("bees") ? relay : null,
++    hive: { hub_url: "https://hub.example", hive_name: "bees" },
++    relays: runs.map(row),
++    not_started_again: missing,
++  }) as unknown as AllState;
++
++test("the card names the relays that have not started again and what goes on", () => {
++  assert.equal(notStartedText(null), null);
++  assert.equal(notStartedText(state(["bees"])), null);
++  assert.deepEqual(notStartedText(state(["bees"], ["docs", "scan"])), {
++    title: "2 relays have not started again",
++    detail: "docs and scan ran until the restart. bees keeps going either way.",
++  });
++  assert.deepEqual(notStartedText(state(["bees", "docs"], ["scan"])), {
++    title: "scan has not started again",
++    detail: "It ran until the restart. The other relays keep going either way.",
++  });
++  assert.deepEqual(notStartedText(state(["bees"], ["docs", "docs.2", "scan"])), {
++    title: "3 relays have not started again",
++    detail: "docs, docs 2 and scan ran until the restart. bees keeps going either way.",
++  });
++  // The one that ran beside them has ended.
++  assert.deepEqual(notStartedText(state([], ["scan"])), {
++    title: "scan has not started again",
++    detail: "It ran until the restart.",
++  });
++});
++
++test("the heading after a restart says whether it is about one relay or several", () => {
++  const action = "Start again on the Status page starts bees and docs";
++  assert.equal(
++    reasonText({ LendingPausedAfterRestart: { action, several: true } }),
++    `Your relays have not started again. ${action}.`,
++  );
++  assert.equal(
++    reasonText({ LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } }),
++    "Your relay has not started again. Choose Start again on the Status page.",
++  );
++});
++
++test("the row of the hive's own relay leaves it to the card", () => {
++  const paused = {
++    ...state(["docs"], ["bees", "scan"]),
++    mode: "NeedsAttention",
++    reason: { LendingPausedAfterRestart: { action: "", several: true } },
++  } as unknown as AllState;
++  const [own] = allRows(paused);
++  assert.deepEqual([own!.name, own!.label, own!.start], ["bees", "Not running", "Start"]);
++  // An older service has no card.
++  const [before] = allRows({ ...paused, not_started_again: undefined });
++  assert.deepEqual([before!.label, before!.start], ["Needs attention", "Start again"]);
++});
+diff --git a/ui/relay-status.test.ts b/ui/relay-status.test.ts
+index d8385125..4a9bd342 100644
+--- a/ui/relay-status.test.ts
++++ b/ui/relay-status.test.ts
+@@ -341,10 +341,10 @@ test("failing update checks say since when the last one got an answer", () => {
+ 
+ test("a restart that paused lending says so and how to resume", () => {
+   const paused = state(
+-    '{"mode":"NeedsAttention","reason":{"LendingPausedAfterRestart":{"action":"Click Start to resume lending"}},"relay":null}',
++    '{"mode":"NeedsAttention","reason":{"LendingPausedAfterRestart":{"action":"Choose Start again on the Status page"}},"relay":null}',
+   );
+   assert.deepEqual(relayStatusLines(paused), [
+-    "Lending is paused after a restart. Click Start to resume lending.",
++    "Your relay has not started again. Choose Start again on the Status page.",
+   ]);
+ });
+ 

@@ -1,0 +1,786 @@
+diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
+index e65e7f3b..f3c876b5 100644
+--- a/crates/forager-core/src/protocol.rs
++++ b/crates/forager-core/src/protocol.rs
+@@ -88,6 +88,8 @@ pub enum Command {
+     /// Take the relay `relay`, which ended by itself, off the list of those
+     /// that need the contributor. hivectl keeps it saved.
+     Dismiss { relay: String },
++    /// Offer the relays in `not_started_again` no more.
++    DismissNotStartedAgain,
+     /// Take back a `Quit` or an `Exit` that waits for its task: every relay
+     /// it drained takes tasks again, or with `relay` that relay alone.
+     KeepContributing {
+@@ -344,6 +346,7 @@ mod tests {
+             started_limits: Default::default(),
+             relay_copies: Default::default(),
+             copies_short: Default::default(),
++            not_started_again: Vec::new(),
+             default_model: Default::default(),
+             hive_model: Default::default(),
+             default_limits: Default::default(),
+diff --git a/crates/forager-core/src/reason.rs b/crates/forager-core/src/reason.rs
+index 4196fcf8..ba96af1b 100644
+--- a/crates/forager-core/src/reason.rs
++++ b/crates/forager-core/src/reason.rs
+@@ -84,7 +84,12 @@ pub enum Reason {
+     /// The service started again (reboot, logout, crash) and found the hive
+     /// joined and the consent recorded, so lending stopped only because of
+     /// the restart. One action resumes it; work is not auto-started.
+-    LendingPausedAfterRestart { action: String },
++    LendingPausedAfterRestart {
++        action: String,
++        /// More than one relay ran until then.
++        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++        several: bool,
++    },
+     /// Newer Forager version available.
+     UpdateAvailable { action: String },
+ }
+@@ -207,7 +212,10 @@ impl Reason {
+             }
+             Reason::RelayStartFailed { .. } => "The relay could not be started",
+             Reason::RoleRefused { .. } => "The hive refused this relay's agent role",
+-            Reason::LendingPausedAfterRestart { .. } => "Lending is paused after a restart",
++            Reason::LendingPausedAfterRestart { several: true, .. } => {
++                "Your relays have not started again"
++            }
++            Reason::LendingPausedAfterRestart { .. } => "Your relay has not started again",
+             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
+         };
+         Cow::Borrowed(text)
+@@ -244,7 +252,7 @@ impl Reason {
+             Reason::RelaySupervisionCrashed { action } => Some(action),
+             Reason::RelayStartFailed { action } => Some(action),
+             Reason::RoleRefused { action, .. } => Some(action),
+-            Reason::LendingPausedAfterRestart { action } => Some(action),
++            Reason::LendingPausedAfterRestart { action, .. } => Some(action),
+             Reason::UpdateAvailable { action } => Some(action),
+         }
+     }
+@@ -529,19 +537,22 @@ impl Reason {
+     /// Create a LendingPausedAfterRestart reason with default action.
+     pub fn lending_paused_after_restart() -> Self {
+         Reason::LendingPausedAfterRestart {
+-            action: "Choose Resume lending on the Status page".to_string(),
++            action: "Choose Start again on the Status page".to_string(),
++            several: false,
+         }
+     }
+ 
+     /// [`Self::lending_paused_after_restart`] naming the relays that will be
+     /// started again.
+     pub fn lending_paused_for(relays: &[String]) -> Self {
++        let several = relays.len() > 1;
+         let relays = match relays {
+             [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+             _ => relays.concat(),
+         };
+         Reason::LendingPausedAfterRestart {
+-            action: format!("Resume lending on the Status page starts {relays} again"),
++            action: format!("Start again on the Status page starts {relays}"),
++            several,
+         }
+     }
+ 
+diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
+index 7d2550d3..933a47e3 100644
+--- a/crates/forager-core/src/service/mod.rs
++++ b/crates/forager-core/src/service/mod.rs
+@@ -44,6 +44,8 @@ pub enum ServiceCommand {
+     Dismiss {
+         name: String,
+     },
++    /// Forget the relays that ran until a restart.
++    DismissNotStartedAgain,
+     /// Take back a quit that waits for its task.
+     KeepContributing,
+     /// Stop every relay, then end the service.
+@@ -202,6 +204,7 @@ impl From<Command> for ServiceCommand {
+                 relay: None,
+             } => ServiceCommand::Quit { finish_first },
+             Command::Dismiss { relay } => ServiceCommand::Dismiss { name: relay },
++            Command::DismissNotStartedAgain => ServiceCommand::DismissNotStartedAgain,
+             Command::KeepContributing { relay: Some(name) } => {
+                 ServiceCommand::KeepContributingNamed { name }
+             }
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index 2e6b5ae7..a9a4ca0d 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -837,7 +837,7 @@ impl Shared {
+             let (names, own) = {
+                 let mut sm = shared.state_machine.lock().await;
+                 sm.set_resuming(true);
+-                (sm.to_resume(), sm.joined_hive_name())
++                (sm.offered(), sm.joined_hive_name())
+             };
+             let (mut failed, mut started) = (None, Vec::new());
+             // The copies of a relay follow it, as after any other start.
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 152f7552..95d6b22c 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -559,9 +559,9 @@ pub struct ServiceStateMachine {
+     /// The same for the hive's own relay, by its name.
+     own_unanswered: Option<String>,
+     /// The named relays that ran until the service or the computer was
+-    /// restarted, each with its AI tool, for "Resume lending".
++    /// restarted, each with its AI tool, for "Start again".
+     named_to_resume: BTreeMap<String, String>,
+-    /// "Resume lending" has not started all of them yet.
++    /// "Start again" has not started all of them yet.
+     resuming: bool,
+     /// The named relay whose start is under way, with its AI tool. hivectl goes
+     /// on with that start when the service is lost.
+@@ -864,6 +864,7 @@ impl ServiceStateMachine {
+             started_limits: Default::default(),
+             relay_copies: Default::default(),
+             copies_short: Default::default(),
++            not_started_again: Vec::new(),
+             http_unaccepted: false,
+             http_accepted: Default::default(),
+             default_model: Default::default(),
+@@ -935,7 +936,7 @@ impl ServiceStateMachine {
+             }
+             ServiceCommand::ResumeLending => {
+                 let mut events = Vec::new();
+-                for name in self.to_resume() {
++                for name in self.offered() {
+                     let plan = if self.joined_hive_name().as_ref() == Some(&name) {
+                         self.begin_start().await
+                     } else {
+@@ -947,14 +948,13 @@ impl ServiceStateMachine {
+                 self.outbox = events;
+             }
+             ServiceCommand::StopForShutdown => {
+-                // Only what runs now is started again, and what "Resume lending"
+-                // would have started next, or could not offer yet.
++                // What runs now is started again, and what "Start again" still
++                // offers or could not offer yet.
+                 if self.supervises() {
+-                    if !self.resuming && !self.hives_unread() {
+-                        self.named_to_resume.clear();
+-                        if !self.supervises_own() && self.own_unanswered.is_none() {
+-                            self.record_lending(false);
+-                        }
++                    let own = self.supervises_own() || self.own_unanswered.is_some();
++                    let offered = self.offers_to_resume() || self.hives_unread();
++                    if !own && !offered && !self.resuming {
++                        self.record_lending(false);
+                     }
+                     let named = self.named.iter().filter(|entry| !entry.quitting);
+                     self.named_to_resume.extend(
+@@ -967,6 +967,14 @@ impl ServiceStateMachine {
+                 self.forget_ended(&name);
+                 self.broadcast_state().await;
+             }
++            ServiceCommand::DismissNotStartedAgain => {
++                self.named_to_resume.clear();
++                if !self.supervises_own() {
++                    self.record_lending(false);
++                }
++                self.renew_offer();
++                self.broadcast_state().await;
++            }
+             ServiceCommand::KeepContributing => {
+                 self.handle_keep_contributing(None).await;
+             }
+@@ -1113,7 +1121,7 @@ impl ServiceStateMachine {
+     }
+ 
+     /// The relays that ran until a restart, by name, the hive's own first:
+-    /// "Resume lending" starts them again.
++    /// "Start again" starts them again.
+     pub(super) fn to_resume(&self) -> Vec<String> {
+         let own = self.settings.lending_for.clone().filter(|name| {
+             !self.supervises_own() && self.joined_hive_name().as_ref() == Some(name)
+@@ -1121,21 +1129,35 @@ impl ServiceStateMachine {
+         own.into_iter().chain(self.named_to_resume.keys().cloned()).collect()
+     }
+ 
+-    /// "Resume lending" begins to start [`Self::to_resume`], or has asked for the
++    /// What "Start again" starts: while the window has another reason only the
++    /// named ones, because that reason says how the hive's own relay is.
++    pub(super) fn offered(&self) -> Vec<String> {
++        if self.offers_to_resume() {
++            return self.to_resume();
++        }
++        self.named_to_resume.keys().cloned().collect()
++    }
++
++    /// Each of `relays` with all its copies.
++    fn with_copies(&self, relays: Vec<String>) -> Vec<String> {
++        let with_copies = |relay: String| {
++            let all = 1..=self.settings.copies(&relay);
++            all.map(move |number| crate::settings::copy_name(&relay, number))
++        };
++        relays.into_iter().flat_map(with_copies).collect()
++    }
++
++    /// "Start again" begins to start [`Self::to_resume`], or has asked for the
+     /// last of them. Until then a later service offers the rest again.
+     pub(super) fn set_resuming(&mut self, resuming: bool) {
+         self.resuming = resuming;
+         self.save_named_running();
+     }
+ 
+-    /// Why nothing runs after a restart, with what "Resume lending" starts:
++    /// Why nothing runs after a restart, with what "Start again" starts:
+     /// each relay with all its copies.
+     fn lending_paused(&self) -> Reason {
+-        let with_copies = |relay: String| {
+-            let all = 1..=self.settings.copies(&relay);
+-            all.map(move |number| crate::settings::copy_name(&relay, number))
+-        };
+-        let names: Vec<_> = self.to_resume().into_iter().flat_map(with_copies).collect();
++        let names = self.with_copies(self.to_resume());
+         if names.iter().all(|name| self.joined_hive_name().as_ref() == Some(name)) {
+             return Reason::lending_paused_after_restart();
+         }
+@@ -1314,18 +1336,15 @@ impl ServiceStateMachine {
+ 
+     /// Save which named relays run or start, for a service started after this one
+     /// is lost. A quit empties the list, because it stops them. It also has the
+-    /// ones that "Resume lending" starts again, while it does so, while it is not
+-    /// known for which hive, and while nothing runs: a later service offers only
+-    /// what ran last.
++    /// ones that "Start again" offers: a later service offers them too, until the
++    /// contributor decides.
+     fn save_named_running(&mut self) {
+         // One the contributor quit is on the list of those to stop instead.
+         let mut running = self.named_unanswered.clone();
+         running.retain(|name, _| !self.settings.left_running.contains(name));
+         let named = self.named.iter();
+         running.extend(named.map(|entry| (entry.name.clone(), entry.relay.tool().to_string())));
+-        if self.resuming || self.hives_unread() || !self.supervises() {
+-            running.extend(self.named_to_resume.clone());
+-        }
++        running.extend(self.named_to_resume.clone());
+         running.extend(self.named_starting.clone());
+         if !self.named_looked_for || running == self.settings.named_running {
+             return;
+@@ -4880,7 +4899,7 @@ impl ServiceStateMachine {
+         }
+ 
+         if switching {
+-            // "Resume lending" is for the relays of the hive before.
++            // "Start again" is for the relays of the hive before.
+             self.named_to_resume.clear();
+             self.record_lending(false);
+             self.renew_offer();
+@@ -5154,6 +5173,10 @@ impl ServiceStateMachine {
+             hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
+         let own = hive.and_then(|h| self.settings.relay_model(&h.hive_name));
+         self.state.hive_model = own.cloned().unwrap_or_default();
++        let agree_first = matches!(self.state.reason, Some(Reason::ConsentNeeded { .. }));
++        let reason_says_it = agree_first || self.offers_to_resume() && !self.supervises();
++        self.state.not_started_again =
++            if reason_says_it { Vec::new() } else { self.with_copies(self.offered()) };
+         self.save_named_running();
+     }
+ }
+diff --git a/crates/forager-core/src/settings.rs b/crates/forager-core/src/settings.rs
+index ca272ce6..dfe310c5 100644
+--- a/crates/forager-core/src/settings.rs
++++ b/crates/forager-core/src/settings.rs
+@@ -123,7 +123,7 @@ pub struct Settings {
+ 
+     /// The named relays that run now, each with its AI tool. A service that is
+     /// started after this one was lost supervises these again. After a logout
+-    /// they are the ones that "Resume lending" starts again.
++    /// they are the ones that "Start again" starts again.
+     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+     pub named_running: BTreeMap<String, String>,
+ 
+diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
+index 0e7368c6..1ec68e1b 100644
+--- a/crates/forager-core/src/state.rs
++++ b/crates/forager-core/src/state.rs
+@@ -162,6 +162,11 @@ pub struct ForagerState {
+     /// Why fewer copies run than were asked for, by relay name in lower case.
+     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+     pub copies_short: HashMap<String, String>,
++    /// The relays that ran until a restart and have not started again, with their
++    /// copies, for the card of the Status page. Empty while nothing runs and
++    /// `reason` says it.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub not_started_again: Vec<String>,
+     /// Deadline for handing back a paused task.
+     #[serde(skip)]
+     pub hold_deadline: Option<Instant>,
+diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
+index eec88cea..a29722b9 100644
+--- a/crates/forager-core/tests/protocol.rs
++++ b/crates/forager-core/tests/protocol.rs
+@@ -42,6 +42,7 @@ fn minimal_state() -> ForagerState {
+         started_limits: Default::default(),
+         relay_copies: Default::default(),
+         copies_short: Default::default(),
++        not_started_again: Vec::new(),
+         default_model: Default::default(),
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+diff --git a/crates/forager-core/tests/state.rs b/crates/forager-core/tests/state.rs
+index 780a50e4..c1dc348f 100644
+--- a/crates/forager-core/tests/state.rs
++++ b/crates/forager-core/tests/state.rs
+@@ -276,6 +276,7 @@ fn forager_state_serialization() {
+         started_limits: Default::default(),
+         relay_copies: Default::default(),
+         copies_short: Default::default(),
++        not_started_again: Vec::new(),
+         default_model: Default::default(),
+         hive_model: Default::default(),
+         default_limits: Default::default(),
+diff --git a/docs/architecture.md b/docs/architecture.md
+index c2783585..d866577c 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -252,6 +252,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
+ | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
+ | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
+ | `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
++| `DismissNotStartedAgain` | Offer the relays in `not_started_again` no more. hivectl keeps them saved. |
+ | `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs, or with `relay` that relay alone. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
+ | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
+ | `JoinHive` | Join a hive on a hub, or at its own address. |
+@@ -556,21 +557,21 @@ hive's own relay, so that the quota reserve and the pause limits hold for them
+ again. It asks only for those names: a relay that was started in a terminal is
+ left alone. A quit stops the named relays, which empties the list. A logout stops
+ them too and keeps it: the names in it that do not run are the ones that
+-"Resume lending" starts again, and the reason `LENDING_PAUSED_AFTER_RESTART`
++"Start again" starts, and the reason `LENDING_PAUSED_AFTER_RESTART`
+ names them. Copies are not started from that list: `start_copies` follows the
+ start of their relay there too, so the number chosen last and the free memory
+ count, and a copy whose relay was stopped before does not come back. The offer
+-stands until each of them is started or removed. Stop contributing and the choice
+-of another hive take it away; a start of one named relay and another AI tool do
+-not. The hive's own relay is the limit: the window has one reason, that relay's,
+-so while it runs no offer is shown, and `named_running` is then saved without
+-the relays that do not run. A start of that relay, or a crash it survives while
+-a named relay ends, takes the offer away, and a logout or a crash while it runs
+-then forgets those relays: the next service does not offer them. A service that
+-ends while "Resume lending" is at work, or before hivectl has listed the hives,
+-leaves the rest to the next one. After any other start a later service offers
+-only what ran last. After a crash, a copy that no longer runs beside its relay is told in `copies_short`, and
+-one that still runs above the chosen number finishes its task and stops.
++stands until each of them is started or removed, also over another logout or
++crash: `named_running` and `lending_for` keep them until then. Stop contributing,
++`DismissNotStartedAgain` and the choice of another hive take it away; a start of
++one relay and another AI tool do not. The reason says it while nothing runs.
++Beside a relay that runs, `not_started_again` in the snapshot has them, with their
++copies, for the card of the Status page, because the one reason is then that of
++the hive's own relay. A service that ends while "Start again" is at work, or
++before hivectl has listed the hives, leaves the rest to the next one.
++After a crash, a copy that no longer runs beside its relay is
++told in `copies_short`, and one that still runs above the chosen number finishes
++its task and stops.
+ 
+ **Long-running commands do not block other windows.** Joining a hive and
+ starting a relay run hivectl — a network registration or a container
+diff --git a/docs/design/app-window-pages.md b/docs/design/app-window-pages.md
+index 8276db9c..d3814e18 100644
+--- a/docs/design/app-window-pages.md
++++ b/docs/design/app-window-pages.md
+@@ -160,7 +160,7 @@ Things on today's pages that the mock-up does not draw, and where they go:
+   are a visually hidden `role="status"` line. "Needs attention" and "Not
+   connected" use the banner (kinds `attention` and `disconnected`), with
+   the link that fixes the problem ("Review consent", "Open setup
+-  checklist", "Resume lending") or "Restart service" as its action button.
++  checklist", "Start again") or "Restart service" as its action button.
+   While the hive's own relay does not run, "Start contributing" stands in
+   Pause's place, "Choose a hive" when none is chosen, or "Review consent"
+   when the contributor has not agreed to the statement yet.
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 3b41c920..926ad100 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -562,14 +562,15 @@ If the card says that Forager is not connected, choose **Restart service**.
+ 
+ What you can do here:
+ 
+-- **Resume lending**, after you logged out or restarted the computer, starts the
+-  relays again that ran until then, with their copies. Forager does not do that
+-  by itself. The line above the button names them when it is not only the hive's
+-  own relay. The offer stays until you start or remove them, choose
+-  **Stop all**, or choose another hive. It is not shown while the hive's own
+-  relay runs. If you log out or restart the computer while that relay runs, the
+-  relays that did not run are not offered again. You can start them yourself in
+-  **Your relays**.
++- **Start again**, after you logged out or restarted the computer, starts the
++  relays that ran until then, with their copies. Forager does not do that by
++  itself. While no relay runs, the line above the button names them when it is not
++  only the hive's own relay. When one runs already, a card above it names the
++  others: **Start again** starts those and leaves the ones that run alone, and
++  **Dismiss** takes the card away. You can still start them later in
++  **Your relays**. Forager remembers them, also after another restart, until you
++  start or remove them, choose **Dismiss**, **Stop contributing** or **Stop all**,
++  or choose another hive.
+ - **Start contributing** starts the relay with the choices you saved. Without
+   a hive the button is **Choose a hive**. **Review consent** means that you
+   have to agree to what Forager will do first.
+diff --git a/docs/releasing.md b/docs/releasing.md
+index 63885661..f939ddca 100644
+--- a/docs/releasing.md
++++ b/docs/releasing.md
+@@ -61,7 +61,7 @@ closed on a desktop without a StatusNotifierItem host, its background
+ service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
+ Install the new bundle over it and start Forager: the new window must replace
+ that older service, which hands any running task back first, and connect. The
+-Status page then says that lending is paused if the older service was lending.
++Status page then says that your relay has not started again if one ran.
+ 
+ To build the same package locally on an x86_64 or ARM64 Linux host with
+ Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index abbb3d2f..6ff6a77e 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -430,14 +430,16 @@ grant the role or change a setting; the
+ table in Using Forager lists each message and its fix. To work without a role, clear the
+ Agent role box and Start again.
+ 
+-### `LENDING_PAUSED_AFTER_RESTART` — "Lending is paused after a restart"
++### `LENDING_PAUSED_AFTER_RESTART` — "Your relay has not started again"
+ 
+-Forager was lending when its background service last ended, and you had not
++A relay ran when Forager's background service last ended, and you had not
+ stopped it: you logged out or restarted the computer, the service crashed,
+ or a newer Forager window replaced it. Work does not start again by itself.
+ 
+-*What to do:* choose **Resume lending** on the Status page. It starts the relays
+-again that ran until then, with their copies. The page names them when it is not
++With several relays the message is "Your relays have not started again".
++
++*What to do:* choose **Start again** on the Status page. It starts the relays
++that ran until then, with their copies. The page names them when it is not
+ only the hive's own relay. If you do not want to contribute now, leave it: no new task starts
+ until you do.
+ 
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index e5b16b03..ae5d6144 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -798,6 +798,12 @@ pub async fn dismiss_relay(relay: String) -> Result<ForagerState, String> {
+     send_command(Command::Dismiss { relay }).await
+ }
+ 
++/// Offer the relays that ran until a restart no more.
++#[tauri::command]
++pub async fn dismiss_not_started_again() -> Result<ForagerState, String> {
++    send_command(Command::DismissNotStartedAgain).await
++}
++
+ /// Take back a quit that waits for its task, so that every relay takes tasks
+ /// again, or only `relay`.
+ #[tauri::command]
+diff --git a/src-tauri/src/main.rs b/src-tauri/src/main.rs
+index ee9cb391..2dbf4989 100644
+--- a/src-tauri/src/main.rs
++++ b/src-tauri/src/main.rs
+@@ -96,6 +96,7 @@ fn main() -> tauri::Result<()> {
+             commands::quit,
+             commands::keep_contributing,
+             commands::dismiss_relay,
++            commands::dismiss_not_started_again,
+             commands::quit_forager,
+             commands::update_settings,
+             commands::set_relay_role,
+diff --git a/ui/all-relays.ts b/ui/all-relays.ts
+index fba5ca04..c63bf1b6 100644
+--- a/ui/all-relays.ts
++++ b/ui/all-relays.ts
+@@ -5,7 +5,7 @@ import type { AllRow } from "./several-relays.ts";
+ import { KIND_ICON } from "./simple-view-model.ts";
+ import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
+ 
+-export type RowAction = "pause" | "resume" | "stop" | "start" | "resume-lending" | "dismiss";
++export type RowAction = "pause" | "resume" | "stop" | "start" | "start-again" | "dismiss";
+ 
+ /// Where a relay has its own page.
+ export const relayAddress = (name: string): string => `#relay=${encodeURIComponent(name)}`;
+@@ -129,8 +129,7 @@ export function relayList(
+           link.dataset.control = "step";
+           actions.append(link);
+         }
+-        if (row.start)
+-          button(row.start, row.start === "Start" ? "start" : "resume-lending", row.wait);
++        if (row.start) button(row.start, row.start === "Start" ? "start" : "start-again", row.wait);
+         if (row.pause) button(row.pause, row.pause === "Pause" ? "pause" : "resume");
+         if (row.stop) button("Stop", "stop");
+         if (row.dismiss) button("Dismiss", "dismiss");
+diff --git a/ui/not-started-again.ts b/ui/not-started-again.ts
+new file mode 100644
+index 00000000..6eed38de
+--- /dev/null
++++ b/ui/not-started-again.ts
+@@ -0,0 +1,81 @@
++// The card of the Status page for the relays that ran until a restart and have
++// not started again, while another relay runs. Without one that runs the page
++// says it in its banner.
++
++import { knownNames, shownName } from "./relay-copies.ts";
++import type { AllState } from "./several-relays.ts";
++
++const list = (names: string[]): string =>
++  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
++
++/// The words of the card, or null when there is nothing to offer.
++export function notStartedText(state: AllState | null): { title: string; detail: string } | null {
++  const known = knownNames(state?.hive?.hive_name);
++  const missing = (state?.not_started_again ?? []).map((name) => shownName(name, known));
++  if (missing.length === 0) return null;
++  const run = (state?.relays ?? []).filter((row) => row.relay && row.relay.status !== "stopped");
++  const goOn =
++    run.length === 0
++      ? ""
++      : run.length === 1
++        ? ` ${shownName(run[0]!.name, known)} keeps going either way.`
++        : " The other relays keep going either way.";
++  return missing.length === 1
++    ? { title: `${missing[0]} has not started again`, detail: `It ran until the restart.${goOn}` }
++    : {
++        title: `${missing.length} relays have not started again`,
++        detail: `${list(missing)} ran until the restart.${goOn}`,
++      };
++}
++
++/// Put the card in `place`. Returns what shows `state` in it; null takes it away.
++/// `wait` says that a relay starts now, and the service starts one at a time.
++/// `after` gets the keyboard focus when the card goes while it has the focus.
++export function notStartedCard(
++  place: HTMLElement,
++  startAgain: () => void,
++  dismiss: () => void,
++  after: () => HTMLElement,
++): (state: AllState | null, wait: boolean) => void {
++  const card = document.createElement("section");
++  card.className = "card status-banner";
++  card.setAttribute("aria-labelledby", "not-started-title");
++  card.innerHTML = `
++    <div class="status-banner-text">
++      <h2 class="status-banner-title" id="not-started-title"></h2>
++      <p class="status-banner-detail"></p>
++    </div>
++    <div class="status-banner-actions">
++      <button class="btn btn-medium btn-primary" type="button">Start again</button>
++      <button class="btn btn-medium" type="button">Dismiss</button>
++    </div>`;
++  const title = card.querySelector("h2")!;
++  const detail = card.querySelector("p")!;
++  const [again, away] = card.querySelectorAll("button");
++  // Says once, for screen readers, what the card is about.
++  const said = document.createElement("p");
++  said.className = "visually-hidden";
++  said.setAttribute("aria-live", "polite");
++  place.replaceChildren(said);
++  again!.addEventListener("click", () => {
++    if (again!.getAttribute("aria-disabled") !== "true") startAgain();
++  });
++  away!.addEventListener("click", dismiss);
++
++  return (state, wait) => {
++    const text = notStartedText(state);
++    // Not `disabled`, which would lose the keyboard focus.
++    again!.setAttribute("aria-disabled", String(wait));
++    const next = text ? `${text.title}. ${text.detail}` : "";
++    if (said.textContent !== next) said.textContent = next;
++    if (text) {
++      title.textContent = text.title;
++      detail.textContent = text.detail;
++      if (!card.isConnected) place.prepend(card);
++      return;
++    }
++    const focused = card.contains(document.activeElement);
++    card.remove();
++    if (focused) after().focus();
++  };
++}
+diff --git a/ui/relay-status.ts b/ui/relay-status.ts
+index e27b2b95..ea1f1dd6 100644
+--- a/ui/relay-status.ts
++++ b/ui/relay-status.ts
+@@ -4,7 +4,14 @@
+ /// A reason as the service sends it: `{ "<Code>": { "action": "…" } }`.
+ export type Reason = Record<
+   string,
+-  { action: string; which?: "github" | "claude"; what?: string; role?: string; tasks?: number }
++  {
++    action: string;
++    which?: "github" | "claude";
++    what?: string;
++    role?: string;
++    tasks?: number;
++    several?: boolean;
++  }
+ >;
+ 
+ /// A relay start that takes longer than usual, as the service sends it.
+@@ -148,7 +155,7 @@ const REASON_TEXT: Record<string, string> = {
+   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
+   RelayStartFailed: "The relay could not be started",
+   RoleRefused: "The hive refused this relay's agent role",
+-  LendingPausedAfterRestart: "Lending is paused after a restart",
++  LendingPausedAfterRestart: "Your relay has not started again",
+   UpdateAvailable: "A newer Forager version is available",
+ };
+ 
+@@ -177,7 +184,9 @@ export function reasonText(reason: Reason): string {
+         ? `Took its ${newTasks(detail?.tasks ?? 0)}`
+         : code === "FeatureMissing"
+           ? (FEATURE_TEXT[detail?.what ?? ""] ?? REASON_TEXT.FeatureMissing)
+-          : (REASON_TEXT[code] ?? code);
++          : code === "LendingPausedAfterRestart" && detail?.several
++            ? "Your relays have not started again"
++            : (REASON_TEXT[code] ?? code);
+   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
+ }
+ 
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+index 60a4e3a4..c420f287 100644
+--- a/ui/several-relays.ts
++++ b/ui/several-relays.ts
+@@ -34,6 +34,9 @@ export interface AllState extends SimpleState {
+   copies_short?: Record<string, string>;
+   /// How many copies of a relay run, by its name in lower case, when not one.
+   relay_copies?: Record<string, number>;
++  /// The relays that ran until a restart and have not started again, copies too,
++  /// while another relay runs.
++  not_started_again?: string[];
+ }
+ 
+ const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
+@@ -142,7 +145,7 @@ export interface AllRow {
+   /// The buttons it has.
+   pause: "Pause" | "Resume" | null;
+   stop: boolean;
+-  start: "Start" | "Resume lending" | null;
++  start: "Start" | "Start again" | null;
+   /// It ended by itself, and the list says so until told not to.
+   dismiss: boolean;
+   /// Another relay starts now, and the service starts one at a time.
+@@ -161,7 +164,10 @@ export function allRows(
+   joined: JoinedHive[] = [],
+ ): AllRow[] {
+   return relayNames(state).map((name) => {
+-    const view = viewOf(state, name, joined);
++    let view = viewOf(state, name, joined);
++    // The card above the list says that, and has the button.
++    if (state.not_started_again?.length && view.reason?.LendingPausedAfterRestart)
++      view = { ...view, mode: "Idle", reason: null };
+     const { task } = view;
+     const runs = relayRunning(view);
+     const pause = pauseControl(view);
+@@ -205,7 +211,7 @@ export function allRows(
+       start: starts
+         ? null
+         : view.reason?.LendingPausedAfterRestart
+-          ? "Resume lending"
++          ? "Start again"
+           : startOffer(view) === "start"
+             ? "Start"
+             : null,
+diff --git a/ui/simple-view-relays.ts b/ui/simple-view-relays.ts
+index 636a441d..c5eec307 100644
+--- a/ui/simple-view-relays.ts
++++ b/ui/simple-view-relays.ts
+@@ -133,7 +133,7 @@ async function askJoined(): Promise<void> {
+ function actOn(action: RowAction, name: string): void {
+   if (action === "stop") askStop(name);
+   else if (action === "start") void startContributing(name);
+-  else if (action === "resume-lending") void resumeLending();
++  else if (action === "start-again") void resumeLending();
+   else if (action === "dismiss") void send("dismiss_relay", { relay: name });
+   else {
+     const shown = shownName(name, knownNames(page.all?.hive?.hive_name));
+diff --git a/ui/simple-view.css b/ui/simple-view.css
+index e1f62938..cbab56ce 100644
+--- a/ui/simple-view.css
++++ b/ui/simple-view.css
+@@ -48,9 +48,17 @@
+   overflow-wrap: anywhere;
+ }
+ 
++/* A card above another one in here keeps the distance the cards of a page have. */
++.now:has(> #state:not([hidden])) > div > .card,
++.now:has(> #not-started > .card) > #slow-start > .card {
++  margin-block-end: 0.75rem;
++}
++
+ /* With the list of all relays nothing may be left in here: then it takes no
+    place of its own between the cards. */
+-.now:has(> #state[hidden]):not(:has(#slow-start > .card, > .page-alert:not(:empty))) {
++.now:has(> #state[hidden]):not(
++    :has(#slow-start > .card, #not-started > .card, > .page-alert:not(:empty))
++  ) {
+   position: absolute;
+ }
+ 
+diff --git a/ui/simple-view.html b/ui/simple-view.html
+index 1b43c9e1..8d91acc9 100644
+--- a/ui/simple-view.html
++++ b/ui/simple-view.html
+@@ -132,6 +132,7 @@
+ 
+       <div class="now">
+         <div id="slow-start"></div>
++        <div id="not-started"></div>
+         <section class="card status-banner" id="state" aria-labelledby="state-label">
+           <span class="status-banner-icon" id="state-mark" aria-hidden="true">
+             <svg class="icon" width="20" height="20" viewBox="0 0 20 20">
+diff --git a/ui/simple-view.ts b/ui/simple-view.ts
+index 86decf32..0dbe79d1 100644
+--- a/ui/simple-view.ts
++++ b/ui/simple-view.ts
+@@ -29,6 +29,7 @@ import { failureText, startCancelled, startFailure, works } from "./relay-status
+ import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
+ import { knownNames, shownName } from "./relay-copies.ts";
+ import { recentWork } from "./recent-work.ts";
++import { notStartedCard } from "./not-started-again.ts";
+ import { slowStartCard } from "./slow-start.ts";
+ import { invoke, listen } from "./tauri.ts";
+ import {
+@@ -68,12 +69,20 @@ const nextControl = (): HTMLElement =>
+ 
+ const showSlowStart = slowStartCard(nextControl);
+ 
+-// Start the relays again that ran until a restart.
+-export async function resumeLending(): Promise<void> {
++const showNotStarted = notStartedCard(
++  byId("not-started"),
++  // It starts those relays, not the one the banner is about.
++  () => void resumeLending(page.all?.not_started_again?.[0]),
++  () => void send("dismiss_not_started_again", {}, "Could not dismiss that"),
++  () => byId("page-title"),
++);
++
++// Start the relays again that ran until a restart, `first` before the others.
++export async function resumeLending(first?: string): Promise<void> {
+   if (page.starting) return;
+   page.starting = true;
+   // In the list it is the row of the hive's own relay that has the button.
+-  page.startOf = page.relay ?? (several() ? (page.all?.hive?.hive_name ?? null) : null);
++  page.startOf = first ?? page.relay ?? (several() ? (page.all?.hive?.hive_name ?? null) : null);
+   // So that the outcome is said also when it is the same as before.
+   page.shown = null;
+   render();
+@@ -186,7 +195,7 @@ export function render(): void {
+     // The one action that resumes a lending a restart paused: a Start of
+     // every relay that ran until then, with the setup checks it runs.
+     action.href = "#";
+-    action.textContent = "Resume lending";
++    action.textContent = "Start again";
+     action.setAttribute("aria-disabled", mustWait);
+     action.onclick = (event) => {
+       event.preventDefault();
+@@ -201,6 +210,9 @@ export function render(): void {
+   const banner = byId("state");
+   banner.hidden = ownRelayStarts(page.state);
+   showSlowStart(page.all);
++  // It is about no single relay, so not on the page of one.
++  const nowStarting = page.starting || Boolean(page.all.starting);
++  showNotStarted(page.relay === null ? page.all : null, nowStarting);
+   renderAll();
+   if (banner.hidden && !byId("all-relays").checkVisibility() && banner.contains(focused)) {
+     const title = byId("slow-start-title");

@@ -225,10 +225,10 @@ index 9a322161..b1cd48af 100644
          hivectl_version_caps: true,
 diff --git a/crates/forager-core/tests/relay_copies.rs b/crates/forager-core/tests/relay_copies.rs
 new file mode 100644
-index 00000000..6ed57c11
+index 00000000..53f51f6a
 --- /dev/null
 +++ b/crates/forager-core/tests/relay_copies.rs
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,399 @@
 +//! Copies of one relay: each works on its own task, with the settings of the
 +//! relay. The service starts and ends them when the number changes.
 +
@@ -510,6 +510,29 @@ index 00000000..6ed57c11
 +    let refused = send(&service, copies("docs", 2)).await.unwrap_err();
 +    assert!(refused.contains("Update hivectl"), "{refused}");
 +    assert_eq!(state(&service).await.get("relay_copies"), None);
++}
++
++/// A copy has the settings of its relay, so there is nothing to change on it.
++/// hivectl would take the name for a hive that is called the same.
++#[tokio::test]
++async fn a_copy_has_no_settings_of_its_own_to_change() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl();
++    let service = service(&hive, dir.path()).await;
++    let before = state(&service).await;
++    let edit = json!({"type": "EditRelay", "name": "docs.2", "role": "reviewer",
++        "model": "claude-haiku-5-5", "effort": "low", "limits": {"cpus": 1}});
++    let refused = send(&service, edit.clone()).await.unwrap_err();
++    assert!(refused.contains("No relay named docs 2 is saved"), "{refused}");
++
++    hive.add_joined_externally("docs.2", "https://other.example.com");
++    let refused = send(&service, edit).await.unwrap_err();
++    assert!(refused.contains("docs.2 is the name of the joined hive docs.2"), "{refused}");
++    let refused = send(&service, copies("docs", 2)).await.unwrap_err();
++    assert!(refused.contains("INVALID_COPIES"), "{refused}");
++    assert_eq!(state(&service).await, before);
++    let docs = hive.joined_hives().unwrap()[0].relay_models["docs"].clone();
++    assert_eq!((docs.model.as_str(), docs.effort.as_str()), ("claude-opus-5-5", "high"));
 +}
 +
 +#[tokio::test]
@@ -982,7 +1005,7 @@ index e4c0bd5e..ea367719 100644
    test(`the settings fit the smallest window and are accessible, ${colorScheme}`, async ({
      page,
 diff --git a/tests/ui/session.spec.ts b/tests/ui/session.spec.ts
-index 91498b1e..b4dfba18 100644
+index 207d34d6..d7d9e99f 100644
 --- a/tests/ui/session.spec.ts
 +++ b/tests/ui/session.spec.ts
 @@ -114,6 +114,16 @@ test("the window shows what the session shows, and follows it", async ({ page })
@@ -1018,6 +1041,37 @@ index db7963f6..d83ab64c 100644
  test("a relay that is being downloaded cannot be started or removed", async ({ page }) => {
    await open(page, "/relays", named);
    const row = page.locator('#relays li[data-relay="docs"]');
+diff --git a/tests/ui/tool-choice.spec.ts b/tests/ui/tool-choice.spec.ts
+index 4d2d1116..64ba0f35 100644
+--- a/tests/ui/tool-choice.spec.ts
++++ b/tests/ui/tool-choice.spec.ts
+@@ -7,6 +7,8 @@ import AxeBuilder from "@axe-core/playwright";
+ 
+ const WINDOW = { width: 800, height: 600 };
+ const SMALLEST = { width: 600, height: 500 };
++const agyNote =
++  "agy needs a Google sign-in in a terminal, once for each relay. After Start, the Status page shows how.";
+ 
+ const opus = { model: "claude-opus-5-5", effort: "high" };
+ const helium = { model: "gemini-helium-medium", effort: "medium" };
+@@ -181,7 +183,7 @@ test("Hives shows the models and the effort of the tool, without asking for cons
+   await expect(effort(page)).toBeDisabled();
+   await model(page).selectOption("gemini-helium-high");
+   await expect(effort(page)).toHaveValue("high");
+-  await expect(page.locator("#tool-sign-in")).toContainText("agy needs a Google sign-in, once");
++  await expect(page.locator("#tool-sign-in")).toContainText(agyNote);
+   // The agreement covers every AI tool.
+   await expect(start).toBeEnabled();
+ 
+@@ -204,7 +206,7 @@ test("Preferences saves the tool, and a model with the effort in its name", asyn
+   await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code sign-in.");
+   await tool(page).selectOption("agy");
+   await expect(page.locator("#tool-status")).toHaveText("Saved.");
+-  await expect(page.locator("#tool-sign-in")).toContainText("agy needs a Google sign-in, once");
++  await expect(page.locator("#tool-sign-in")).toContainText(agyNote);
+   await expect(page.locator("#tool-consent")).toBeHidden();
+   await expect(page.locator("#tool-desc")).not.toContainText("agreement");
+   await expect(page.locator("#checks-desc")).toHaveText("All three are ready.");
 diff --git a/ui/relay-copies.test.ts b/ui/relay-copies.test.ts
 new file mode 100644
 index 00000000..4531a4cf

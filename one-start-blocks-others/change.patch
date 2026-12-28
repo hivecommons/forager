@@ -501,7 +501,7 @@ index 7fc31ba5..d43cf1c7 100644
              leaving: AtomicBool::new(false),
          });
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index 7be7afb9..841da8dd 100644
+index 0298885a..b0e1891c 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
 @@ -507,6 +507,8 @@ pub struct ServiceStateMachine {
@@ -674,7 +674,7 @@ index 7be7afb9..841da8dd 100644
              self.broadcast_state().await;
              return Ok(());
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 90a38b72..ffddb6a7 100644
+index 5b2b3409..0f027342 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -327,10 +327,20 @@ does not know yet, leaves it `null`.
@@ -714,10 +714,10 @@ index 90a38b72..ffddb6a7 100644
  for a new pause. Four consecutive unreadable polls (about a minute) move
  the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index 5f66c5fc..3af2c4c7 100644
+index b35b3d3b..5e649194 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
-@@ -567,8 +567,8 @@ What else is on the page:
+@@ -577,8 +577,8 @@ What else is on the page:
  While a relay you added runs too, the page is about all of them:
  
  - **All relays** lists each relay with its task, or why it has none, and with

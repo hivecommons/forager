@@ -20,7 +20,7 @@ index 110e83ed..1b1da255 100644
              hive_version: Some("1.2.0".to_string()),
              relay_status_names: Vec::new(),
 diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
-index c7ca24a3..0f7048c2 100644
+index ed5838d1..9dc510aa 100644
 --- a/crates/forager-core/src/hive/hivectl.rs
 +++ b/crates/forager-core/src/hive/hivectl.rs
 @@ -8,7 +8,7 @@ use crate::keys::{hide, Secret, ToolKeys};
@@ -112,7 +112,7 @@ index c7ca24a3..0f7048c2 100644
  }
  
 diff --git a/crates/forager-core/src/hive/mod.rs b/crates/forager-core/src/hive/mod.rs
-index 3595e156..46804a2a 100644
+index 353b2b25..5bd93a16 100644
 --- a/crates/forager-core/src/hive/mod.rs
 +++ b/crates/forager-core/src/hive/mod.rs
 @@ -8,7 +8,7 @@ pub mod fake;
@@ -330,7 +330,7 @@ index dfd58ad8..a61b4d75 100644
          task,
          quota,
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index 841da8dd..0c947d57 100644
+index b0e1891c..83021d0a 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
 @@ -244,9 +244,9 @@ impl NamedRelay {
@@ -533,7 +533,7 @@ index 841da8dd..0c947d57 100644
              (relay, held)
          })
          .await;
-@@ -4440,20 +4442,20 @@ impl ServiceStateMachine {
+@@ -4451,20 +4453,20 @@ impl ServiceStateMachine {
          let idle_drain = matches!(
              &self.before_no_new_tasks,
              Some((mode @ (Mode::Idle | Mode::NeedsAttention), _))
@@ -558,7 +558,7 @@ index 841da8dd..0c947d57 100644
          let current = self.state.hive.as_ref().map(|h| h.hive_name.as_str());
          if (busy || named_busy) && current.is_some_and(|name| !name.eq_ignore_ascii_case(hive)) {
 diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
-index 8e44c524..06992ae9 100644
+index c63ce249..3849805f 100644
 --- a/crates/forager-core/src/state.rs
 +++ b/crates/forager-core/src/state.rs
 @@ -261,6 +261,35 @@ pub struct RelayView {
@@ -751,7 +751,7 @@ index ae19c0d3..6f8ba7c1 100644
      }
      fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
 diff --git a/docs/architecture.md b/docs/architecture.md
-index ffddb6a7..6cbf3220 100644
+index 0f027342..b82daf68 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -156,8 +156,9 @@ token files.
@@ -783,8 +783,8 @@ index ffddb6a7..6cbf3220 100644
 -(hivectl's own 60 s limit for each relay stopped), 30 s for `Pause` (stopping the
 +download of the relay's container image, see [below](#a-relay-start-that-takes-long)), 180 s for `Quit`, `Exit` and `KeepContributing`
 +(hivectl's own 60 s limit for each relay asked), 30 s for `Pause` (stopping the
- task's agent within its ten-second limit), and 120 s for `AddRelay` and
- `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
+ task's agent within its ten-second limit), and 120 s for `AddRelay`,
+ `EditRelay` and `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
  first when removing). `JoinHive` and `Start` run off the service's state
 @@ -554,6 +555,20 @@ seconds late, so "paused" within 5 s of Forager's own resume is not taken
  for a new pause. Four consecutive unreadable polls (about a minute) move
@@ -817,10 +817,10 @@ index ffddb6a7..6cbf3220 100644
  AI account, so each is held at the same threshold. The snapshot carries the
  saved one as `quota_reserve_percent`, with or without a relay, so the window
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index 3af2c4c7..cf82e2b0 100644
+index 5e649194..19ea6719 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
-@@ -319,7 +319,8 @@ model and effort, and an agent role if you want one, then choose **Add
+@@ -321,7 +321,8 @@ model and effort, and an agent role if you want one, then choose **Add
  relay**. Adding does not start it: choose **Start** on its row. You can
  pause, resume and stop each relay on its own, and remove one that is not
  running. While one you added runs, [the Status page](#the-status-page) shows
@@ -830,7 +830,7 @@ index 3af2c4c7..cf82e2b0 100644
  **Hand the task back and stop**. **Settings** changes its role, model, effort
  and limits: see [Settings for one relay](#settings-for-one-relay).
  
-@@ -505,11 +506,14 @@ and **Status** in the sidebar leads back to it.
+@@ -514,11 +515,14 @@ and **Status** in the sidebar leads back to it.
  The card at the top has one of these states, and a line that says why:
  
  - **Working**: the AI works on a task. The link goes to the issue or pull
@@ -848,7 +848,7 @@ index 3af2c4c7..cf82e2b0 100644
  - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
    terminal. **Resume** goes on, and so does `hivectl relay resume` in a
    terminal.
-@@ -533,13 +537,14 @@ What you can do here:
+@@ -542,13 +546,14 @@ What you can do here:
  - **Pause** holds the current task until you choose **Resume** or run
    `hivectl relay resume` in a terminal. The page shows a pause made or ended in
    a terminal within about 15 seconds. One of your pull requests that needs it
@@ -868,10 +868,10 @@ index 3af2c4c7..cf82e2b0 100644
  - **Open session** shows the AI at work: see
    [Watching the AI at work](#watching-the-ai-at-work).
 diff --git a/docs/using-forager.md b/docs/using-forager.md
-index d01a8dcf..5ee8b9ba 100644
+index f3f028e8..a0af859e 100644
 --- a/docs/using-forager.md
 +++ b/docs/using-forager.md
-@@ -355,7 +355,8 @@ Activity page with the last 24 hours, 7 days or 30 days, from the list the
+@@ -360,7 +360,8 @@ Activity page with the last 24 hours, 7 days or 30 days, from the list the
  hive keeps.
  
  "Stop contributing", on the same page, stops the relay. It asks first: with a
@@ -1005,7 +1005,7 @@ index c6b63655..d5a86e1d 100644
    byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
    byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
 diff --git a/ui/preferences.ts b/ui/preferences.ts
-index 020c2031..15904d03 100644
+index 27e17c9f..e93b1b30 100644
 --- a/ui/preferences.ts
 +++ b/ui/preferences.ts
 @@ -14,7 +14,7 @@ import {
@@ -1017,7 +1017,7 @@ index 020c2031..15904d03 100644
  import type { RelayState } from "./relay-status.js";
  import { CHECK_LABELS, checksFor, claudeFor, failingChecks } from "./setup-checks.js";
  import type { CheckName, SetupChecks } from "./setup-checks.js";
-@@ -89,7 +89,7 @@ function fill(select: HTMLSelectElement, values: string[], text: (value: string)
+@@ -96,7 +96,7 @@ function fill(select: HTMLSelectElement, values: string[], text: (value: string)
  // the Status page has for it.
  function renderSidebar(): void {
    const now = connected ? state : null;
@@ -1363,7 +1363,7 @@ index 70586230..757dd32f 100644
  
  /// What the quit dialog says when Forager cannot quit as asked, for `problem`.
 diff --git a/ui/simple-view.html b/ui/simple-view.html
-index 71c15b72..32a8b5b1 100644
+index 5bc8a6f5..1b43c9e1 100644
 --- a/ui/simple-view.html
 +++ b/ui/simple-view.html
 @@ -162,6 +162,7 @@

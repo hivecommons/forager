@@ -4,7 +4,14 @@
 /// A reason as the service sends it: `{ "<Code>": { "action": "…" } }`.
 export type Reason = Record<
   string,
-  { action: string; which?: "github" | "claude"; what?: string; role?: string; tasks?: number }
+  {
+    action: string;
+    which?: "github" | "claude";
+    what?: string;
+    role?: string;
+    tasks?: number;
+    several?: boolean;
+  }
 >;
 
 /// A relay start that takes longer than usual, as the service sends it.
@@ -148,7 +155,7 @@ const REASON_TEXT: Record<string, string> = {
   RelaySupervisionCrashed: "Checking the relay crashed; the display may be stale",
   RelayStartFailed: "The relay could not be started",
   RoleRefused: "The hive refused this relay's agent role",
-  LendingPausedAfterRestart: "Lending is paused after a restart",
+  LendingPausedAfterRestart: "Your relay has not started again",
   UpdateAvailable: "A newer Forager version is available",
 };
 
@@ -177,7 +184,9 @@ export function reasonText(reason: Reason): string {
         ? `Took its ${newTasks(detail?.tasks ?? 0)}`
         : code === "FeatureMissing"
           ? (FEATURE_TEXT[detail?.what ?? ""] ?? REASON_TEXT.FeatureMissing)
-          : (REASON_TEXT[code] ?? code);
+          : code === "LendingPausedAfterRestart" && detail?.several
+            ? "Your relays have not started again"
+            : (REASON_TEXT[code] ?? code);
   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
 }
 

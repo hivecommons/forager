@@ -34,6 +34,9 @@ export interface AllState extends SimpleState {
   copies_short?: Record<string, string>;
   /// How many copies of a relay run, by its name in lower case, when not one.
   relay_copies?: Record<string, number>;
+  /// The relays that ran until a restart and have not started again, copies too,
+  /// while another relay runs.
+  not_started_again?: string[];
 }
 
 const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
@@ -142,7 +145,7 @@ export interface AllRow {
   /// The buttons it has.
   pause: "Pause" | "Resume" | null;
   stop: boolean;
-  start: "Start" | "Resume lending" | null;
+  start: "Start" | "Start again" | null;
   /// It ended by itself, and the list says so until told not to.
   dismiss: boolean;
   /// Another relay starts now, and the service starts one at a time.
@@ -161,7 +164,10 @@ export function allRows(
   joined: JoinedHive[] = [],
 ): AllRow[] {
   return relayNames(state).map((name) => {
-    const view = viewOf(state, name, joined);
+    let view = viewOf(state, name, joined);
+    // The card above the list says that, and has the button.
+    if (state.not_started_again?.length && view.reason?.LendingPausedAfterRestart)
+      view = { ...view, mode: "Idle", reason: null };
     const { task } = view;
     const runs = relayRunning(view);
     const pause = pauseControl(view);
@@ -205,7 +211,7 @@ export function allRows(
       start: starts
         ? null
         : view.reason?.LendingPausedAfterRestart
-          ? "Resume lending"
+          ? "Start again"
           : startOffer(view) === "start"
             ? "Start"
             : null,

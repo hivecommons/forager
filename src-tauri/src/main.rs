@@ -96,6 +96,7 @@ fn main() -> tauri::Result<()> {
             commands::quit,
             commands::keep_contributing,
             commands::dismiss_relay,
+            commands::dismiss_not_started_again,
             commands::quit_forager,
             commands::update_settings,
             commands::set_relay_role,

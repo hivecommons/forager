@@ -798,6 +798,12 @@ pub async fn dismiss_relay(relay: String) -> Result<ForagerState, String> {
     send_command(Command::Dismiss { relay }).await
 }
 
+/// Offer the relays that ran until a restart no more.
+#[tauri::command]
+pub async fn dismiss_not_started_again() -> Result<ForagerState, String> {
+    send_command(Command::DismissNotStartedAgain).await
+}
+
 /// Take back a quit that waits for its task, so that every relay takes tasks
 /// again, or only `relay`.
 #[tauri::command]

@@ -559,9 +559,9 @@ pub struct ServiceStateMachine {
     /// The same for the hive's own relay, by its name.
     own_unanswered: Option<String>,
     /// The named relays that ran until the service or the computer was
-    /// restarted, each with its AI tool, for "Resume lending".
+    /// restarted, each with its AI tool, for "Start again".
     named_to_resume: BTreeMap<String, String>,
-    /// "Resume lending" has not started all of them yet.
+    /// "Start again" has not started all of them yet.
     resuming: bool,
     /// The named relay whose start is under way, with its AI tool. hivectl goes
     /// on with that start when the service is lost.
@@ -864,6 +864,7 @@ impl ServiceStateMachine {
             started_limits: Default::default(),
             relay_copies: Default::default(),
             copies_short: Default::default(),
+            not_started_again: Vec::new(),
             http_unaccepted: false,
             http_accepted: Default::default(),
             default_model: Default::default(),
@@ -935,7 +936,7 @@ impl ServiceStateMachine {
             }
             ServiceCommand::ResumeLending => {
                 let mut events = Vec::new();
-                for name in self.to_resume() {
+                for name in self.offered() {
                     let plan = if self.joined_hive_name().as_ref() == Some(&name) {
                         self.begin_start().await
                     } else {
@@ -947,14 +948,13 @@ impl ServiceStateMachine {
                 self.outbox = events;
             }
             ServiceCommand::StopForShutdown => {
-                // Only what runs now is started again, and what "Resume lending"
-                // would have started next, or could not offer yet.
+                // What runs now is started again, and what "Start again" still
+                // offers or could not offer yet.
                 if self.supervises() {
-                    if !self.resuming && !self.hives_unread() {
-                        self.named_to_resume.clear();
-                        if !self.supervises_own() && self.own_unanswered.is_none() {
-                            self.record_lending(false);
-                        }
+                    let own = self.supervises_own() || self.own_unanswered.is_some();
+                    let offered = self.offers_to_resume() || self.hives_unread();
+                    if !own && !offered && !self.resuming {
+                        self.record_lending(false);
                     }
                     let named = self.named.iter().filter(|entry| !entry.quitting);
                     self.named_to_resume.extend(
@@ -965,6 +965,14 @@ impl ServiceStateMachine {
             }
             ServiceCommand::Dismiss { name } => {
                 self.forget_ended(&name);
+                self.broadcast_state().await;
+            }
+            ServiceCommand::DismissNotStartedAgain => {
+                self.named_to_resume.clear();
+                if !self.supervises_own() {
+                    self.record_lending(false);
+                }
+                self.renew_offer();
                 self.broadcast_state().await;
             }
             ServiceCommand::KeepContributing => {
@@ -1113,7 +1121,7 @@ impl ServiceStateMachine {
     }
 
     /// The relays that ran until a restart, by name, the hive's own first:
-    /// "Resume lending" starts them again.
+    /// "Start again" starts them again.
     pub(super) fn to_resume(&self) -> Vec<String> {
         let own = self.settings.lending_for.clone().filter(|name| {
             !self.supervises_own() && self.joined_hive_name().as_ref() == Some(name)
@@ -1121,21 +1129,35 @@ impl ServiceStateMachine {
         own.into_iter().chain(self.named_to_resume.keys().cloned()).collect()
     }
 
-    /// "Resume lending" begins to start [`Self::to_resume`], or has asked for the
+    /// What "Start again" starts: while the window has another reason only the
+    /// named ones, because that reason says how the hive's own relay is.
+    pub(super) fn offered(&self) -> Vec<String> {
+        if self.offers_to_resume() {
+            return self.to_resume();
+        }
+        self.named_to_resume.keys().cloned().collect()
+    }
+
+    /// Each of `relays` with all its copies.
+    fn with_copies(&self, relays: Vec<String>) -> Vec<String> {
+        let with_copies = |relay: String| {
+            let all = 1..=self.settings.copies(&relay);
+            all.map(move |number| crate::settings::copy_name(&relay, number))
+        };
+        relays.into_iter().flat_map(with_copies).collect()
+    }
+
+    /// "Start again" begins to start [`Self::to_resume`], or has asked for the
     /// last of them. Until then a later service offers the rest again.
     pub(super) fn set_resuming(&mut self, resuming: bool) {
         self.resuming = resuming;
         self.save_named_running();
     }
 
-    /// Why nothing runs after a restart, with what "Resume lending" starts:
+    /// Why nothing runs after a restart, with what "Start again" starts:
     /// each relay with all its copies.
     fn lending_paused(&self) -> Reason {
-        let with_copies = |relay: String| {
-            let all = 1..=self.settings.copies(&relay);
-            all.map(move |number| crate::settings::copy_name(&relay, number))
-        };
-        let names: Vec<_> = self.to_resume().into_iter().flat_map(with_copies).collect();
+        let names = self.with_copies(self.to_resume());
         if names.iter().all(|name| self.joined_hive_name().as_ref() == Some(name)) {
             return Reason::lending_paused_after_restart();
         }
@@ -1314,18 +1336,15 @@ impl ServiceStateMachine {
 
     /// Save which named relays run or start, for a service started after this one
     /// is lost. A quit empties the list, because it stops them. It also has the
-    /// ones that "Resume lending" starts again, while it does so, while it is not
-    /// known for which hive, and while nothing runs: a later service offers only
-    /// what ran last.
+    /// ones that "Start again" offers: a later service offers them too, until the
+    /// contributor decides.
     fn save_named_running(&mut self) {
         // One the contributor quit is on the list of those to stop instead.
         let mut running = self.named_unanswered.clone();
         running.retain(|name, _| !self.settings.left_running.contains(name));
         let named = self.named.iter();
         running.extend(named.map(|entry| (entry.name.clone(), entry.relay.tool().to_string())));
-        if self.resuming || self.hives_unread() || !self.supervises() {
-            running.extend(self.named_to_resume.clone());
-        }
+        running.extend(self.named_to_resume.clone());
         running.extend(self.named_starting.clone());
         if !self.named_looked_for || running == self.settings.named_running {
             return;
@@ -4880,7 +4899,7 @@ impl ServiceStateMachine {
         }
 
         if switching {
-            // "Resume lending" is for the relays of the hive before.
+            // "Start again" is for the relays of the hive before.
             self.named_to_resume.clear();
             self.record_lending(false);
             self.renew_offer();
@@ -5154,6 +5173,10 @@ impl ServiceStateMachine {
             hive.map(|h| self.settings.own_limits(&h.hive_name)).unwrap_or_default();
         let own = hive.and_then(|h| self.settings.relay_model(&h.hive_name));
         self.state.hive_model = own.cloned().unwrap_or_default();
+        let agree_first = matches!(self.state.reason, Some(Reason::ConsentNeeded { .. }));
+        let reason_says_it = agree_first || self.offers_to_resume() && !self.supervises();
+        self.state.not_started_again =
+            if reason_says_it { Vec::new() } else { self.with_copies(self.offered()) };
         self.save_named_running();
     }
 }

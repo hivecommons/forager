@@ -88,6 +88,8 @@ pub enum Command {
     /// Take the relay `relay`, which ended by itself, off the list of those
     /// that need the contributor. hivectl keeps it saved.
     Dismiss { relay: String },
+    /// Offer the relays in `not_started_again` no more.
+    DismissNotStartedAgain,
     /// Take back a `Quit` or an `Exit` that waits for its task: every relay
     /// it drained takes tasks again, or with `relay` that relay alone.
     KeepContributing {
@@ -344,6 +346,7 @@ mod tests {
             started_limits: Default::default(),
             relay_copies: Default::default(),
             copies_short: Default::default(),
+            not_started_again: Vec::new(),
             default_model: Default::default(),
             hive_model: Default::default(),
             default_limits: Default::default(),

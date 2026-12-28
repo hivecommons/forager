@@ -133,7 +133,7 @@ async function askJoined(): Promise<void> {
 function actOn(action: RowAction, name: string): void {
   if (action === "stop") askStop(name);
   else if (action === "start") void startContributing(name);
-  else if (action === "resume-lending") void resumeLending();
+  else if (action === "start-again") void resumeLending();
   else if (action === "dismiss") void send("dismiss_relay", { relay: name });
   else {
     const shown = shownName(name, knownNames(page.all?.hive?.hive_name));

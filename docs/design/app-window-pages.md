@@ -160,7 +160,7 @@ Things on today's pages that the mock-up does not draw, and where they go:
   are a visually hidden `role="status"` line. "Needs attention" and "Not
   connected" use the banner (kinds `attention` and `disconnected`), with
   the link that fixes the problem ("Review consent", "Open setup
-  checklist", "Resume lending") or "Restart service" as its action button.
+  checklist", "Start again") or "Restart service" as its action button.
   While the hive's own relay does not run, "Start contributing" stands in
   Pause's place, "Choose a hive" when none is chosen, or "Review consent"
   when the contributor has not agreed to the statement yet.

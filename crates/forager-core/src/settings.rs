@@ -123,7 +123,7 @@ pub struct Settings {
 
     /// The named relays that run now, each with its AI tool. A service that is
     /// started after this one was lost supervises these again. After a logout
-    /// they are the ones that "Resume lending" starts again.
+    /// they are the ones that "Start again" starts again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub named_running: BTreeMap<String, String>,
 

@@ -61,7 +61,7 @@ closed on a desktop without a StatusNotifierItem host, its background
 service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
 Install the new bundle over it and start Forager: the new window must replace
 that older service, which hands any running task back first, and connect. The
-Status page then says that lending is paused if the older service was lending.
+Status page then says that your relay has not started again if one ran.
 
 To build the same package locally on an x86_64 or ARM64 Linux host with
 Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.

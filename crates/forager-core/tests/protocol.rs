@@ -42,6 +42,7 @@ fn minimal_state() -> ForagerState {
         started_limits: Default::default(),
         relay_copies: Default::default(),
         copies_short: Default::default(),
+        not_started_again: Vec::new(),
         default_model: Default::default(),
         hive_model: Default::default(),
         default_limits: Default::default(),

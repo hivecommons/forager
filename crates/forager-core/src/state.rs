@@ -162,6 +162,11 @@ pub struct ForagerState {
     /// Why fewer copies run than were asked for, by relay name in lower case.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub copies_short: HashMap<String, String>,
+    /// The relays that ran until a restart and have not started again, with their
+    /// copies, for the card of the Status page. Empty while nothing runs and
+    /// `reason` says it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_started_again: Vec<String>,
     /// Deadline for handing back a paused task.
     #[serde(skip)]
     pub hold_deadline: Option<Instant>,

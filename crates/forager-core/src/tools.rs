@@ -453,17 +453,18 @@ pub fn chooses_model(name: &str) -> bool {
 /// passes none to these: they keep the effort of their own setup. The window
 /// has the same list (`ownEffort` in `ui/ai-tool.ts`).
 pub fn takes_effort(name: &str) -> bool {
-    let own = ["goose", "litellm", "llm-d", "omp", "openhands", "openrouter", "pi", "vllm"];
+    let own = ["goose", "litellm", "llm-d", "openhands", "openrouter", "pi", "vllm"];
     !own.contains(&name)
 }
 
 /// The effort the tool called `name` is given for `effort`. One that keeps its
-/// own is always given the first one: the hive wants to be told an effort. Cline has no `max`,
+/// own is given none: its relay tells the hive that the effort is not known,
+/// and the hive has to be asked the same. Cline has no `max`,
 /// and hive's runner for it ends every task that asks for one it does not have.
 pub fn effort_for<'a>(name: &str, effort: &'a str) -> &'a str {
     match (name, effort) {
         ("cline", "max") => "xhigh",
-        _ if !takes_effort(name) => crate::settings::FIRST_EFFORT,
+        _ if !takes_effort(name) => "",
         _ => effort,
     }
 }

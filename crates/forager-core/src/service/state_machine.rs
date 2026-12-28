@@ -1312,7 +1312,8 @@ impl ServiceStateMachine {
     /// go ahead. The same gates hold for the hive's own relay and a named
     /// one: both run tasks under the contributor's login. `tool` is the AI
     /// tool that relay runs. One that `runs` shows that the setup works; a
-    /// service that was started again has no checks of it yet.
+    /// service that was started again has no checks of it yet. It goes on with
+    /// the key it was started with.
     fn gates(&self, tool: &str, runs: bool) -> Option<(&'static str, String)> {
         // A relay started now would outlive the service.
         if self.leaving {
@@ -1338,18 +1339,25 @@ impl ServiceStateMachine {
             Some(("SETUP_INCOMPLETE", text))
         } else if self.state.hive.is_none() {
             Some(("NO_HIVE", "No hive joined".into()))
-        } else if setup.consent != CheckResult::Ok {
-            Some((
-                "CONSENT_NEEDED",
-                "Consent required before starting work".into(),
-            ))
+        } else if let Some(refusal) = self.no_agreement() {
+            Some(refusal)
         } else if let Some(text) = self.hive_on_this_computer(tool) {
             Some(("ADDRESS_REFUSED", text))
         } else {
             let hive = self.state.hive.as_ref()?;
             self.http_not_accepted(&hive.hive_name, &hive.hub_url)
-                .or_else(|| self.missing_in_preferences(tool).map(|text| ("TOOL_KEY_NEEDED", text.into())))
+                .or_else(|| {
+                    let missing = self.missing_in_preferences(tool).filter(|_| !runs);
+                    missing.map(|text| ("TOOL_KEY_NEEDED", text.into()))
+                })
         }
+    }
+
+    /// The refusal to begin or continue work while the consent statement is not
+    /// agreed to. A relay that is found running waits for it with a paused task.
+    fn no_agreement(&self) -> Option<(&'static str, String)> {
+        let missing = self.state.setup.consent != CheckResult::Ok;
+        missing.then(|| ("CONSENT_NEEDED", "Consent required before starting work".into()))
     }
 
     /// What to say when hivectl has the joined hive at `localhost`. Its relay
@@ -2591,6 +2599,7 @@ impl ServiceStateMachine {
             if stopped {
                 let entry = self.named.remove(position);
                 log_stopped_by_check(Some(&entry.name), &Reason::handed_back());
+                self.miss_copy(&entry.name, &Reason::handed_back());
                 self.record_ended(entry, Mode::Idle, Reason::handed_back());
             } else {
                 // A relay whose stop failed may still run: it stays
@@ -3316,6 +3325,11 @@ impl ServiceStateMachine {
             return Ok(());
         };
         if self.named[position].view.mode != Mode::Paused {
+            return Ok(());
+        }
+        // As for the hive's own relay.
+        if let Some((code, text)) = self.no_agreement() {
+            self.outbox.push(Event::Error { code: code.into(), text });
             return Ok(());
         }
         self.resume_named(position).await;

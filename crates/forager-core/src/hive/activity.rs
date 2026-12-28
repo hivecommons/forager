@@ -245,7 +245,8 @@ fn finished_task(run: &Value, login: &str) -> Option<FinishedTask> {
         why,
         seconds: seconds.filter(|s| *s > 0.0).map(|s| s as u64),
         model: one_line(text("model")),
-        effort: one_line(text("effort")),
+        // hive's word for an effort that the relay does not know.
+        effort: one_line(text("effort")).filter(|effort| effort != "default"),
     })
 }
 

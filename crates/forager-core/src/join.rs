@@ -107,7 +107,9 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
 
     // Without a model and effort the hive's answer is all there is to go by.
     let itself = crate::tools::chooses_model(&choice.tool);
-    if itself && !admission.allowed {
+    let own_effort = itself || !crate::tools::takes_effort(&choice.tool);
+    // The hive lists its models only when it refuses the model.
+    if own_effort && !admission.allowed && admission.accepted_models.is_empty() {
         if let Some(min) = &admission.min_effort {
             return refuse(format!(
                 "This hive needs effort {min} or higher. This AI tool chooses its effort itself and does not say which, so the hive gives it no tasks."
@@ -152,7 +154,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
         ));
     }
 
-    if let Some(min) = admission.min_effort.as_ref().filter(|_| !itself) {
+    if let Some(min) = admission.min_effort.as_ref().filter(|_| !own_effort) {
         match (effort_rank(&choice.effort), effort_rank(min)) {
             (Some(chosen), Some(minimum)) if chosen < minimum => {
                 return refuse(format!(
@@ -189,11 +191,7 @@ pub fn check_hive_rules(
 ) -> Result<RulesCheck, HiveError> {
     let effort = crate::tools::effort_for(&choice.tool, &choice.effort);
     let admission = client.check_model(hive, &choice.tool, &choice.model, effort)?;
-    if crate::tools::takes_effort(&choice.tool) {
-        return Ok(check_rules(choice, &admission));
-    }
-    let choice = ModelChoice { effort: effort.to_string(), ..choice.clone() };
-    Ok(check_rules(&choice, &admission))
+    Ok(check_rules(choice, &admission))
 }
 
 /// Which of the models Forager offers for one AI tool a hive accepts.

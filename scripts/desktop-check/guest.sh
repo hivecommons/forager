@@ -40,7 +40,9 @@ installed() { flatpak info "$app" > /dev/null 2>&1; }
 # The window and the service are processes of this user (the sandbox shares
 # the host's process ids), as in scripts/flatpak-launch-test.sh.
 service_up() { pgrep -f -- '^/app/bin/forager --service' > /dev/null; }
-forager_processes() { pgrep -f -- '^/app/bin/forager' | wc -l; }
+# The window's command line is "forager", the service's "/app/bin/forager
+# --service": count both by their process name.
+forager_processes() { pgrep -x forager | wc -l; }
 wait_for() { # wait_for <seconds> <command...>
   local left=$1; shift
   until "$@"; do
@@ -88,7 +90,7 @@ if ! command -v flatpak > /dev/null; then
 fi
 result INFO flatpak "$(flatpak --version); remotes: $(flatpak remotes --columns=name,options 2>/dev/null | tr '\n' ';')"
 handler=$(xdg-mime query default application/vnd.flatpak 2>/dev/null)
-result INFO flatpak-file-handler "${handler:-no application is registered to open .flatpak files}"
+result INFO flatpak-file-handler "${handler:-no application is registered to open .flatpak files} ($(gio mime application/vnd.flatpak 2>&1 | tr -s ' \n' ' '))"
 if tray_items > /dev/null; then
   result INFO tray-host 'This desktop shows tray icons (a StatusNotifierItem host is on the session bus).'
   tray_host=1
@@ -117,6 +119,8 @@ fi
 # accessibility interface.
 store_minutes=15
 pressed=
+asks_password() { python3 "$work/a11y.py" dump 2>/dev/null | grep -q 'label: Authentication Required'; }
+press_key() { curl -fsS -m 10 "$host/key/$1" > /dev/null; }
 if [[ -n $handler ]]; then
   gio open "$bundle"
   sleep 40
@@ -125,12 +129,22 @@ if [[ -n $handler ]]; then
   for (( tick = 0; tick < store_minutes * 6; tick++ )); do
     installed && break
     for store in gnome-software Software org.gnome.Software bazaar Bazaar io.github.kolunmi.Bazaar; do
-      if said=$(python3 "$work/a11y.py" click "$store" 'Install' 'Install…' 'Enable and Install' 2>/dev/null); then
+      # "Ignore" answers Fedora's question about third-party repositories
+      # with no: the bundle names the repository of its runtime itself.
+      if said=$(python3 "$work/a11y.py" click "$store" 'Ignore' 'Install' 'Install…' 'Enable and Install' 2>/dev/null); then
         pressed+="$said; "
         sleep 15
         shot store-after-a-button
       fi
     done
+    # The desktop asks for the user's password before it adds the runtime's
+    # repository; type it, as the person at the keyboard would.
+    if asks_password; then
+      shot store-asks-for-the-password
+      for key in t e s t e r ret; do press_key "$key"; done
+      pressed+='typed the password when the desktop asked for it; '
+      sleep 15
+    fi
     (( tick % 18 == 17 )) && shot store-installing
     sleep 10
   done
@@ -141,6 +155,7 @@ if [[ -n $handler ]]; then
   else
     result SKIP store-install "Opening the file started $handler, but Forager was not installed after $store_minutes minutes (${pressed:-no button found to press}). See the store screenshots. Installed from the command line instead."
   fi
+  asks_password && press_key esc
   gnome-software --quit > /dev/null 2>&1
   flatpak kill io.github.kolunmi.Bazaar > /dev/null 2>&1
 else

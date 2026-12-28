@@ -147,10 +147,11 @@ In short:
    path. Once the tag is pushed, confirm every `<url>` and the screenshot
    link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
-   resolve before going further. The description must also say what the
-   host needs — Podman or Docker, installed outside the Flatpak — or link
-   a page that says so: the host-dependency rule above requires
-   post-install steps to be named there.
+   resolve before going further. The metainfo's description also lists
+   what the host needs — a container runtime, `hivectl`, a GitHub account
+   and an AI tool — because the host-dependency rule above requires
+   post-install steps to be named there. Check that the list still matches
+   [What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host).
 3. Render this repository's manifest from that tag, as a reference for the
    hand-written submission. The render fills in the tag's commit and
    regenerates the vendored sources from that tag's lockfiles; it builds

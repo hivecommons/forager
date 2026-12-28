@@ -8,6 +8,15 @@ if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode 
 fi
 
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+
+# This runs here because Git in the container may not be able to list the
+# tracked files. It only warns until the first release after it was added is
+# out; remove --warn then, so that it fails the build.
+if [[ $mode == --test || $mode == --coverage ]]; then
+  "$root/scripts/check-file-size.sh" --self-test
+  "$root/scripts/check-file-size.sh" --warn "$root"
+fi
+
 engine=${CONTAINER_ENGINE:-}
 if [[ -z $engine ]]; then
   if command -v podman >/dev/null; then

@@ -20,6 +20,10 @@ service state machine before changing anything that crosses that boundary.
   `target/test-logs/` (and, in the accessibility job, over the Playwright
   report and snapshots). Anything shaped like a token or key fails the
   build, so never print credentials, even fake ones, from a test.
+- `./scripts/check-file-size.sh` reports `.rs` and `.ts` files that grow past
+  800 non-test lines, or past their entry in
+  `scripts/file-size-baseline.txt`. Move code out of such a file; do not raise
+  its entry. `--test` and `--coverage` run this too, as a warning for now.
 - Install Podman or Docker on the build host. The script prefers Podman when
   available. Running the app requires a Linux desktop with WebKitGTK 4.1.
 

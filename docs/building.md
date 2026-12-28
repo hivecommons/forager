@@ -24,6 +24,14 @@ checks that it stays up and starts its background service.
 On Linux, `cargo test --locked -p forager-core` runs the core and service
 tests without building Tauri or requiring WebKitGTK.
 
+Before the build, `--test` also runs `scripts/check-file-size.sh`, which
+counts the non-test lines of the tracked `.rs` and `.ts` files. It reports a
+file that has more than 800, or, for the files listed in
+`scripts/file-size-baseline.txt`, more than the number there. When you split
+a listed file, lower or remove its entry in the same pull request; do not
+raise one. The check only warns for now. After the first release that
+contains it, it will fail the build.
+
 Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
 report on x86_64 and uploads it to Codecov.

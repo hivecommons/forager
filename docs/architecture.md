@@ -242,6 +242,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
+| `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
 | `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub, or at its own address. |
@@ -250,6 +251,9 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
+| `SetToolKey` | Keep an API key for an AI tool in the desktop's password store. Relays started afterwards are given it. |
+| `RemoveToolKey` | Forget the API key kept for an AI tool. |
+| `SetToolAddress` | Save the address of the contributor's own server for an AI tool, or forget it when it is empty. Relays started afterwards use it. Another server's address, or an empty one, also removes the keys saved for the tool. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
 | `SetDefaultModel` | Save the model and effort, for the default AI tool, of every hive without its own; an empty one is not chosen. |
@@ -309,6 +313,10 @@ first when removing). `JoinHive` and `Start` run off the service's state
 lock (below), so other windows keep getting answers meanwhile. `AddRelay`,
 `EditRelay` and `RemoveRelay` do not: they run under it, so polls and other windows'
 commands wait until hivectl answers.
+
+The window waits 70 s for `SetToolKey`, `RemoveToolKey` and `SetToolAddress`: the
+desktop may ask the contributor to unlock the password store, and the service
+gives them a minute for it. These run off the state lock too.
 
 ### A relay start that takes long
 

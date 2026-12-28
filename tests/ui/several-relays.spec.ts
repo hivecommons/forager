@@ -145,6 +145,22 @@ test("with one relay the page is as before", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Stop contributing" })).toBeVisible();
 });
 
+test("a row with a task says why its relay needs attention", async ({ page }) => {
+  const reason = { RelayStopFailed: { action: "Choose Stop to try again" } };
+  const why = "The relay could not be stopped; it may still take work. Choose Stop to try again.";
+  const stuck = { ...scan, mode: "NeedsAttention", reason };
+  await open(page, { ...state, relays: [own, stuck, review] });
+  await expect(item(page, "docs-scan").locator(".row-desc")).toHaveText([
+    "example-org/garden-app · #121",
+    "Running for 4 min",
+    why,
+  ]);
+  // The same words as on the relay's own page. The other rows have no such line.
+  await expect(item(page, "bees").locator(".row-desc")).toHaveCount(2);
+  await item(page, "docs-scan").getByRole("link", { name: "docs-scan" }).click();
+  await expect(page.locator("#why")).toHaveText(why);
+});
+
 test("a row pauses, resumes and stops its own relay", async ({ page }) => {
   await open(page);
   await item(page, "docs-scan").getByRole("button", { name: "Pause: docs-scan" }).focus();

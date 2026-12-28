@@ -1,0 +1,40 @@
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index bff3bc18..111be5bd 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -604,8 +604,8 @@ What else is on the page:
+ 
+ While a relay you added runs too, the page is about all of them:
+ 
+-- **All relays** lists each relay with its task, or why it has none, and with
+-  its own buttons. One that needs attention says why. The usage on it is of the
++- **All relays** lists each relay with its task and any pull request it is
++  repairing, or why it does nothing, and with its own buttons. One that needs attention says why. The usage on it is of the
+   AI tool of the hive's own relay. **Stop all** stops every relay. **Add a relay** opens
+   [Your relays](#running-more-than-one-relay), which also has the relays that
+   do not run.
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 9c1b8d05..6a6143ae 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -67,8 +67,9 @@ again: a relay keeps the cap it was started with.
+ ### `QUOTA_UNMEASURABLE` — "Cannot measure quota; not starting work"
+ 
+ The hive cannot report how much quota your AI tool has left, so Forager
+-cannot keep a reserve and refuses to start work (it will not run a tool
+-whose quota it cannot see). A relay's first quota reading can arrive a
++cannot keep a reserve and refuses to start work. This is only for tools that
++normally report it, such as Claude Code. Tools that never do, such as Pi, run
++with a limit on new tasks instead: see **Stop after**. A relay's first quota reading can arrive a
+ moment after the relay itself starts, so a first Start waits up to
+ 20 seconds for it — holding the relay from new work while it waits — and
+ stops with this reason only when no reading comes in that time. When
+@@ -467,7 +468,7 @@ may briefly show Working until the next poll reports the pause again:
+ | "The relay could not be started" | "could not start the relay: …" | `RELAY_START_FAILED` | Start could not launch the relay; see [its section above](#relay_start_failed--the-relay-could-not-be-started). |
+ | "The relay's task could not be paused and is still running: …" | "Cannot pause the relay: …" | `RELAY_PAUSE_FAILED` | Pause could not pause the relay. The task keeps running; try Pause again, or stop the relay instead. |
+ | "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
+-| "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done. Try again; if it keeps failing, stop the relay and Start again. |
++| "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done, and a repair it is working on. Try again; if it keeps failing, stop the relay and Start again. |
+ | "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
+ | "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows; for a copy such as "docs 2", `docs.2`) says what hivectl itself sees. |
+ 

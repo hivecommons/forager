@@ -5,7 +5,13 @@ import test from "node:test";
 // "Help with this page" on Status opens this section, so it has to say what
 // the page has.
 test("the help of the Status page names what is on the page", () => {
-  const page = ["simple-view.html", "simple-view.ts"]
+  const page = [
+    "simple-view.html",
+    "simple-view.ts",
+    "simple-view-cards.ts",
+    "simple-view-dialogs.ts",
+    "simple-view-relays.ts",
+  ]
     .map((name) => readFileSync(new URL(name, import.meta.url), "utf8"))
     .join("\n");
   const guide = readFileSync(new URL("../docs/getting-started.md", import.meta.url), "utf8");

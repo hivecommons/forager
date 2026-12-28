@@ -213,7 +213,7 @@ Notes on the steps:
   next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
   apart from `aria-current`. Today the sidebar has six links: Status,
-  Activity, Hives, Preferences, Help and Feedback. `ui/simple-view.ts` fills `.sidebar-status`
+  Activity, Hives, Preferences, Help and Feedback. `ui/simple-view-cards.ts` fills `.sidebar-status`
   itself; the next page needs the same from the state a page can ask for
   (`get_state`) and be told about (the `forager://state` and
   `forager://disconnected` events), so move that part to a small shared

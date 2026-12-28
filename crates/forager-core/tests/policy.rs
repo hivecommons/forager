@@ -593,7 +593,7 @@ fn the_reasons_hivectl_prints_are_shown_in_the_window() {
         // The relay's own quota guard holds it, or the contributor's budget
         // cap does.
         ("held", "quota_held", Reason::quota_reserve_reached()),
-        ("held", "budget_hold", Reason::quota_reserve_reached()),
+        ("held", "budget_hold", Reason::spending_cap_reached()),
         // A pause made with hivectl, or found after Forager restarted.
         ("paused", "pause_requested", Reason::paused()),
         // hivectl prints the relay's idle reasons with underscores.

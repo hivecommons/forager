@@ -129,6 +129,7 @@ const REASON_TEXT: Record<string, string> = {
   ModelUsageUnreadable:
     "Forager cannot read how much of this model's usage is left, so the relay takes no tasks",
   QuotaReserveReached: "Quota reserve reached; waiting for reset",
+  SpendingCapReached: "The relay reached its monthly spending cap",
   QuotaUnmeasurable: "Cannot measure quota; not starting work",
   AgySignInNeeded: "Waiting for agy: its sign-in, or its first usage reading",
   ToolSignInNeeded: "The AI tool is not signed in",

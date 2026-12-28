@@ -33,15 +33,21 @@ const rank = (effort: string) => EFFORT_LEVELS.findIndex((level) => level === ef
 
 /// What to say when `check` refuses the default model, which the hive follows
 /// with effort `effort`, or null when it does not refuse the model: it takes
-/// it, wants more effort, or could not be asked (`again`).
+/// it, wants more effort, or could not be asked (`again`). A hive lists its
+/// models only when it refuses the model: that tells the two apart for a `tool`
+/// that keeps its own effort.
 export function defaultRefusedText(
   model: string,
   effort: string,
   check: (RulesCheck & { again?: string }) | null,
   offer: ModelOffer | null,
+  tool = "claude",
 ): string | null {
   if (model === "" || !check || check.can_start || check.again) return null;
-  if (check.min_effort && rank(effort) < rank(check.min_effort.toLowerCase())) return null;
+  const tooLow = toolInfo(tool).ownEffort
+    ? check.accepted_models.length === 0
+    : rank(effort) < rank(check.min_effort?.toLowerCase() ?? "");
+  if (check.min_effort && tooLow) return null;
   // The offer was asked for at the highest effort.
   if (offer?.models.includes(model)) return null;
   return `This hive does not accept your default model, ${model}. Choose one for this hive.`;

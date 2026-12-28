@@ -556,10 +556,10 @@ of another hive take it away; a start of one named relay and another AI tool do
 not. The hive's own relay is the limit: the window has one reason, that relay's,
 so while it runs no offer is shown, and `named_running` is then saved without
 the relays that do not run. A start of that relay, or a crash it survives while
-a named relay ends, takes the offer away; it comes back only from a service
-that starts while the own relay does not run. A service that ends while
-"Resume lending" is at work leaves the rest to the next one. After any other
-start a later service offers only what ran last. After a
+a named relay ends, takes the offer away, and a logout or a crash while it runs
+then forgets those relays: the next service does not offer them. A service that
+ends while "Resume lending" is at work leaves the rest to the next one. After any
+other start a later service offers only what ran last. After a
 crash, a copy that no longer runs beside its relay is told in `copies_short`, and
 one that still runs above the chosen number finishes its task and stops.
 

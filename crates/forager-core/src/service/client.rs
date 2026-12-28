@@ -218,6 +218,8 @@ pub struct OtherBuild {
     /// The hive it runs a relay for, unless the contributor has asked it to
     /// stop.
     pub lending_for: Option<String>,
+    /// The relays beside the hive's own that it runs, unless it is asked to stop.
+    pub named: Vec<String>,
 }
 
 /// The service in `dir`, if it answers and is not from the build `own`. One
@@ -244,15 +246,16 @@ pub async fn other_build(dir: &Path, own: Option<&str>) -> Option<OtherBuild> {
         return None;
     }
     let runs = |relay: &serde_json::Value| !relay.is_null() && relay["status"] != "stopped";
-    let lending = answer["after_task"].is_null()
-        && (runs(&answer["relay"])
-            || answer["relays"]
-                .as_array()
-                .is_some_and(|rows| rows.iter().any(|row| runs(&row["relay"]))));
-    let hive = answer["hive"]["hive_name"].as_str().filter(|_| lending);
+    let goes_on = answer["after_task"].is_null();
+    let own = answer["hive"]["hive_name"].as_str();
+    // The hive's own relay can have a row there too.
+    let rows = answer["relays"].as_array().into_iter().flatten();
+    let named = rows.filter(|row| goes_on && runs(&row["relay"]));
+    let named = named.filter_map(|row| row["name"].as_str()).filter(|name| Some(*name) != own);
     Some(OtherBuild {
         protocol: answer["protocol"].as_u64()?.try_into().ok()?,
-        lending_for: hive.map(str::to_string),
+        lending_for: own.filter(|_| goes_on && runs(&answer["relay"])).map(str::to_string),
+        named: named.map(str::to_string).collect(),
     })
 }
 

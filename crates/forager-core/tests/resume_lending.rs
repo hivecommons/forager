@@ -155,3 +155,91 @@ async fn a_relay_that_works_or_has_ended_is_no_reason_to_resume() {
     let last = service(&hive, dir.path()).await;
     assert_eq!(paused(&last).await, None, "docs had ended");
 }
+
+/// Both ran until the service was lost. Only docs works on after it.
+#[tokio::test]
+async fn a_relay_that_ended_with_the_service_is_offered_beside_one_that_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    killed(|| async { start(&service(&hive, dir.path()).await, &["docs", "scan"]).await });
+    hive.relay_stop("scan").unwrap();
+    let next = service(&hive, dir.path()).await;
+    let says = "Resume lending on the Status page starts scan again";
+    assert_eq!(paused(&next).await.as_deref(), Some(says));
+    send(&next, json!({"type": "ResumeLending"})).await;
+    assert_eq!(running(&hive), ["docs", "scan"]);
+    assert_eq!(paused(&next).await, None);
+}
+
+/// A service after a logout until which all three ran.
+async fn after_a_logout(hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
+    let first = service(hive, dir).await;
+    start(&first, &ALL).await;
+    first.shutdown_gracefully().await.unwrap();
+    service(hive, dir).await
+}
+
+#[tokio::test]
+async fn starting_one_relay_leaves_the_offer_for_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let first = service(&hive, dir.path()).await;
+    start(&first, &["docs", "scan"]).await;
+    first.shutdown_gracefully().await.unwrap();
+    let next = service(&hive, dir.path()).await;
+    start(&next, &["docs"]).await;
+    let says = "Resume lending on the Status page starts scan again";
+    assert_eq!(paused(&next).await.as_deref(), Some(says));
+
+    // A relay that is removed is not offered any more.
+    send(&next, json!({"type": "RemoveRelay", "name": "scan"})).await;
+    let state = serde_json::to_value(next.get_state().await).unwrap();
+    assert_eq!((&state["mode"], &state["reason"]), (&json!("Idle"), &Value::Null));
+}
+
+#[tokio::test]
+async fn another_ai_tool_for_the_hive_leaves_the_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let next = after_a_logout(&hive, dir.path()).await;
+    send(&next, json!({"type": "SetTool", "hive": "bees", "tool": "codex"})).await;
+    let says = "Resume lending on the Status page starts bees, docs and scan again";
+    assert_eq!(paused(&next).await.as_deref(), Some(says));
+    send(&next, json!({"type": "ResumeLending"})).await;
+    // The hive's own relay has the new tool, and the added ones keep theirs.
+    assert_eq!(hive.relay_start_tools()[3..], ["codex", "claude", "claude"]);
+}
+
+#[tokio::test]
+async fn stop_all_takes_the_offer_away_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let next = after_a_logout(&hive, dir.path()).await;
+    send(&next, json!({"type": "Quit", "finish_first": false})).await;
+    assert_eq!(paused(&next).await, None);
+    send(&next, json!({"type": "ResumeLending"})).await;
+    assert!(running(&hive).is_empty());
+}
+
+/// The relays that wait for the agreement are those of the hive before.
+#[tokio::test]
+async fn the_agreement_for_another_hive_offers_nothing_to_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    hive.add_joined_externally("wasps", "https://hub.example.com");
+    let first = after_a_logout(&hive, dir.path()).await;
+    first.shutdown_gracefully().await.unwrap();
+    let file = dir.path().join("settings.json");
+    let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    saved.as_object_mut().unwrap().remove("consent");
+    std::fs::write(&file, saved.to_string()).unwrap();
+
+    let next = service(&hive, dir.path()).await;
+    let state = serde_json::to_value(next.get_state().await).unwrap();
+    assert!(state["reason"]["ConsentNeeded"].is_object(), "{}", state["reason"]);
+    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "wasps"});
+    send(&next, join).await;
+    send(&next, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
+    let state = serde_json::to_value(next.get_state().await).unwrap();
+    assert_eq!((&state["mode"], &state["reason"]), (&json!("Idle"), &Value::Null));
+}

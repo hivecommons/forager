@@ -52,6 +52,18 @@ shows how much is left and where your reserve sits. To lend more, choose a
 lower share under **Keep for myself** on the Preferences page. Even with
 0%, new work is held once nothing is left.
 
+### `SPENDING_CAP_REACHED` — "The relay reached its monthly spending cap"
+
+You gave this relay a cap with `hivectl hives relay edit <relay> --budget-kind
+pay_per_use --monthly-cap <dollars>`, and by hive's estimate it spent that much
+this month. A task it has goes on; it takes no new one. Each copy of a relay
+counts for itself. hive counts the cost only for some AI tools: Claude Code,
+LiteLLM, llm-d, Oh My Pi, OpenRouter and vLLM.
+
+*What to do:* nothing — the relay takes new tasks again next month. To go on
+now, raise the cap with the same command, then stop the relay and start it
+again: a relay keeps the cap it was started with.
+
 ### `QUOTA_UNMEASURABLE` — "Cannot measure quota; not starting work"
 
 The hive cannot report how much quota your AI tool has left, so Forager
@@ -262,8 +274,10 @@ when there is one (see the [browser sign-in](using-forager.md#browser-sign-in)
 section of Using Forager), so `gh auth status` in a terminal also tells you
 whether that sign-in is still valid (a browser sign-in is kept by
 `hivectl` separately from the terminal's `gh`, which then reports nothing
-about it, so rely on the app's own state). After signing in, the app recovers
-on its own; the notice fires once per expiry.
+about it, so rely on the app's own state). After signing in to Claude Code, the
+app recovers on its own. After signing in to GitHub, stop the relay and start
+it again: a relay that runs can keep the sign-in it was started with. The notice
+fires once per expiry.
 
 While you lend GitHub Copilot, the GitHub message can also mean that Copilot
 refused your GitHub account. Check that the account has a Copilot plan.

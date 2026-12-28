@@ -818,7 +818,8 @@ impl Shared {
         let shared = Arc::clone(self);
         let resumed = tokio::spawn(async move {
             let (names, own) = {
-                let sm = shared.state_machine.lock().await;
+                let mut sm = shared.state_machine.lock().await;
+                sm.set_resuming(true);
                 (sm.to_resume(), sm.joined_hive_name())
             };
             let (mut failed, mut started) = (None, Vec::new());
@@ -836,7 +837,15 @@ impl Shared {
                     started.push(name);
                 }
             }
-            let reply = Event::Reply(shared.current_state().await);
+            let reply = {
+                let mut sm = shared.state_machine.lock().await;
+                // The end of the service leaves the rest for the next one, which
+                // offers them again.
+                if !shared.is_given_up(asked) {
+                    sm.set_resuming(false);
+                }
+                Event::Reply(sm.current_state().clone())
+            };
             shared.start_all_copies(&reply, started, true, asked).await;
             failed.unwrap_or(reply)
         });
@@ -1371,13 +1380,21 @@ pub async fn replace_other_build_in(
         client::HelloOutcome::Running => anyhow::bail!("it did not take the request to end"),
         client::HelloOutcome::Unusable(reason) => anyhow::bail!(reason),
     }
-    // A build from before `lending_for` does not save that it was lending.
-    if let Some(hive) = other.lending_for {
+    // An older build does not save which relays ran, or gives the hive's own for
+    // any of them. One that knows `named_running` has saved both.
+    if other.lending_for.is_some() || !other.named.is_empty() {
         let mut settings: crate::settings::Settings =
             serde_json::from_str(&std::fs::read_to_string(settings_file)?)?;
-        settings.lending_for = Some(hive);
-        let text = serde_json::to_string_pretty(&settings)?;
-        crate::settings::write_atomically(settings_file, &text)?;
+        if settings.named_running.is_empty() {
+            for name in other.named {
+                let tool = settings.relay_tools.get(&name.to_lowercase()).cloned();
+                let tool = tool.unwrap_or_else(|| crate::join::DEFAULT_TOOL.to_string());
+                settings.named_running.insert(name, tool);
+            }
+            settings.lending_for = other.lending_for;
+            let text = serde_json::to_string_pretty(&settings)?;
+            crate::settings::write_atomically(settings_file, &text)?;
+        }
     }
     Ok(())
 }

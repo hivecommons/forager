@@ -473,6 +473,20 @@ fn the_documented_status_object_is_read() {
     );
 }
 
+/// hivectl calls a relay stopped while its container image is downloaded.
+#[test]
+fn a_stopped_relay_that_hivectl_still_starts_says_so() {
+    for (supervisor, idle_reason) in [
+        (serde_json::json!({ "state": "running", "pid": 42 }), Some("still_starting")),
+        (serde_json::json!({ "state": "dead" }), None),
+        (serde_json::json!(null), None),
+    ] {
+        let data = serde_json::json!({ "state": "stopped", "supervisor": supervisor });
+        let status = parse_relay_status(&data);
+        assert_eq!((status.status.as_str(), status.idle_reason.as_deref()), ("stopped", idle_reason));
+    }
+}
+
 #[test]
 fn a_relay_start_that_fails_is_stopped_again() {
     let fake = FakeHiveClient::new();
@@ -593,7 +607,7 @@ fn the_reasons_hivectl_prints_are_shown_in_the_window() {
         // The relay's own quota guard holds it, or the contributor's budget
         // cap does.
         ("held", "quota_held", Reason::quota_reserve_reached()),
-        ("held", "budget_hold", Reason::quota_reserve_reached()),
+        ("held", "budget_hold", Reason::spending_cap_reached()),
         // A pause made with hivectl, or found after Forager restarted.
         ("paused", "pause_requested", Reason::paused()),
         // hivectl prints the relay's idle reasons with underscores.

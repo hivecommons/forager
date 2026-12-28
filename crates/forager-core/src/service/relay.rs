@@ -1,7 +1,7 @@
 //! Start and supervise the relay through hivectl, and turn its status into
 //! Forager's state and reasons.
 
-use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, TaskCount};
+use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, STILL_STARTING, TaskCount};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
 use crate::state::{
@@ -1281,9 +1281,10 @@ pub fn runs(hive: &dyn Hive, profile: &str) -> Option<bool> {
         ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
     let unknown = match hive.relay_status(profile) {
         Ok(status) => {
-            let why = status.idle_reason.filter(|why| UNKNOWN.contains(&why.as_str()));
-            match why {
-                Some(why) if status.status == "error" => why,
+            match status.idle_reason {
+                Some(why) if status.status == "error" && UNKNOWN.contains(&why.as_str()) => why,
+                // It comes up by itself once its container image is there.
+                Some(why) if why == STILL_STARTING => why,
                 _ => return Some(status.status != "stopped"),
             }
         }
@@ -1465,7 +1466,7 @@ pub fn adopt_named(
 /// not stop then. Returns the ones that still run.
 pub fn stop_left_running(hive: &dyn Hive, names: Vec<String>) -> Vec<String> {
     let still_runs = |name: &String| {
-        if hive.relay_status(name).is_ok_and(|status| status.status == "stopped") {
+        if runs(hive, name) == Some(false) {
             return false;
         }
         let Err(e) = hive.relay_stop(name) else {
@@ -1649,8 +1650,8 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
         | "provider_quota"
         | "quota_reserve"
         | "quota-held"
-        | "quota_held"
-        | "budget_hold" => Some(Reason::quota_reserve_reached()),
+        | "quota_held" => Some(Reason::quota_reserve_reached()),
+        "budget_hold" => Some(Reason::spending_cap_reached()),
         "quota_unmeasurable" | "unprovisioned" => Some(Reason::quota_unmeasurable()),
         "login_expired" => Some(Reason::login_expired(expired_login(status))),
         "model_not_accepted" => Some(Reason::model_not_accepted()),

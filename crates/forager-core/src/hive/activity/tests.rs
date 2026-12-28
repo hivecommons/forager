@@ -444,6 +444,20 @@ async fn the_window_gets_a_task_as_it_reads_it() {
     assert_eq!(none, json!({ "state": "no_hive" }));
 }
 
+/// `default` is hive's word for an effort that the relay does not know, as for
+/// Pi. "claude-sonnet-5.6, default" would tell a contributor nothing.
+#[tokio::test]
+async fn an_effort_that_is_not_known_is_left_out() {
+    for (effort, shown) in [("default", None), ("low", Some("low"))] {
+        let task = task_of(json!({
+            "ts": "2026-12-24T14:05:09Z", "repo": "example-org/app", "number": 7,
+            "outcome": "completed", "model": "anthropic/claude-sonnet-5.6", "effort": effort,
+        }))
+        .await;
+        assert_eq!(task.effort.as_deref(), shown);
+    }
+}
+
 /// Before the contributor accepts a connection without encryption, their
 /// GitHub name is not looked up or sent.
 #[tokio::test]

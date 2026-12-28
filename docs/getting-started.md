@@ -179,9 +179,10 @@ After you join, the **Before you start** section asks for these choices:
 - **Effort**: how much reasoning the model spends on each task, from `low`
   to `max`. It starts at `high`. The name of an agy model says its effort,
   such as `gemini-helium-high`, so there is nothing to choose for those. The list
-  is not shown for Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi and
-  vLLM: no effort reaches them, and they keep the one of their own setup. The hive
-  is told `high` for them, so a hive with a higher minimum does not accept them.
+  is not shown for Goose, LiteLLM, llm-d, OpenHands, OpenRouter, Pi and vLLM: no
+  effort reaches them, and they keep the one of their own setup. The hive is told
+  that their effort is not known. A hive with a minimum may refuse them for that,
+  and the page then says so.
   Cline has no `max`: with that choice it works at `xhigh`.
 - **Model and effort**, in place of those two for Bob: Bob chooses both itself and
   takes neither from Forager. What you chose for another tool stays. A hive that
@@ -545,9 +546,9 @@ The card at the top has one of these states, and a line that says why:
   looks at your open ones for comments, beside a task or without one. The card
   says so, with a link to the pull request. An older hivectl (before 6.287.0)
   does not tell Forager about this.
-- **Idle**: no task runs right now. The line says whether Forager waits for a
-  task from the hive, waits for agy's first usage reading, or is not
-  contributing.
+- **Idle**: no task runs right now. The line says why: Forager waits for a task
+  from the hive or for agy's first usage reading, the relay reached the monthly
+  spending cap you gave it with hivectl, or Forager is not contributing.
 - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
   terminal. **Resume** goes on, and so does `hivectl relay resume` in a
   terminal.
@@ -564,7 +565,11 @@ What you can do here:
 - **Resume lending**, after you logged out or restarted the computer, starts the
   relays again that ran until then, with their copies. Forager does not do that
   by itself. The line above the button names them when it is not only the hive's
-  own relay.
+  own relay. The offer stays until you start or remove them, choose
+  **Stop all**, or choose another hive. It is not shown while the hive's own
+  relay runs. If you log out or restart the computer while that relay runs, the
+  relays that did not run are not offered again. You can start them yourself in
+  **Your relays**.
 - **Start contributing** starts the relay with the choices you saved. Without
   a hive the button is **Choose a hive**. **Review consent** means that you
   have to agree to what Forager will do first.

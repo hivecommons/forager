@@ -1,0 +1,565 @@
+diff --git a/crates/forager-core/src/service/notify.rs b/crates/forager-core/src/service/notify.rs
+index 19242531..db6ee9c7 100644
+--- a/crates/forager-core/src/service/notify.rs
++++ b/crates/forager-core/src/service/notify.rs
+@@ -7,57 +7,57 @@ use crate::reason::{LoginType, Reason};
+ /// other notices.
+ const PREFIX: &str = "Login expired: ";
+ 
+-/// Remembers which expired login was already announced, so a login that
+-/// stays expired is announced once, and again only after it was fixed.
++/// Remembers which expired logins were already announced, so a login that
++/// stays expired is announced once, and again only after it was fixed. Relays
++/// that need the same login share its notice.
+ #[derive(Debug, Default)]
+ pub struct LoginExpiryNotifier {
+-    announced: Option<Expired>,
++    /// The notices for what is expired now.
++    announced: Vec<String>,
+ }
+ 
+-/// Which sign-in a notice was already sent for: one of the logins, or the
+-/// AI tool's own sign-in on this computer. A tool like that shows up as
++/// The notice for `reason`, if it is about a login, the AI tool's own sign-in on
++/// this computer, or its API key. A tool like that shows up as
+ /// [`Reason::ToolSignInNeeded`] instead of [`Reason::LoginExpired`], because
+ /// `for_tool` puts its sign-in command in the reason. A tool with an API key
+ /// shows up as [`Reason::ToolKeyRefused`].
+-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-enum Expired {
+-    Login(LoginType),
+-    Tool,
+-    Key,
++fn sign_in_notice(reason: &Reason) -> Option<String> {
++    match reason {
++        Reason::LoginExpired { which, action } => {
++            Some(format!("{PREFIX}{}. {action}.", login_name(*which)))
++        }
++        Reason::ToolSignInNeeded { action } => {
++            Some(format!("{PREFIX}the AI tool is not signed in. {action}."))
++        }
++        Reason::ToolKeyRefused { action } => {
++            Some(format!("{PREFIX}the AI server refused the API key. {action}."))
++        }
++        _ => None,
++    }
+ }
+ 
+ impl LoginExpiryNotifier {
+-    /// Look at the current reason. Returns the notice text the first time a
+-    /// login is seen expired, a tool seen as not signed in or its key seen
+-    /// refused; signing in again (any other reason) re-arms it.
++    /// [`Self::observe_all`] for a single relay.
+     pub fn observe(&mut self, reason: Option<&Reason>) -> Option<String> {
+-        match reason {
+-            Some(Reason::LoginExpired { which, action }) => {
+-                if self.announced == Some(Expired::Login(*which)) {
+-                    return None;
+-                }
+-                self.announced = Some(Expired::Login(*which));
+-                Some(format!("{PREFIX}{}. {action}.", login_name(*which)))
+-            }
+-            Some(Reason::ToolSignInNeeded { action }) => {
+-                if self.announced == Some(Expired::Tool) {
+-                    return None;
+-                }
+-                self.announced = Some(Expired::Tool);
+-                Some(format!("{PREFIX}the AI tool is not signed in. {action}."))
+-            }
+-            Some(Reason::ToolKeyRefused { action }) => {
+-                if self.announced == Some(Expired::Key) {
+-                    return None;
+-                }
+-                self.announced = Some(Expired::Key);
+-                Some(format!("{PREFIX}the AI server refused the API key. {action}."))
+-            }
+-            _ => {
+-                self.announced = None;
+-                None
++        self.observe_all(reason).pop()
++    }
++
++    /// Look at the current reason of every relay. Returns a notice for each
++    /// login newly seen expired, tool newly seen as not signed in and key newly
++    /// seen refused; one that no relay names any more is re-armed.
++    pub fn observe_all<'a>(
++        &mut self,
++        reasons: impl IntoIterator<Item = &'a Reason>,
++    ) -> Vec<String> {
++        let mut now: Vec<String> = Vec::new();
++        for notice in reasons.into_iter().filter_map(sign_in_notice) {
++            if !now.contains(&notice) {
++                now.push(notice);
+             }
+         }
++        let new = now.iter().filter(|notice| !self.announced.contains(notice)).cloned().collect();
++        self.announced = now;
++        new
+     }
+ }
+ 
+@@ -90,11 +90,6 @@ pub fn is_hand_back_notice(notice: &str) -> bool {
+     notice.starts_with(HAND_BACK_PREFIX)
+ }
+ 
+-/// Whether [`LoginExpiryNotifier`] sends a notice for `reason`.
+-pub fn needs_sign_in(reason: &Reason) -> bool {
+-    LoginExpiryNotifier::default().observe(Some(reason)).is_some()
+-}
+-
+ /// Whether `notice` is a login-expiry notice from [`LoginExpiryNotifier`].
+ pub fn is_login_notice(notice: &str) -> bool {
+     notice.starts_with(PREFIX)
+diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
+index 0c40fb36..f0cf58b2 100644
+--- a/crates/forager-core/src/service/relay.rs
++++ b/crates/forager-core/src/service/relay.rs
+@@ -155,6 +155,9 @@ pub struct Relay {
+     /// The version of the relay's hive could not be read when the relay was
+     /// found running, so it is still to be checked.
+     version_unchecked: bool,
++    /// It ran already when Forager took it over, so Forager does not know what
++    /// it was started with.
++    found: bool,
+ }
+ 
+ /// A running task and the count of new tasks first read with it, which tells
+@@ -197,6 +200,7 @@ impl Relay {
+             reached_limit: None,
+             first_seen_task: None,
+             version_unchecked: false,
++            found: false,
+         }
+     }
+ 
+@@ -583,6 +587,11 @@ impl Relay {
+         &self.tool
+     }
+ 
++    /// Whether the relay ran already when Forager took it over.
++    pub fn was_found(&self) -> bool {
++        self.found
++    }
++
+     /// The agent role the relay asked its hive for when it started, if any.
+     pub fn role(&self) -> Option<&str> {
+         self.role.as_deref()
+@@ -1320,6 +1329,7 @@ fn adopt_profile(
+     }
+     let observation = relay.first_observation(hive, true)?;
+     relay.version_unchecked = version.is_err();
++    relay.found = true;
+     Ok((relay, observation))
+ }
+ 
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index c67345bf..0f65a148 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -246,7 +246,18 @@ impl Shared {
+         }
+         let cmd = match cmd {
+             ServiceCommand::JoinHive { hub, address, hive } => {
+-                return self.join(hub, address, hive).await;
++                // It can be another hive than the chosen one, so that one has to
++                // be known.
++                let mut starts = turn._starts;
++                if self.state_machine.lock().await.hives_unread() {
++                    if starts.is_none() {
++                        starts = Some(self.starting.lock().await);
++                    }
++                    self.ask_again_for_hives().await;
++                }
++                let joined = self.join(hub, address, hive).await;
++                drop(starts);
++                return joined;
+             }
+             ServiceCommand::Start => {
+                 let reply = self.start(None, asked).await;
+@@ -755,7 +766,7 @@ impl Shared {
+     /// `starting`, so a Start that arrives meanwhile sees the adopted relay
+     /// instead of starting beside it.
+     async fn adopt_orphaned_relay(self: &Arc<Self>) {
+-        let ((client, reserve, tool), preferred, left) = {
++        let ((client, reserve, tool), preferred, left, hives_unread) = {
+             let mut sm = self.state_machine.lock().await;
+             let Some(taken) = sm.begin_adopt() else {
+                 return;
+@@ -763,7 +774,7 @@ impl Shared {
+             // The hive the window shows — the one the restore picked, or
+             // one joined while hivectl was read — is the one whose relay
+             // the adoption prefers over hivectl's list order.
+-            (taken, sm.joined_hive_name(), sm.left_running())
++            (taken, sm.joined_hive_name(), sm.left_running(), sm.hives_unread())
+         };
+         // A relay the contributor quit is stopped, not adopted.
+         if !left.is_empty() {
+@@ -778,10 +789,16 @@ impl Shared {
+             }
+             self.state_machine.lock().await.set_left_running(still);
+         }
+-        let found = tokio::task::spawn_blocking(move || {
+-            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
+-        })
+-        .await;
++        // Without the hive it is not known which relay to look for, and which AI
++        // tool it runs. The next check looks for it.
++        let found = if hives_unread {
++            Ok(Ok(None))
++        } else {
++            tokio::task::spawn_blocking(move || {
++                relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
++            })
++            .await
++        };
+         let _not_while_polling = self.polling.lock().await;
+         let mut sm = self.state_machine.lock().await;
+         let events = sm.finish_adopt(found).await;
+@@ -854,14 +871,32 @@ impl Shared {
+         })
+     }
+ 
+-    /// Look again for the relays of a lost service that hivectl gave no answer
+-    /// about. Not beside a start: that would supervise one relay twice.
++    /// Restore the hive and find its relay, when hivectl did not list the hives
++    /// before. The caller holds `starting`.
++    async fn ask_again_for_hives(self: &Arc<Self>) {
++        if !self.state_machine.lock().await.hives_unread() {
++            return;
++        }
++        self.restore_joined_hive().await;
++        if !self.state_machine.lock().await.hives_unread() {
++            self.adopt_orphaned_relay().await;
++        }
++    }
++
++    /// Ask again for the hives, and look again for the relays of a lost service,
++    /// when hivectl gave no answer about them. Not beside a start: that would
++    /// supervise one relay twice.
+     async fn adopt_unanswered_relays(self: &Arc<Self>) {
+         let Ok(_not_while_starting) = self.starting.clone().try_lock_owned() else {
+             return;
+         };
+-        let own = self.state_machine.lock().await.own_unanswered();
+-        if let Some((client, name)) = own {
++        let (hives_unread, own) = {
++            let sm = self.state_machine.lock().await;
++            (sm.hives_unread(), sm.own_unanswered())
++        };
++        if hives_unread {
++            self.ask_again_for_hives().await;
++        } else if let Some((client, name)) = own {
+             let runs = tokio::task::spawn_blocking(move || relay::runs(client.as_ref(), &name)).await;
+             match runs {
+                 Ok(Some(true)) => self.adopt_orphaned_relay().await,
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 04b8bc11..b94eff71 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -49,6 +49,24 @@ pub(super) fn unix_now() -> u64 {
+ /// about a minute of the display being unverifiable.
+ const POLL_FAILURES_BEFORE_ATTENTION: u32 = 4;
+ 
++/// The answer to a command that needs what the startup work has not found yet.
++const STILL_STARTING_UP: &str = "Forager is still starting up. Try again in a moment.";
++
++/// Whether `cmd` changes something of the chosen hive or its relays. That has to
++/// wait while hivectl has not listed the hives. A start has gates of its own.
++fn needs_the_hive(cmd: &ServiceCommand) -> bool {
++    matches!(
++        cmd,
++        ServiceCommand::SetRole { .. }
++            | ServiceCommand::SetModel { .. }
++            | ServiceCommand::SetTool { hive: Some(_), .. }
++            | ServiceCommand::SetLimits { hive: Some(_), .. }
++            | ServiceCommand::AddRelay { .. }
++            | ServiceCommand::EditRelay { .. }
++            | ServiceCommand::RemoveRelay { .. }
++    )
++}
++
+ /// How many checks for a newer Forager release in a row may fail before the
+ /// state says that updates cannot be checked. One failed check is common (no
+ /// network at startup). A failed check is tried again in an hour, so three
+@@ -600,6 +618,9 @@ pub struct ServiceStateMachine {
+     /// How many checks for a newer Forager release in a row have failed.
+     /// Reset by the first check that gets an answer.
+     update_check_failures: u32,
++    /// How often in a row hivectl did not list the hives for the restore. Until
++    /// it does, it is not known whether one is joined.
++    lists_failed: u32,
+ }
+ 
+ impl ServiceStateMachine {
+@@ -639,6 +660,7 @@ impl ServiceStateMachine {
+             starting: None,
+             poll_failures: 0,
+             update_check_failures: 0,
++            lists_failed: 0,
+         }
+     }
+ 
+@@ -883,6 +905,9 @@ impl ServiceStateMachine {
+             ServiceCommand::Quit { .. } | ServiceCommand::Exit { .. }
+         );
+         let lent = self.supervises_own();
++        if self.hives_unread() && needs_the_hive(&cmd) {
++            return Ok(vec![Self::still_starting_up()]);
++        }
+ 
+         match cmd {
+             ServiceCommand::Hello { version, token: _ } => {
+@@ -921,9 +946,9 @@ impl ServiceStateMachine {
+             }
+             ServiceCommand::StopForShutdown => {
+                 // Only what runs now is started again, and what "Resume lending"
+-                // would have started next.
++                // would have started next, or could not offer yet.
+                 if self.supervises() {
+-                    if !self.resuming {
++                    if !self.resuming && !self.hives_unread() {
+                         self.named_to_resume.clear();
+                         if !self.supervises_own() && self.own_unanswered.is_none() {
+                             self.record_lending(false);
+@@ -1284,15 +1309,16 @@ impl ServiceStateMachine {
+ 
+     /// Save which named relays run or start, for a service started after this one
+     /// is lost. A quit empties the list, because it stops them. It also has the
+-    /// ones that "Resume lending" starts again, while it does so and while
+-    /// nothing runs: a later service offers only what ran last.
++    /// ones that "Resume lending" starts again, while it does so, while it is not
++    /// known for which hive, and while nothing runs: a later service offers only
++    /// what ran last.
+     fn save_named_running(&mut self) {
+         // One the contributor quit is on the list of those to stop instead.
+         let mut running = self.named_unanswered.clone();
+         running.retain(|name, _| !self.settings.left_running.contains(name));
+         let named = self.named.iter();
+         running.extend(named.map(|entry| (entry.name.clone(), entry.relay.tool().to_string())));
+-        if self.resuming || !self.supervises() {
++        if self.resuming || self.hives_unread() || !self.supervises() {
+             running.extend(self.named_to_resume.clone());
+         }
+         running.extend(self.named_starting.clone());
+@@ -1379,6 +1405,8 @@ impl ServiceStateMachine {
+ 
+         if let Some(text) = missing.filter(|_| !runs) {
+             Some(("SETUP_INCOMPLETE", text))
++        } else if self.hives_unread() {
++            Some(("START_IN_PROGRESS", STILL_STARTING_UP.into()))
+         } else if self.state.hive.is_none() {
+             Some(("NO_HIVE", "No hive joined".into()))
+         } else if setup.consent != CheckResult::Ok {
+@@ -1843,6 +1871,9 @@ impl ServiceStateMachine {
+             Ok(Ok((relay, observation))) => {
+                 let of = of_relay((!is_own).then_some(relay.profile()));
+                 info!("relay start{of}: done");
++                if relay.was_found() {
++                    self.state.started_limits.remove(&relay.profile().to_lowercase());
++                }
+                 if is_own {
+                     self.install_relay(relay, observation).await;
+                 } else {
+@@ -2689,13 +2720,12 @@ impl ServiceStateMachine {
+         self.state.ended.retain(|row| !row.name.eq_ignore_ascii_case(name));
+     }
+ 
+-    /// Queue a notice when a login has newly expired, for the hive's own relay
+-    /// or one beside it.
++    /// Queue a notice for each login that has newly expired, for the hive's own
++    /// relay or one beside it.
+     fn announce_expired_login(&mut self) {
+         let named = self.named.iter().map(|entry| entry.view.reason.as_ref());
+-        let mut reasons = std::iter::once(self.state.reason.as_ref()).chain(named).flatten();
+-        let expired = reasons.find(|reason| notify::needs_sign_in(reason));
+-        if let Some(reason) = self.login_notifier.observe(expired) {
++        let reasons = std::iter::once(self.state.reason.as_ref()).chain(named).flatten();
++        for reason in self.login_notifier.observe_all(reasons) {
+             self.outbox.push(Event::Notice { reason });
+         }
+     }
+@@ -4738,7 +4768,7 @@ impl ServiceStateMachine {
+     pub(super) fn still_starting_up() -> Event {
+         Event::Error {
+             code: "START_IN_PROGRESS".to_string(),
+-            text: "Forager is still starting up. Try again in a moment.".to_string(),
++            text: STILL_STARTING_UP.to_string(),
+         }
+     }
+ 
+@@ -4833,6 +4863,7 @@ impl ServiceStateMachine {
+         // And its own model and effort.
+         self.state.relay_model = self.settings.model_for(&joined.hive_name);
+         self.record_chosen_hive(&joined.hive_name);
++        self.hives_listed().await;
+         self.state.hive = Some(joined);
+         self.broadcast_state().await;
+         std::mem::take(&mut self.outbox)
+@@ -4856,6 +4887,9 @@ impl ServiceStateMachine {
+         joined: Result<Vec<crate::hive::JoinedHive>, HiveError>,
+     ) -> Vec<Event> {
+         self.outbox.clear();
++        if joined.is_ok() {
++            self.hives_listed().await;
++        }
+         // A join that landed first, or work already begun, must not be
+         // replaced by the restored view.
+         if self.state.hive.is_some()
+@@ -4870,11 +4904,23 @@ impl ServiceStateMachine {
+             Err(e) => {
+                 // The setup checklist reports a missing hivectl; a read
+                 // that failed here says nothing about the profiles, so
+-                // nothing is restored and nothing is claimed.
+-                warn!("Cannot read the joined hives at startup: {}", e);
++                // nothing is restored and nothing is claimed. The next check
++                // asks again.
++                if self.lists_failed == 0 {
++                    warn!("Cannot read the joined hives at startup: {}", e);
++                }
++                self.lists_failed += 1;
++                let had_one =
++                    self.settings.chosen_hive.is_some() || self.settings.lending_for.is_some();
++                if had_one && self.lists_failed >= POLL_FAILURES_BEFORE_ATTENTION {
++                    self.state.mode = Mode::NeedsAttention;
++                    self.state.reason = Some(Reason::relay_status_unreadable());
++                    self.broadcast_state().await;
++                }
+                 return std::mem::take(&mut self.outbox);
+             }
+         };
++        self.lists_failed = 0;
+         let chosen = self.settings.chosen_hive.as_deref();
+         let Some(profile) = joined
+             .iter()
+@@ -4893,28 +4939,38 @@ impl ServiceStateMachine {
+             description: None,
+             open_work_count: 0,
+         });
+-        let interrupted = self.settings.lending_for.as_deref() == Some(profile.name.as_str());
+         // The model and effort saved for this hive's relay come back with
+         // the hive, as they do on a join: the window shows what Start will
+         // give the relay.
+         self.state.relay_model = self.settings.model_for(&profile.name);
+-        if interrupted {
++        if !self.to_resume().is_empty() {
+             // Forager was lending when the last service ended, and the
+             // contributor had not stopped it: say so instead of looking
+             // like a setup that was never started. Work is not auto-started; one
+             // Start resumes it. After an update that asks for the agreement
+             // again, that comes first.
+-            self.state.mode = Mode::NeedsAttention;
+-            self.state.reason = Some(if self.state.setup.consent == CheckResult::Ok {
+-                Reason::lending_paused_after_restart()
+-            } else {
+-                Reason::consent_needed()
+-            });
++            self.state.reason = Some(Reason::lending_paused_after_restart());
++            self.renew_offer();
+         }
+         self.broadcast_state().await;
+         std::mem::take(&mut self.outbox)
+     }
+ 
++    /// Whether hivectl has not listed the hives yet, so that none is known. That
++    /// does not say that none is joined.
++    pub(super) fn hives_unread(&self) -> bool {
++        self.lists_failed > 0 && self.state.hive.is_none()
++    }
++
++    /// hivectl lists the hives again: take back what was said meanwhile.
++    async fn hives_listed(&mut self) {
++        if self.hives_unread() && self.state.reason == Some(Reason::relay_status_unreadable()) {
++            self.state.mode = Mode::Idle;
++            self.state.reason = None;
++            self.broadcast_state().await;
++        }
++    }
++
+     async fn handle_join_hive(
+         &mut self,
+         hub: String,
+diff --git a/docs/architecture.md b/docs/architecture.md
+index b3f54636..3d8a68dc 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -114,7 +114,15 @@ drained, since it may still wait for its sign-in); a relay running for any furth
+ stopped, as Forager works for one hive at a time. Then it looks for the
+ named relays (`<hive>-review`) that ran under the previous service, and
+ supervises those again too (`adopt_named_relays`, below). One started in a
+-terminal is left alone. Adoption needs hivectl's
++terminal is left alone. When hivectl did not list the hives for the restore,
++no relay of a hive is looked for, because the hive says which relay that is and
++which AI tool it runs. Each status poll then asks for the hives again
++(`adopt_unanswered_relays`), and the restore and the adoption follow once they
++are listed. Until then that is not taken for "no hive joined": a start, and a
++change for the chosen hive or its relays, is refused with `START_IN_PROGRESS`.
++After four lists in a row that failed, the reason is `RELAY_STATUS_UNREADABLE`
++for a contributor who has chosen a hive before. A `JoinHive` asks for the hives
++first, because it can leave the chosen one for another. Adoption needs hivectl's
+ relay control verbs; an older hivectl that lacks them leaves the relay
+ alone, neither adopted nor stopped. A relay found after the service was
+ asked to stop is stopped too, not supervised: the quit a graceful
+@@ -553,10 +561,11 @@ start of their relay there too, so the number chosen last and the free memory
+ count, and a copy whose relay was stopped before does not come back. The offer
+ stands until each of them is started or removed. Stop contributing and the choice
+ of another hive take it away; a start of one relay and another AI tool do not. A
+-service that ends while "Resume lending" is at work leaves the rest to the next
+-one. After any other start a later service offers only what ran last. After a
+-crash, a copy that no longer runs beside its relay is told in `copies_short`, and
+-one that still runs above the chosen number finishes its task and stops.
++service that ends while "Resume lending" is at work, or before hivectl has listed
++the hives, leaves the rest to the next one. After any other start a later service
++offers only what ran last. After a crash, a copy that no longer runs beside its
++relay is told in `copies_short`, and one that still runs above the chosen
++number finishes its task and stops.
+ 
+ **Long-running commands do not block other windows.** Joining a hive and
+ starting a relay run hivectl — a network registration or a container
+@@ -692,7 +701,8 @@ passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
+ `HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
+ applies. The hive's named relays get the same limits, except for what a relay has
+ of its own in `relay_limits`, which `EditRelay` saves. `started_limits` in the
+-snapshot has what each relay was started with. The snapshot carries
++snapshot has what each relay was started with, and nothing for one that ran
++already when Forager took it over. The snapshot carries
+ `default_limits` and the joined hive's `hive_limits`. The window reads what this
+ computer has with the `computer` command, to offer only limits it can give.
+ 
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 6d8ce84a..792601dc 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -557,7 +557,8 @@ What you can do here:
+   may still be repaired meanwhile, and the card then says so.
+ - **No new tasks** finishes the current task and then waits, with the relay
+   still running, until you turn it off again. Here too, one of your pull
+-  requests that needs it may still be repaired.
++  requests that needs it may still be repaired. Copies that have not started
++  yet wait until you turn it off.
+ - **Stop contributing** stops the relay. With a task or a repair running, you
+   choose between finishing it first and handing it back to the hive now. While
+   a stop waits, the relay takes no new repairs either (with hivectl 6.285.0 or
+@@ -582,7 +583,8 @@ What else is on the page:
+ - **Limits**: how much memory and how many CPUs the relay may use, as it was
+   started. "From the next start" is a choice you saved since then. **Settings**
+   changes them, and the model, effort and role: see
+-  [Settings for one relay](#settings-for-one-relay).
++  [Settings for one relay](#settings-for-one-relay). Not shown for a relay that
++  already ran when Forager took it over.
+ - **Recent work**: your last three tasks on this hive. **See all** opens
+   [Activity](#seeing-what-you-have-done).
+ - **Details**: the role, the container and the quota in words.
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 086cd886..192c4761 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -349,7 +349,8 @@ Forager polls the relay's status and could not read it four polls in a
+ row — long enough that what the window shows can no longer be trusted,
+ so it asks for attention instead of showing an unverified "working". A
+ single failed poll is ignored and the first successful poll clears this
+-and resumes the normal display.
++and resumes the normal display. It also comes when `hivectl` did not list
++your hives four times in a row after the service started.
+ 
+ *What to do:* check that `hivectl` and the hive are reachable (try
+ `hivectl capabilities`, and check the hive's status); the display

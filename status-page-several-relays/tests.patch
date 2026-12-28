@@ -1,0 +1,678 @@
+diff --git a/crates/forager-core/tests/keep_one_relay.rs b/crates/forager-core/tests/keep_one_relay.rs
+new file mode 100644
+index 00000000..d09ad237
+--- /dev/null
++++ b/crates/forager-core/tests/keep_one_relay.rs
+@@ -0,0 +1,95 @@
++//! "Keep contributing" for one relay takes back the stop of that relay alone.
++
++use forager_core::hive::fake::FakeHiveClient;
++use forager_core::hive::{Hive, RelayModel, RelayTask};
++use forager_core::join::CONSENT_STATEMENT_NUMBER;
++use forager_core::protocol::{AuthToken, Command, Event};
++use forager_core::service::ServiceCommand;
++use forager_core::service::state_machine::ServiceStateMachine;
++use serde_json::{Value, json};
++use std::path::Path;
++use std::sync::Arc;
++use tokio::sync::broadcast;
++
++/// Send `command` as the window writes it. The answer is the code of the error
++/// it was refused with, if it was.
++async fn send(sm: &mut ServiceStateMachine, command: Value) -> Option<String> {
++    let command: Command = serde_json::from_value(command).unwrap();
++    let events = sm.handle_command(ServiceCommand::from(command)).await.unwrap();
++    events.into_iter().find_map(|event| match event {
++        Event::Error { code, .. } => Some(code),
++        _ => None,
++    })
++}
++
++async fn keep(sm: &mut ServiceStateMachine, relay: &str) -> Option<String> {
++    send(sm, json!({"type": "KeepContributing", "relay": relay})).await
++}
++
++/// What Forager does after the tasks, and then the same of each relay.
++fn waits(sm: &ServiceStateMachine) -> Vec<Value> {
++    let state = serde_json::to_value(sm.current_state()).unwrap();
++    let rows = state["relays"].as_array().unwrap().iter();
++    let each = rows.map(|row| row["after_task"].clone());
++    std::iter::once(state["after_task"].clone()).chain(each).collect()
++}
++
++/// The hive's own relay `bees`, and `docs` and `scan` beside it, all with a task.
++async fn three_at_work(dir: &Path) -> ServiceStateMachine {
++    let hive = Arc::new(FakeHiveClient::new());
++    let model = RelayModel { model: "claude-opus-5-5", effort: "high" };
++    let mut sm = ServiceStateMachine::new(AuthToken::new(), broadcast::channel(16).0)
++        .with_hive(hive.clone())
++        .with_settings_file(dir.join("settings.json"));
++    let checks = json!({
++        "container_runtime": "Ok", "hivectl": "Ok", "github_signin": "Ok", "claude_signin": "Ok",
++    });
++    send(&mut sm, json!({"type": "UpdateSetup", "checks": checks})).await;
++    send(&mut sm, json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "bees"})).await;
++    send(&mut sm, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
++    let mut working = hive.get_relay_status();
++    working.status = "working".into();
++    working.current_task = Some(RelayTask {
++        repository: "example/repo".into(),
++        issue_or_pr: "#1".into(),
++        started_at: "2026-12-24T10:00:00Z".into(),
++        hold_deadline: None,
++    });
++    hive.set_named_relay_status("bees", working.clone());
++    assert_eq!(send(&mut sm, json!({"type": "Start"})).await, None);
++    for name in ["docs", "scan"] {
++        hive.hive_add_relay("bees", name, "claude", model).unwrap();
++        hive.set_named_relay_status(name, working.clone());
++        assert_eq!(send(&mut sm, json!({"type": "Start", "relay": name})).await, None);
++    }
++    sm
++}
++
++#[tokio::test]
++async fn the_other_relays_still_stop_after_their_tasks() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut sm = three_at_work(dir.path()).await;
++    send(&mut sm, json!({"type": "Quit", "finish_first": true})).await;
++    let stop = json!("Stop");
++    assert_eq!(waits(&sm), [&stop, &stop, &stop, &stop].map(Value::clone));
++
++    assert_eq!(keep(&mut sm, "docs").await, None);
++    assert_eq!(waits(&sm), [stop.clone(), stop.clone(), Value::Null, stop.clone()]);
++    // The hive's own relay goes by its name.
++    assert_eq!(keep(&mut sm, "bees").await, None);
++    assert_eq!(waits(&sm), [stop.clone(), Value::Null, Value::Null, stop]);
++    assert_eq!(keep(&mut sm, "other").await.as_deref(), Some("NO_RELAY"));
++    assert_eq!(keep(&mut sm, "scan").await, None);
++    assert_eq!(waits(&sm), [const { Value::Null }; 4]);
++}
++
++#[tokio::test]
++async fn one_relay_that_goes_on_keeps_forager_open() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut sm = three_at_work(dir.path()).await;
++    send(&mut sm, json!({"type": "Exit", "finish_first": true})).await;
++    assert_eq!(waits(&sm)[0], "Quit");
++    assert_eq!(keep(&mut sm, "docs").await, None);
++    let stop = json!("Stop");
++    assert_eq!(waits(&sm), [stop.clone(), stop.clone(), Value::Null, stop]);
++}
+diff --git a/crates/forager-core/tests/relay_ended.rs b/crates/forager-core/tests/relay_ended.rs
+index c29fbc2f..73f47b17 100644
+--- a/crates/forager-core/tests/relay_ended.rs
++++ b/crates/forager-core/tests/relay_ended.rs
+@@ -106,3 +106,28 @@ async fn a_relay_that_was_asked_to_stop_is_not_listed() {
+     send(&mut sm, json!({"type": "RemoveRelay", "name": "docs"})).await;
+     assert_eq!(names(&sm, "ended"), Vec::<String>::new());
+ }
++
++#[tokio::test]
++async fn one_that_took_all_its_new_tasks_is_not_listed() {
++    let dir = tempfile::tempdir().unwrap();
++    let (hive, mut sm) = docs_runs(dir.path()).await;
++    let mut status = serde_json::to_value(hive.get_relay_status()).unwrap();
++    status["status"] = json!("ready");
++    status["tasks"] = json!({"taken": 3, "limit": 3, "done": true});
++    hive.set_named_relay_status("docs", serde_json::from_value(status).unwrap());
++    sm.poll_relay().await;
++    docs_ends(&hive, &mut sm).await;
++    assert_eq!(names(&sm, "ended"), Vec::<String>::new());
++}
++
++#[tokio::test]
++async fn another_hive_takes_the_list_away() {
++    let dir = tempfile::tempdir().unwrap();
++    let (hive, mut sm) = docs_runs(dir.path()).await;
++    docs_ends(&hive, &mut sm).await;
++    assert_eq!(names(&sm, "ended"), ["docs"]);
++    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "wasps"});
++    send(&mut sm, join).await;
++    assert_eq!(sm.current_state().hive.as_ref().unwrap().hive_name, "wasps");
++    assert_eq!(names(&sm, "ended"), Vec::<String>::new());
++}
+diff --git a/tests/ui/relay-commands.spec.ts b/tests/ui/relay-commands.spec.ts
+new file mode 100644
+index 00000000..a0c25c8f
+--- /dev/null
++++ b/tests/ui/relay-commands.spec.ts
+@@ -0,0 +1,218 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++
++// What a press on the Status page asks for while several relays run, and what
++// the page says when it fails.
++
++const relay = { status: "working", isolation: "podman", version: "6.0.0" };
++const task = (issue: string) => ({
++  repository: "example-org/garden-app",
++  issue_or_pr: issue,
++  elapsed_seconds: 240,
++  progress: null,
++});
++const row = (name: string, more: object = {}) => ({
++  name,
++  mode: "Working",
++  relay,
++  task: null,
++  reason: null,
++  quota: null,
++  ...more,
++});
++const own = row("bees", { task: task("#495") });
++const docs = row("docs", { task: task("#121") });
++const stopped = { RelayStopped: { action: "Click Start to run it again" } };
++const ended = row("docs", { mode: "NeedsAttention", relay: null, reason: stopped });
++const state = {
++  mode: "Working",
++  reason: null as object | null,
++  hive: { hub_url: "https://hub.example", hive_name: "bees" },
++  relay: relay as object | null,
++  task: task("#495") as object | null,
++  quota: null,
++  tool: "claude",
++  setup: { consent: "Ok" },
++  after_task: null as string | null,
++  starting: null as object | null,
++  relays: [own, docs],
++  ended: [] as object[],
++};
++
++type Scripted = { calls: [string, unknown][] };
++
++// `refusals` has what each command that is refused answers, and `pending` is a
++// command without an answer.
++const open = async (
++  page: Page,
++  first: object,
++  { url = "/simple-view", refusals = {} as Record<string, string>, pending = "" } = {},
++) => {
++  await page.addInitScript(
++    ({ first, refusals, pending }) => {
++      const calls: [string, unknown][] = [];
++      Object.assign(window, {
++        calls,
++        __TAURI__: {
++          core: {
++            async invoke(command: string, args?: unknown) {
++              if (command === "joined_hives") return [{ name: "bees", active: true }];
++              if (command === "finished_tasks") throw "Not running";
++              if (command !== "get_state") calls.push([command, args ?? null]);
++              if (command === pending) return new Promise(() => {});
++              if (refusals[command]) throw refusals[command];
++              return first;
++            },
++          },
++          event: { listen: async () => () => {} },
++        },
++      });
++    },
++    { first, refusals, pending },
++  );
++  await page.goto(url);
++};
++const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted).calls);
++const item = (page: Page, name: string) => page.locator(`#relay-rows li[data-relay="${name}"]`);
++const error = (page: Page) => page.locator("#error");
++
++test("Resume lending in the list asks for every relay that ran until the restart", async ({
++  page,
++}) => {
++  const reason = {
++    LendingPausedAfterRestart: {
++      action: "Resume lending on the Status page starts bees and scan again",
++    },
++  };
++  const paused = { ...state, mode: "NeedsAttention", reason, relay: null, task: null };
++  await open(page, { ...paused, relays: [docs] }, { pending: "start_contributing" });
++  await item(page, "bees").getByRole("button", { name: "Resume lending: bees" }).click();
++  expect(await calls(page)).toEqual([["start_contributing", { resume: true }]]);
++  await expect(item(page, "bees")).toContainText("Starting…");
++});
++
++test("the page of a relay that ended says when its Start has to wait", async ({ page }) => {
++  const starting = { relay: "scan", downloading: true, since: 1 };
++  await open(
++    page,
++    { ...state, relays: [own], ended: [ended], starting },
++    { url: "/simple-view#relay=docs" },
++  );
++  const start = page.getByRole("button", { name: "Start contributing" });
++  await expect(start).toHaveAttribute("aria-disabled", "true");
++  await expect(page.locator("#state-label")).toHaveText("Needs attention");
++});
++
++test("the page of a relay that ended says that it starts", async ({ page }) => {
++  const starting = { relay: "docs", downloading: true, since: 1 };
++  await open(
++    page,
++    { ...state, relays: [own], ended: [ended], starting },
++    { url: "/simple-view#relay=docs" },
++  );
++  await expect(page.locator("#state-label")).toHaveText("Starting…");
++});
++
++test("what a row could not do is said with the name of its relay", async ({ page }) => {
++  const refusals = {
++    pause: "hivectl did not answer",
++    start_contributing: "hivectl did not answer",
++  };
++  await open(page, { ...state, relays: [own, docs, row("docs.2")] }, { refusals });
++  await item(page, "docs.2").getByRole("button", { name: "Pause: docs 2" }).click();
++  await expect(error(page)).toHaveText("Could not pause docs 2: hivectl did not answer");
++  await open(page, { ...state, relays: [own], ended: [ended] }, { refusals });
++  await item(page, "docs").getByRole("button", { name: "Start: docs" }).click();
++  await expect(error(page)).toHaveText("Could not start docs: hivectl did not answer");
++});
++
++test("a failed start in a low row is said in view", async ({ page }) => {
++  await page.setViewportSize({ width: 600, height: 500 });
++  const numbers = [2, 3, 4, 5, 6, 7, 8, 9];
++  const copies = numbers.map((n) => row(`bees.${n}`, { task: task(`#${n}`) }));
++  await open(
++    page,
++    { ...state, relays: [own, ...copies], ended: [ended] },
++    { refusals: { start_contributing: "hivectl did not answer" } },
++  );
++  const start = item(page, "docs").getByRole("button", { name: "Start: docs" });
++  await start.evaluate((button) => button.scrollIntoView({ block: "end" }));
++  await expect(error(page)).not.toBeInViewport();
++  await start.click();
++  await expect(error(page)).toContainText("hivectl did not answer");
++  await expect(error(page)).toBeInViewport();
++});
++
++test("a start fails for the reason that the hive's own relay shows, and that is said", async ({
++  page,
++}) => {
++  const reason = { HiveUnreachable: { action: "Check the network" } };
++  const trouble = { mode: "NeedsAttention", reason, task: null };
++  await open(
++    page,
++    { ...state, ...trouble, relays: [{ ...own, ...trouble }], ended: [ended] },
++    { refusals: { start_contributing: "Could not reach the hive" } },
++  );
++  await item(page, "docs").getByRole("button", { name: "Start: docs" }).click();
++  await expect(error(page)).toHaveText("Could not start docs: Could not reach the hive");
++});
++
++test("the quit dialog has the command for the relay that did not stop", async ({ page }) => {
++  const off = { ...relay, status: "stopped" };
++  const reason = { RelayStopFailed: { action: "Choose Stop to try again" } };
++  await open(
++    page,
++    {
++      ...state,
++      mode: "Idle",
++      relay: off,
++      task: null,
++      relays: [
++        { ...own, mode: "Idle", relay: off, task: null },
++        row("docs.2", { mode: "NeedsAttention", reason }),
++      ],
++    },
++    {
++      refusals: {
++        quit_forager: "The relay docs 2 could not be stopped; it may still take work",
++      },
++    },
++  );
++  await page.getByRole("link", { name: "Quit Forager" }).click();
++  await page.locator("#quit button:visible").filter({ hasText: /quit/i }).first().click();
++  await expect(page.locator("#quit-problem")).toContainText(
++    'The relay docs 2 could not be stopped; it may still take work. If you quit anyway, a relay may keep running without Forager and use your AI quota. "hivectl relay stop docs.2" in a terminal stops it.',
++  );
++});
++
++const noWork = { NoWork: { action: "Wait for work to become available" } };
++const stops = { mode: "Draining", reason: noWork, after_task: "Stop" };
++
++for (const [name, other] of [
++  ["docs", "bees"],
++  ["bees", "docs"],
++])
++  test(`Keep contributing on the page of ${name} keeps only that relay`, async ({ page }) => {
++    const waits = { ...state, ...stops, relays: [own, docs].map((row) => ({ ...row, ...stops })) };
++    await open(page, waits, { url: `/simple-view#relay=${name}` });
++    await page.getByRole("button", { name: "Keep contributing" }).click();
++    expect(await calls(page)).toEqual([["keep_contributing", { relay: name }]]);
++    // In the list it is for all of them.
++    await page.locator(".nav-relays").getByRole("link", { name: "All relays" }).click();
++    await expect(item(page, other)).toBeVisible();
++    await page.getByRole("button", { name: "Keep contributing" }).click();
++    expect((await calls(page))[1]).toEqual(["keep_contributing", null]);
++  });
++
++test("the page of a copy too many has no Keep contributing", async ({ page }) => {
++  const copy = { ...row("docs.2", { task: task("#9") }), ...stops };
++  const fewer = { ...state, after_task: "Stop", relays: [own, docs, copy] };
++  await open(page, fewer, { url: "/simple-view#relay=docs.2" });
++  await expect(page.locator("#why")).toHaveText(
++    "This relay stops when its task is done, because you chose fewer copies.",
++  );
++  await expect(page.getByRole("button", { name: "Keep contributing" })).toHaveCount(0);
++  await page.locator(".nav-relays").getByRole("link", { name: "All relays" }).click();
++  await expect(page.locator("#stop-hint")).toContainText("One relay stops");
++  await expect(page.getByRole("button", { name: "Keep contributing" })).toHaveCount(0);
++});
+diff --git a/tests/ui/relay-settings.spec.ts b/tests/ui/relay-settings.spec.ts
+index ea367719..6fd803a0 100644
+--- a/tests/ui/relay-settings.spec.ts
++++ b/tests/ui/relay-settings.spec.ts
+@@ -328,6 +328,43 @@ test("the sum counts the copies that run now, also when some end meanwhile", asy
+   await expect(box(page, "Copies")).toHaveValue("9");
+ });
+ 
++type Tauri = { __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } } };
++
++test("the free memory is read again when copies started or ended", async ({ page }) => {
++  await open(page, "/relay-settings#docs");
++  await box(page, "Copies").fill("3");
++  const sum = page.locator("#copies-sum");
++  await expect(sum).toContainText("24 GB");
++  await page.evaluate((next) => {
++    const { core } = (window as unknown as Tauri).__TAURI__;
++    const answer = core.invoke;
++    core.invoke = async (command, args) =>
++      command === "computer"
++        ? { memory_gb: 32, free_memory_gb: 11, cpus: 8 }
++        : answer(command, args);
++    (window as unknown as Scripted).push(next);
++  }, three);
++  await expect(sum).toContainText("11 GB");
++});
++
++test("what is typed while a Save is on its way stays", async ({ page }) => {
++  await open(page, "/relay-settings#docs");
++  await page.evaluate(() => {
++    const { core } = (window as unknown as Tauri).__TAURI__;
++    const answer = core.invoke;
++    core.invoke = async (command, args) => {
++      if (command === "edit_relay")
++        await new Promise((go) => Object.assign(window, { answerSave: go }));
++      return answer(command, args);
++    };
++  });
++  await page.getByRole("button", { name: "Save" }).click();
++  await box(page, "Role").fill("ci");
++  await page.evaluate(() => (window as unknown as { answerSave(): void }).answerSave());
++  await expect(page.locator("#status")).toContainText("Saved");
++  await expect(box(page, "Role")).toHaveValue("ci");
++});
++
+ test("Your relays has a running copy with its relay's settings", async ({ page }) => {
+   await open(page, "/relays", { first: three });
+   await expect(page.locator(".relay-name, .row-label").filter({ hasText: "docs 2" })).toHaveCount(
+diff --git a/tests/ui/relays-page.spec.ts b/tests/ui/relays-page.spec.ts
+index 25812bab..fc9c52c3 100644
+--- a/tests/ui/relays-page.spec.ts
++++ b/tests/ui/relays-page.spec.ts
+@@ -221,7 +221,7 @@ test("each relay is a row of one list, with its buttons beside or under its text
+ test("the note on the hive's own relay names the pages as the sidebar does", async ({ page }) => {
+   await open(page, working, saved);
+   await expect(relayRow(page, "example-hive")).toContainText(
+-    "The hive's own relay. Start it on the Hives page; pause it, or stop it with Stop contributing, on the Status page.",
++    "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.",
+   );
+ });
+ 
+diff --git a/ui/kept-relays.test.ts b/ui/kept-relays.test.ts
+new file mode 100644
+index 00000000..8af88c0e
+--- /dev/null
++++ b/ui/kept-relays.test.ts
+@@ -0,0 +1,48 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { canKeep, viewOf, whyRelay } from "./several-relays.ts";
++import type { AllState } from "./several-relays.ts";
++
++const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6" };
++const task = { repository: "org/app", issue_or_pr: "#5", elapsed_seconds: 600, progress: null };
++const noWork = { NoWork: { action: "Wait for work to become available" } };
++const row = (name: string) => ({ name, mode: "Working", relay, task, reason: null, quota: null });
++const own = row("bees");
++const docs = row("docs");
++const state = {
++  ...own,
++  hive: { hub_url: "https://hub.example", hive_name: "bees" },
++  after_task: "Stop",
++} as unknown as AllState;
++
++test("a copy that goes because fewer were chosen cannot be kept", () => {
++  const copy = { ...row("docs.3"), mode: "Draining", reason: noWork, after_task: "Stop" };
++  const three = { ...state, relays: [own, docs, copy] } as unknown as AllState;
++  const why = (all: AllState) => whyRelay(viewOf(all, "docs.3", []));
++  const fewer = { ...three, relay_copies: { docs: 2 } };
++  assert.equal(
++    why(fewer),
++    "This relay stops when its task is done, because you chose fewer copies.",
++  );
++  assert.equal(canKeep(fewer), false);
++  const same = { ...three, relay_copies: { docs: 3 } };
++  assert.match(why(same), /choose Keep contributing\.$/);
++  assert.equal(canKeep(same), true);
++  assert.equal(
++    canKeep({ ...fewer, relays: [{ ...own, after_task: "Stop" }, copy] } as AllState),
++    true,
++  );
++  const quits = {
++    ...fewer,
++    relays: [own, docs, { ...copy, after_task: "Quit" }],
++  } as unknown as AllState;
++  assert.doesNotMatch(why({ ...quits, after_task: "Quit" }), /Keep contributing/);
++});
++
++test("the relay of a hive whose name ends as a copy's does is not one too many", () => {
++  const hive = { ...state.hive!, hive_name: "hive-v1.2" };
++  const waits = { ...own, name: "hive-v1.2", after_task: "Stop" };
++  const dotted = { ...state, hive, after_task: "Stop", relays: [waits] } as AllState;
++  assert.equal(canKeep(dotted), true);
++  assert.match(whyRelay(viewOf(dotted, "hive-v1.2", [])), /choose Keep contributing\.$/);
++});
+diff --git a/ui/relay-status.test.ts b/ui/relay-status.test.ts
+index 621eca3d..d8385125 100644
+--- a/ui/relay-status.test.ts
++++ b/ui/relay-status.test.ts
+@@ -1,7 +1,13 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+-import { reasonText, relayLine, relayStatusLines, roleLine } from "./relay-status.ts";
+-import type { Reason, RelayState, RelaySummary } from "./relay-status.ts";
++import {
++  afterTaskText,
++  reasonText,
++  relayLine,
++  relayStatusLines,
++  roleLine,
++} from "./relay-status.ts";
++import type { Reason, RelayState, RelaysState, RelaySummary } from "./relay-status.ts";
+ 
+ // State as the service serializes it.
+ const state = (json: string): RelayState => JSON.parse(json);
+@@ -353,3 +359,34 @@ test("a stop that waits for its task is told apart from no new tasks", () => {
+     "Forager stops contributing when the current task is done.",
+   ]);
+ });
++
++test("a stop of some relays is not said to be the end of contributing", () => {
++  const relay = { status: "working", isolation: "podman" };
++  const row = (name: string, after_task: string | null) => ({
++    name,
++    mode: "Working",
++    relay,
++    after_task,
++  });
++  const state = (...stops: (string | null)[]) =>
++    ({
++      mode: "Working",
++      reason: null,
++      relay,
++      after_task: stops.find(Boolean),
++      hive: { hive_name: "bees" },
++      relays: stops.map((stop, index) => row(["bees", "docs", "scan"][index], stop)),
++    }) as unknown as RelaysState;
++  const one = "One relay stops when its task is done. The others keep going.";
++  assert.equal(afterTaskText(state(null, "Stop", null)), one);
++  // The Hives page says it too.
++  assert.ok(relayStatusLines(state(null, "Stop", null)).includes(one));
++  assert.equal(
++    afterTaskText(state(null, "Stop", "Stop")),
++    "2 relays stop when their tasks are done. The others keep going.",
++  );
++  assert.equal(
++    afterTaskText(state("Stop", "Stop", "Stop")),
++    "Forager stops contributing when the current task is done.",
++  );
++});
+diff --git a/ui/relays-model.test.ts b/ui/relays-model.test.ts
+index 56d19a11..ada14259 100644
+--- a/ui/relays-model.test.ts
++++ b/ui/relays-model.test.ts
+@@ -51,6 +51,16 @@ test("a relay the chosen hive has saved can be started or removed, and shows its
+   ]);
+ });
+ 
++test("a relay whose copy still runs cannot be removed, which would end the copy's task", () => {
++  const rows = relayPageRows(
++    state(`"relays": [${named("docs.2", "Working", true)}]`),
++    joined(["Docs", "scan"]),
++  );
++  const offered = Object.fromEntries(rows.map((row) => [row.name, row.actions]));
++  assert.deepEqual(offered.Docs, ["start"]);
++  assert.deepEqual(offered.scan, ["start", "remove"]);
++});
++
+ test("two AI tools with one name in hivectl are told apart", () => {
+   const [bees] = joined(["Scan", "docs"]).slice(1);
+   const hives = [{ ...bees, relay_tools: { Scan: "litellm", docs: "litellm" } }];
+diff --git a/ui/several-relays.test.ts b/ui/several-relays.test.ts
+index 478a01d4..92e87074 100644
+--- a/ui/several-relays.test.ts
++++ b/ui/several-relays.test.ts
+@@ -1,8 +1,15 @@
+ import assert from "node:assert/strict";
+ import test from "node:test";
+-import { allRows, relayNames, stopAllText, stopQuestion, viewOf } from "./several-relays.ts";
++import {
++  allRows,
++  relayNames,
++  stopAllText,
++  stopQuestion,
++  viewOf,
++  whyRelay,
++} from "./several-relays.ts";
+ import type { AllState } from "./several-relays.ts";
+-import { sidebarKind, sidebarLabel } from "./simple-view-model.ts";
++import { fields, sidebarKind, sidebarLabel } from "./simple-view-model.ts";
+ 
+ const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6" };
+ const task = { repository: "org/app", issue_or_pr: "#5", elapsed_seconds: 600, progress: null };
+@@ -147,3 +154,68 @@ test("a hive whose name ends as a copy's does keeps its name", () => {
+   assert.deepEqual(viewOf(dotted, "hive-v1.2.2", []).relay_model, state.relay_model);
+   assert.equal(stopQuestion("hive-v1.2", 1, false, ["hive-v1.2"]).heading, "Stop hive-v1.2?");
+ });
++
++test("a relay's page has the role it runs with and the one saved since, the list the first", () => {
++  const roles = { ...state, relay_role: "reviewer", relay_roles: { docs: "reviewer" } } as AllState;
++  const running = { ...docs, relay: { ...relay, role: "scanner" } };
++  const view = viewOf({ ...roles, relays: [own, running] } as AllState, "docs", []);
++  const role = fields(view).find((field) => field.key === "role");
++  assert.equal(role?.value, "scanner (reviewer from the next start)");
++  const [first, second] = allRows({ ...roles, relays: [own, running] } as AllState);
++  assert.equal(second.note, "Role: scanner");
++  // The hive's own relay was started without a role.
++  assert.equal(first.note, "Running for 10 min");
++});
++
++test("a stop that waits does not hide that the relay's status cannot be read", () => {
++  const reason = { RelayStatusUnreadable: { action: "Wait a minute" } };
++  const waits = { ...docs, mode: "Draining", task, reason, after_task: "Stop" };
++  const why = (row: object) =>
++    whyRelay(viewOf({ ...state, relays: [own, row] } as unknown as AllState, "docs", []));
++  assert.match(
++    why(waits),
++    /^This relay stops when its task is done\. Cannot read the relay's status.*\. To go on instead, choose Keep contributing\.$/,
++  );
++  assert.equal(
++    why({ ...waits, reason: noWork }),
++    "This relay stops when its task is done. To go on instead, choose Keep contributing.",
++  );
++});
++
++test("a relay that counts no tasks says that it has no limit on them", () => {
++  const hive = (tool: string) => [{ name: "bees", relay_tools: { docs: tool } }] as never;
++  const quota = (tool: string, row: object = docs) => {
++    const view = viewOf(
++      { ...state, relays: [own, row] } as unknown as AllState,
++      "docs",
++      hive(tool),
++    );
++    return fields(view).find((field) => field.key === "quota")?.value;
++  };
++  assert.equal(quota("pi"), "No limit on new tasks");
++  assert.equal(quota("claude"), "Not measured yet");
++  const counted = { ...docs, relay: { ...relay, tasks: { taken: 1, limit: 3 } } };
++  assert.equal(quota("pi", counted), "Took 1 of 3 new tasks");
++});
++
++test("while Forager quits no row has Stop", () => {
++  const quits = { ...state, after_task: "Quit" } as AllState;
++  assert.deepEqual(
++    allRows(quits).map((row) => row.stop),
++    [false, false],
++  );
++});
++
++test("the time of a paused task stands still in the list", () => {
++  const paused = { ...own, name: "docs", mode: "Paused" };
++  const [first, second] = allRows({ ...state, relays: [own, paused] } as AllState, 300);
++  assert.equal(first.note, "Running for 15 min");
++  assert.equal(second.note, "Running for 10 min");
++});
++
++test("a copy of the hive's own relay has its AI tool and model", () => {
++  const copy = { ...docs, name: "bees.2" };
++  const view = viewOf({ ...state, relays: [own, copy] } as AllState, "bees.2", []);
++  assert.equal(view.tool, "claude");
++  assert.deepEqual(view.relay_model, state.relay_model);
++});
+diff --git a/ui/simple-view-model.test.ts b/ui/simple-view-model.test.ts
+index 57e3181c..b82fdabc 100644
+--- a/ui/simple-view-model.test.ts
++++ b/ui/simple-view-model.test.ts
+@@ -7,6 +7,7 @@ import {
+   formatElapsed,
+   modeLabel,
+   pauseControl,
++  quitProblem,
+   quotaText,
+   statusKind,
+   whyLine,
+@@ -242,3 +243,25 @@ test("the usage reading names the AI tool as the list does, not as hivectl does"
+   // Without a reading there is nothing to name.
+   assert.equal(withToolName({ ...working(), quota: null }).quota, null);
+ });
++
++test("the command after a quit that failed is for the relays that still run", () => {
++  const relay = (name: string, status = "working") => ({
++    name,
++    relay: { status, isolation: "podman" },
++  });
++  const says = (...relays: object[]) =>
++    quitProblem("a relay did not stop", { ...working(), relays } as unknown as SimpleState).split(
++      "your AI quota. ",
++    )[1];
++  const bees = relay("example-hive", "stopped");
++  assert.equal(says(bees), '"hivectl relay stop example-hive" in a terminal stops it.');
++  assert.equal(says(bees, relay("docs.2")), '"hivectl relay stop docs.2" in a terminal stops it.');
++  assert.equal(
++    says(bees, relay("docs"), relay("scan")),
++    '"hivectl relay stop docs" and "hivectl relay stop scan" in a terminal stop them.',
++  );
++  assert.equal(
++    says(relay("example-hive"), relay("docs"), relay("scan")),
++    '"hivectl relay stop example-hive", "hivectl relay stop docs" and "hivectl relay stop scan" in a terminal stop them.',
++  );
++});

@@ -1,0 +1,621 @@
+diff --git a/crates/forager-core/tests/hive_tool.rs b/crates/forager-core/tests/hive_tool.rs
+index 427ddf87..7061177f 100644
+--- a/crates/forager-core/tests/hive_tool.rs
++++ b/crates/forager-core/tests/hive_tool.rs
+@@ -83,6 +83,23 @@ async fn a_hive_follows_the_default_until_it_has_a_tool_of_its_own() {
+     assert!(!written.contains("hive_tools"), "{written}");
+ }
+ 
++/// Preferences says which hive a saved key is for, also while another one is
++/// chosen.
++#[tokio::test]
++async fn the_state_has_the_own_tool_of_every_hive() {
++    let dir = tempfile::tempdir().unwrap();
++    let fake = Arc::new(FakeHiveClient::new());
++    let mut sm = service(&fake, dir.path()).await;
++    send(&mut sm, join("bees")).await;
++    let (state, _) = send(&mut sm, set_tool(Some("bees"), "vllm")).await;
++    assert_eq!(state["hive_tools"], json!({"bees": "vllm"}));
++    let (state, _) = send(&mut sm, join("wasps")).await;
++    assert_eq!((&state["hive_tool"], &state["hive_tools"]), (&json!(null), &json!({"bees": "vllm"})));
++    send(&mut sm, join("bees")).await;
++    let (state, _) = send(&mut sm, set_tool(Some("bees"), "")).await;
++    assert_eq!(state.get("hive_tools"), None);
++}
++
+ #[tokio::test]
+ async fn the_relay_starts_with_the_hives_own_tool_and_its_model() {
+     let dir = tempfile::tempdir().unwrap();
+diff --git a/crates/forager-core/tests/tool_access.rs b/crates/forager-core/tests/tool_access.rs
+index 7967f968..9669cbff 100644
+--- a/crates/forager-core/tests/tool_access.rs
++++ b/crates/forager-core/tests/tool_access.rs
+@@ -38,6 +38,8 @@ case "$1 $2" in
+ "relay start") echo "${ANTHROPIC_API_KEY-unset} ${ANTHROPIC_AUTH_TOKEN-unset} ${HIVE_LITELLM_API_KEY-unset}" > "$0.both"
+     echo "$AGENT_BACKEND ${HIVE_LITELLM_ENDPOINT-none} ${ANTHROPIC_API_KEY-none} $HIVE_CONTRIBUTOR_QUOTA_GUARD" > "$0.start"
+     echo "$AGENT_MODEL ${GOOSE_MODEL-none}" > "$0.model"
++    echo "${LLM_MODEL-none} ${LLM_API_KEY-none} ${LLM_BASE_URL-none}" > "$0.openhands"
++    echo "old name: [${BOBSHELL_API_KEY-kept}]" > "$0.old-bob"
+     echo "${BOB_API_KEY-none} ${AGENT_MODEL-none} ${AGENT_REASONING_EFFORT-none}" > "$0.bob" ;;
+ "hives add") echo "$*" > "$0.add"
+     [ "$5" != Old ] || { echo 'relay "Old" needs a model' >&2; exit 2; } ;;
+@@ -212,7 +214,9 @@ async fn cline_starts_with_its_own_key_and_an_effort_it_knows() {
+ }
+ 
+ /// OpenHands starts with the key it has on this computer, and with the chosen
+-/// model, which hive gives it in a variable of its own.
++/// model, which it reads from a variable of its own. One of that name in the
++/// contributor's environment would win over the chosen model, and a key or an
++/// address there over the ones it was set up with.
+ #[tokio::test]
+ async fn openhands_starts_with_its_own_key() {
+     let dir = tempfile::tempdir().unwrap();
+@@ -225,6 +229,11 @@ async fn openhands_starts_with_its_own_key() {
+     assert_eq!(handed_on("openhands", &store, dir.path()), "openhands none none off\n");
+     let model = std::fs::read_to_string(dir.path().join("hivectl.model")).unwrap();
+     assert_eq!(model, "gpt-6.3-astra none\n");
++    let read = || std::fs::read_to_string(dir.path().join("hivectl.openhands")).unwrap();
++    assert_eq!(read(), "gpt-6.3-astra  \n");
++    // Another tool does not get them.
++    handed_on("codex", &store, dir.path());
++    assert_eq!(read(), "none none none\n");
+ }
+ 
+ /// hivectl refuses to start Cline without its file of API keys, and without a
+@@ -442,6 +451,11 @@ async fn bob_starts_with_its_key_and_without_a_model() {
+     assert_eq!(handed_on("bob", &store, dir.path()), "bob none none off\n");
+     let given = std::fs::read_to_string(dir.path().join("hivectl.bob")).unwrap();
+     assert_eq!(given, format!("{KEY} none none\n"));
++    // Bob refuses to run with another key under its old name.
++    let old = || std::fs::read_to_string(dir.path().join("hivectl.old-bob")).unwrap();
++    assert_eq!(old(), "old name: []\n");
++    handed_on("codex", &store, dir.path());
++    assert_eq!(old(), "old name: [kept]\n");
+ }
+ 
+ /// A relay beside the hive's own. hivectl is asked for one without a model, and
+@@ -457,7 +471,7 @@ async fn bob_is_added_as_a_relay_without_a_model() {
+     assert_eq!(send(&mut sm, add("bob")).await.1, None);
+     assert_eq!(hive.relay_add_models(), [(String::new(), String::new())]);
+ 
+-    handed_on("bob", &store, dir.path());
++    handed_on("codex", &store, dir.path());
+     let program = dir.path().join("hivectl");
+     let client = HivectlClient::lazy(Some(program.display().to_string()));
+     let none = RelayModel { model: "", effort: "" };
+diff --git a/crates/forager-core/tests/tool_keys.rs b/crates/forager-core/tests/tool_keys.rs
+index e6b546a2..9f0fbb4f 100644
+--- a/crates/forager-core/tests/tool_keys.rs
++++ b/crates/forager-core/tests/tool_keys.rs
+@@ -110,6 +110,23 @@ fn a_saved_key_that_is_gone_stops_the_start() {
+     assert_eq!(read(dir.path().join("starts")), "bees none none\n");
+ }
+ 
++/// Nor does one of a tool that cannot work without a key, when the key was
++/// removed after the service had looked whether there is one. hivectl would hand
++/// on the key in the contributor's own environment, which is for another server.
++#[test]
++fn a_tool_that_needs_a_key_does_not_start_without_one() {
++    let dir = tempfile::tempdir().unwrap();
++    let keys = keys(&Default::default(), dir.path());
++    let client = HivectlClient::lazy(Some(hivectl(dir.path(), ":"))).with_tool_keys(keys);
++    for tool in ["openrouter", "bob"] {
++        let refused = client.relay_start_with_tool("bees", 20, None, tool, None, None).unwrap_err();
++        assert!(refused.to_string().contains("Enter it again in Preferences"), "{refused}");
++    }
++    // One that works without a key starts.
++    client.relay_start_with_tool("bees", 20, None, "litellm", None, None).unwrap();
++    assert_eq!(read(dir.path().join("starts")), "bees litellm none\n");
++}
++
+ #[test]
+ fn what_is_not_a_key_for_a_tool_is_refused() {
+     let dir = tempfile::tempdir().unwrap();
+diff --git a/crates/forager-core/tests/tool_server_change.rs b/crates/forager-core/tests/tool_server_change.rs
+index dc1e77ce..961a8b4e 100644
+--- a/crates/forager-core/tests/tool_server_change.rs
++++ b/crates/forager-core/tests/tool_server_change.rs
+@@ -85,6 +85,43 @@ async fn a_saved_key_is_removed_when_the_server_changes_and_only_then() {
+     }
+ }
+ 
++/// The window sends a key with the address it was entered for. When another
++/// server's is saved by then, as after a change that waited for the password
++/// store, the key is not saved beside it.
++#[tokio::test]
++async fn a_key_is_saved_only_for_the_server_it_was_entered_for() {
++    let dir = tempfile::tempdir().unwrap();
++    let store = Arc::new(FakeSecretStore::default());
++    let mut sm = service(store.clone(), dir.path());
++    let key_for = |address: &str| {
++        let mut command = set_key("litellm");
++        command["address"] = json!(address);
++        command
++    };
++    for address in ["https://b.example", "https://c.example"] {
++        assert_eq!(send(&mut sm, set_address(address)).await.1, None);
++    }
++    for other in ["https://b.example", ""] {
++        let (state, refused) = send(&mut sm, key_for(other)).await;
++        assert_eq!(
++            refused.as_deref(),
++            Some("TOOL_KEY: The address changed before the key was saved. Enter the key for the new server."),
++            "{other}"
++        );
++        assert!(state["tool_keys"].is_null(), "{state}");
++        assert_eq!(store.get("litellm", NAME), Ok(None));
++    }
++    // The same server, as it was typed.
++    assert_eq!(send(&mut sm, key_for("https://C.example/team/v1")).await.1, None);
++    assert_eq!(store.get("litellm", NAME), Ok(Some(Secret::new(KEY))));
++    // Nothing is saved for a server that is not there any more.
++    assert_eq!(send(&mut sm, set_address("")).await.1, None);
++    assert!(send(&mut sm, key_for("https://c.example")).await.1.is_some());
++    assert_eq!(store.get("litellm", NAME), Ok(None));
++    // A window from before says no address.
++    assert_eq!(send(&mut sm, set_key("litellm")).await.1, None);
++}
++
+ /// The address stays with its key when the password store cannot remove it. The
+ /// store is not asked when there is nothing to remove.
+ #[tokio::test]
+diff --git a/tests/ui/hive-tool-access.spec.ts b/tests/ui/hive-tool-access.spec.ts
+index db70e8bc..edc5690e 100644
+--- a/tests/ui/hive-tool-access.spec.ts
++++ b/tests/ui/hive-tool-access.spec.ts
+@@ -96,7 +96,7 @@ test("the key of the hive's own tool is entered without changing the default", a
+   await expect(key).toBeFocused();
+   const name = "ANTHROPIC_API_KEY";
+   expect(await saves(page)).toEqual([
+-    ["set_tool_key", { tool: "openrouter", name, key: KEY }],
++    ["set_tool_key", { tool: "openrouter", name, key: KEY, address: "" }],
+     ["remove_tool_key", { tool: "openrouter", name }],
+   ]);
+ });
+diff --git a/tests/ui/key-refused.spec.ts b/tests/ui/key-refused.spec.ts
+index 825160b8..6931cc03 100644
+--- a/tests/ui/key-refused.spec.ts
++++ b/tests/ui/key-refused.spec.ts
+@@ -36,6 +36,6 @@ test("a refused API key is named, and its button leads to the key", async ({ pag
+   );
+   await expect(page.getByRole("link", { name: "Open setup checklist" })).toHaveCount(0);
+   await page.getByRole("link", { name: "Open Preferences" }).click();
+-  await expect(page).toHaveURL(/\/preferences(\.html)?$/);
+-  await expect(page.getByLabel("API key", { exact: true })).toBeVisible();
++  await expect(page).toHaveURL(/\/preferences(\.html)?#openrouter$/);
++  await expect(page.getByLabel("API key", { exact: true })).toBeFocused();
+ });
+diff --git a/tests/ui/relay-keys.spec.ts b/tests/ui/relay-keys.spec.ts
+new file mode 100644
+index 00000000..ea8b5f41
+--- /dev/null
++++ b/tests/ui/relay-keys.spec.ts
+@@ -0,0 +1,262 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++import AxeBuilder from "@axe-core/playwright";
++
++// The API key and the address of the AI tool of a relay added beside the
++// hive's own, in Preferences, and the links that lead there.
++
++const KEY = "made-up-key-0123456789";
++const NONE = { model: "", effort: "" };
++// The AI tools that need one of the two, and the box that is filled in first.
++const TOOLS = [
++  ["bob", "Bob API key"],
++  ["litellm", "LiteLLM address"],
++  ["llm-d", "llm-d address"],
++  ["openrouter", "OpenRouter API key"],
++  ["vllm", "vLLM address"],
++];
++const NAMES: Record<string, string> = {
++  bob: "BOB_API_KEY",
++  litellm: "ANTHROPIC_API_KEY",
++  "llm-d": "ANTHROPIC_AUTH_TOKEN",
++  openrouter: "ANTHROPIC_API_KEY",
++  vllm: "ANTHROPIC_AUTH_TOKEN",
++};
++
++const state = {
++  mode: "Idle",
++  reason: null,
++  relay: null,
++  task: null,
++  quota: null,
++  hive: { hub_url: "https://bees.example", hive_name: "bees" },
++  tool: "claude",
++  defaults: { tool: "claude", model: NONE },
++  default_model: NONE,
++  relay_model: null,
++  relay_role: null,
++  relay_tools: { docs: "vllm", scan: "openrouter" },
++  setup: { consent: "Ok" },
++};
++const relays = (relay_tools: Record<string, string>) => [
++  {
++    name: "bees",
++    hub: "https://bees.example",
++    active: true,
++    disabled: false,
++    relays: Object.keys(relay_tools),
++    relay_tools,
++  },
++];
++// hivectl has one name for OpenRouter and the servers of one's own.
++const TWO = relays({ docs: "openrouter", scan: "openrouter" });
++
++// A page with a scripted service that keeps keys and addresses by tool, as the
++// real one does. The calls that change something are in `window.saves`. Without
++// `hives`, hivectl does not answer.
++const open = async (page: Page, url: string, now: object, hives: object[] | null = TWO) => {
++  await page.addInitScript(
++    ({ now, hives }) => {
++      let state = now as Record<string, any>;
++      const saves: unknown[] = [];
++      const run = (command: string, args: Record<string, string>) => {
++        switch (command) {
++          case "get_state":
++            return state;
++          case "set_tool_key":
++          case "remove_tool_key": {
++            saves.push([command, args]);
++            const names = command === "set_tool_key" ? [args.name] : [];
++            return (state = { ...state, tool_keys: { ...state.tool_keys, [args.tool]: names } });
++          }
++          case "set_tool_address": {
++            saves.push([command, args]);
++            const saved = { ...state.tool_addresses, [args.tool]: args.address };
++            return (state = { ...state, tool_addresses: saved });
++          }
++          case "set_tool": {
++            const defaults = { ...state.defaults, tool: args.tool };
++            return (state = { ...state, tool: args.tool, defaults });
++          }
++          case "joined_hives":
++            if (hives === null) throw "hivectl did not answer";
++            return hives;
++          case "offered_models":
++            return { models: [], all_answered: true };
++          case "tool_models":
++          case "finished_tasks":
++            return [];
++          case "run_setup_checks_cmd":
++            return {
++              container_runtime: "Ok",
++              hivectl: "Ok",
++              github_signin: "Ok",
++              claude_signin: "Ok",
++            };
++          default:
++            return null;
++        }
++      };
++      Object.assign(window, {
++        saves,
++        __TAURI__: {
++          core: {
++            Channel: class {},
++            invoke: async (command: string, args: Record<string, string> = {}) =>
++              structuredClone(run(command, args)),
++          },
++          event: { listen: async () => () => {} },
++        },
++      });
++    },
++    { now, hives },
++  );
++  await page.goto(url);
++};
++const saves = (page: Page) =>
++  page.evaluate(() => (window as unknown as { saves: unknown[] }).saves);
++const box = (page: Page, name: string) => page.getByLabel(name, { exact: true });
++const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
++const contributing = (page: Page) => page.getByRole("region", { name: "Contributing" });
++
++test("each AI tool of a relay has its boxes, which say whose they are", async ({ page }) => {
++  await open(page, "/preferences", state);
++  const address = box(page, "vLLM address");
++  await expect(address).toHaveAccessibleDescription(
++    "For the relay docs of the hive bees. Where your server is, without /v1 at the end. It is saved when you press Enter or leave the box.",
++  );
++  await expect(box(page, "vLLM API key")).toHaveAccessibleDescription(
++    "For the relay docs of the hive bees. Kept in this desktop's password store. Leave it empty if your server asks for none.",
++  );
++  const key = box(page, "OpenRouter API key");
++  await expect(key).toHaveAccessibleDescription(
++    "For the relay scan of the hive bees. Kept in this desktop's password store.",
++  );
++  await expect(box(page, "OpenRouter address")).toBeHidden();
++  await expect(box(page, "AI tool")).toHaveValue("claude");
++
++  await address.fill("http://gpu.example:8000");
++  await address.press("Enter");
++  await expect(contributing(page)).toContainText("Saved. The next start uses it.");
++  await key.fill(KEY);
++  await button(page, "Save the OpenRouter API key").click();
++  await expect(button(page, "Remove the OpenRouter API key")).toBeFocused();
++  await expect(address).toHaveValue("http://gpu.example:8000");
++  expect(await page.content()).not.toContain(KEY);
++  expect(await saves(page)).toMatchObject([
++    ["set_tool_address", { tool: "vllm", address: "http://gpu.example:8000" }],
++    ["set_tool_key", { tool: "openrouter", name: NAMES.openrouter, key: KEY }],
++  ]);
++});
++
++for (const [tool, first] of TOOLS)
++  test(`the link of a relay to add goes to the boxes of ${tool}`, async ({ page }) => {
++    await open(page, "/relays", { ...state, relay_tools: {} }, relays({}));
++    await box(page, "AI tool").selectOption(tool);
++    await page.getByRole("link", { name: "Enter it in Preferences" }).click();
++    await expect(page).toHaveURL(new RegExp(`/preferences(\\.html)?#${tool}$`));
++    await expect(box(page, first)).toBeFocused();
++    await expect(box(page, first)).toBeInViewport();
++    await expect(contributing(page)).not.toContainText("No relay uses this now.");
++  });
++
++test("a key that no relay uses is listed, and can be removed", async ({ page }) => {
++  const now = { ...state, tool_keys: { bob: [NAMES.bob] } };
++  await open(page, "/preferences", now);
++  const remove = button(page, "Remove the Bob API key");
++  await expect(remove).toBeVisible();
++  const row = page.locator("#bob-tool-key-row");
++  await expect(row).toContainText("No relay uses this now.");
++  await remove.click();
++  await expect(row).toContainText("Removed. A running relay keeps the key it was started with.");
++  await expect(row).toContainText("No relay uses this now.");
++  await expect(box(page, "Bob API key")).toBeFocused();
++  expect(await saves(page)).toEqual([["remove_tool_key", { tool: "bob", name: NAMES.bob }]]);
++});
++
++test("nothing is said about a key while hivectl does not say which relays there are", async ({
++  page,
++}) => {
++  await open(
++    page,
++    "/preferences#openrouter",
++    { ...state, tool_keys: { bob: ["BOB_API_KEY"] } },
++    null,
++  );
++  await expect(box(page, "OpenRouter API key")).toBeFocused();
++  await expect(button(page, "Remove the Bob API key")).toBeHidden();
++  await expect(contributing(page)).not.toContainText("No relay uses this now.");
++});
++
++test("the boxes of a tool that becomes the default are where those of the default are", async ({
++  page,
++}) => {
++  await open(page, "/preferences", state);
++  await expect(box(page, "OpenRouter API key")).toBeVisible();
++  await box(page, "AI tool").selectOption("openrouter");
++  await expect(box(page, "API key")).toBeVisible();
++  await expect(box(page, "OpenRouter API key")).toBeHidden();
++  await expect(box(page, "vLLM address")).toBeVisible();
++});
++
++test("a link goes to the boxes of the hive's own tool", async ({ page }) => {
++  const now = { ...state, tool: "litellm", hive_tool: "litellm", hive_tools: { bees: "litellm" } };
++  await open(page, "/preferences#litellm", now);
++  await expect(box(page, "LiteLLM address")).toBeFocused();
++});
++
++test("a link goes to the boxes of the default tool", async ({ page }) => {
++  await open(page, "/preferences#bob", { ...state, defaults: { tool: "bob", model: NONE } });
++  await expect(box(page, "API key")).toBeFocused();
++});
++
++// What the Status page has for a relay with a refused key.
++const relay = { status: "held", isolation: "podman", version: "6.0.0" };
++const refused = {
++  ToolKeyRefused: {
++    action: "Enter a working one in Preferences, then stop the relay and start it",
++  },
++};
++const row = { mode: "Idle", relay, task: null, reason: null, quota: null };
++for (const [tool, url] of [
++  ["bob", "/simple-view"],
++  ["vllm", "/simple-view"],
++  ["bob", "/simple-view#relay=scan"],
++])
++  test(`Open Preferences goes to the refused key of ${tool} from ${url}`, async ({ page }) => {
++    const now = {
++      ...state,
++      relay,
++      relay_tools: tool === "bob" ? {} : { scan: tool },
++      relays: [
++        { ...row, name: "bees" },
++        { ...row, name: "scan", mode: "NeedsAttention", reason: refused },
++      ],
++      tool_keys: { [tool]: [NAMES[tool]] },
++      tool_addresses: { vllm: "http://gpu.example:8000" },
++    };
++    await open(page, url, now, relays({ scan: tool === "bob" ? "bob" : "openrouter" }));
++    const link = page.getByRole("link", { name: /^Open Preferences/ });
++    await expect(link).toHaveAttribute("href", `preferences.html#${tool}`);
++    await link.click();
++    const label = tool === "bob" ? "Bob" : "vLLM";
++    await expect(button(page, `Remove the ${label} API key`)).toBeFocused();
++    await expect(contributing(page)).toContainText("For the relay scan of the hive bees.");
++  });
++
++for (const colorScheme of ["light", "dark"] as const)
++  test(`the boxes of the relays' tools fit and are accessible, ${colorScheme}`, async ({
++    page,
++  }) => {
++    await page.emulateMedia({ colorScheme });
++    await page.setViewportSize({ width: 600, height: 500 });
++    const tools = Object.fromEntries(TOOLS.map(([tool]) => [`relay-for-${tool}`, tool]));
++    await open(page, "/preferences", { ...state, relay_tools: tools }, relays(tools));
++    for (const [, first] of TOOLS) await expect(box(page, first)).toBeVisible();
++    const over = await page.evaluate(() => {
++      const main = document.querySelector(".main") as HTMLElement;
++      return main.scrollWidth - main.clientWidth;
++    });
++    expect(over).toBe(0);
++    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
++  });
+diff --git a/tests/ui/tool-access.spec.ts b/tests/ui/tool-access.spec.ts
+index 93132c69..5c794395 100644
+--- a/tests/ui/tool-access.spec.ts
++++ b/tests/ui/tool-access.spec.ts
+@@ -194,7 +194,7 @@ test("Preferences keeps an API key and never shows it again", async ({ page }) =
+   await expect(key(page)).toBeHidden();
+   await expect(remove(page)).toBeFocused();
+   expect(await saves(page)).toEqual([
+-    ["set_tool_key", { tool: "openrouter", name: NAME, key: KEY }],
++    ["set_tool_key", { tool: "openrouter", name: NAME, key: KEY, address: "" }],
+   ]);
+   expect(await page.locator("#tool-key").inputValue()).toBe("");
+   expect(await page.content()).not.toContain(KEY);
+@@ -256,7 +256,7 @@ for (const [state, label] of [
+     await key(page).press("Enter");
+     await expect(key(page)).toHaveValue("");
+     expect(await saves(page)).toEqual([
+-      ["set_tool_key", { tool: state.tool, name: "ANTHROPIC_AUTH_TOKEN", key: KEY }],
++      ["set_tool_key", { tool: state.tool, name: "ANTHROPIC_AUTH_TOKEN", key: KEY, address: "" }],
+     ]);
+   });
+ }
+@@ -379,7 +379,7 @@ for (const url of ["/first-run", "/choose-hive", "/relays"]) {
+     const note = page.locator("#tool-sign-in");
+     await expect(note).toContainText("OpenRouter needs an API key before it can start.");
+     const link = note.getByRole("link", { name: "Enter it in Preferences" });
+-    await expect(link).toHaveAttribute("href", "preferences.html");
++    await expect(link).toHaveAttribute("href", "preferences.html#openrouter");
+ 
+     await open(page, url, litellm);
+     await expect(note).toContainText(
+diff --git a/tests/ui/tool-server-change.spec.ts b/tests/ui/tool-server-change.spec.ts
+index 65b752c0..6c0a41a5 100644
+--- a/tests/ui/tool-server-change.spec.ts
++++ b/tests/ui/tool-server-change.spec.ts
+@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
+ 
+ const KEY = "made-up-key-0123456789";
+ const NAME = "ANTHROPIC_API_KEY";
++const CHANGED = "The address changed before the key was saved. Enter the key for the new server.";
+ const state = {
+   mode: "Idle",
+   reason: null,
+@@ -33,9 +34,10 @@ const withKey = {
+ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {}) => {
+   await page.setViewportSize({ width: 600, height: 500 });
+   await page.addInitScript(
+-    ({ state, slow, refuse }) => {
++    ({ state, slow, refuse, CHANGED }) => {
+       let now: Record<string, any> = { ...state };
+       const saves: unknown[] = [];
++      const origin = (address?: string) => (address ? new URL(address).origin : "");
+       let answer = () => {};
+       const answered = slow ? new Promise<void>((done) => (answer = done)) : Promise.resolve();
+       const invoke = async (command: string, args: Record<string, string> = {}) => {
+@@ -57,6 +59,8 @@ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {
+           }
+           case "set_tool_key":
+             saves.push([command, args.key]);
++            if (origin(args.address) !== origin(now.tool_addresses?.litellm))
++              throw `${CHANGED} (TOOL_KEY)`;
+             return (now = { ...now, tool_keys: { litellm: [args.name] } });
+           case "remove_tool_key":
+             saves.push([command]);
+@@ -76,7 +80,7 @@ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {
+         },
+       });
+     },
+-    { state, slow, refuse },
++    { state, slow, refuse, CHANGED },
+   );
+   await page.goto("/preferences");
+   await expect(page.locator("#tool-address-row")).toBeVisible();
+@@ -141,6 +145,23 @@ test("Save of the key waits for the address that is being saved", async ({ page
+   ]);
+ });
+ 
++test("a key is not saved for another server than it was entered for", async ({ page }) => {
++  await open(page, state, { slow: true });
++  await address(page).fill("https://ai.example");
++  await key(page).fill(KEY);
++  await save(page).click();
++  // Another server is entered while the address of the first is being saved.
++  await address(page).fill("https://other.example");
++  await address(page).press("Tab");
++  await answer(page);
++  await expect(said(page)).toHaveText(`Could not save the key: ${CHANGED}`);
++  await expect(address(page)).toHaveValue("https://other.example");
++  // The key of the new server is.
++  await key(page).fill(KEY);
++  await save(page).click();
++  await expect(said(page)).toHaveText("The next start uses it.");
++});
++
+ test("a key is not saved for a server whose address was refused", async ({ page }) => {
+   await open(page, state, { slow: true, refuse: "Leave out the password (TOOL_KEY)" });
+   await key(page).fill(KEY);
+diff --git a/ui/other-access.test.ts b/ui/other-access.test.ts
+new file mode 100644
+index 00000000..10e5c1d0
+--- /dev/null
++++ b/ui/other-access.test.ts
+@@ -0,0 +1,63 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { otherAccess } from "./other-access.ts";
++
++const hive = (name: string, relay_tools: Record<string, string> = {}) => ({
++  name,
++  hub: `https://${name}.example`,
++  active: name === "bees",
++  disabled: false,
++  relays: Object.keys(relay_tools),
++  relay_tools,
++});
++const claude = { tool: "claude", tool_keys: { bob: ["BOB_API_KEY"] } };
++const unused = { tool: "bob", uses: "No relay uses this now." };
++
++test("each tool of an added relay is listed with the relays it is for", () => {
++  const relays = { docs: "vllm", scan: "openrouter", review: "vllm", fix: "codex", tidy: "vllm" };
++  assert.deepEqual(otherAccess(claude, [hive("bees", relays)], "", []), [
++    { tool: "vllm", uses: "For the relays docs, review and tidy of the hive bees." },
++    { tool: "openrouter", uses: "For the relay scan of the hive bees." },
++    unused,
++  ]);
++});
++
++test("hivectl has one name for four tools: Forager's own record says which it is", () => {
++  const state = { tool: "claude", relay_tools: { docs: "llm-d" } };
++  assert.deepEqual(otherAccess(state, [hive("bees", { Docs: "openrouter" })], "", []), [
++    { tool: "llm-d", uses: "For the relay Docs of the hive bees." },
++  ]);
++});
++
++test("a tool that has its rows already has no second ones", () => {
++  const state = { ...claude, tool: "bob", hive_tool: "vllm", hive_tools: { bees: "vllm" } };
++  const relays = { docs: "vllm", scan: "bob" };
++  assert.deepEqual(otherAccess(state, [hive("bees", relays)], "vllm", []), []);
++});
++
++test("a key of a hive that is not chosen now is not one that nothing uses", () => {
++  const state = { ...claude, hive_tools: { wasps: "bob", gone: "openrouter" } };
++  assert.deepEqual(otherAccess(state, [hive("bees", { scan: "bob" }), hive("wasps")], "", []), [
++    {
++      tool: "bob",
++      uses: "For the relay scan of the hive bees. For the AI tool of the hive wasps.",
++    },
++  ]);
++});
++
++test("the tool a link is for is listed before there is a relay with it", () => {
++  assert.deepEqual(otherAccess(claude, [hive("bees")], "openrouter", []), [
++    { tool: "openrouter", uses: "" },
++    unused,
++  ]);
++  // One that needs nothing, or that Forager does not know, is not.
++  for (const asked of ["codex", "claude", "contributing-heading", ""])
++    assert.deepEqual(otherAccess(claude, [hive("bees")], asked, []), [unused], asked);
++});
++
++test("a key is said to be unused only when the relays are known", () => {
++  assert.deepEqual(otherAccess(claude, null, "", []), []);
++  assert.deepEqual(otherAccess(claude, null, "bob", []), [{ tool: "bob", uses: "" }]);
++  // Its rows stay when the key is removed.
++  assert.deepEqual(otherAccess({ tool: "claude" }, [], "", ["bob"]), [unused]);
++});

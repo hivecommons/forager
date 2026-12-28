@@ -1,0 +1,538 @@
+diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
+index 32c2481a..74085138 100644
+--- a/crates/forager-core/src/hive/hivectl.rs
++++ b/crates/forager-core/src/hive/hivectl.rs
+@@ -2,7 +2,7 @@
+ 
+ use crate::hive::{
+     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
+-    RelayQuota, RelayStatus, RelayTask, Repeat, TaskCount, MIN_HIVECTL_VERSION,
++    RelayQuota, RelayStatus, RelayTask, Repeat, STILL_STARTING, TaskCount, MIN_HIVECTL_VERSION,
+ };
+ use crate::hive::openrouter;
+ use crate::keys::{hide, Secret, ToolKeys};
+@@ -1227,11 +1227,18 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
+         })
+     });
+ 
++    // hivectl calls a relay stopped until its container runs. Only the process
++    // that starts it says that it will.
++    let status = first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string());
++    let supervisor = data.pointer("/supervisor/state").and_then(Value::as_str);
++    let starts = status == "stopped" && supervisor == Some("running");
++
+     RelayStatus {
+         hive: first(&["hive"]).unwrap_or_default(),
+-        status: first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string()),
++        status,
+         readiness,
+-        idle_reason: first(&["reason", "idle_reason"]),
++        idle_reason: first(&["reason", "idle_reason"])
++            .or_else(|| starts.then(|| STILL_STARTING.to_string())),
+         login: first(&["login"]),
+         current_task,
+         isolation: data.get("isolation").and_then(isolation_text),
+diff --git a/crates/forager-core/src/hive/mod.rs b/crates/forager-core/src/hive/mod.rs
+index b35c61f3..0000dfab 100644
+--- a/crates/forager-core/src/hive/mod.rs
++++ b/crates/forager-core/src/hive/mod.rs
+@@ -130,6 +130,10 @@ pub struct RelayStatus {
+     pub intake_stopped: bool,
+ }
+ 
++/// The [`RelayStatus::idle_reason`] of a relay that is `stopped` and that
++/// hivectl still starts, such as while its container image is downloaded.
++pub const STILL_STARTING: &str = "still_starting";
++
+ /// The new tasks of a relay that was started with a limit. Work on its own
+ /// pull requests does not count.
+ #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+diff --git a/crates/forager-core/src/service/client.rs b/crates/forager-core/src/service/client.rs
+index a5a07864..aa6b7da8 100644
+--- a/crates/forager-core/src/service/client.rs
++++ b/crates/forager-core/src/service/client.rs
+@@ -218,6 +218,8 @@ pub struct OtherBuild {
+     /// The hive it runs a relay for, unless the contributor has asked it to
+     /// stop.
+     pub lending_for: Option<String>,
++    /// The relays beside the hive's own that it runs, unless it is asked to stop.
++    pub named: Vec<String>,
+ }
+ 
+ /// The service in `dir`, if it answers and is not from the build `own`. One
+@@ -244,15 +246,16 @@ pub async fn other_build(dir: &Path, own: Option<&str>) -> Option<OtherBuild> {
+         return None;
+     }
+     let runs = |relay: &serde_json::Value| !relay.is_null() && relay["status"] != "stopped";
+-    let lending = answer["after_task"].is_null()
+-        && (runs(&answer["relay"])
+-            || answer["relays"]
+-                .as_array()
+-                .is_some_and(|rows| rows.iter().any(|row| runs(&row["relay"]))));
+-    let hive = answer["hive"]["hive_name"].as_str().filter(|_| lending);
++    let goes_on = answer["after_task"].is_null();
++    let own = answer["hive"]["hive_name"].as_str();
++    // The hive's own relay can have a row there too.
++    let rows = answer["relays"].as_array().into_iter().flatten();
++    let named = rows.filter(|row| goes_on && runs(&row["relay"]));
++    let named = named.filter_map(|row| row["name"].as_str()).filter(|name| Some(*name) != own);
+     Some(OtherBuild {
+         protocol: answer["protocol"].as_u64()?.try_into().ok()?,
+-        lending_for: hive.map(str::to_string),
++        lending_for: own.filter(|_| goes_on && runs(&answer["relay"])).map(str::to_string),
++        named: named.map(str::to_string).collect(),
+     })
+ }
+ 
+diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
+index bec5e7ab..0c40fb36 100644
+--- a/crates/forager-core/src/service/relay.rs
++++ b/crates/forager-core/src/service/relay.rs
+@@ -1,7 +1,7 @@
+ //! Start and supervise the relay through hivectl, and turn its status into
+ //! Forager's state and reasons.
+ 
+-use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, TaskCount};
++use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, STILL_STARTING, TaskCount};
+ use crate::reason::{LoginType, Reason};
+ use crate::service::policy::{self, QuotaVerdict};
+ use crate::state::{
+@@ -1281,9 +1281,10 @@ pub fn runs(hive: &dyn Hive, profile: &str) -> Option<bool> {
+         ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
+     let unknown = match hive.relay_status(profile) {
+         Ok(status) => {
+-            let why = status.idle_reason.filter(|why| UNKNOWN.contains(&why.as_str()));
+-            match why {
+-                Some(why) if status.status == "error" => why,
++            match status.idle_reason {
++                Some(why) if status.status == "error" && UNKNOWN.contains(&why.as_str()) => why,
++                // It comes up by itself once its container image is there.
++                Some(why) if why == STILL_STARTING => why,
+                 _ => return Some(status.status != "stopped"),
+             }
+         }
+@@ -1465,7 +1466,7 @@ pub fn adopt_named(
+ /// not stop then. Returns the ones that still run.
+ pub fn stop_left_running(hive: &dyn Hive, names: Vec<String>) -> Vec<String> {
+     let still_runs = |name: &String| {
+-        if hive.relay_status(name).is_ok_and(|status| status.status == "stopped") {
++        if runs(hive, name) == Some(false) {
+             return false;
+         }
+         let Err(e) = hive.relay_stop(name) else {
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index 73433623..c67345bf 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -817,7 +817,8 @@ impl Shared {
+         let shared = Arc::clone(self);
+         let resumed = tokio::spawn(async move {
+             let (names, own) = {
+-                let sm = shared.state_machine.lock().await;
++                let mut sm = shared.state_machine.lock().await;
++                sm.set_resuming(true);
+                 (sm.to_resume(), sm.joined_hive_name())
+             };
+             let (mut failed, mut started) = (None, Vec::new());
+@@ -835,7 +836,15 @@ impl Shared {
+                     started.push(name);
+                 }
+             }
+-            let reply = Event::Reply(shared.current_state().await);
++            let reply = {
++                let mut sm = shared.state_machine.lock().await;
++                // The end of the service leaves the rest for the next one, which
++                // offers them again.
++                if !shared.is_given_up(asked) {
++                    sm.set_resuming(false);
++                }
++                Event::Reply(sm.current_state().clone())
++            };
+             shared.start_all_copies(&reply, started, true, asked).await;
+             failed.unwrap_or(reply)
+         });
+@@ -1370,13 +1379,21 @@ pub async fn replace_other_build_in(
+         client::HelloOutcome::Running => anyhow::bail!("it did not take the request to end"),
+         client::HelloOutcome::Unusable(reason) => anyhow::bail!(reason),
+     }
+-    // A build from before `lending_for` does not save that it was lending.
+-    if let Some(hive) = other.lending_for {
++    // An older build does not save which relays ran, or gives the hive's own for
++    // any of them. One that knows `named_running` has saved both.
++    if other.lending_for.is_some() || !other.named.is_empty() {
+         let mut settings: crate::settings::Settings =
+             serde_json::from_str(&std::fs::read_to_string(settings_file)?)?;
+-        settings.lending_for = Some(hive);
+-        let text = serde_json::to_string_pretty(&settings)?;
+-        crate::settings::write_atomically(settings_file, &text)?;
++        if settings.named_running.is_empty() {
++            for name in other.named {
++                let tool = settings.relay_tools.get(&name.to_lowercase()).cloned();
++                let tool = tool.unwrap_or_else(|| crate::join::DEFAULT_TOOL.to_string());
++                settings.named_running.insert(name, tool);
++            }
++            settings.lending_for = other.lending_for;
++            let text = serde_json::to_string_pretty(&settings)?;
++            crate::settings::write_atomically(settings_file, &text)?;
++        }
+     }
+     Ok(())
+ }
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 7922b320..04b8bc11 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -543,6 +543,14 @@ pub struct ServiceStateMachine {
+     /// The named relays that ran until the service or the computer was
+     /// restarted, each with its AI tool, for "Resume lending".
+     named_to_resume: BTreeMap<String, String>,
++    /// "Resume lending" has not started all of them yet.
++    resuming: bool,
++    /// The named relay whose start is under way, with its AI tool. hivectl goes
++    /// on with that start when the service is lost.
++    named_starting: Option<(String, String)>,
++    /// `lending_for` was saved before the start of the hive's own relay that is
++    /// under way.
++    lent_before: bool,
+     /// The copies that wait for their start, by relay in lower case.
+     waiting_copies: BTreeMap<String, WaitingCopies>,
+     shutdown_tx: tokio::sync::broadcast::Sender<()>,
+@@ -611,6 +619,9 @@ impl ServiceStateMachine {
+             named_unanswered: BTreeMap::new(),
+             own_unanswered: None,
+             named_to_resume: BTreeMap::new(),
++            resuming: false,
++            named_starting: None,
++            lent_before: false,
+             waiting_copies: BTreeMap::new(),
+             shutdown_tx,
+             outbox: Vec::new(),
+@@ -909,11 +920,19 @@ impl ServiceStateMachine {
+                 self.outbox = events;
+             }
+             ServiceCommand::StopForShutdown => {
++                // Only what runs now is started again, and what "Resume lending"
++                // would have started next.
+                 if self.supervises() {
++                    if !self.resuming {
++                        self.named_to_resume.clear();
++                        if !self.supervises_own() && self.own_unanswered.is_none() {
++                            self.record_lending(false);
++                        }
++                    }
+                     let named = self.named.iter().filter(|entry| !entry.quitting);
+-                    self.named_to_resume = named
+-                        .map(|entry| (entry.name.clone(), entry.relay.tool().to_string()))
+-                        .collect();
++                    self.named_to_resume.extend(
++                        named.map(|entry| (entry.name.clone(), entry.relay.tool().to_string())),
++                    );
+                 }
+                 self.handle_quit(false, Some("its service is ending")).await?;
+             }
+@@ -1072,6 +1091,13 @@ impl ServiceStateMachine {
+         own.into_iter().chain(self.named_to_resume.keys().cloned()).collect()
+     }
+ 
++    /// "Resume lending" begins to start [`Self::to_resume`], or has asked for the
++    /// last of them. Until then a later service offers the rest again.
++    pub(super) fn set_resuming(&mut self, resuming: bool) {
++        self.resuming = resuming;
++        self.save_named_running();
++    }
++
+     /// Why nothing runs after a restart, with what "Resume lending" starts:
+     /// each relay with all its copies.
+     fn lending_paused(&self) -> Reason {
+@@ -1089,6 +1115,30 @@ impl ServiceStateMachine {
+         Reason::lending_paused_for(&shown)
+     }
+ 
++    /// Whether the window says that lending is paused, or that the agreement is
++    /// needed before it can go on.
++    fn offers_to_resume(&self) -> bool {
++        matches!(
++            self.state.reason,
++            Some(Reason::LendingPausedAfterRestart { .. } | Reason::ConsentNeeded { .. })
++        )
++    }
++
++    /// After a change of [`Self::to_resume`]: the window offers the ones that are
++    /// left, or nothing any more.
++    fn renew_offer(&mut self) {
++        if !self.offers_to_resume() {
++            return;
++        }
++        (self.state.mode, self.state.reason) = if self.to_resume().is_empty() {
++            (Mode::Idle, None)
++        } else if self.state.setup.consent == CheckResult::Ok {
++            (Mode::NeedsAttention, Some(self.lending_paused()))
++        } else {
++            (Mode::NeedsAttention, Some(Reason::consent_needed()))
++        };
++    }
++
+     /// Let go of the relays that did not stop, because the contributor quits
+     /// anyway, and save their names, so the next service stops them instead
+     /// of going on with them.
+@@ -1223,36 +1273,29 @@ impl ServiceStateMachine {
+             });
+             self.named_to_resume.append(&mut ended);
+         }
+-        let offered = matches!(self.state.reason, Some(Reason::LendingPausedAfterRestart { .. }));
+-        let paused = offered || matches!(self.state.reason, Some(Reason::ConsentNeeded { .. }));
+-        if (offered || !self.named_to_resume.is_empty())
+-            && self.state.hive.is_some()
+-            && !self.supervises()
+-            && (paused || self.state.mode == Mode::Idle)
+-        {
+-            self.state.mode = Mode::NeedsAttention;
+-            self.state.reason = Some(if self.state.setup.consent == CheckResult::Ok {
+-                self.lending_paused()
+-            } else {
+-                Reason::consent_needed()
+-            });
++        let idle = self.state.mode == Mode::Idle && self.state.hive.is_some();
++        if idle && !self.supervises_own() && !self.named_to_resume.is_empty() {
++            self.state.reason = Some(Reason::lending_paused_after_restart());
+         }
++        self.renew_offer();
+         self.broadcast_state().await;
+         std::mem::take(&mut self.outbox)
+     }
+ 
+-    /// Save which named relays run, for a service started after this one is
+-    /// lost. A quit empties the list, because it stops them. While none runs,
+-    /// it has the ones that "Resume lending" starts again.
++    /// Save which named relays run or start, for a service started after this one
++    /// is lost. A quit empties the list, because it stops them. It also has the
++    /// ones that "Resume lending" starts again, while it does so and while
++    /// nothing runs: a later service offers only what ran last.
+     fn save_named_running(&mut self) {
+         // One the contributor quit is on the list of those to stop instead.
+         let mut running = self.named_unanswered.clone();
+         running.retain(|name, _| !self.settings.left_running.contains(name));
+         let named = self.named.iter();
+         running.extend(named.map(|entry| (entry.name.clone(), entry.relay.tool().to_string())));
+-        if !self.supervises() {
++        if self.resuming || !self.supervises() {
+             running.extend(self.named_to_resume.clone());
+         }
++        running.extend(self.named_starting.clone());
+         if !self.named_looked_for || running == self.settings.named_running {
+             return;
+         }
+@@ -1452,6 +1495,9 @@ impl ServiceStateMachine {
+                 .map(|h| h.hive_name.clone())
+                 .unwrap_or_default();
+             self.starting = Some(StartKind::Own);
++            // As for a named one: hivectl goes on when the service is lost.
++            self.lent_before = self.settings.lending_for.is_some();
++            self.record_lending(true);
+             // The relay is saved under the hive's profile name, and so is
+             // the role the contributor chose for it.
+             let role = self.settings.relay_role(&profile).map(str::to_string);
+@@ -1598,6 +1644,8 @@ impl ServiceStateMachine {
+             return StartPlan::Done(std::mem::take(&mut self.outbox));
+         };
+         self.starting = Some(StartKind::Named);
++        self.named_starting = Some((name.to_string(), tool.clone()));
++        self.save_named_running();
+         // The role is kept per relay name, so this one carries its own. A copy
+         // has all of its relay's.
+         let saved = base.as_deref().unwrap_or(name);
+@@ -1675,12 +1723,21 @@ impl ServiceStateMachine {
+         std::mem::take(&mut self.outbox)
+     }
+ 
++    /// The hive's own relay did not start: `lending_for` is as it was before.
++    fn own_did_not_start(&mut self) {
++        if !self.lent_before {
++            self.record_lending(false);
++        }
++    }
++
+     /// Record a start the contributor cancelled and whose relay is stopped:
+     /// nothing runs, and nothing is wrong. Returns the events to publish.
+     pub(super) async fn finish_cancelled_start(&mut self) -> Vec<Event> {
+         self.outbox.clear();
+         self.state.starting = None;
++        self.named_starting = None;
+         if self.starting.take() == Some(StartKind::Own) {
++            self.own_did_not_start();
+             self.state.mode = Mode::Idle;
+             // The reason a stopped relay has; without one there is none.
+             self.state.reason = self.state.relay.is_some().then(Reason::no_work);
+@@ -1778,6 +1835,10 @@ impl ServiceStateMachine {
+         // `begin_start_named` recorded it.
+         let is_own = self.starting.take().is_none_or(|kind| kind == StartKind::Own);
+         let was_slow = self.state.starting.take().is_some();
++        self.named_starting = None;
++        if is_own && !matches!(started, Ok(Ok(_))) {
++            self.own_did_not_start();
++        }
+         match started {
+             Ok(Ok((relay, observation))) => {
+                 let of = of_relay((!is_own).then_some(relay.profile()));
+@@ -1822,6 +1883,7 @@ impl ServiceStateMachine {
+                 }
+             }
+         }
++        self.save_named_running();
+         self.announce_expired_login();
+         std::mem::take(&mut self.outbox)
+     }
+@@ -1887,14 +1949,7 @@ impl ServiceStateMachine {
+         let name = relay.profile().to_string();
+         self.named_unanswered.remove(&name);
+         self.named_to_resume.remove(&name);
+-        if matches!(self.state.reason, Some(Reason::LendingPausedAfterRestart { .. })) {
+-            if self.settings.lending_for.is_some() {
+-                self.state.reason = Some(self.lending_paused());
+-            } else {
+-                self.state.mode = Mode::Idle;
+-                self.state.reason = None;
+-            }
+-        }
++        self.renew_offer();
+         // As in `install_relay`: one that was found running may be drained by
+         // the contributor, or paused since an unknown time.
+         let drained = relay.contributor_held() && !relay.is_paused();
+@@ -2875,6 +2930,11 @@ impl ServiceStateMachine {
+         if forager.is_none() {
+             self.quit_unanswered();
+             self.named_to_resume.clear();
++            self.resuming = false;
++            if !self.supervises_own() {
++                self.record_lending(false);
++            }
++            self.renew_offer();
+         }
+         // The named relays are stopped too, whatever the hive's own relay
+         // does: a quit must not leave them running unsupervised. A quit that
+@@ -3991,9 +4051,7 @@ impl ServiceStateMachine {
+         for name in names {
+             self.handle_quit_named(&name, true).await?;
+         }
+-        if matches!(self.state.reason, Some(Reason::LendingPausedAfterRestart { .. })) {
+-            self.state.reason = Some(self.lending_paused());
+-        }
++        self.renew_offer();
+         Ok(())
+     }
+ 
+@@ -4253,6 +4311,7 @@ impl ServiceStateMachine {
+         if matches!(removed, Ok(Ok(()))) {
+             self.named_unanswered.remove(&name);
+             self.named_to_resume.remove(&name);
++            self.renew_offer();
+         }
+         match removed {
+             Ok(Ok(())) => {
+@@ -4506,8 +4565,10 @@ impl ServiceStateMachine {
+         if let Some(hive) = self.state.hive.as_ref().map(|h| h.hive_name.clone()) {
+             self.state.relay_model = self.settings.model_for(&hive);
+         }
+-        // What stopped the other tool's relay says nothing about this one.
+-        if changed && self.state.mode == Mode::NeedsAttention {
++        let offered = self.offers_to_resume() && !self.to_resume().is_empty();
++        // What stopped the other tool's relay says nothing about this one. The
++        // relays that ran until a restart can still be started again.
++        if changed && !offered && self.state.mode == Mode::NeedsAttention {
+             self.state.mode = Mode::Idle;
+             self.state.reason = None;
+         }
+@@ -4618,7 +4679,11 @@ impl ServiceStateMachine {
+     /// before it ran: no relay was launched, and `text` says why.
+     pub fn abort_start(&mut self, code: &str, text: String) -> Vec<Event> {
+         self.outbox.clear();
+-        self.starting = None;
++        self.named_starting = None;
++        self.save_named_running();
++        if self.starting.take() == Some(StartKind::Own) {
++            self.own_did_not_start();
++        }
+         warn!("relay start refused: {code}");
+         self.outbox.push(Event::Error {
+             code: code.to_string(),
+@@ -4757,7 +4822,11 @@ impl ServiceStateMachine {
+         }
+ 
+         if switching {
++            // "Resume lending" is for the relays of the hive before.
++            self.named_to_resume.clear();
+             self.record_lending(false);
++            self.renew_offer();
++            self.save_named_running();
+         }
+         // Each hive's relay keeps its own role.
+         self.state.relay_role = self.settings.relay_role(&joined.hive_name).map(str::to_string);
+@@ -4921,9 +4990,7 @@ impl ServiceStateMachine {
+         self.state.setup.consent = CheckResult::Ok;
+         self.state.consent_given_at = self.settings.consent_given_at();
+         // Lending that was waiting for the agreement can now be resumed.
+-        if matches!(self.state.reason, Some(Reason::ConsentNeeded { .. })) {
+-            self.state.reason = Some(self.lending_paused());
+-        }
++        self.renew_offer();
+         self.broadcast_state().await;
+         Ok(())
+     }
+diff --git a/docs/architecture.md b/docs/architecture.md
+index d925dbcc..b3f54636 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -396,9 +396,10 @@ going back to an earlier release.
+   the hive, stops its relays and lets go of the socket. No signal is needed,
+   so this works between two Flatpak runs, where the process id of the service
+   is not known.
+-- A service from before `lending_for` does not save that it was lending, so
+-  the window saves it, from the state the service answered with. The new
+-  service then shows `LENDING_PAUSED_AFTER_RESTART`.
++- A service from before `named_running` does not save which relays ran, so the
++  window saves them, from the state the service answered with: the hive's own
++  relay in `lending_for`, the others in `named_running`. The new service then
++  shows `LENDING_PAUSED_AFTER_RESTART` for exactly those.
+ - Only the start of the window does this. A window that loses its service
+   later takes any service it can talk to, so two windows of different builds
+   do not replace each other's service in turn.
+@@ -537,8 +538,10 @@ reason, so the window and the tray can say so. A start of that relay, its remova
+ does not know it. A copy is told at its relay instead, in `copies_short`, and a
+ relay that took its new tasks ended as it should.
+ 
+-**The named relays come back after a restart too.** While they run, the service
+-keeps their names and AI tools in its settings (`named_running`). After a crash,
++**The named relays come back after a restart too.** From the moment their start
++begins until it is known that they do not run, the service keeps their names and
++AI tools in its settings (`named_running`), as it keeps the hive's own relay in
++`lending_for`: hivectl goes on with a start when the service is lost. After a crash,
+ `adopt_named_relays` supervises the ones that still run, with the checks of the
+ hive's own relay, so that the quota reserve and the pause limits hold for them
+ again. It asks only for those names: a relay that was started in a terminal is
+@@ -547,7 +550,11 @@ them too and keeps it: the names in it that do not run are the ones that
+ "Resume lending" starts again, and the reason `LENDING_PAUSED_AFTER_RESTART`
+ names them. Copies are not started from that list: `start_copies` follows the
+ start of their relay there too, so the number chosen last and the free memory
+-count, and a copy whose relay was stopped before does not come back. After a
++count, and a copy whose relay was stopped before does not come back. The offer
++stands until each of them is started or removed. Stop contributing and the choice
++of another hive take it away; a start of one relay and another AI tool do not. A
++service that ends while "Resume lending" is at work leaves the rest to the next
++one. After any other start a later service offers only what ran last. After a
+ crash, a copy that no longer runs beside its relay is told in `copies_short`, and
+ one that still runs above the chosen number finishes its task and stops.
+ 
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index d07aa7e2..6d8ce84a 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -546,7 +546,8 @@ What you can do here:
+ - **Resume lending**, after you logged out or restarted the computer, starts the
+   relays again that ran until then, with their copies. Forager does not do that
+   by itself. The line above the button names them when it is not only the hive's
+-  own relay.
++  own relay. The offer stays until you start them, choose **Stop all**, or
++  choose another hive.
+ - **Start contributing** starts the relay with the choices you saved. Without
+   a hive the button is **Choose a hive**. **Review consent** means that you
+   have to agree to what Forager will do first.

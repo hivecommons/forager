@@ -1,0 +1,929 @@
+diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
+index 32c2481a..4985990e 100644
+--- a/crates/forager-core/src/hive/hivectl.rs
++++ b/crates/forager-core/src/hive/hivectl.rs
+@@ -114,6 +114,18 @@ const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
+ /// same model this way.
+ const GOOSE_MODEL_ENV: &str = "GOOSE_MODEL";
+ 
++/// The variable OpenHands reads its model from. hive sets it to the value of
++/// `AGENT_MODEL`, unless hivectl's own environment has one already.
++const OPENHANDS_MODEL_ENV: &str = "LLM_MODEL";
++
++/// OpenHands takes these two over what its own setup has, each by itself: with an
++/// address alone it sends that server the key of its own setup.
++const OPENHANDS_OTHER_ENV: [&str; 2] = ["LLM_API_KEY", "LLM_BASE_URL"];
++
++/// The name Bob 1 read its key from. hivectl hands it on too, and Bob 2 refuses to
++/// run when it has another key than `BOB_API_KEY`.
++const OLD_BOB_KEY_ENV: &str = "BOBSHELL_API_KEY";
++
+ /// The environment variable that has hivectl keep the Google sign-in made in
+ /// an agy relay's container, in that relay's own folder on this computer, and
+ /// give it to the relay's next container. hivectl does not save this setting
+@@ -584,11 +596,20 @@ impl HivectlClient {
+             check_relay_env_value("model", model)?;
+             check_relay_env_value("effort", effort)?;
+             env.push((AGENT_MODEL_ENV, model));
+-            if crate::tools::backend_of(tool) == "goose" {
+-                env.push((GOOSE_MODEL_ENV, model));
++            match crate::tools::backend_of(tool) {
++                "goose" => env.push((GOOSE_MODEL_ENV, model)),
++                "openhands" => env.push((OPENHANDS_MODEL_ENV, model)),
++                _ => {}
+             }
+             env.push((AGENT_EFFORT_ENV, crate::tools::effort_for(tool, effort)));
+         }
++        // hivectl hands on what the service's own environment has for these two:
++        // it is not what the contributor set up for the relay, so it is emptied.
++        match crate::tools::backend_of(tool) {
++            "bob" => env.push((OLD_BOB_KEY_ENV, "")),
++            "openhands" => env.extend(OPENHANDS_OTHER_ENV.map(|name| (name, ""))),
++            _ => {}
++        }
+         // Without a chosen limit none is added, so hivectl's own applies.
+         let memory = self.limits.memory_gb.map(|gb| format!("{gb}g"));
+         let cpus = self.limits.cpus.map(|cpus| cpus.to_string());
+diff --git a/crates/forager-core/src/keys.rs b/crates/forager-core/src/keys.rs
+index 6ffc8665..13c3f3a8 100644
+--- a/crates/forager-core/src/keys.rs
++++ b/crates/forager-core/src/keys.rs
+@@ -181,9 +181,29 @@ impl ToolKeys {
+     /// Save `key` for `tool`, as the variable `name`, in place of one saved
+     /// before.
+     pub fn save(&self, tool: &str, name: &str, key: &Secret) -> Result<(), KeyError> {
++        self.save_for(tool, name, key, None)
++    }
++
++    /// [`Self::save`] a key that was entered for the server at `address`, empty
++    /// for none. Refused when the address of another one is saved by now, as
++    /// after a change that waited for the password store.
++    pub fn save_for(
++        &self,
++        tool: &str,
++        name: &str,
++        key: &Secret,
++        address: Option<&str>,
++    ) -> Result<(), KeyError> {
+         check_owner(tool, name)?;
+         let key = checked_key(key)?;
+         let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
++        let saved = self.addresses().remove(tool).unwrap_or_default();
++        if address.is_some_and(|address| address != saved && !same_server(&saved, address)) {
++            return Err(KeyError::Refused(
++                "The address changed before the key was saved. Enter the key for the new server."
++                    .into(),
++            ));
++        }
+         self.store.set(tool, name, &key)?;
+         self.forget_credit(tool);
+         let mut names = self.names();
+@@ -219,9 +239,12 @@ impl ToolKeys {
+     }
+ 
+     /// Every key saved for `tool`, with the variable each is for. Fails when
+-    /// one that was saved is gone, so that a relay never starts without it.
++    /// one that was saved is gone, or the one the tool cannot work without, so
++    /// that a relay never starts without it: hivectl would then hand on the one
++    /// of the service's own environment, which is for another server.
+     pub fn load(&self, tool: &str) -> Result<Vec<(String, Secret)>, KeyError> {
+-        let names = self.names().remove(tool).unwrap_or_default();
++        let mut names = self.names().remove(tool).unwrap_or_default();
++        names.extend(crate::tools::required_key(tool).map(String::from));
+         names
+             .into_iter()
+             .map(|name| {
+@@ -387,6 +410,14 @@ pub(crate) fn hide(mut text: String, secrets: &[(String, Secret)]) -> String {
+     text
+ }
+ 
++/// A key as the window sends it, with the address of the server it was entered
++/// for, empty for none. A window from before this was asked says no address.
++#[derive(Debug, Clone)]
++pub struct EnteredKey {
++    pub key: Secret,
++    pub address: Option<String>,
++}
++
+ /// The desktop's password store, through libsecret's `secret-tool`. A key goes
+ /// to it on stdin and comes back on stdout, never on a command line.
+ pub struct SecretTool {
+diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
+index 00edfbbe..9588f27c 100644
+--- a/crates/forager-core/src/protocol.rs
++++ b/crates/forager-core/src/protocol.rs
+@@ -200,11 +200,15 @@ pub enum Command {
+     SetTaskLimit { tool: String, limit: u32 },
+     /// Keep an API key for an AI tool in the desktop's password store, as the
+     /// variable `name`, one of [`crate::keys::KEY_NAMES`]. A relay started
+-    /// afterwards is given it.
++    /// afterwards is given it. `address` is the one of the server the key was
++    /// entered for, empty for none: when another server's is saved by then, the
++    /// key is refused. A window from before this was asked does not say it.
+     SetToolKey {
+         tool: String,
+         name: String,
+         key: crate::keys::Secret,
++        #[serde(default)]
++        address: Option<String>,
+     },
+     /// Forget the API key kept for an AI tool as the variable `name`.
+     RemoveToolKey { tool: String, name: String },
+@@ -343,6 +347,7 @@ mod tests {
+             hive_limits: Default::default(),
+             hold_deadline: None,
+             hive_tool: None,
++            hive_tools: Default::default(),
+             defaults: None,
+             setup: SetupChecks {
+                 prerequisites: SetupPrerequisites {
+diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
+index d068ec2e..e5743598 100644
+--- a/crates/forager-core/src/service/mod.rs
++++ b/crates/forager-core/src/service/mod.rs
+@@ -86,7 +86,7 @@ pub enum ServiceCommand {
+     SetToolKey {
+         tool: String,
+         name: String,
+-        key: crate::keys::Secret,
++        key: crate::keys::EnteredKey,
+     },
+     RemoveToolKey {
+         tool: String,
+@@ -258,7 +258,8 @@ impl From<Command> for ServiceCommand {
+             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
+             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
+             Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },
+-            Command::SetToolKey { tool, name, key } => {
++            Command::SetToolKey { tool, name, key, address } => {
++                let key = crate::keys::EnteredKey { key, address };
+                 ServiceCommand::SetToolKey { tool, name, key }
+             }
+             Command::RemoveToolKey { tool, name } => ServiceCommand::RemoveToolKey { tool, name },
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index 73433623..32f02e2e 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -333,7 +333,7 @@ impl Shared {
+         &self,
+         tool: String,
+         name: String,
+-        key: Option<crate::keys::Secret>,
++        key: Option<crate::keys::EnteredKey>,
+     ) -> Event {
+         let (client, keys) = {
+             let sm = self.state_machine.lock().await;
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 7922b320..e65587bf 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -14,7 +14,7 @@ use crate::hive::openrouter::{self, KeyCredit};
+ use crate::hive::{Hive, HiveError};
+ use crate::join::{self, DEFAULT_TOOL};
+ use crate::tools;
+-use crate::keys::{KeyError, Secret, ToolKeys};
++use crate::keys::{EnteredKey, KeyError, ToolKeys};
+ use crate::service::notify::{self, LoginExpiryNotifier};
+ use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay, StartWatch};
+ use crate::settings::Settings;
+@@ -297,14 +297,14 @@ pub(super) async fn change_tool_key(
+     keys: Option<Arc<ToolKeys>>,
+     tool: String,
+     name: String,
+-    key: Option<Secret>,
++    key: Option<EnteredKey>,
+ ) -> std::result::Result<(), KeyError> {
+     let Some(keys) = keys else {
+         return Err(KeyError::Store("this service was started without one".into()));
+     };
+     tokio::task::spawn_blocking(move || match key {
+-        Some(key) => {
+-            keys.save(&tool, &name, &key)?;
++        Some(new) => {
++            keys.save_for(&tool, &name, &new.key, new.address.as_deref())?;
+             if let Some(client) = client {
+                 read_key_credit(client.as_ref(), &tool);
+             }
+@@ -768,6 +768,7 @@ impl ServiceStateMachine {
+         let tool = self.tool().to_string();
+         let own = self.state.hive.as_ref().and_then(|h| self.settings.own_tool(&h.hive_name));
+         self.state.hive_tool = own.map(str::to_string);
++        self.state.hive_tools = self.settings.hive_tools.clone();
+         self.state.task_limit = self.settings.task_limit(&tool);
+         self.state.default_model = self.settings.default_model_for(&tool);
+         self.state.tool = tool;
+@@ -840,6 +841,7 @@ impl ServiceStateMachine {
+             starting: None,
+             hold_deadline: None,
+             hive_tool: None,
++            hive_tools: Default::default(),
+             defaults: None,
+             setup: SetupChecks {
+                 prerequisites: SetupPrerequisites {
+diff --git a/crates/forager-core/src/state.rs b/crates/forager-core/src/state.rs
+index 511883ff..0e7368c6 100644
+--- a/crates/forager-core/src/state.rs
++++ b/crates/forager-core/src/state.rs
+@@ -45,6 +45,9 @@ pub struct ForagerState {
+     /// The AI tool the joined hive has of its own.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub hive_tool: Option<String>,
++    /// The AI tool of each hive that has its own, by the hive's hivectl name.
++    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
++    pub hive_tools: std::collections::HashMap<String, String>,
+     /// The AI tool of every hive without its own, with what is chosen for it.
+     /// Missing only from a service that does not send it.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+diff --git a/crates/forager-core/tests/protocol.rs b/crates/forager-core/tests/protocol.rs
+index 38d0b593..eec88cea 100644
+--- a/crates/forager-core/tests/protocol.rs
++++ b/crates/forager-core/tests/protocol.rs
+@@ -48,6 +48,7 @@ fn minimal_state() -> ForagerState {
+         hive_limits: Default::default(),
+         hold_deadline: None,
+         hive_tool: None,
++        hive_tools: Default::default(),
+         defaults: None,
+         setup: SetupChecks {
+             prerequisites: SetupPrerequisites {
+diff --git a/crates/forager-core/tests/state.rs b/crates/forager-core/tests/state.rs
+index 3356ddbd..780a50e4 100644
+--- a/crates/forager-core/tests/state.rs
++++ b/crates/forager-core/tests/state.rs
+@@ -281,6 +281,7 @@ fn forager_state_serialization() {
+         default_limits: Default::default(),
+         hive_limits: Default::default(),
+         hive_tool: None,
++        hive_tools: Default::default(),
+         defaults: None,
+         tool_keys: Default::default(),
+         tool_addresses: Default::default(),
+diff --git a/docs/architecture.md b/docs/architecture.md
+index d925dbcc..e50d5d45 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -252,7 +252,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
+ | `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. `copies` changes how many of it run, at once. |
+ | `SetReserve` | Set the quota reserve percentage. |
+ | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
+-| `SetToolKey` | Keep an API key for an AI tool in the desktop's password store. Relays started afterwards are given it. |
++| `SetToolKey` | Keep an API key for an AI tool in the desktop's password store. Relays started afterwards are given it. It is refused when another server's address was saved after the key was entered. |
+ | `RemoveToolKey` | Forget the API key kept for an AI tool. |
+ | `SetToolAddress` | Save the address of the contributor's own server for an AI tool, or forget it when it is empty. Relays started afterwards use it. Another server's address, or an empty one, also removes the keys saved for the tool. |
+ | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
+@@ -664,7 +664,9 @@ in hivectl keeps it.
+ each hive that has its own (`Settings::tool_for`). The snapshot carries the
+ joined hive's as `tool`, what it has of its own as `hive_tool`, and the default
+ tool with its model and task limit as `defaults`, for the pages that are for
+-every hive.
++every hive. `hive_tools` is in it too: with the relays hivectl lists, it says
++whose key each AI tool in Preferences has (`otherAccess` in
++`ui/other-access.ts`).
+ 
+ `default_models` in the settings has the model and effort, by AI tool, of every
+ hive without its own; `SetDefaultModel` saves the default tool's. An empty value
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index d07aa7e2..0740a1ff 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -348,7 +348,7 @@ save a relay without a model refuses to add one for Bob, and Forager says so: le
+ Bob with the hive's own relay then. The hive's own relay does
+ not need them. A relay uses the API key and the address saved for its tool in **Preferences**: while one is
+ missing, a red line in **Add a relay** says so, with the link **Enter it in
+-Preferences**, and **Start** is refused. It is also refused when
++Preferences** to the boxes for that tool, and **Start** is refused. It is also refused when
+ your hivectl is too old for the tool: see
+ [An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl). Relays with the same AI tool share one account, and each
+ stops taking tasks at your quota reserve. A tool that does not say how much is
+@@ -469,10 +469,9 @@ value again.
+   place of `http` counts as another server; a change of what follows them does
+   not. If the password store cannot remove the key, the old address stays. If
+   you choose **Save** right after an address that is refused, the key is not
+-  saved and stays in the box: correct the address first.
+-  When the chosen hive has another AI tool of its own that needs an address or a key,
+-  the same boxes for it are under **Contributing**, with the name of the tool, such as
+-  **vLLM address** and **vLLM API key**.
++  saved and stays in the box: correct the address first. If the address became
++  that of another server while the key was being saved, the key is not saved
++  either: enter the one for the new server.
+ - **Model** and **Effort**, also defaults: what a hive uses
+   unless you give it its own on the **Choose a hive** screen. They are for the
+   AI tool chosen now: each tool has its own. The effort is `high` until you
+@@ -486,6 +485,14 @@ value again.
+   a relay gets 4 GB and 2 CPUs.
+ - **Role**: the agent role the relay of the hive you work for asks for. Leave it empty to
+   take general work.
++- **Address and API key of another AI tool**: under **Contributing**, with the name of
++  the tool, such as **vLLM address** and **vLLM API key**. The boxes are there for an
++  AI tool that a hive has of its own, and for that of a relay you added on the
++  **Your relays** screen, when it needs them and is not the default tool. The line
++  below the name says which hive or relay they are for. The link **Enter it in
++  Preferences** opens the boxes of its tool, also for a relay you have not added yet.
++  A saved key that nothing uses is there too, with the line "No relay uses this
++  now." Keep it for later, or choose **Remove**.
+ - **Keep for myself**: the share of your usage Forager leaves for you. It
+   stops taking tasks when this much is left. It starts at 20% and is the same
+   for all hives together. With 0%, Forager takes tasks until none of your usage
+@@ -536,8 +543,8 @@ The card at the top has one of these states, and a line that says why:
+ - **Finishing the current task**: no new task is taken after this one.
+ - **Needs attention**: Forager needs you. The line says what for, and often
+   there is a button for it, such as **Open Preferences** when the AI server
+-  refused your API key. [Troubleshooting](troubleshooting.md) has each
+-  message and what to do.
++  refused your API key: it goes to the key of that relay's AI tool.
++  [Troubleshooting](troubleshooting.md) has each message and what to do.
+ 
+ If the card says that Forager is not connected, choose **Restart service**.
+ 
+diff --git a/docs/permissions.md b/docs/permissions.md
+index 19c35d9a..402ca285 100644
+--- a/docs/permissions.md
++++ b/docs/permissions.md
+@@ -34,13 +34,13 @@ Forager requests the following permissions beyond the standard app sandbox. Each
+ - When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
+ - When a relay is started with a model and effort, Forager adds `AGENT_BACKEND=claude`, `AGENT_MODEL=<model>` and `AGENT_REASONING_EFFORT=<effort>` to the environment of that one `hivectl relay start` call; without them it adds none of the three. Forager refuses, before it runs hivectl, a model or effort that is empty or contains a space, a single or double quote, `$`, a backtick, a backslash, a comma or a control character. A profile that saves its own model or effort in hivectl keeps it: hivectl uses the saved value and not the one Forager adds. The same goes for a saved backend, so Forager reads `hivectl hives list` before the start and refuses to start a profile that saves another AI tool than the chosen one; for Claude Code, a list that cannot be read does not stop the start
+ - When agy is the AI tool, Forager adds `AGENT_BACKEND=agy` and `HIVE_AGY_PERSIST_AUTH=1` to the environment of the `hivectl relay start` call, also without a model. The second has hivectl keep the Google sign-in you make inside the relay's container in its own folder on this computer, and give it to the next one. Forager never reads it
+-- When Bob is the AI tool, Forager adds `AGENT_BACKEND=bob` to the environment of the `hivectl relay start` call, and your API key as `BOB_API_KEY`. It never adds a model or an effort: Bob chooses both itself
++- When Bob is the AI tool, Forager adds `AGENT_BACKEND=bob` to the environment of the `hivectl relay start` call, and your API key as `BOB_API_KEY`. It empties `BOBSHELL_API_KEY`, the older name for that key, because Bob refuses to run when the two differ. It never adds a model or an effort: Bob chooses both itself
+ - When Cline is the AI tool, Forager adds `AGENT_BACKEND=cline` to the environment of the `hivectl relay start` call, also without a model, and reads `hivectl version` before it. hivectl copies the API key of the chosen model's provider, and no other, from the Cline folder on this computer (`~/.cline/data/settings/providers.json`, or in `HIVE_CLINE_CONFIG_DIR`) for the relay's container. Forager never reads it
+ - When Codex is the AI tool, Forager adds `AGENT_BACKEND=codex` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Codex folder on this computer (`~/.codex`, or `CODEX_HOME`), with the sign-in in it, for the relay's container. Forager never reads it
+ - When GitHub Copilot is the AI tool, Forager adds `AGENT_BACKEND=copilot` to the environment of the `hivectl relay start` call, also without a model. Copilot works with the GitHub sign-in that hivectl gives every relay's container. hivectl also copies Copilot's folder on this computer (`~/.copilot`), if there is one, for the container. Forager never reads it
+ - When Goose is the AI tool, Forager adds `AGENT_BACKEND=goose` to the environment of the `hivectl relay start` call, also without a model, and the chosen model a second time as `GOOSE_MODEL`, where Goose reads it. hivectl copies the Goose folder on this computer (`~/.config/goose`), with the ChatGPT sign-in in it, for the relay's container. Forager never reads it
+ - When Oh My Pi is the AI tool, Forager adds `AGENT_BACKEND=omp` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the settings and the sign-in of the chosen model's provider, or without one that of the model Oh My Pi is set to, or all of them, from the Oh My Pi folder on this computer (`~/.omp`) for the relay's container, and writes a sign-in that was renewed there back. Forager never reads it
+-- When OpenHands is the AI tool, Forager adds `AGENT_BACKEND=openhands` to the environment of the `hivectl relay start` call, also without a model, and reads `hivectl version` before it. hivectl copies one file of OpenHands on this computer (`agent_settings.json` in `~/.openhands`, or in `OPENHANDS_PERSISTENCE_DIR`), with the API key in it, for the relay's container. Forager never reads it
++- When OpenHands is the AI tool, Forager adds `AGENT_BACKEND=openhands` to the environment of the `hivectl relay start` call, also without a model, and the chosen model a second time as `LLM_MODEL`, where OpenHands reads it. It empties `LLM_API_KEY` and `LLM_BASE_URL`, so a key or an address in your own environment does not take the place of what OpenHands is set up with. It reads `hivectl version` before that call. hivectl copies one file of OpenHands on this computer (`agent_settings.json` in `~/.openhands`, or in `OPENHANDS_PERSISTENCE_DIR`), with the API key in it, for the relay's container. Forager never reads it
+ - When Pi is the AI tool, Forager adds `AGENT_BACKEND=pi` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Pi folder on this computer (`~/.pi`), with the sign-in of the chosen model's provider in it, for the relay's container. Forager never reads it. hivectl gives a Pi container this computer's network, so it can reach programs that listen on this computer
+ - When OpenRouter, LiteLLM, llm-d or vLLM is the AI tool, Forager adds `AGENT_BACKEND=litellm` to the environment of the `hivectl relay start` call, also without a model, and the address Claude Code talks to as `HIVE_LITELLM_ENDPOINT`: always `https://openrouter.ai/api` for OpenRouter, and the one you gave in Preferences for LiteLLM, llm-d and vLLM. Forager reads `hivectl version` before that call. hive runs Claude Code with that address in place of Anthropic's. When no key is saved for your own server, Forager adds `ANTHROPIC_API_KEY=unused`, because Claude Code sends nothing without a key. A key saved for llm-d or vLLM goes in `ANTHROPIC_AUTH_TOKEN`; for the others it goes in `ANTHROPIC_API_KEY`. Forager empties the other of the two, and `HIVE_LITELLM_API_KEY`, so a key in your own environment does not go to this server
+ - For an AI tool that does not say how much is left, such as Pi, Forager adds `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a usage reading, and `HIVE_MAX_NEW_TASKS=<number>`, unless you chose no limit. It adds neither for any other tool
+@@ -169,7 +169,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
+ - Inside the Flatpak, libsecret keeps the keys in Forager's own folder, encrypted with a key from the desktop's Secret portal. Every Flatpak app may ask that portal, so no permission is requested, and Forager cannot read other programs' passwords
+ - Outside the Flatpak, libsecret uses the desktop's Secret Service, such as KWallet or GNOME Keyring
+ - `tool-keys.json` beside Forager's settings says which tools have a key, never the key
+-- The key saved for your own server is removed when its address becomes that of another server or is emptied, so no server is sent the key of another one
++- The key saved for your own server is removed when its address becomes that of another server or is emptied, so no server is sent the key of another one. A key is not saved when the address became that of another server after you entered it
+ - A running relay has its key in the environment of its container, so `podman inspect` or `docker inspect` shows it to anyone who can run them as you. Forager itself never shows a saved key again, writes it to no log, and does not put it in a feedback report
+ - Forager itself sends one saved key over the network: the OpenRouter key, to `openrouter.ai`, to read what is left of its spending limit (see "Host network access")
+ - The address of a server is no secret: it is in `tool-addresses.json` beside Forager's settings. Forager refuses an address with a user name or password in it
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 086cd886..3570673f 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -166,8 +166,8 @@ The AI tool you lend has no sign-in. It needs an API key, or the address of
+ your own server, before a relay of it can start.
+ 
+ *What to do:* open **Preferences** and fill in **API key** or **Address** under the AI
+-tool. For a tool that only the chosen hive has, the boxes are under **Contributing**, with
+-the name of the tool.
++tool. For another tool than the default one, such as that of a relay you added, the boxes
++are under **Contributing**, with the name of the tool.
+ 
+ If the key cannot be saved, or a start says that the password store cannot be
+ used, the row or the message says why:
+@@ -192,9 +192,10 @@ this when it asks for a key and you saved none. The relay runs, but it takes no
+ tasks. Forager says so only after the AI tool has tried for some minutes, and
+ the task it had can fail.
+ 
+-*What to do:* choose **Open Preferences**. Next to **API key**, choose
+-**Remove**, paste a working key and choose **Save**. Then stop the relay and
+-start it again: a relay keeps the key it was started with.
++*What to do:* choose **Open Preferences**, which goes to the API key of that
++relay's AI tool. Choose **Remove** next to it, paste a working key and choose
++**Save**. Then stop the relay and start it again: a relay keeps the key it was
++started with.
+ 
+ ### `KEY_LIMIT_REACHED` — "The OpenRouter key has nothing left of its limit"
+ 
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index aaf51bd9..a9e2a92a 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -934,14 +934,17 @@ pub async fn set_task_limit(tool: String, limit: u32) -> Result<ForagerState, St
+ }
+ 
+ /// Keep an API key for an AI tool in the desktop's password store. `name` is
+-/// the variable the tool reads it from.
++/// the variable the tool reads it from, and `address` the one of the server the
++/// key was entered for, empty for none.
+ #[tauri::command]
+ pub async fn set_tool_key(
+     tool: String,
+     name: String,
+     key: forager_core::keys::Secret,
++    address: String,
+ ) -> Result<ForagerState, String> {
+-    send_command(Command::SetToolKey { tool, name, key }).await
++    let address = Some(address);
++    send_command(Command::SetToolKey { tool, name, key, address }).await
+ }
+ 
+ /// Forget the API key kept for an AI tool.
+diff --git a/ui/ai-tool.ts b/ui/ai-tool.ts
+index 738ee04f..8fbd7234 100644
+--- a/ui/ai-tool.ts
++++ b/ui/ai-tool.ts
+@@ -302,8 +302,8 @@ export function showModelChoice(tool: string): boolean {
+ }
+ 
+ /// Say in `box` what the tool of `state` needs, with the command that signs in
+-/// to it, if there is one, or a link to Preferences while a key or an address
+-/// is missing there. Left alone while nothing of that changes.
++/// to it, if there is one, or a link to its boxes in Preferences while a key or
++/// an address is missing there. Left alone while nothing of that changes.
+ export function showToolNote(box: HTMLElement, state: AccessState | null): void {
+   const { name, note, signIn } = toolInfo(toolOf(state));
+   const missing = missingAccess(state);
+@@ -319,7 +319,7 @@ export function showToolNote(box: HTMLElement, state: AccessState | null): void
+     const needed = line(`${missing} `);
+     needed.className = "row-desc text-danger";
+     const link = document.createElement("a");
+-    link.href = "preferences.html";
++    link.href = `preferences.html#${name}`;
+     link.textContent = "Enter it in Preferences";
+     needed.append(link);
+     box.append(needed);
+diff --git a/ui/other-access.ts b/ui/other-access.ts
+new file mode 100644
+index 00000000..fce6bbc4
+--- /dev/null
++++ b/ui/other-access.ts
+@@ -0,0 +1,61 @@
++// Which AI tools Preferences has an address and a key for beside those of the
++// default tool and of the chosen hive's own, and what each is for. Kept free of
++// the DOM for tests.
++
++import { TOOLS, keySaved, toolInfo, toolOf } from "./ai-tool.ts";
++import type { AccessState } from "./ai-tool.ts";
++import type { JoinedHive } from "./hive-choice.ts";
++import { savedTool } from "./relays-model.ts";
++
++/// What this reads of the service's state, whose `tool` is the default one.
++export interface OtherAccessState extends AccessState {
++  hive_tool?: string;
++  /// The AI tool of each hive that has its own, by the hive's name.
++  hive_tools?: Record<string, string>;
++  /// The AI tool of a relay, where hivectl's own record does not say it.
++  relay_tools?: Record<string, string>;
++}
++
++export interface OtherAccess {
++  tool: string;
++  /// Whose it is, in a sentence for each hive.
++  uses: string;
++}
++
++const listed = (names: string[]): string =>
++  names.length === 1
++    ? `relay ${names[0]}`
++    : `relays ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
++
++/// The tools of the joined `hives` and of the relays added beside them, then
++/// `asked`, the one a link to the page is for, whose relay may not be there yet,
++/// then those with a saved key and those already `shown` that nothing uses.
++/// `hives` is null while hivectl has not said which there are.
++export function otherAccess(
++  state: OtherAccessState,
++  hives: JoinedHive[] | null,
++  asked: string,
++  shown: string[],
++): OtherAccess[] {
++  const uses = new Map<string, string[]>();
++  const add = (tool: string, text: string) => uses.set(tool, [...(uses.get(tool) ?? []), text]);
++  for (const hive of hives ?? []) {
++    const own = state.hive_tools?.[hive.name];
++    if (own !== undefined) add(own, `For the AI tool of the hive ${hive.name}.`);
++    const relays = new Map<string, string[]>();
++    for (const relay of hive.relays ?? []) {
++      const tool = savedTool(relay, hive, state.relay_tools);
++      if (tool !== undefined) relays.set(tool, [...(relays.get(tool) ?? []), relay]);
++    }
++    for (const [tool, names] of relays)
++      add(tool, `For the ${listed(names)} of the hive ${hive.name}.`);
++  }
++  if (!uses.has(asked)) uses.set(asked, []);
++  if (hives !== null)
++    for (const { name: tool } of TOOLS)
++      if (!uses.has(tool) && (shown.includes(tool) || keySaved({ ...state, tool })))
++        add(tool, "No relay uses this now.");
++  return [...uses]
++    .filter(([tool]) => toolInfo(tool).access && ![toolOf(state), state.hive_tool].includes(tool))
++    .map(([tool, texts]) => ({ tool, uses: texts.join(" ") }));
++}
+diff --git a/ui/preferences.css b/ui/preferences.css
+index e1825196..1ddb24ec 100644
+--- a/ui/preferences.css
++++ b/ui/preferences.css
+@@ -23,8 +23,7 @@
+ }
+ 
+ /* An address is longer than what the other boxes hold. */
+-#tool-address,
+-#hive-tool-address {
++.row > .field[type="url"] {
+   inline-size: 17rem;
+ }
+ 
+diff --git a/ui/preferences.html b/ui/preferences.html
+index 5ae08bde..48c5595b 100644
+--- a/ui/preferences.html
++++ b/ui/preferences.html
+@@ -306,61 +306,57 @@
+             />
+           </div>
+ 
+-          <!-- For the chosen hive's own AI tool, when it is not the default one. -->
+-          <div class="row" id="hive-tool-address-row" hidden>
+-            <div class="row-text">
+-              <label class="row-label" for="hive-tool-address"
+-                ><span data-hive-tool>Hive's own</span> address</label
+-              >
+-              <p class="row-desc" id="hive-tool-address-desc">
+-                For the AI tool of the hive <span data-hive-name></span>. Where your server is,
+-                without /v1 at the end. It is saved when you press Enter or leave the box.
+-              </p>
+-              <p class="row-desc" id="hive-tool-address-status" aria-live="polite"></p>
+-            </div>
+-            <input
+-              class="field"
+-              id="hive-tool-address"
+-              type="url"
+-              placeholder="https://litellm.example.com"
+-              autocomplete="off"
+-              spellcheck="false"
+-              aria-describedby="hive-tool-address-desc"
+-            />
+-          </div>
+-          <div class="row" id="hive-tool-key-row" hidden>
+-            <div class="row-text">
+-              <label class="row-label" for="hive-tool-key"
+-                ><span data-hive-tool>Hive's own</span> API key</label
+-              >
+-              <p class="row-desc" id="hive-tool-key-for">
+-                For the AI tool of the hive <span data-hive-name></span>.
+-              </p>
+-              <p class="row-desc" id="hive-tool-key-desc"></p>
+-              <p class="row-desc" id="hive-tool-key-status" aria-live="polite"></p>
+-            </div>
+-            <form class="key-form" id="hive-tool-key-form">
++          <!-- For an AI tool that is not the default one: the chosen hive's own, another
++               hive's, or that of a relay added beside them. ui/tool-access.ts makes a set of
++               these rows for each, and puts its name before the ids. -->
++          <template id="tool-rows">
++            <div class="row" id="tool-address-row" hidden>
++              <div class="row-text">
++                <label class="row-label" for="tool-address"
++                  ><span data-tool-name></span> address</label
++                >
++                <p class="row-desc" id="tool-address-desc">
++                  <span data-uses></span> Where your server is, without /v1 at the end. It is saved
++                  when you press Enter or leave the box.
++                </p>
++                <p class="row-desc" id="tool-address-status" aria-live="polite"></p>
++              </div>
+               <input
+                 class="field"
+-                id="hive-tool-key"
+-                type="password"
++                id="tool-address"
++                type="url"
++                placeholder="https://litellm.example.com"
+                 autocomplete="off"
+-                autocapitalize="none"
+                 spellcheck="false"
+-                aria-describedby="hive-tool-key-for hive-tool-key-desc"
++                aria-describedby="tool-address-desc"
+               />
+-              <button class="btn" type="submit">
+-                Save<span class="visually-hidden">
+-                  the <span data-hive-tool>Hive's own</span> API key</span
+-                >
++            </div>
++            <div class="row" id="tool-key-row" hidden>
++              <div class="row-text">
++                <label class="row-label" for="tool-key"><span data-tool-name></span> API key</label>
++                <p class="row-desc" id="tool-key-uses" data-uses></p>
++                <p class="row-desc" id="tool-key-desc"></p>
++                <p class="row-desc" id="tool-key-status" aria-live="polite"></p>
++              </div>
++              <form class="key-form" id="tool-key-form">
++                <input
++                  class="field"
++                  id="tool-key"
++                  type="password"
++                  autocomplete="off"
++                  autocapitalize="none"
++                  spellcheck="false"
++                  aria-describedby="tool-key-uses tool-key-desc"
++                />
++                <button class="btn" type="submit">
++                  Save<span class="visually-hidden"> the <span data-tool-name></span> API key</span>
++                </button>
++              </form>
++              <button class="btn" id="btn-remove-key" type="button" hidden>
++                Remove<span class="visually-hidden"> the <span data-tool-name></span> API key</span>
+               </button>
+-            </form>
+-            <button class="btn" id="hive-btn-remove-key" type="button" hidden>
+-              Remove<span class="visually-hidden">
+-                the <span data-hive-tool>Hive's own</span> API key</span
+-              >
+-            </button>
+-          </div>
++            </div>
++          </template>
+         </div>
+       </section>
+ 
+diff --git a/ui/preferences.ts b/ui/preferences.ts
+index e93b1b30..d521c391 100644
+--- a/ui/preferences.ts
++++ b/ui/preferences.ts
+@@ -24,10 +24,13 @@ import { saveLimits, savingLimits, showLimit } from "./limits.js";
+ import type { Computer, Limit, RelayLimits } from "./limits.js";
+ import { effortInName, showModelChoice, showTool, showToolNote } from "./ai-tool.js";
+ import { defaultToolLock, toolInfo, toolOf, withDefaults } from "./ai-tool.js";
+-import { accessRows } from "./tool-access.js";
++import { accessRows, addAccessRows } from "./tool-access.js";
++import type { AccessRows } from "./tool-access.js";
++import { otherAccess } from "./other-access.js";
++import type { OtherAccessState } from "./other-access.js";
+ import { invoke, listen } from "./tauri.js";
+ 
+-interface PreferencesState extends RelayState {
++interface PreferencesState extends RelayState, OtherAccessState {
+   hive: { hub_url: string; hive_name: string } | null;
+   // The running task, if there is one. This page only asks whether there is.
+   task?: object | null;
+@@ -38,8 +41,6 @@ interface PreferencesState extends RelayState {
+   // every hive without its own.
+   default_model?: ModelEffort;
+   default_limits?: RelayLimits;
+-  // The AI tool the chosen hive has of its own.
+-  hive_tool?: string;
+ }
+ 
+ const byId = <T extends HTMLElement>(id: string): T => {
+@@ -48,10 +49,14 @@ const byId = <T extends HTMLElement>(id: string): T => {
+   return el as T;
+ };
+ 
+-// The rows for the address and the API key of the default AI tool, and of the
+-// one the chosen hive has of its own.
++// The rows for the address and the API key of the default AI tool, of the one
++// the chosen hive has of its own, and of every other one that needs them.
+ const defaultAccess = accessRows();
+-const hiveAccess = accessRows("hive-");
++const hiveAccess = addAccessRows("hive-");
++const others = new Map<string, AccessRows>();
++// The AI tool a link to this page is for, and whether the page went to its rows.
++const asked = location.hash.slice(1);
++let led = asked === "";
+ 
+ let state: PreferencesState | null = null;
+ // Whether the background service answers: then `state` is what it is doing.
+@@ -66,7 +71,7 @@ let modelsFor: string | null = null;
+ let models: string[] = [];
+ // The last answer of the setup checks.
+ let checks: Pick<SetupChecks, CheckName> | null = null;
+-// What hivectl says about each hive, asked for while Claude Code is signed out.
++// What hivectl says about each hive, such as the AI tools of its relays.
+ let hives: JoinedHive[] | null = null;
+ let checking = false;
+ // The rows of the default limits, and what this computer has.
+@@ -114,6 +119,7 @@ function renderTool(): void {
+   byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
+   defaultAccess.show(state);
+   showHiveAccess();
++  showOtherAccess();
+   const consent = state?.setup?.consent ?? "Ok";
+   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
+ }
+@@ -123,12 +129,44 @@ function renderTool(): void {
+ function showHiveAccess(): void {
+   const own = state?.hive_tool;
+   const other = own !== undefined && own !== toolOf(state);
+-  hiveAccess.show(other ? { ...state, tool: own } : null);
+-  if (!other) return;
+-  for (const name of document.querySelectorAll("[data-hive-tool]"))
+-    name.textContent = toolInfo(own).short;
+-  for (const name of document.querySelectorAll("[data-hive-name]"))
+-    name.textContent = state?.hive?.hive_name ?? "";
++  const uses = `For the AI tool of the hive ${state?.hive?.hive_name}.`;
++  hiveAccess.show(other ? { ...state, tool: own } : null, uses);
++}
++
++// What the other AI tools are given: those of the relays added on the Your
++// relays page. A set of rows stays while the page is open, also when its key is
++// removed, so that the page can say so.
++function showOtherAccess(): void {
++  if (state === null) return;
++  const now = otherAccess(state, hives, asked, [...others.keys()]);
++  for (const { tool } of now) {
++    if (others.has(tool)) continue;
++    const rows = addAccessRows(`${tool}-`);
++    rows.connect((next) => receive(next as PreferencesState));
++    others.set(tool, rows);
++  }
++  for (const [tool, rows] of others) {
++    const entry = now.find((each) => each.tool === tool);
++    rows.show(entry ? { ...state, tool } : null, entry?.uses);
++  }
++}
++
++// Go to the boxes the link to this page is for.
++function leadToAsked(): void {
++  if (led || state === null) return;
++  led = true;
++  const rows =
++    asked === toolOf(state)
++      ? defaultAccess
++      : asked === state.hive_tool
++        ? hiveAccess
++        : others.get(asked);
++  if (toolInfo(asked).access) rows?.lead();
++}
++
++async function askHives(): Promise<void> {
++  hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
++  showOtherAccess();
+ }
+ 
+ async function saveTool(): Promise<void> {
+@@ -320,6 +358,7 @@ function receive(next: PreferencesState): void {
+   connected = true;
+   byId("error").textContent = "";
+   render();
++  leadToAsked();
+   if (toolOf(state) !== before && !checking) showChecks();
+ }
+ 
+@@ -331,8 +370,7 @@ async function runChecks(): Promise<void> {
+   say("checks-desc", "Checking…");
+   try {
+     checks = await invoke<Pick<SetupChecks, CheckName>>("run_setup_checks_cmd");
+-    if (checks.hivectl === "Ok" && checks.claude_signin !== "Ok")
+-      hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
++    if (checks.hivectl === "Ok" && checks.claude_signin !== "Ok") await askHives();
+     showChecks();
+   } catch (err) {
+     say("checks-desc", `Could not complete setup checks: ${err}`, true);
+@@ -428,6 +466,7 @@ document.addEventListener("DOMContentLoaded", async () => {
+     }
+   });
+ 
++  void askHives();
+   void runChecks();
+   void showVersion();
+   void showCommit();
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+index b20f3b76..4c547cff 100644
+--- a/ui/several-relays.ts
++++ b/ui/several-relays.ts
+@@ -126,15 +126,17 @@ export interface AllRow {
+   step: { href: string; words: string } | null;
+ }
+ 
+-/// `sinceSnapshot` is how many seconds have passed since the state arrived, and
+-/// `pressed` the relay whose start has no answer yet.
++/// `sinceSnapshot` is how many seconds have passed since the state arrived,
++/// `pressed` the relay whose start has no answer yet, and `joined` says which AI
++/// tool each relay has.
+ export function allRows(
+   state: AllState,
+   sinceSnapshot = 0,
+   pressed: string | null = null,
++  joined: JoinedHive[] = [],
+ ): AllRow[] {
+   return relayNames(state).map((name) => {
+-    const view = viewOf(state, name, []);
++    const view = viewOf(state, name, joined);
+     const { task } = view;
+     const runs = relayRunning(view);
+     const pause = pauseControl(view);
+diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
+index befbcc9d..3bcfd2d0 100644
+--- a/ui/simple-view-model.ts
++++ b/ui/simple-view-model.ts
+@@ -416,8 +416,9 @@ export function firstStep(state: SimpleState): { href: string; words: string } |
+     return { href: "consent.html", words: "Review consent" };
+   if (reason?.SetupIncomplete || reason?.LoginExpired)
+     return { href: "first-run.html", words: "Open setup checklist" };
++  // Preferences has the boxes of this relay's AI tool, when it is known.
+   if (reason?.ToolKeyRefused || reason?.KeyLimitReached)
+-    return { href: "preferences.html", words: "Open Preferences" };
++    return { href: `preferences.html#${state.tool ?? ""}`, words: "Open Preferences" };
+   return null;
+ }
+ 
+diff --git a/ui/simple-view-relays.ts b/ui/simple-view-relays.ts
+index 2c85f65c..71c02535 100644
+--- a/ui/simple-view-relays.ts
++++ b/ui/simple-view-relays.ts
+@@ -25,6 +25,7 @@ export const allRowsNow = () =>
+         page.all,
+         Math.floor((Date.now() - page.receivedAt) / 1000),
+         page.starting ? page.startOf : null,
++        page.joined ?? [],
+       )
+     : [];
+ 
+@@ -112,7 +113,11 @@ export function choose(): void {
+   const own = page.all.hive?.hive_name;
+   page.state =
+     names.length === 0 || !own ? page.all : viewOf(page.all, page.relay ?? own, page.joined ?? []);
+-  if (page.relay !== null && page.relay !== own && page.joined === null) void askJoined();
++  // The list of all relays needs the tools only for the button of a refused key.
++  const rows = [...(page.all.relays ?? []), ...(page.all.ended ?? [])];
++  const needed =
++    page.relay === null ? rows.some((row) => row.reason?.ToolKeyRefused) : page.relay !== own;
++  if (needed && page.joined === null) void askJoined();
+ }
+ 
+ // Which AI tool a named relay has is hivectl's to say.
+diff --git a/ui/tool-access.ts b/ui/tool-access.ts
+index e6145909..c62458fa 100644
+--- a/ui/tool-access.ts
++++ b/ui/tool-access.ts
+@@ -13,15 +13,32 @@ const UNLOCK = "Saving… Your desktop may ask you to unlock its password store.
+ 
+ /// One set of the rows.
+ export interface AccessRows {
+-  /// Show what the tool of `state` is given.
+-  show(state: AccessState | null): void;
++  /// Show what the tool of `state` is given, and in a set from the template
++  /// what it is for.
++  show(state: AccessState | null, uses?: string): void;
+   /// Have the rows save what is changed in them. `receive` gets the state the
+   /// service answers with.
+   connect(receive: (state: AccessState) => void): void;
++  /// Put the keyboard focus where the tool is given what it still needs, or
++  /// where its key is taken away.
++  lead(): void;
+ }
+ 
+-/// The rows whose ids start with `prefix`. The page has a set for the default
+-/// tool and one for the chosen hive's own.
++/// A set of the rows made from the page's template, after those made before.
++export function addAccessRows(prefix: string): AccessRows {
++  const template = document.getElementById("tool-rows") as HTMLTemplateElement;
++  const rows = template.content.cloneNode(true) as DocumentFragment;
++  for (const name of ["id", "for", "aria-describedby"])
++    for (const part of rows.querySelectorAll(`[${name}]`)) {
++      const ids = part.getAttribute(name)!.split(" ");
++      part.setAttribute(name, ids.map((id) => prefix + id).join(" "));
++    }
++  template.before(rows);
++  return accessRows(prefix);
++}
++
++/// The rows whose ids start with `prefix`: without one, those of the default
++/// tool.
+ export function accessRows(prefix = ""): AccessRows {
+   const byId = <T extends HTMLElement>(id: string): T => document.getElementById(prefix + id) as T;
+ 
+@@ -39,9 +56,13 @@ export function accessRows(prefix = ""): AccessRows {
+     byId(id).textContent = text;
+   }
+ 
+-  function show(state: AccessState | null): void {
++  function show(state: AccessState | null, uses = ""): void {
+     const tool = toolOf(state);
+-    const { access } = toolInfo(tool);
++    const { access, short } = toolInfo(tool);
++    for (const row of ["tool-address-row", "tool-key-row"]) {
++      for (const name of byId(row).querySelectorAll("[data-tool-name]")) name.textContent = short;
++      for (const text of byId(row).querySelectorAll("[data-uses]")) text.textContent = uses;
++    }
+     const address = byId<HTMLInputElement>("tool-address");
+     const key = byId<HTMLInputElement>("tool-key");
+     const last = shownFor === tool ? { kept, keyed } : null;
+@@ -130,6 +151,9 @@ export function accessRows(prefix = ""): AccessRows {
+     });
+     byId("tool-key-form").addEventListener("submit", async (event) => {
+       event.preventDefault();
++      // The server the key is for: another address can be typed while this one
++      // is being saved. The service refuses a key for another server.
++      const server = address.value.trim();
+       if (!(await addressIsSaved())) return;
+       const name = toolInfo(shownFor).access?.key.name;
+       if (name === undefined || saving) return;
+@@ -138,7 +162,7 @@ export function accessRows(prefix = ""): AccessRows {
+       // It is not left in the page, also when it could not be saved.
+       key.value = "";
+       say("tool-key-status", UNLOCK);
+-      const args = { name, key: typed };
++      const args = { name, key: typed, address: server };
+       await save(
+         "tool-key-status",
+         "set_tool_key",
+@@ -157,5 +181,10 @@ export function accessRows(prefix = ""): AccessRows {
+     });
+   }
+ 
+-  return { show, connect };
++  function lead(): void {
++    const needsAddress = !byId("tool-address-row").hidden && kept === "";
++    byId(needsAddress ? "tool-address" : keyed ? "btn-remove-key" : "tool-key").focus();
++  }
++
++  return { show, connect, lead };
+ }

@@ -1,0 +1,226 @@
+diff --git a/crates/forager-core/src/feedback/collect.rs b/crates/forager-core/src/feedback/collect.rs
+index f5c7556d..4517e7d1 100644
+--- a/crates/forager-core/src/feedback/collect.rs
++++ b/crates/forager-core/src/feedback/collect.rs
+@@ -153,16 +153,12 @@ fn relays(state: &ForagerState) -> Vec<RelayFact> {
+             None => format!("{mode:?}"),
+         },
+     };
+-    if state.relays.is_empty() {
+-        // Without a relay, why the chosen hive has none.
+-        let hive = state.hive.iter();
+-        return hive
+-            .map(|hive| fact(&hive.hive_name, state.mode, state.reason.as_ref()))
+-            .collect();
+-    }
+-    let relays = state.relays.iter();
+-    relays
+-        .map(|relay| fact(&relay.name, relay.mode, relay.reason.as_ref()))
++    // Without a relay, why the chosen hive has none.
++    let hive = state.hive.iter().filter(|_| state.relays.is_empty());
++    let hive = hive.map(|hive| fact(&hive.hive_name, state.mode, state.reason.as_ref()));
++    // One that ended by itself is told too: it may be what the report is about.
++    let relays = state.relays.iter().chain(&state.ended);
++    hive.chain(relays.map(|relay| fact(&relay.name, relay.mode, relay.reason.as_ref())))
+         .collect()
+ }
+ 
+@@ -187,7 +183,7 @@ fn from_state(state: Option<&ForagerState>) -> Private {
+         .extend(state.tool_addresses.values().map(|address| host_of(address)));
+     private
+         .relays
+-        .extend(state.relays.iter().map(|relay| relay.name.clone()));
++        .extend(state.relays.iter().chain(&state.ended).map(|relay| relay.name.clone()));
+     private
+         .relays
+         .extend(state.starting.iter().map(|starting| starting.relay.clone()));
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index d07aa7e2..f467db32 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -78,10 +78,19 @@ in the app, the step shows the command-line steps instead. **View Permissions**
+ what Forager can access and why (also in
+ [Permissions](permissions.md)).
+ 
+-**Continue** becomes available once every step has passed. The sign-in
++**Continue** becomes available once every step has passed. Step 4 does not hold
++it back when the hive you work for has another AI tool of its own. The line
++beside **Continue** then says who still needs it, for example "One step left for
++other hives: Claude Code sign-in." The sign-in
+ of another tool than Claude Code never holds it back, and neither does a
+-missing API key or address: the line beside **Continue** then says, for
+-example, "One step left: OpenRouter API key. You can enter it in Preferences." No relay starts before that.
++missing API key or address: the line then says, for
++example, "One step left: OpenRouter API key. You can enter it in Preferences.", or
++"One step left for bees: OpenRouter API key. …" when the hive bees has that tool
++of its own. No relay starts before that.
++
++**See what Forager is doing**, at the top, leads to the **Status** page, also while
++a step holds **Continue** back. It is there when there is a relay to look at, also
++one that ended by itself.
+ 
+ ## 2. Consent: what Forager will do
+ 
+@@ -183,7 +192,8 @@ After you join, the **Before you start** section asks for these choices:
+ 
+ **Default** in these lists follows the defaults in [Preferences](#preferences),
+ also when you change them later. Another choice is this hive's own and is marked
+-"own". **Use the defaults** gives up all that the hive has of its own.
++"own". **Use the defaults** gives up all that is marked so, and the model and
++effort the hive has for the default AI tool.
+ 
+ Forager checks your choice against the hive's rules as soon as you make it
+ and shows what the hive accepts, such as its models and its minimum effort.
+@@ -645,7 +655,8 @@ title and text. You can change or remove any of it.
+   a design request. A maintainer looks at the design before anyone builds it.
+   When it is sent, open the issue and drag in a sketch or a screenshot.
+ - **Include diagnostics** adds the versions of Forager, hivectl and the
+-  container program, your system, what each relay is doing and why, and the
++  container program, your system, what each relay is doing and why, also one
++  that ended by itself, and the
+   last 200 lines of Forager's log. Forager takes out sign-ins and tokens, your
+   user, computer and account names, folders, e-mail addresses and the
+   addresses of hives. It never adds settings files or anything from the AI's
+diff --git a/ui/choose-hive-limits.ts b/ui/choose-hive-limits.ts
+index 52be56f8..9c11efbe 100644
+--- a/ui/choose-hive-limits.ts
++++ b/ui/choose-hive-limits.ts
+@@ -82,21 +82,32 @@ async function save(change: RelayLimits): Promise<boolean> {
+ async function useDefaults(): Promise<void> {
+   const hive = page.state?.hive?.hive_name;
+   if (!hive) return;
++  let failed = "";
++  const giveUpModel = async (): Promise<void> => {
++    try {
++      await saveChoice({ hive, model: "", effort: "" });
++    } catch (err) {
++      failed = `Could not save the model and effort: ${err}`;
++    }
++  };
++  // Start waits for the hive's answer about the default model.
++  const before = ownModel();
++  if (before) dropAnswer();
+   // First, so that what the hive has of its own for the default tool goes too.
+   // A running relay keeps its tool: the line about the list says so.
+-  if (ownTool() && toolLock(page.state) === null) await saveTool("");
++  if (ownTool() && toolLock(page.state) === null) {
++    // A model is saved for the tool the hive has, so it goes before the tool.
++    if (before) await giveUpModel();
++    await saveTool("");
++  }
+   const model = ownModel();
+-  // Start waits for the hive's answer about the default model.
+   if (model) dropAnswer();
+   if (ownLimits()) page.limitsSaved = save({ memory_gb: undefined, cpus: undefined });
+   const line = byId("limits-status");
+   if ((await page.limitsSaved) && page.state?.default_model) line.textContent = "";
+-  if (model) {
+-    try {
+-      await saveChoice({ hive, model: "", effort: "" });
+-    } catch (err) {
+-      line.textContent = `Could not save the model and effort: ${err}`;
+-    }
++  if (model) await giveUpModel();
++  if (failed) line.textContent = failed;
++  if (before || model) {
+     page.choiceEdited = false;
+     showSavedChoice();
+     void checkRules();
+diff --git a/ui/first-run.ts b/ui/first-run.ts
+index ffa26b76..ebcd781b 100644
+--- a/ui/first-run.ts
++++ b/ui/first-run.ts
+@@ -11,7 +11,7 @@ import {
+ } from "./ai-tool.js";
+ import type { ToolState } from "./ai-tool.js";
+ import type { JoinedHive } from "./hive-choice.js";
+-import { CHECK_ORDER, claudeFor, failingChecks, fixHint } from "./setup-checks.js";
++import { CHECK_ORDER, claudeFor, claudeForOthers, failingChecks, fixHint } from "./setup-checks.js";
+ import type { CheckName, SetupChecks } from "./setup-checks.js";
+ import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
+ import type { Help, SetupHelp, Step } from "./setup-steps.js";
+@@ -148,24 +148,29 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
+ // The rows, Continue and the line beside it, for the tool that is chosen.
+ function showSteps(checks: SetupView): void {
+   const tool = toolOf(toolState);
+-  const missing = missingAccess(toolState) !== null;
+-  const needed = claudeFor(toolState, hives);
+-  const from = JSON.stringify([checks, tool, missing, needed]);
++  const own = toolState?.hive_tool ?? tool;
++  const missing = [own, tool].find((name) => missingAccess({ ...toolState, tool: name }) !== null);
++  // Continue does not wait for Claude Code's sign-in when the chosen hive does not need it.
++  const others = claudeForOthers(toolState, hives);
++  const lent = others === null ? tool : own;
++  const needed = claudeFor(toolState, hives)?.name ?? others;
++  const from = JSON.stringify([checks, tool, own, missing, needed]);
+   if (from === drawn) return;
+   drawn = from;
+   for (const [name, step] of Object.entries(setupSteps(checks, tool))) {
+     showStep(name as CheckName, step, checks);
+   }
+-  const claude = needed && claudeStep(checks, tool);
++  const claude = needed === null ? null : claudeStep(checks, lent);
+   if (claude) showStep("claude_signin", claude, checks);
+-  continueButton.disabled = failingChecks(checks, tool).length > 0;
++  continueButton.disabled = failingChecks(checks, lent).length > 0;
+   continueButton.textContent = "Continue";
+-  const { short, access } = toolInfo(tool);
++  const { short, access } = toolInfo(missing ?? tool);
++  const whose = missing === tool ? "" : ` for ${toolState?.hive?.hive_name}`;
+   note(
+     missing && !continueButton.disabled
+-      ? `One step left: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
++      ? `One step left${whose}: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
+       : claude?.state === "failing"
+-        ? `One step left for ${needed?.name}: Claude Code sign-in.`
++        ? `One step left for ${needed}: Claude Code sign-in.`
+         : continueNote(checks, checks.help ?? {}, tool),
+   );
+ }
+@@ -459,6 +464,8 @@ async function handleContinue(): Promise<void> {
+ interface ServiceSnapshot extends ToolState {
+   mode: string;
+   reason: Record<string, unknown> | null;
++  // The added relays that ended by themselves: the Status page says why.
++  ended?: unknown[];
+ }
+ 
+ // A window opened again while a relay runs: the way to what Forager is
+@@ -469,6 +476,7 @@ async function showSimpleViewLink(): Promise<void> {
+   const link = document.getElementById("simple-view-link") as HTMLElement;
+   const leadsToSimpleView = (state: ServiceSnapshot): boolean =>
+     state.relay !== null ||
++    Boolean(state.relays?.length || state.ended?.length) ||
+     (state.mode === "NeedsAttention" &&
+       state.reason !== null &&
+       "LendingPausedAfterRestart" in state.reason);
+diff --git a/ui/setup-checks.ts b/ui/setup-checks.ts
+index 2fc28c69..d4c8fdaa 100644
+--- a/ui/setup-checks.ts
++++ b/ui/setup-checks.ts
+@@ -57,7 +57,23 @@ export function claudeFor(
+   const hive = state?.hive?.hive_name;
+   if (hive === undefined || toolOf(state) === "claude") return null;
+   if (state?.hive_tool === "claude") return { kind: "hive", name: hive };
+-  const relays = hives?.find(({ name }) => name === hive)?.relay_tools ?? {};
+-  const relay = Object.keys(relays).find((name) => relays[name] === "claude");
++  const relay = claudeRelay(state, hives);
+   return relay === undefined ? null : { kind: "relay", name: relay };
+ }
++
++/// Who needs Claude Code's sign-in when it is the default AI tool, and the
++/// chosen hive has another one of its own and does not: a relay added beside
++/// it, or else the hives that follow the default. Null in every other case.
++export function claudeForOthers(
++  state: ToolState | null,
++  hives: JoinedHive[] | null,
++): string | null {
++  const own = state?.hive_tool ?? "claude";
++  if (toolOf(state) !== "claude" || own === "claude") return null;
++  return claudeRelay(state, hives) ?? "other hives";
++}
++
++function claudeRelay(state: ToolState | null, hives: JoinedHive[] | null): string | undefined {
++  const relays = hives?.find(({ name }) => name === state?.hive?.hive_name)?.relay_tools ?? {};
++  return Object.keys(relays).find((name) => relays[name] === "claude");
++}

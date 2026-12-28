@@ -1,0 +1,768 @@
+diff --git a/crates/forager-core/src/protocol.rs b/crates/forager-core/src/protocol.rs
+index 00edfbbe..3cb536f4 100644
+--- a/crates/forager-core/src/protocol.rs
++++ b/crates/forager-core/src/protocol.rs
+@@ -89,8 +89,11 @@ pub enum Command {
+     /// that need the contributor. hivectl keeps it saved.
+     Dismiss { relay: String },
+     /// Take back a `Quit` or an `Exit` that waits for its task: every relay
+-    /// it drained takes tasks again.
+-    KeepContributing,
++    /// it drained takes tasks again, or with `relay` that relay alone.
++    KeepContributing {
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        relay: Option<String>,
++    },
+     /// End Forager: stop every relay, then end the service, which tells its
+     /// windows with [`Event::Exiting`]. With `finish_first` a running task is
+     /// finished before. A relay that cannot be stopped refuses the exit,
+diff --git a/crates/forager-core/src/service/client.rs b/crates/forager-core/src/service/client.rs
+index a5a07864..2ca82c48 100644
+--- a/crates/forager-core/src/service/client.rs
++++ b/crates/forager-core/src/service/client.rs
+@@ -62,7 +62,7 @@ fn reply_timeout(cmd: &Command) -> Duration {
+             RELAY_EDIT_REPLY_TIMEOUT
+         }
+         Command::SetToolKey { .. } | Command::RemoveToolKey { .. } => KEY_REPLY_TIMEOUT,
+-        Command::Quit { .. } | Command::Exit { .. } | Command::KeepContributing => {
++        Command::Quit { .. } | Command::Exit { .. } | Command::KeepContributing { .. } => {
+             STOP_REPLY_TIMEOUT
+         }
+         _ => REPLY_TIMEOUT,
+diff --git a/crates/forager-core/src/service/mod.rs b/crates/forager-core/src/service/mod.rs
+index d068ec2e..891fc7b9 100644
+--- a/crates/forager-core/src/service/mod.rs
++++ b/crates/forager-core/src/service/mod.rs
+@@ -130,6 +130,9 @@ pub enum ServiceCommand {
+         name: String,
+         finish_first: bool,
+     },
++    KeepContributingNamed {
++        name: String,
++    },
+     SetRoleNamed {
+         name: String,
+         role: Option<String>,
+@@ -199,7 +202,10 @@ impl From<Command> for ServiceCommand {
+                 relay: None,
+             } => ServiceCommand::Quit { finish_first },
+             Command::Dismiss { relay } => ServiceCommand::Dismiss { name: relay },
+-            Command::KeepContributing => ServiceCommand::KeepContributing,
++            Command::KeepContributing { relay: Some(name) } => {
++                ServiceCommand::KeepContributingNamed { name }
++            }
++            Command::KeepContributing { relay: None } => ServiceCommand::KeepContributing,
+             Command::Exit {
+                 finish_first,
+                 anyway,
+diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
+index 73433623..38a44a22 100644
+--- a/crates/forager-core/src/service/runtime.rs
++++ b/crates/forager-core/src/service/runtime.rs
+@@ -177,6 +177,7 @@ impl Shared {
+                 | ServiceCommand::Quit { .. }
+                 | ServiceCommand::QuitNamed { .. }
+                 | ServiceCommand::KeepContributing
++                | ServiceCommand::KeepContributingNamed { .. }
+                 | ServiceCommand::Exit { finish_first: true, anyway: false }
+                 | ServiceCommand::AddRelay { .. }
+                 | ServiceCommand::EditRelay { .. }
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 7922b320..61ffeccb 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -922,7 +922,7 @@ impl ServiceStateMachine {
+                 self.broadcast_state().await;
+             }
+             ServiceCommand::KeepContributing => {
+-                self.handle_keep_contributing().await;
++                self.handle_keep_contributing(None).await;
+             }
+             ServiceCommand::Exit {
+                 finish_first,
+@@ -998,6 +998,9 @@ impl ServiceStateMachine {
+             ServiceCommand::QuitNamed { name, finish_first } => {
+                 self.handle_quit_named(&name, finish_first).await?;
+             }
++            ServiceCommand::KeepContributingNamed { name } => {
++                self.handle_keep_contributing(Some(&name)).await;
++            }
+             ServiceCommand::SetRoleNamed { name, role } => {
+                 self.handle_set_role_named(&name, role).await?;
+             }
+@@ -3023,18 +3026,26 @@ impl ServiceStateMachine {
+             && self.named.iter().all(|entry| entry.quitting)
+     }
+ 
+-    /// Take back a quit that waits for its task: every relay it drained
+-    /// takes tasks again. A relay the quit already stopped stays stopped.
+-    /// One that cannot take work again stays drained and keeps waiting for
+-    /// its quit, and the error says so.
+-    async fn handle_keep_contributing(&mut self) {
++    /// Take back a quit that waits for its task: every relay it drained, or
++    /// only the relay `only`, takes tasks again. A relay the quit already
++    /// stopped stays stopped. One that cannot take work again stays drained
++    /// and keeps waiting for its quit, and the error says so.
++    async fn handle_keep_contributing(&mut self, only: Option<&str>) {
+         // A start under way is for a relay that no stop waits for.
+         let looks = self.starting == Some(StartKind::Adoption);
+         if let Some(error) = self.start_in_progress().filter(|_| looks) {
+             self.outbox.push(error);
+             return;
+         }
+-        if self.quitting {
++        let own = self.relay.is_some() || self.relay_backup.is_some();
++        if let Some(name) = only {
++            let named = self.named.iter().any(|entry| entry.name == name);
++            if !named && !(own && self.is_own(name)) {
++                self.outbox.push(Self::no_relay_error(name));
++                return;
++            }
++        }
++        if self.quitting && only.is_none_or(|name| self.is_own(name)) {
+             // A poll has the hive's own relay out of the machine and leaves
+             // a copy behind (see `begin_poll`): `release_relay` would
+             // release nothing, so the quit would be cleared without lifting
+@@ -3054,8 +3065,9 @@ impl ServiceStateMachine {
+         }
+         for position in 0..self.named.len() {
+             // A copy above the number that was chosen still goes.
+-            let stays = !self.is_taken_away(&self.named[position].name);
+-            if self.named[position].quitting && stays && self.release_named(position).await {
++            let name = &self.named[position].name;
++            let asked = only.is_none_or(|only| only == name) && !self.is_taken_away(name);
++            if self.named[position].quitting && asked && self.release_named(position).await {
+                 let entry = &mut self.named[position];
+                 entry.quitting = false;
+                 entry.view.mode = Mode::Working;
+diff --git a/docs/architecture.md b/docs/architecture.md
+index d925dbcc..dc3b7795 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -244,7 +244,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
+ | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
+ | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
+ | `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
+-| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
++| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs, or with `relay` that relay alone. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
+ | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
+ | `JoinHive` | Join a hive on a hub, or at its own address. |
+ | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index d07aa7e2..577d1038 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -320,11 +320,12 @@ added, each with its role, state and task. To add one, give it a name, a
+ model and effort, and an agent role if you want one, then choose **Add
+ relay**. Adding does not start it: choose **Start** on its row. You can
+ pause, resume and stop each relay on its own, and remove one that is not
+-running. While one you added runs, [the Status page](#the-status-page) shows
+-all of them too. While a relay has a task or repairs one of your pull requests,
+-which its row names, choose **Finish the task, then stop** or
+-**Hand the task back and stop**. **Settings** changes its role, model, effort
+-and limits: see [Settings for one relay](#settings-for-one-relay).
++running and has no running copy. While one you added runs,
++[the Status page](#the-status-page) shows all of them too. While a relay has a
++task or repairs one of your pull requests, which its row names, choose
++**Finish the task, then stop** or **Hand the task back and stop**. **Settings**
++changes its role, model, effort and limits: see
++[Settings for one relay](#settings-for-one-relay).
+ 
+ To run the same relay more than once, you do not add it again: set **Copies** in
+ its **Settings**. A copy that runs has a row here too, such as "docs 2", with
+@@ -391,13 +392,13 @@ or cannot run copies, update hivectl.
+ 
+ ## Watching the AI at work
+ 
+-**Open session** on the **Status** page opens a window that shows what the AI
+-of the hive's own relay shows on its screen, a new picture about every second.
+-Each running relay you added has its own **Open session** on the **Your
+-relays** screen. Until you take control, keys you press there do nothing, and
+-the relay works on as if nobody looked. The window says when the relay stops,
+-and shows its session again when it runs again. Nothing of the session is saved
+-or logged.
++**Open session** on the **Status** page opens a window that shows what the
++relay's AI shows on its screen, a new picture about every second. While a relay
++you added runs too, the button is on each relay's own page. Each running relay
++you added also has it on the **Your relays** screen. Until you take control,
++keys you press there do nothing, and the relay works on as if nobody looked. The
++window says when the relay stops, and shows its session again when it runs
++again. Nothing of the session is saved or logged.
+ 
+ Cline and OpenHands work without a screen, so there is no session to show. The
+ window says so, and under **Use your own terminal** it has the command that shows
+@@ -597,10 +598,14 @@ While a relay you added runs too, the page is about all of them:
+   the sidebar. Its state, task, **Details** and controls are there for that relay
+   alone, **No new tasks** and **Open session** too. **Usage** and **Recent work**
+   are not: they are only on **All relays**. **Stop this relay** leaves the others
+-  running.
++  running. **Keep contributing** on a relay's page keeps only that relay; on
++  **All relays** it keeps all of them. If Forager was going to quit, it then
++  stays open, and the other relays still stop after their tasks.
+ - A relay that you added and that stopped by itself, or in a terminal, stays in
+   the list and says why. **Start** starts it again. **Dismiss** takes it off the
+-  list; it stays on [Your relays](#running-more-than-one-relay).
++  list; it stays on [Your relays](#running-more-than-one-relay). A relay that
++  took all its new tasks is not listed, because it ended as it should, and
++  neither is a copy: its relay says that fewer run.
+ - A [copy](#settings-for-one-relay) of a relay is listed behind it with a number,
+   such as "docs 2". When fewer copies run than you asked for, the relay's row and
+   its page say why.
+@@ -665,11 +670,12 @@ Report a security problem privately instead, as
+ ## After you start
+ 
+ A relay of an AI tool that does not say how much is left, such as Pi, takes a
+-number of new tasks and then ends by itself. The **Status** page then says, for
+-example, "Took its 3 new tasks". That is no error: choose **Start contributing**
+-to let a relay take as many again. While the relay runs, the page counts them,
+-such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
+-number is **Stop after** in [Preferences](#preferences).
++number of new tasks and then ends by itself. For the hive's own relay the
++**Status** page then says, for example, "Took its 3 new tasks". One you added
++leaves the list instead. That is no error: start the relay again to let it take
++as many again. While the relay runs, the page counts them, such as "Took 1 of
++3 new tasks", in place of what is left of your usage. The number is **Stop
++after** in [Preferences](#preferences).
+ 
+ The **AI tool** card names the model and effort you chose. For a tool that keeps
+ the effort of its own setup, such as OpenRouter or Goose, it names the model only.
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 086cd886..688b8250 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -9,8 +9,7 @@ these name the first one that needs something. This page is
+ the runbook for those reasons: what each one means, what to try first, and
+ what to attach to a bug report when nothing here fixes it.
+ 
+-The reason codes below are the ones the app surfaces today, in the order
+-they appear in `crates/forager-core/src/reason.rs`. The text
++The reason codes below are the ones the app surfaces today. The text
+ in the window is quoted from the app; search for the text you see, or the
+ code the bug report asks for.
+ 
+@@ -104,8 +103,8 @@ share, so the relay takes no task.
+ 
+ *What to do:* choose a Gemini model for this relay. For the hive's own relay you
+ do that on the **Choose a hive** screen or in **Preferences**. For another
+-relay, choose **Settings** on its row on **Your relays**. A running relay keeps its model: choose **Stop
+-contributing** and then **Start contributing**.
++relay, choose **Settings** on its row on **Your relays**. A running relay keeps
++its model: stop it and start it again.
+ 
+ ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
+ 
+@@ -374,9 +373,9 @@ the relay has stopped.
+ 
+ *What to do:* choose **Stop contributing** on the Status page again, or **Stop**
+ for a relay on the Your relays page. If it keeps failing, run
+-`hivectl relay stop <name>` in a terminal, with the name the window shows: it
+-says what `hivectl` itself sees. To keep the relay instead, choose **Pause** and
+-then **Resume**.
++`hivectl relay stop <name>` in a terminal, with the name the window shows; for
++a copy such as "docs 2" type `docs.2`. It says what `hivectl` itself sees. To
++keep the relay instead, choose **Pause** and then **Resume**.
+ 
+ ### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
+ 
+@@ -456,7 +455,7 @@ may briefly show Working until the next poll reports the pause again:
+ | "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
+ | "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done. Try again; if it keeps failing, stop the relay and Start again. |
+ | "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
+-| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows) says what hivectl itself sees. |
++| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows; for a copy such as "docs 2", `docs.2`) says what hivectl itself sees. |
+ 
+ The "…" stands for what hivectl said. The window does not show the code:
+ look a failure up by the words, in the window or in the log (see
+@@ -495,8 +494,9 @@ If a task is finished first, Forager quits when that task is done; until then
+ the window says so and **Keep contributing** takes it back. If Forager says
+ that it has not quit, a relay could not be stopped. **Quit anyway** then ends
+ Forager and may leave that relay running and using your quota: stop it with
+-`hivectl relay stop <name>` in a terminal. When Forager starts again it stops
+-that relay too, and does not go on contributing with it.
++`hivectl relay stop <name>` in a terminal; for a copy such as "docs 2" type
++`docs.2`. When Forager starts again it stops that relay too, and does not go on
++contributing with it.
+ 
+ ## Forager forgot your settings
+ 
+diff --git a/docs/using-forager.md b/docs/using-forager.md
+index a0af859e..dc891459 100644
+--- a/docs/using-forager.md
++++ b/docs/using-forager.md
+@@ -208,7 +208,8 @@ refuses to start, or stops, a relay when:
+   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
+ 
+ The window shows the reason in each case, also for a relay you added, until you
+-start it again or choose **Dismiss** in the list of all relays; the
++start it again or choose **Dismiss** in the list of all relays. A relay you
++added that took all its new tasks is not listed: it ended as it should. The
+ [troubleshooting page](troubleshooting.md) explains what each reason
+ means and what to do about it.
+ 
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index aaf51bd9..7c91afa0 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -798,10 +798,11 @@ pub async fn dismiss_relay(relay: String) -> Result<ForagerState, String> {
+     send_command(Command::Dismiss { relay }).await
+ }
+ 
+-/// Take back a quit that waits for its task, so Forager takes tasks again.
++/// Take back a quit that waits for its task, so that every relay takes tasks
++/// again, or only `relay`.
+ #[tauri::command]
+-pub async fn keep_contributing() -> Result<ForagerState, String> {
+-    send_command(Command::KeepContributing).await
++pub async fn keep_contributing(relay: Option<String>) -> Result<ForagerState, String> {
++    send_command(Command::KeepContributing { relay }).await
+ }
+ 
+ /// Save a second, named relay for the joined hive, with its own role, model,
+diff --git a/ui/all-relays.ts b/ui/all-relays.ts
+index c085ae43..fba5ca04 100644
+--- a/ui/all-relays.ts
++++ b/ui/all-relays.ts
+@@ -5,7 +5,7 @@ import type { AllRow } from "./several-relays.ts";
+ import { KIND_ICON } from "./simple-view-model.ts";
+ import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
+ 
+-export type RowAction = "pause" | "resume" | "stop" | "start" | "dismiss";
++export type RowAction = "pause" | "resume" | "stop" | "start" | "resume-lending" | "dismiss";
+ 
+ /// Where a relay has its own page.
+ export const relayAddress = (name: string): string => `#relay=${encodeURIComponent(name)}`;
+@@ -129,7 +129,8 @@ export function relayList(
+           link.dataset.control = "step";
+           actions.append(link);
+         }
+-        if (row.start) button(row.start, "start", row.wait);
++        if (row.start)
++          button(row.start, row.start === "Start" ? "start" : "resume-lending", row.wait);
+         if (row.pause) button(row.pause, row.pause === "Pause" ? "pause" : "resume");
+         if (row.stop) button("Stop", "stop");
+         if (row.dismiss) button("Dismiss", "dismiss");
+@@ -140,7 +141,12 @@ export function relayList(
+     if (!focused) return;
+     const item = [...list.children].find((each) => (each as HTMLElement).dataset.relay === relay);
+     const same = item?.querySelector<HTMLElement>(`[data-control="${control}"]`);
+-    (same ?? item?.querySelector<HTMLElement>("a") ?? list.querySelector("a"))?.focus();
++    // In the same row the page stays where it is. WebKit scrolls to what gets
++    // the focus only later, and an error that was brought into view meanwhile
++    // would be out of sight again.
++    const inRow = same ?? item?.querySelector<HTMLElement>("a");
++    if (inRow) inRow.focus({ preventScroll: true });
++    else list.querySelector("a")?.focus();
+   };
+ }
+ 
+diff --git a/ui/relay-settings.ts b/ui/relay-settings.ts
+index 58494eb5..642b8222 100644
+--- a/ui/relay-settings.ts
++++ b/ui/relay-settings.ts
+@@ -182,11 +182,16 @@ async function fill(): Promise<void> {
+   renderSum();
+ }
+ 
++// All that the form holds, to see whether it was changed.
++const typed = (): string =>
++  JSON.stringify([model, modelName, effort, role, copies, memory, cpus].map((box) => box.value));
++
+ async function save(): Promise<void> {
+   if (!settings || saving) return;
+   saving = true;
+   byId("error").textContent = "";
+   byId("status").textContent = "";
++  const sent = typed();
+   const limit = (list: HTMLSelectElement) => (list.value === "" ? undefined : Number(list.value));
+   // For a tool that chooses its model itself the list is not shown.
+   const none = model.closest<HTMLElement>("[data-model-choice]")!.hidden;
+@@ -204,7 +209,12 @@ async function save(): Promise<void> {
+       copies: copies.valueAsNumber,
+     });
+     joined = await invoke<JoinedHive[]>("joined_hives").catch(() => joined);
+-    await fill();
++    // What was typed meanwhile stays, for the next Save.
++    if (typed() === sent) await fill();
++    else {
++      settings = settingsOf(state, joined, settings.name) ?? settings;
++      renderSum();
++    }
+     byId("status").textContent = settingsSavedText(settings);
+   } catch (err) {
+     byId("error").textContent = `Could not save the settings: ${err}`;
+@@ -225,7 +235,11 @@ function receive(next: SettingsState): void {
+   byId("applies").textContent = appliesText(now.running);
+   if (settings.copiesNow === now.copiesNow) return;
+   settings.copiesNow = now.copiesNow;
+-  renderSum();
++  // Copies that started or ended changed how much memory is free.
++  void readComputer().then((read) => {
++    computer = read;
++    renderSum();
++  });
+ }
+ 
+ async function init(): Promise<void> {
+diff --git a/ui/relay-status.ts b/ui/relay-status.ts
+index 72044eeb..a34f4b93 100644
+--- a/ui/relay-status.ts
++++ b/ui/relay-status.ts
+@@ -238,8 +238,14 @@ export function quitBlocked(state: RelaysState): boolean {
+ /// What the window says while Forager finishes a task and then stops or quits,
+ /// or null when it does not wait for that. A reason that is about something
+ /// else, such as a status that cannot be read, follows it.
+-export function afterTaskText(state: RelayState): string | null {
++export function afterTaskText(state: RelaysState): string | null {
+   if (!state.after_task) return null;
++  const running = (state.relays ?? []).filter((row) => row.relay?.status !== "stopped");
++  const some = running.filter((row) => row.after_task).length;
++  if (state.after_task === "Stop" && some > 0 && some < running.length)
++    return some === 1
++      ? "One relay stops when its task is done. The others keep going."
++      : `${some} relays stop when their tasks are done. The others keep going.`;
+   const other = state.reason !== null && Object.keys(state.reason)[0] !== "NoWork";
+   if (quitBlocked(state))
+     return "Forager cannot quit: a relay did not stop, so it may still take tasks. Forager tries again every 15 seconds.";
+@@ -322,7 +328,7 @@ export const noNewTasksText = (state: RelayState): string =>
+     : "Taking no new tasks.";
+ 
+ /// The lines the window shows for the relay, most important first.
+-export function relayStatusLines(state: RelayState): string[] {
++export function relayStatusLines(state: RelaysState): string[] {
+   const lines: string[] = [];
+   // The service gives every Draining state the NoWork reason. That is not
+   // why nothing new starts, so the Simple View's Draining line is shown.
+diff --git a/ui/relays-model.ts b/ui/relays-model.ts
+index e743bce9..4e58b9ad 100644
+--- a/ui/relays-model.ts
++++ b/ui/relays-model.ts
+@@ -133,11 +133,13 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
+     const ended = state.ended?.find((row) => sameName(row.name, name));
+     const why = ended ? endedText(ended.reason) : "Not started by Forager";
+     const text = role ? `${why} (role: ${role})` : why;
++    // Removing it would stop its copies too.
++    const copyRuns = named.some((row) => sameName(copyOf(row.name, known).relay, name));
+     rows.push({
+       name,
+       own: false,
+       text: toolPrefix(name, profile, state.relay_tools) + text,
+-      actions: ["start", "remove"],
++      actions: copyRuns ? ["start"] : ["start", "remove"],
+     });
+   }
+   return rows;
+diff --git a/ui/relays.ts b/ui/relays.ts
+index eb66e91b..ec70587f 100644
+--- a/ui/relays.ts
++++ b/ui/relays.ts
+@@ -129,7 +129,7 @@ function renderList(): void {
+         const note = document.createElement("p");
+         note.className = "row-desc";
+         note.textContent =
+-          "The hive's own relay. Start it on the Hives page; pause it, or stop it with Stop contributing, on the Status page.";
++          "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.";
+         about.append(note);
+         return item;
+       }
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+index b20f3b76..99b44212 100644
+--- a/ui/several-relays.ts
++++ b/ui/several-relays.ts
+@@ -6,6 +6,7 @@ import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
+ import { afterTaskText, endedText, reasonText, relayStopped, works } from "./relay-status.ts";
+ import type { Reason, RelaySummary } from "./relay-status.ts";
+ import { savedTool } from "./relays-model.ts";
++import { toolInfo } from "./ai-tool.ts";
+ import {
+   besideLines,
+   firstStep,
+@@ -31,6 +32,8 @@ export interface AllState extends SimpleState {
+   /// Why fewer copies of a relay run than were asked for, by its name in lower
+   /// case.
+   copies_short?: Record<string, string>;
++  /// How many copies of a relay run, by its name in lower case, when not one.
++  relay_copies?: Record<string, number>;
+ }
+ 
+ const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
+@@ -63,6 +66,9 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
+   // A copy has the AI tool and the model of its relay.
+   const saved = copyOf(name, knownNames(ownName(state), joined)).relay;
+   const own = saved === ownName(state);
++  const tool = own ? state.tool : (savedTool(saved, profile, state.relay_tools) ?? row.quota?.tool);
++  // One that runs without a count has no limit.
++  const uncounted = row.relay !== null && tool !== undefined && toolInfo(tool).countsTasks;
+   return withToolName({
+     ...state,
+     mode: row.mode,
+@@ -71,22 +77,41 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
+     reason: row.reason,
+     quota: row.quota,
+     after_task: row.after_task ?? null,
++    taken_away: takenAway(state, name),
+     starting: null,
+     relays: [],
+     ended: [],
+-    relay_role: row.role ?? null,
++    relay_role: own ? state.relay_role : (state.relay_roles?.[saved.toLowerCase()] ?? null),
+     // What hivectl has saved for it. An older hivectl does not say.
+     relay_model: own ? state.relay_model : (profile?.relay_models?.[saved] ?? null),
+-    tool: own ? state.tool : (savedTool(saved, profile, state.relay_tools) ?? row.quota?.tool),
+-    task_limit: tasks?.limit,
++    tool,
++    task_limit: tasks?.limit ?? (uncounted ? 0 : undefined),
+   });
+ }
+ 
++/// Whether `name` is a copy above the number that was chosen for its relay. It
++/// goes after its task, and the service does not take that back.
++function takenAway(state: AllState, name: string): boolean {
++  const { relay, number } = copyOf(name, knownNames(ownName(state)));
++  return number > (state.relay_copies?.[relay.toLowerCase()] ?? 1);
++}
++
++/// Whether "Keep contributing" does something for the relays together.
++export function canKeep(state: AllState): boolean {
++  const waits = (state.relays ?? []).filter((row) => row.after_task);
++  const goes = waits.length > 0 && waits.every((row) => takenAway(state, row.name));
++  return Boolean(state.after_task) && !goes;
++}
++
+ /// Why the relay shown does what it does, when others run beside it.
+ export function whyRelay(view: SimpleState): string {
+-  return view.after_task === "Stop"
+-    ? "This relay stops when its task is done. To go on instead, choose Keep contributing."
+-    : whyLine(view);
++  const { after_task, reason, taken_away } = view;
++  if (after_task === "Quit" && taken_away) return afterTaskText(view)!;
++  if (after_task !== "Stop") return whyLine(view);
++  const other = reason !== null && !reason.NoWork ? ` ${reasonText(reason)}` : "";
++  return taken_away
++    ? `This relay stops when its task is done, because you chose fewer copies.${other}`
++    : `This relay stops when its task is done.${other} To go on instead, choose Keep contributing.`;
+ }
+ 
+ /// Why a relay that does not run ended: nothing for one that was stopped. What
+@@ -138,7 +163,10 @@ export function allRows(
+     const { task } = view;
+     const runs = relayRunning(view);
+     const pause = pauseControl(view);
+-    const role = view.relay?.role ?? view.relay_role;
++    // One that runs keeps the role it was started with.
++    const role = runs
++      ? (view.relay?.role ?? state.relays?.find((row) => row.name === name)?.role)
++      : view.relay_role;
+     const time = view.mode === "Paused" ? 0 : sinceSnapshot;
+     // The button Start is beside it: no line has to name it.
+     const idle = !runs && view.mode === "Idle";
+@@ -191,14 +219,7 @@ const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "e
+ /// What "Stop all" does, or that a stop waits already.
+ export function stopAllText(state: SimpleState): string {
+   const waits = afterTaskText(state);
+-  if (waits !== null) {
+-    const running = (state.relays ?? []).filter((row) => row.relay?.status !== "stopped");
+-    const some = running.filter((row) => row.after_task).length;
+-    if (state.after_task === "Quit" || some === 0 || some === running.length) return waits;
+-    return some === 1
+-      ? "One relay stops when its task is done. The others keep going."
+-      : `${some} relays stop when their tasks are done. The others keep going.`;
+-  }
++  if (waits !== null) return waits;
+   const own = state.relay !== null && !relayStopped(state) ? 1 : 0;
+   const named = (state.relays ?? []).filter((row) => row.name !== ownName(state));
+   const count = named.length + own;
+diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
+index befbcc9d..73aafe2f 100644
+--- a/ui/simple-view-model.ts
++++ b/ui/simple-view-model.ts
+@@ -24,6 +24,9 @@ export interface SimpleState extends RelaysState {
+   quota: QuotaView | null;
+   /// Consent is given once, for every hive and AI tool.
+   setup?: { consent: "Ok" | { Missing: { fix: string } } };
++  /// The relay shown is a copy that goes because fewer were chosen. The page
++  /// finds this out itself.
++  taken_away?: boolean;
+ }
+ 
+ export interface Field {
+@@ -379,8 +382,15 @@ export function taskRunning(state: SimpleState): boolean {
+ 
+ /// What the quit dialog says when Forager cannot quit as asked, for `problem`.
+ export function quitProblem(problem: string, state: SimpleState | null): string {
+-  const hive = state?.hive?.hive_name ?? "<hive>";
+-  return `Forager has not quit: ${problem.replace(/\.$/, "")}. If you quit anyway, a relay may keep running without Forager and use your AI quota. "hivectl relay stop ${hive}" in a terminal stops it.`;
++  // The names are hivectl's, "docs.2" for a copy: they are typed in a terminal.
++  const left = (state?.relays ?? []).filter((row) => row.relay && row.relay.status !== "stopped");
++  const names =
++    left.length > 0 ? left.map((row) => row.name) : [state?.hive?.hive_name ?? "<hive>"];
++  const stops = names
++    .map((name) => `"hivectl relay stop ${name}"`)
++    .join(", ")
++    .replace(/, (?=[^,]*$)/, " and ");
++  return `Forager has not quit: ${problem.replace(/\.$/, "")}. If you quit anyway, a relay may keep running without Forager and use your AI quota. ${stops} in a terminal ${names.length > 1 ? "stop them" : "stops it"}.`;
+ }
+ 
+ /// Whether a relay is there to act on. Without one, or with one that has
+diff --git a/ui/simple-view-relays.ts b/ui/simple-view-relays.ts
+index 2c85f65c..e86c6f8c 100644
+--- a/ui/simple-view-relays.ts
++++ b/ui/simple-view-relays.ts
+@@ -6,11 +6,11 @@ import type { RowAction } from "./all-relays.ts";
+ import { copyOf, knownNames, shownName } from "./relay-copies.ts";
+ import { limitsCard } from "./relay-settings-model.ts";
+ import type { JoinedHive } from "./hive-choice.ts";
+-import { allRows, relayNames, stopAllText, viewOf } from "./several-relays.ts";
++import { allRows, canKeep, relayNames, stopAllText, viewOf } from "./several-relays.ts";
+ import { invoke } from "./tauri.ts";
+ import { byId, openTask, page } from "./simple-view-cards.ts";
+ import { askStop } from "./simple-view-dialogs.ts";
+-import { render, send, startContributing } from "./simple-view.ts";
++import { render, resumeLending, send, startContributing } from "./simple-view.ts";
+ 
+ export const showRows = relayList(
+   byId("relay-rows"),
+@@ -42,10 +42,11 @@ export function renderAll(): void {
+       : page.relay === null
+         ? "All relays"
+         : shownName(page.relay, knownNames(page.all?.hive?.hive_name));
++  const kept = overview && canKeep(page.all!);
+   const add = byId("add-relay");
+   add.hidden = !overview;
+   // To take a stop back is the one thing to do while it waits.
+-  add.classList.toggle("btn-primary", !page.all?.after_task);
++  add.classList.toggle("btn-primary", !kept);
+   byId("btn-session").hidden = overview;
+   byId("all-relays").hidden = !overview;
+   if (overview) byId("state").hidden = true;
+@@ -58,7 +59,7 @@ export function renderAll(): void {
+   if (page.relay !== null) byId("usage").hidden = true;
+ 
+   const keep = byId("btn-keep-all");
+-  keep.hidden = !overview || !page.all?.after_task;
++  keep.hidden = !kept;
+   keep.classList.add("btn-primary");
+   const stop = byId<HTMLButtonElement>("btn-stop");
+   byId("stop-label").textContent = page.relay === null ? "Stop contributing" : "Stop this relay";
+@@ -127,8 +128,12 @@ async function askJoined(): Promise<void> {
+ function actOn(action: RowAction, name: string): void {
+   if (action === "stop") askStop(name);
+   else if (action === "start") void startContributing(name);
++  else if (action === "resume-lending") void resumeLending();
+   else if (action === "dismiss") void send("dismiss_relay", { relay: name });
+-  else void send(action, forRelay(name));
++  else {
++    const shown = shownName(name, knownNames(page.all?.hive?.hive_name));
++    void send(action, forRelay(name), `Could not ${action} ${shown}`);
++  }
+ }
+ 
+ // The relay a command of this page is for. The hive's own relay has no name to
+diff --git a/ui/simple-view.ts b/ui/simple-view.ts
+index 8cb721a2..86decf32 100644
+--- a/ui/simple-view.ts
++++ b/ui/simple-view.ts
+@@ -26,7 +26,7 @@ import {
+ } from "./simple-view-model.ts";
+ import type { SimpleState } from "./simple-view-model.ts";
+ import { failureText, startCancelled, startFailure, works } from "./relay-status.ts";
+-import { whyRelay } from "./several-relays.ts";
++import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
+ import { knownNames, shownName } from "./relay-copies.ts";
+ import { recentWork } from "./recent-work.ts";
+ import { slowStartCard } from "./slow-start.ts";
+@@ -69,11 +69,11 @@ const nextControl = (): HTMLElement =>
+ const showSlowStart = slowStartCard(nextControl);
+ 
+ // Start the relays again that ran until a restart.
+-async function resumeLending(): Promise<void> {
++export async function resumeLending(): Promise<void> {
+   if (page.starting) return;
+   page.starting = true;
+-  // Not for the relay that was started from the list before.
+-  page.startOf = page.relay;
++  // In the list it is the row of the hive's own relay that has the button.
++  page.startOf = page.relay ?? (several() ? (page.all?.hive?.hive_name ?? null) : null);
+   // So that the outcome is said also when it is the same as before.
+   page.shown = null;
+   render();
+@@ -85,8 +85,11 @@ export function render(): void {
+   if (!page.state || !page.all) return;
+   const running = works(page.state);
+   // A start pressed here is on its way before the service's state says so.
+-  const begins =
+-    page.starting && !relayRunning(page.state) && (page.startOf ?? page.relay) === page.relay;
++  const pressed = page.starting && (page.startOf ?? page.relay) === page.relay;
++  // The hive's own relay has a card in place of the banner while it starts.
++  const elsewhere =
++    page.relay !== null && page.all.starting?.relay === page.relay && !ownRelayStarts(page.state);
++  const begins = !relayRunning(page.state) && (pressed || elsewhere);
+   const kind = begins ? "working" : sidebarKind(page.state, running);
+   const label = begins && !ownRelayStarts(page.state) ? "Starting…" : sidebarLabel(page.state);
+   showInBanner(kind, label, begins);
+@@ -136,7 +139,7 @@ export function render(): void {
+   start.hidden = offer !== "start";
+   // Not `disabled`, which would lose the keyboard focus. The service starts
+   // one relay at a time.
+-  const mustWait = String(page.starting || Boolean(page.state.starting));
++  const mustWait = String(page.starting || Boolean(page.all.starting));
+   start.setAttribute("aria-disabled", mustWait);
+   const chooseFirst = byId<HTMLAnchorElement>("start-choose");
+   chooseFirst.hidden = offer !== "choose";
+@@ -150,7 +153,7 @@ export function render(): void {
+ 
+   // The way back from a stop that waits for its task.
+   const keep = byId<HTMLButtonElement>("btn-keep");
+-  keep.hidden = !page.state.after_task;
++  keep.hidden = !page.state.after_task || Boolean(page.state.taken_away);
+ 
+   const session = byId<HTMLButtonElement>("btn-session");
+   session.disabled = !relayRunning(page.state);
+@@ -327,12 +330,20 @@ export async function send(
+     if (command === "start_contributing") page.starting = false;
+     if (now) receive(now);
+     else render();
+-    const text = failureText(err, page.state);
++    // A relay in the list shows its own reason, not that of the hive's own.
++    const name = args?.relay as string | undefined;
++    const about =
++      page.all && name && relayNames(page.all).includes(name)
++        ? viewOf(page.all, name, [])
++        : page.state;
++    const text = failureText(err, about);
+     // A cancelled start is no failure: the line that announces a change says
+     // it, not the alert.
+     const cancelled = text !== null && startCancelled(text);
+     if (cancelled) byId("announce").textContent = text;
+     byId("error").textContent = text === null || cancelled ? "" : startFailure(failed, text);
++    // The button may be far below it.
++    if (byId("error").textContent) byId("error").scrollIntoView({ block: "nearest" });
+   }
+ }
+ 
+@@ -348,7 +359,12 @@ export async function startContributing(name = page.relay): Promise<void> {
+   byId("announce").textContent = STARTING;
+   // The hive's own relay is the one started without a name.
+   const named = name !== null && name !== page.all?.hive?.hive_name;
+-  await send("start_contributing", named ? { relay: name } : undefined, "Could not start");
++  // Among several the message says which one.
++  const failed =
++    name !== null && page.relay === null
++      ? `Could not start ${shownName(name, knownNames(page.all?.hive?.hive_name))}`
++      : "Could not start";
++  await send("start_contributing", named ? { relay: name } : undefined, failed);
+ }
+ 
+ document.addEventListener("DOMContentLoaded", async () => {
+@@ -361,8 +377,11 @@ document.addEventListener("DOMContentLoaded", async () => {
+   byId("btn-restart-service").addEventListener("click", () => {
+     void restartService();
+   });
++  // On the page of one of several relays it is for that one, the hive's own too.
+   for (const id of ["btn-keep", "btn-keep-all"])
+-    byId(id).addEventListener("click", () => void send("keep_contributing"));
++    byId(id).addEventListener("click", () => {
++      void send("keep_contributing", page.relay === null ? undefined : { relay: page.relay });
++    });
+   byId("task-link").addEventListener("click", (event) => void openTask(event));
+   const checkbox = byId<HTMLInputElement>("no-new-tasks");
+   checkbox.addEventListener("change", async () => {

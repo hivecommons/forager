@@ -1,0 +1,397 @@
+diff --git a/crates/forager-core/tests/other_build.rs b/crates/forager-core/tests/other_build.rs
+index c9581791..319255f2 100644
+--- a/crates/forager-core/tests/other_build.rs
++++ b/crates/forager-core/tests/other_build.rs
+@@ -20,7 +20,8 @@ use tokio::time::{Duration, timeout};
+ fn settings_file() -> String {
+     r#"{"start_at_login":false,"quota_reserve_percent":35,
+     "consent":{"statement":NUMBER,"given_at":1798000000},
+-    "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"}}"#
++    "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"},
++    "relay_tools":{"tests":"codex"}}"#
+         .replace("NUMBER", &CONSENT_STATEMENT_NUMBER.to_string())
+ }
+ 
+@@ -165,25 +166,41 @@ async fn replace_a_service_without_a_build_name(dir: &Path, shown: Value) -> Vec
+ }
+ 
+ #[tokio::test]
+-async fn an_older_service_is_replaced_and_the_next_one_knows_whether_it_was_lending() {
++async fn an_older_service_is_replaced_and_the_next_one_knows_which_relays_ran() {
+     let working = json!({"hive_name": "bees", "status": "working"});
+     let stopped = json!({"hive_name": "bees", "status": "stopped"});
+     let cases = [
+-        ("lending", json!({"relay": working}), Some("bees")),
++        ("lending", json!({"relay": working}), Some("bees"), json!(null)),
+         (
+             "only a named relay",
+-            json!({"relays": [{"relay": working}]}),
++            json!({"relays": [{"name": "docs", "relay": working}]}),
++            None,
++            json!({"docs": "claude"}),
++        ),
++        (
++            "all but one",
++            json!({"relay": working, "relays": [
++                {"name": "bees", "relay": working},
++                {"name": "docs", "relay": working},
++                {"name": "scan", "relay": stopped},
++                {"name": "tests", "relay": working},
++            ]}),
+             Some("bees"),
++            json!({"docs": "claude", "tests": "codex"}),
+         ),
+-        ("stopped", json!({"relay": stopped}), None),
+-        ("never started", json!({}), None),
++        ("stopped", json!({"relay": stopped}), None, json!(null)),
++        ("never started", json!({}), None, json!(null)),
+         (
+             "stops after its task",
+-            json!({"relay": working, "after_task": "Stop"}),
++            json!({"relay": working, "after_task": "Stop", "relays": [
++                {"name": "bees", "relay": working},
++                {"name": "docs", "relay": working},
++            ]}),
+             None,
++            json!(null),
+         ),
+     ];
+-    for (what, shown, lending_for) in cases {
++    for (what, shown, lending_for, named_running) in cases {
+         let dir = tempfile::tempdir().unwrap();
+         let state = ServiceStateMachine::initial_state();
+         let mut answer = serde_json::to_value(Event::Reply(state)).unwrap();
+@@ -204,6 +221,7 @@ async fn an_older_service_is_replaced_and_the_next_one_knows_whether_it_was_lend
+         let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
+         let saved: Value = serde_json::from_str(&saved).unwrap();
+         assert_eq!(saved["lending_for"].as_str(), lending_for, "{what}");
++        assert_eq!(saved["named_running"], named_running, "{what}");
+         assert_eq!(saved["consent_records"]["bees/claude"], true, "{what}");
+         assert_eq!(saved["relay_roles"]["bees"], "reviewer", "{what}");
+         assert_eq!(saved["quota_reserve_percent"], 35, "{what}");
+diff --git a/crates/forager-core/tests/policy.rs b/crates/forager-core/tests/policy.rs
+index 55f07de6..b2a82c83 100644
+--- a/crates/forager-core/tests/policy.rs
++++ b/crates/forager-core/tests/policy.rs
+@@ -473,6 +473,20 @@ fn the_documented_status_object_is_read() {
+     );
+ }
+ 
++/// hivectl calls a relay stopped while its container image is downloaded.
++#[test]
++fn a_stopped_relay_that_hivectl_still_starts_says_so() {
++    for (supervisor, idle_reason) in [
++        (serde_json::json!({ "state": "running", "pid": 42 }), Some("still_starting")),
++        (serde_json::json!({ "state": "dead" }), None),
++        (serde_json::json!(null), None),
++    ] {
++        let data = serde_json::json!({ "state": "stopped", "supervisor": supervisor });
++        let status = parse_relay_status(&data);
++        assert_eq!((status.status.as_str(), status.idle_reason.as_deref()), ("stopped", idle_reason));
++    }
++}
++
+ #[test]
+ fn a_relay_start_that_fails_is_stopped_again() {
+     let fake = FakeHiveClient::new();
+diff --git a/crates/forager-core/tests/resume_lending.rs b/crates/forager-core/tests/resume_lending.rs
+index cf3cb971..26c53045 100644
+--- a/crates/forager-core/tests/resume_lending.rs
++++ b/crates/forager-core/tests/resume_lending.rs
+@@ -155,3 +155,91 @@ async fn a_relay_that_works_or_has_ended_is_no_reason_to_resume() {
+     let last = service(&hive, dir.path()).await;
+     assert_eq!(paused(&last).await, None, "docs had ended");
+ }
++
++/// Both ran until the service was lost. Only docs works on after it.
++#[tokio::test]
++async fn a_relay_that_ended_with_the_service_is_offered_beside_one_that_works() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    killed(|| async { start(&service(&hive, dir.path()).await, &["docs", "scan"]).await });
++    hive.relay_stop("scan").unwrap();
++    let next = service(&hive, dir.path()).await;
++    let says = "Resume lending on the Status page starts scan again";
++    assert_eq!(paused(&next).await.as_deref(), Some(says));
++    send(&next, json!({"type": "ResumeLending"})).await;
++    assert_eq!(running(&hive), ["docs", "scan"]);
++    assert_eq!(paused(&next).await, None);
++}
++
++/// A service after a logout until which all three ran.
++async fn after_a_logout(hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
++    let first = service(hive, dir).await;
++    start(&first, &ALL).await;
++    first.shutdown_gracefully().await.unwrap();
++    service(hive, dir).await
++}
++
++#[tokio::test]
++async fn starting_one_relay_leaves_the_offer_for_the_others() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let first = service(&hive, dir.path()).await;
++    start(&first, &["docs", "scan"]).await;
++    first.shutdown_gracefully().await.unwrap();
++    let next = service(&hive, dir.path()).await;
++    start(&next, &["docs"]).await;
++    let says = "Resume lending on the Status page starts scan again";
++    assert_eq!(paused(&next).await.as_deref(), Some(says));
++
++    // A relay that is removed is not offered any more.
++    send(&next, json!({"type": "RemoveRelay", "name": "scan"})).await;
++    let state = serde_json::to_value(next.get_state().await).unwrap();
++    assert_eq!((&state["mode"], &state["reason"]), (&json!("Idle"), &Value::Null));
++}
++
++#[tokio::test]
++async fn another_ai_tool_for_the_hive_leaves_the_offer() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let next = after_a_logout(&hive, dir.path()).await;
++    send(&next, json!({"type": "SetTool", "hive": "bees", "tool": "codex"})).await;
++    let says = "Resume lending on the Status page starts bees, docs and scan again";
++    assert_eq!(paused(&next).await.as_deref(), Some(says));
++    send(&next, json!({"type": "ResumeLending"})).await;
++    // The hive's own relay has the new tool, and the added ones keep theirs.
++    assert_eq!(hive.relay_start_tools()[3..], ["codex", "claude", "claude"]);
++}
++
++#[tokio::test]
++async fn stop_all_takes_the_offer_away_at_once() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    let next = after_a_logout(&hive, dir.path()).await;
++    send(&next, json!({"type": "Quit", "finish_first": false})).await;
++    assert_eq!(paused(&next).await, None);
++    send(&next, json!({"type": "ResumeLending"})).await;
++    assert!(running(&hive).is_empty());
++}
++
++/// The relays that wait for the agreement are those of the hive before.
++#[tokio::test]
++async fn the_agreement_for_another_hive_offers_nothing_to_resume() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = hivectl(dir.path());
++    hive.add_joined_externally("wasps", "https://hub.example.com");
++    let first = after_a_logout(&hive, dir.path()).await;
++    first.shutdown_gracefully().await.unwrap();
++    let file = dir.path().join("settings.json");
++    let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
++    saved.as_object_mut().unwrap().remove("consent");
++    std::fs::write(&file, saved.to_string()).unwrap();
++
++    let next = service(&hive, dir.path()).await;
++    let state = serde_json::to_value(next.get_state().await).unwrap();
++    assert!(state["reason"]["ConsentNeeded"].is_object(), "{}", state["reason"]);
++    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "wasps"});
++    send(&next, join).await;
++    send(&next, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
++    let state = serde_json::to_value(next.get_state().await).unwrap();
++    assert_eq!((&state["mode"], &state["reason"]), (&json!("Idle"), &Value::Null));
++}
+diff --git a/crates/forager-core/tests/stop_during_start.rs b/crates/forager-core/tests/stop_during_start.rs
+index 53090a47..55f4a85f 100644
+--- a/crates/forager-core/tests/stop_during_start.rs
++++ b/crates/forager-core/tests/stop_during_start.rs
+@@ -49,6 +49,8 @@ struct Script {
+     /// The relays whose image is downloaded first: the first answer to `start
+     /// docs` says so, and then `start again docs` is asked.
+     downloads: BTreeSet<String>,
++    /// The relays that hivectl still brings up, although nobody waits for them.
++    coming: BTreeSet<String>,
+     /// How much of the usage is left.
+     left: u8,
+ }
+@@ -187,6 +189,9 @@ impl Hive for Hivectl {
+         self.run("status", name, |_| {})?;
+         let one = self.one(name);
+         let (status, why) = match (one.runs, one.has_task, one.drained) {
++            (false, ..) if self.script.lock().unwrap().coming.contains(name) => {
++                ("stopped", Some("still_starting"))
++            }
+             (false, ..) => ("stopped", None),
+             (_, true, false) => ("working", None),
+             (_, true, true) => ("draining", Some("drain_requested")),
+@@ -977,3 +982,181 @@ async fn a_stop_while_the_setup_is_checked_ends_the_start() {
+         }
+     }
+ }
++
++/// The relays that a service started after `dir`'s offers to start again.
++async fn offered(dir: &Path) -> String {
++    let hive = Hivectl::new();
++    let next = tempfile::tempdir().unwrap();
++    let service = service(&hive, next.path(), saved(dir)).await;
++    state(&service).await["reason"]["LendingPausedAfterRestart"]["action"].to_string()
++}
++
++const ALL_THREE: &str = r#""Resume lending on the Status page starts bees, docs and scan again""#;
++
++#[tokio::test]
++async fn a_logout_during_resume_lending_forgets_no_relay_and_starts_none() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Hivectl::new();
++    let service = service(&hive, dir.path(), three_ran()).await;
++    hive.hold("start docs");
++    let resumed = press(window(dir.path()).await, json!({"type": "ResumeLending"}));
++    hive.wait_until_asked("start docs").await;
++    // A crash here leaves this.
++    assert_eq!(offered(dir.path()).await, ALL_THREE);
++    let ends = service.clone();
++    let end = tokio::spawn(async move { ends.shutdown_gracefully().await });
++    settle().await;
++    hive.answer("start docs");
++    end.await.unwrap().unwrap();
++    resumed.await.unwrap();
++    assert_eq!(hive.running(), NONE);
++    assert_eq!(offered(dir.path()).await, ALL_THREE);
++}
++
++/// The contributor started one relay alone. The others did not run any more.
++#[tokio::test]
++async fn a_logout_later_offers_only_what_ran() {
++    for (ran, resumed) in [("bees", false), ("docs", false), ("bees", true)] {
++        let dir = tempfile::tempdir().unwrap();
++        let hive = Hivectl::new();
++        let service = service(&hive, dir.path(), three_ran()).await;
++        if resumed {
++            // docs does not start, and scan is stopped again.
++            hive.fail("start docs");
++            assert_ne!(send(&service, json!({"type": "ResumeLending"})).await, "");
++            assert_eq!(hive.running(), ["bees", "scan"]);
++            assert_eq!(send(&service, stop(Some("scan"))).await, "");
++        } else {
++            assert_eq!(send(&service, command("Start", ran)).await, "");
++        }
++        assert_eq!(hive.running(), [ran]);
++        // The first check finds that the others have ended.
++        pause();
++        sleep(Duration::from_secs(20)).await;
++        resume();
++        service.shutdown_gracefully().await.unwrap();
++        let says = match ran {
++            "bees" => r#""Choose Resume lending on the Status page""#,
++            _ => r#""Resume lending on the Status page starts docs again""#,
++        };
++        assert_eq!(offered(dir.path()).await, says, "{ran}, resumed: {resumed}");
++    }
++}
++
++/// The relays that run and that `service` does not show.
++async fn unseen(hive: &Hivectl, service: &ForagerService) -> Vec<String> {
++    let state = state(service).await;
++    let rows = state["relays"].as_array().cloned().unwrap_or_default();
++    let shown = |name: &String| {
++        rows.iter().any(|row| row["name"] == name.as_str() && row["relay"]["status"] != "stopped")
++    };
++    hive.running().into_iter().filter(|name| !shown(name)).collect()
++}
++
++/// hivectl goes on with the start by itself. Later the relay runs: at once, or
++/// only after its container image was downloaded.
++#[tokio::test]
++async fn a_relay_that_starts_while_the_service_is_lost_is_found() {
++    let mut wrong = Vec::new();
++    for (pressed, comes_up) in [("bees", "bees"), ("docs", "docs"), ("docs", "docs.2")] {
++        for downloads in [false, true] {
++            let what = format!("{comes_up}, downloads: {downloads}");
++            let dir = tempfile::tempdir().unwrap();
++            let hive = Hivectl::new();
++            let copies = json!({"relay_copies": {"docs": if comes_up == "docs.2" { 2 } else { 1 }}});
++            let first = service(&hive, dir.path(), copies).await;
++            hive.hold(&format!("start {comes_up}"));
++            let _start = later(&first, command("Start", pressed));
++            hive.wait_until_asked(&format!("start {comes_up}")).await;
++            settle().await;
++            // Killed here: this is all that is left of it.
++            let left = saved(dir.path());
++            // The service of this test cannot be killed: its start ends, so that it
++            // does nothing any more and the clock below moves.
++            hive.fail(&format!("start {comes_up}"));
++            hive.answer(&format!("start {comes_up}"));
++            hive.wait_until_asked(&format!("stop {comes_up}")).await;
++            let comes = || {
++                hive.set(|script| {
++                    script.coming.remove(comes_up);
++                    script.relays.entry(comes_up.into()).or_default().runs = true;
++                });
++            };
++            if downloads {
++                hive.set(|script| _ = script.coming.insert(comes_up.into()));
++            } else {
++                comes();
++            }
++            let next_dir = tempfile::tempdir().unwrap();
++            let next = service(&hive, next_dir.path(), left).await;
++            if downloads {
++                pause();
++                sleep(Duration::from_secs(20)).await;
++                comes();
++                sleep(Duration::from_secs(20)).await;
++                resume();
++            }
++            let lost = unseen(&hive, &next).await;
++            send(&next, stop(None)).await;
++            let after = hive.running();
++            if !lost.is_empty() || !after.is_empty() {
++                wrong.push(format!("{what}: not shown {lost:?}, runs after Stop all {after:?}"));
++            }
++        }
++    }
++    assert_eq!(wrong, [""; 0]);
++}
++
++/// The one that is stopped while its image is downloaded, after the crash.
++#[tokio::test]
++async fn a_stop_reaches_a_relay_that_still_comes_up() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Hivectl::new();
++    hive.set(|script| _ = script.coming.insert("docs".into()));
++    let ran = json!({"named_running": {"docs": "claude"}});
++    let service = service(&hive, dir.path(), ran).await;
++    assert_eq!(send(&service, stop(None)).await, "");
++    assert_eq!(saved(dir.path())["left_running"], json!(["docs"]));
++    let next_dir = tempfile::tempdir().unwrap();
++    let left = saved(dir.path());
++    let _next = self::service(&hive, next_dir.path(), left).await;
++    assert!(hive.was_asked("stop docs"));
++}
++
++/// A start that fails leaves nothing behind for a later service.
++#[tokio::test]
++async fn a_start_that_failed_is_not_remembered() {
++    for relay in ["bees", "docs"] {
++        let dir = tempfile::tempdir().unwrap();
++        let hive = Hivectl::new();
++        let service = service(&hive, dir.path(), json!({})).await;
++        hive.fail(&format!("start {relay}"));
++        assert_ne!(send(&service, command("Start", relay)).await, "");
++        let left = saved(dir.path());
++        assert_eq!((&left["lending_for"], &left["named_running"]), (&Value::Null, &Value::Null), "{relay}");
++        // Nor does one that is cancelled.
++        let dir = tempfile::tempdir().unwrap();
++        let hive = Hivectl::new();
++        let service = self::service(&hive, dir.path(), json!({})).await;
++        let start = starting(&hive, &service, relay).await;
++        assert_eq!(send_while_held(&hive, &service, stop(Some(relay)), &format!("start {relay}")).await, "");
++        assert_eq!(start.await.unwrap(), CANCELLED);
++        let left = saved(dir.path());
++        assert_eq!((&left["lending_for"], &left["named_running"]), (&Value::Null, &Value::Null), "{relay}");
++    }
++}
++
++#[tokio::test]
++async fn another_hive_is_not_asked_to_resume_the_relays_of_the_one_before() {
++    let dir = tempfile::tempdir().unwrap();
++    let hive = Hivectl::new();
++    hive.inner.add_joined_externally("wasps", "https://hub.example.com");
++    let service = service(&hive, dir.path(), three_ran()).await;
++    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "wasps"});
++    assert_eq!(send(&service, join).await, "");
++    let now = state(&service).await;
++    assert_eq!((&now["mode"], &now["reason"]), (&json!("Idle"), &Value::Null));
++    assert_eq!(saved(dir.path())["named_running"], Value::Null);
++    assert_eq!(send(&service, json!({"type": "ResumeLending"})).await, "");
++    assert_eq!(hive.running(), NONE);
++}

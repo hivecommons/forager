@@ -1,0 +1,572 @@
+diff --git a/crates/forager-core/src/hive/activity.rs b/crates/forager-core/src/hive/activity.rs
+index efab31ac..47912517 100644
+--- a/crates/forager-core/src/hive/activity.rs
++++ b/crates/forager-core/src/hive/activity.rs
+@@ -245,7 +245,8 @@ fn finished_task(run: &Value, login: &str) -> Option<FinishedTask> {
+         why,
+         seconds: seconds.filter(|s| *s > 0.0).map(|s| s as u64),
+         model: one_line(text("model")),
+-        effort: one_line(text("effort")),
++        // hive's word for an effort that the relay does not know.
++        effort: one_line(text("effort")).filter(|effort| effort != "default"),
+     })
+ }
+ 
+diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
+index 32c2481a..e3310bb9 100644
+--- a/crates/forager-core/src/hive/hivectl.rs
++++ b/crates/forager-core/src/hive/hivectl.rs
+@@ -126,6 +126,10 @@ const AGY_PERSIST_AUTH_ENV: &str = "HIVE_AGY_PERSIST_AUTH";
+ const QUOTA_GUARD_ENV: &str = "HIVE_CONTRIBUTOR_QUOTA_GUARD";
+ const MAX_NEW_TASKS_ENV: &str = "HIVE_MAX_NEW_TASKS";
+ 
++/// The first hivectl whose `relay start` tells the relay its monthly spending
++/// cap.
++const CAP_HIVECTL: &str = "6.432.0";
++
+ /// How long each of the two runtime questions asked before a relay start
+ /// may take. A runtime that has not answered by then counts as one that
+ /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
+@@ -572,13 +576,7 @@ impl HivectlClient {
+         if tool == crate::join::AGY_TOOL {
+             env.push((AGY_PERSIST_AUTH_ENV, "1"));
+         }
+-        // Without a reading to judge, the relay would hold every task, or
+-        // work with no bound at all.
+         let max_new_tasks = max_new_tasks.map(|tasks| tasks.to_string());
+-        if !crate::tools::usage_is_readable(tool) {
+-            env.push((QUOTA_GUARD_ENV, "off"));
+-            env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
+-        }
+         let model = model.filter(|_| !crate::tools::chooses_model(tool));
+         if let Some(RelayModel { model, effort }) = model {
+             check_relay_env_value("model", model)?;
+@@ -594,8 +592,21 @@ impl HivectlClient {
+         let cpus = self.limits.cpus.map(|cpus| cpus.to_string());
+         env.extend(memory.as_deref().map(|memory| (CONTAINER_MEMORY_ENV, memory)));
+         env.extend(cpus.as_deref().map(|cpus| (CONTAINER_CPUS_ENV, cpus)));
+-        self.refuse_an_older_hivectl(tool)?;
+-        self.refuse_another_saved_tool(profile, tool)?;
++        if let Some(minimum) = crate::tools::min_hivectl(tool) {
++            self.refuse_an_older_hivectl("this AI tool", minimum)?;
++        }
++        let listed = self.refuse_another_saved_tool(profile, tool)?;
++        // Without a reading to judge, the relay would hold every task, or
++        // work with no bound at all. `off` switches a spending cap off too,
++        // and a relay with one works without a reading by itself.
++        if !crate::tools::usage_is_readable(tool) {
++            if has_spending_cap(&listed, profile) {
++                self.refuse_an_older_hivectl("this relay has a monthly spending cap, which", CAP_HIVECTL)?;
++            } else {
++                env.push((QUOTA_GUARD_ENV, "off"));
++            }
++            env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
++        }
+         // hivectl hands these on to the relay's container by name. They are
+         // read for each start, so a key changed since is the one used.
+         let (secrets, saved_address) = match &self.tool_keys {
+@@ -649,12 +660,9 @@ impl HivectlClient {
+ }
+ 
+ impl HivectlClient {
+-    /// Refuse to start `tool` with a hivectl from before it could. One that
++    /// Refuse to start `what` with a hivectl from before `minimum`. One that
+     /// does not say its release, such as one built from source, is asked.
+-    fn refuse_an_older_hivectl(&self, tool: &str) -> Result<(), HiveError> {
+-        let Some(minimum) = crate::tools::min_hivectl(tool) else {
+-            return Ok(());
+-        };
++    fn refuse_an_older_hivectl(&self, what: &str, minimum: &str) -> Result<(), HiveError> {
+         let version: Value = self.run_json(&["version"]).unwrap_or_default();
+         let found = version.get("hivectl_version").and_then(Value::as_str).unwrap_or_default();
+         let released = compare_versions(found, "0.0.0").is_some_and(Ordering::is_gt);
+@@ -665,7 +673,7 @@ impl HivectlClient {
+             command: "hivectl relay start".to_string(),
+             code: 1,
+             stderr: format!(
+-                "Error: this AI tool needs hivectl {minimum} or newer, and this computer has {found}. Update hivectl, then start again"
++                "Error: {what} needs hivectl {minimum} or newer, and this computer has {found}. Update hivectl, then start again"
+             ),
+         })
+     }
+@@ -674,14 +682,14 @@ impl HivectlClient {
+     /// tool saved for it. The saved one would win over the one Forager gives,
+     /// and the relay would run a tool the contributor did not agree to.
+     /// Claude Code is hivectl's default, so it still starts when the list
+-    /// cannot be read.
+-    fn refuse_another_saved_tool(&self, profile: &str, tool: &str) -> Result<(), HiveError> {
++    /// cannot be read. Gives the list.
++    fn refuse_another_saved_tool(&self, profile: &str, tool: &str) -> Result<Value, HiveError> {
+         let args = ["hives", "list"];
+         let listed: Value = match self.run_json(&args) {
+             Ok(listed) => listed,
+             Err(e) if tool == crate::join::DEFAULT_TOOL => {
+                 tracing::warn!("could not read which AI tool hivectl has saved: {e}");
+-                return Ok(());
++                return Ok(Value::Null);
+             }
+             Err(e) => return Err(e),
+         };
+@@ -700,7 +708,7 @@ impl HivectlClient {
+             .and_then(|row| row.get("backend")?.as_str())
+             .unwrap_or_default();
+         if saved.is_empty() || saved == crate::tools::backend_of(tool) {
+-            return Ok(());
++            return Ok(listed);
+         }
+         let fix = if crate::tools::find(saved).is_some() {
+             format!("Choose {saved} in Forager, or add the hive again without a tool")
+@@ -1404,6 +1412,19 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
+         .collect()
+ }
+ 
++/// Whether the relay `name`, or the one it is a copy of, has a monthly spending
++/// cap in `listed`, which `hives list` printed. Only a relay added beside the
++/// hive's own can have one.
++fn has_spending_cap(listed: &Value, name: &str) -> bool {
++    let name = crate::settings::copy_of(name).map_or(name, |(relay, _)| relay);
++    let rows = listed.get("hives").unwrap_or(listed).as_array().into_iter().flatten();
++    rows.filter_map(|row| row.get("relays")?.as_array())
++        .flatten()
++        .filter(|relay| relay["name"].as_str().is_some_and(|saved| saved.eq_ignore_ascii_case(name)))
++        .filter_map(|relay| relay.get("budget")?.get("monthly_cap_usd")?.as_f64())
++        .any(|cap| cap > 0.0)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -1992,7 +2013,7 @@ mod tests {
+         client_for(path.clone()).hive_edit_relay("bees-docs", "openrouter", model).unwrap();
+         assert_eq!(
+             std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
+-            "hives relay edit bees-docs --model anthropic/claude --effort high -o json"
++            "hives relay edit bees-docs --model anthropic/claude --effort  -o json"
+         );
+         let old = fake_hivectl(
+             "edit-relay-old",
+diff --git a/crates/forager-core/src/join.rs b/crates/forager-core/src/join.rs
+index c6ba9ac5..2f4054b1 100644
+--- a/crates/forager-core/src/join.rs
++++ b/crates/forager-core/src/join.rs
+@@ -107,7 +107,9 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+ 
+     // Without a model and effort the hive's answer is all there is to go by.
+     let itself = crate::tools::chooses_model(&choice.tool);
+-    if itself && !admission.allowed {
++    let own_effort = itself || !crate::tools::takes_effort(&choice.tool);
++    // The hive lists its models only when it refuses the model.
++    if own_effort && !admission.allowed && admission.accepted_models.is_empty() {
+         if let Some(min) = &admission.min_effort {
+             return refuse(format!(
+                 "This hive needs effort {min} or higher. This AI tool chooses its effort itself and does not say which, so the hive gives it no tasks."
+@@ -152,7 +154,7 @@ pub fn check_rules(choice: &ModelChoice, admission: &Admission) -> RulesCheck {
+         ));
+     }
+ 
+-    if let Some(min) = admission.min_effort.as_ref().filter(|_| !itself) {
++    if let Some(min) = admission.min_effort.as_ref().filter(|_| !own_effort) {
+         match (effort_rank(&choice.effort), effort_rank(min)) {
+             (Some(chosen), Some(minimum)) if chosen < minimum => {
+                 return refuse(format!(
+@@ -189,11 +191,7 @@ pub fn check_hive_rules(
+ ) -> Result<RulesCheck, HiveError> {
+     let effort = crate::tools::effort_for(&choice.tool, &choice.effort);
+     let admission = client.check_model(hive, &choice.tool, &choice.model, effort)?;
+-    if crate::tools::takes_effort(&choice.tool) {
+-        return Ok(check_rules(choice, &admission));
+-    }
+-    let choice = ModelChoice { effort: effort.to_string(), ..choice.clone() };
+-    Ok(check_rules(&choice, &admission))
++    Ok(check_rules(choice, &admission))
+ }
+ 
+ /// Which of the models Forager offers for one AI tool a hive accepts.
+diff --git a/crates/forager-core/src/reason.rs b/crates/forager-core/src/reason.rs
+index 8f35f624..4196fcf8 100644
+--- a/crates/forager-core/src/reason.rs
++++ b/crates/forager-core/src/reason.rs
+@@ -24,6 +24,8 @@ pub enum Reason {
+     ModelUsageUnreadable { action: String },
+     /// Quota reserve reached; waiting for reset.
+     QuotaReserveReached { action: String },
++    /// The relay spent as much money as the monthly cap set for it in hivectl.
++    SpendingCapReached { action: String },
+     /// Quota cannot be measured; not starting work.
+     QuotaUnmeasurable { action: String },
+     /// agy is not signed in, or its usage has not been read yet. hivectl
+@@ -122,6 +124,7 @@ impl Reason {
+             Reason::FirstReadingAwaited { .. } => "FIRST_READING_AWAITED",
+             Reason::ModelUsageUnreadable { .. } => "MODEL_USAGE_UNREADABLE",
+             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
++            Reason::SpendingCapReached { .. } => "SPENDING_CAP_REACHED",
+             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
+             Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
+             Reason::ToolSignInNeeded { .. } => "TOOL_SIGN_IN_NEEDED",
+@@ -166,6 +169,7 @@ impl Reason {
+                 "Forager cannot read how much of this model's usage is left, so the relay takes no tasks"
+             }
+             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
++            Reason::SpendingCapReached { .. } => "The relay reached its monthly spending cap",
+             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
+             Reason::AgySignInNeeded { .. } => "Waiting for agy: its sign-in, or its first usage reading",
+             Reason::ToolSignInNeeded { .. } => "The AI tool is not signed in",
+@@ -219,6 +223,7 @@ impl Reason {
+             Reason::FirstReadingAwaited { action } => Some(action),
+             Reason::ModelUsageUnreadable { action } => Some(action),
+             Reason::QuotaReserveReached { action } => Some(action),
++            Reason::SpendingCapReached { action } => Some(action),
+             Reason::QuotaUnmeasurable { action } => Some(action),
+             Reason::AgySignInNeeded { action } => Some(action),
+             Reason::ToolSignInNeeded { action } => Some(action),
+@@ -293,6 +298,14 @@ impl Reason {
+         }
+     }
+ 
++    /// Create a SpendingCapReached reason with default action. A relay keeps
++    /// the cap it was started with.
++    pub fn spending_cap_reached() -> Self {
++        Reason::SpendingCapReached {
++            action: "It takes new tasks again next month. To go on now, raise the cap with hivectl, then stop the relay and start it again".to_string(),
++        }
++    }
++
+     /// Create a QuotaUnmeasurable reason with default action.
+     pub fn quota_unmeasurable() -> Self {
+         Reason::QuotaUnmeasurable {
+diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
+index bec5e7ab..eb850d43 100644
+--- a/crates/forager-core/src/service/relay.rs
++++ b/crates/forager-core/src/service/relay.rs
+@@ -1649,8 +1649,8 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
+         | "provider_quota"
+         | "quota_reserve"
+         | "quota-held"
+-        | "quota_held"
+-        | "budget_hold" => Some(Reason::quota_reserve_reached()),
++        | "quota_held" => Some(Reason::quota_reserve_reached()),
++        "budget_hold" => Some(Reason::spending_cap_reached()),
+         "quota_unmeasurable" | "unprovisioned" => Some(Reason::quota_unmeasurable()),
+         "login_expired" => Some(Reason::login_expired(expired_login(status))),
+         "model_not_accepted" => Some(Reason::model_not_accepted()),
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 7922b320..e1e837ab 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -1312,7 +1312,8 @@ impl ServiceStateMachine {
+     /// go ahead. The same gates hold for the hive's own relay and a named
+     /// one: both run tasks under the contributor's login. `tool` is the AI
+     /// tool that relay runs. One that `runs` shows that the setup works; a
+-    /// service that was started again has no checks of it yet.
++    /// service that was started again has no checks of it yet. It goes on with
++    /// the key it was started with.
+     fn gates(&self, tool: &str, runs: bool) -> Option<(&'static str, String)> {
+         // A relay started now would outlive the service.
+         if self.leaving {
+@@ -1338,20 +1339,27 @@ impl ServiceStateMachine {
+             Some(("SETUP_INCOMPLETE", text))
+         } else if self.state.hive.is_none() {
+             Some(("NO_HIVE", "No hive joined".into()))
+-        } else if setup.consent != CheckResult::Ok {
+-            Some((
+-                "CONSENT_NEEDED",
+-                "Consent required before starting work".into(),
+-            ))
++        } else if let Some(refusal) = self.no_agreement() {
++            Some(refusal)
+         } else if let Some(text) = self.hive_on_this_computer(tool) {
+             Some(("ADDRESS_REFUSED", text))
+         } else {
+             let hive = self.state.hive.as_ref()?;
+             self.http_not_accepted(&hive.hive_name, &hive.hub_url)
+-                .or_else(|| self.missing_in_preferences(tool).map(|text| ("TOOL_KEY_NEEDED", text.into())))
++                .or_else(|| {
++                    let missing = self.missing_in_preferences(tool).filter(|_| !runs);
++                    missing.map(|text| ("TOOL_KEY_NEEDED", text.into()))
++                })
+         }
+     }
+ 
++    /// The refusal to begin or continue work while the consent statement is not
++    /// agreed to. A relay that is found running waits for it with a paused task.
++    fn no_agreement(&self) -> Option<(&'static str, String)> {
++        let missing = self.state.setup.consent != CheckResult::Ok;
++        missing.then(|| ("CONSENT_NEEDED", "Consent required before starting work".into()))
++    }
++
+     /// What to say when hivectl has the joined hive at `localhost`. Its relay
+     /// would run and never reach it. Only Pi's container has this computer's
+     /// network.
+@@ -2591,6 +2599,7 @@ impl ServiceStateMachine {
+             if stopped {
+                 let entry = self.named.remove(position);
+                 log_stopped_by_check(Some(&entry.name), &Reason::handed_back());
++                self.miss_copy(&entry.name, &Reason::handed_back());
+                 self.record_ended(entry, Mode::Idle, Reason::handed_back());
+             } else {
+                 // A relay whose stop failed may still run: it stays
+@@ -3318,6 +3327,11 @@ impl ServiceStateMachine {
+         if self.named[position].view.mode != Mode::Paused {
+             return Ok(());
+         }
++        // As for the hive's own relay.
++        if let Some((code, text)) = self.no_agreement() {
++            self.outbox.push(Event::Error { code: code.into(), text });
++            return Ok(());
++        }
+         self.resume_named(position).await;
+         let entry = &mut self.named[position];
+         let has_task = entry.view.works();
+diff --git a/crates/forager-core/src/tools.rs b/crates/forager-core/src/tools.rs
+index 5a81e64d..875ca151 100644
+--- a/crates/forager-core/src/tools.rs
++++ b/crates/forager-core/src/tools.rs
+@@ -453,17 +453,18 @@ pub fn chooses_model(name: &str) -> bool {
+ /// passes none to these: they keep the effort of their own setup. The window
+ /// has the same list (`ownEffort` in `ui/ai-tool.ts`).
+ pub fn takes_effort(name: &str) -> bool {
+-    let own = ["goose", "litellm", "llm-d", "omp", "openhands", "openrouter", "pi", "vllm"];
++    let own = ["goose", "litellm", "llm-d", "openhands", "openrouter", "pi", "vllm"];
+     !own.contains(&name)
+ }
+ 
+ /// The effort the tool called `name` is given for `effort`. One that keeps its
+-/// own is always given the first one: the hive wants to be told an effort. Cline has no `max`,
++/// own is given none: its relay tells the hive that the effort is not known,
++/// and the hive has to be asked the same. Cline has no `max`,
+ /// and hive's runner for it ends every task that asks for one it does not have.
+ pub fn effort_for<'a>(name: &str, effort: &'a str) -> &'a str {
+     match (name, effort) {
+         ("cline", "max") => "xhigh",
+-        _ if !takes_effort(name) => crate::settings::FIRST_EFFORT,
++        _ if !takes_effort(name) => "",
+         _ => effort,
+     }
+ }
+diff --git a/crates/forager-core/tests/policy.rs b/crates/forager-core/tests/policy.rs
+index 55f07de6..4d336b96 100644
+--- a/crates/forager-core/tests/policy.rs
++++ b/crates/forager-core/tests/policy.rs
+@@ -593,7 +593,7 @@ fn the_reasons_hivectl_prints_are_shown_in_the_window() {
+         // The relay's own quota guard holds it, or the contributor's budget
+         // cap does.
+         ("held", "quota_held", Reason::quota_reserve_reached()),
+-        ("held", "budget_hold", Reason::quota_reserve_reached()),
++        ("held", "budget_hold", Reason::spending_cap_reached()),
+         // A pause made with hivectl, or found after Forager restarted.
+         ("paused", "pause_requested", Reason::paused()),
+         // hivectl prints the relay's idle reasons with underscores.
+diff --git a/crates/forager-core/tests/reasons.rs b/crates/forager-core/tests/reasons.rs
+index c8319ea5..909ae8ab 100644
+--- a/crates/forager-core/tests/reasons.rs
++++ b/crates/forager-core/tests/reasons.rs
+@@ -9,6 +9,7 @@ fn every_idle_cause_has_reason_code() {
+         Reason::no_work(),
+         Reason::handed_back(),
+         Reason::quota_reserve_reached(),
++        Reason::spending_cap_reached(),
+         Reason::quota_unmeasurable(),
+         Reason::tasks_taken(3, false),
+         Reason::tasks_taken(3, true),
+@@ -56,6 +57,7 @@ fn reason_codes_are_stable() {
+         (Reason::no_work(), "NO_WORK"),
+         (Reason::handed_back(), "HANDED_BACK"),
+         (Reason::quota_reserve_reached(), "QUOTA_RESERVE_REACHED"),
++        (Reason::spending_cap_reached(), "SPENDING_CAP_REACHED"),
+         (Reason::quota_unmeasurable(), "QUOTA_UNMEASURABLE"),
+         (Reason::tasks_taken(3, true), "TASKS_TAKEN"),
+         (Reason::login_expired(LoginType::Github), "LOGIN_EXPIRED"),
+diff --git a/docs/architecture.md b/docs/architecture.md
+index d925dbcc..cd2fa65b 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -421,6 +421,7 @@ suggested action:
+ | `FIRST_READING_AWAITED` | agy's usage has not been read yet; nobody has to act. |
+ | `MODEL_USAGE_UNREADABLE` | agy's usage was read, but nothing in it is about the relay's model. |
+ | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
++| `SPENDING_CAP_REACHED` | The relay spent as much as the monthly cap set for it in hivectl. |
+ | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
+ | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
+ | `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
+@@ -612,7 +613,9 @@ that cannot be saved changes nothing.
+ **A tool without a usage reading.** For an AI tool that is
+ `Usage::NotReadable` in `tools.rs` there is no reserve. A missing reading does
+ not hold or stop its relay, and the window shows no usage. `Start` sets
+-`HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, and
++`HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, but
++not for a relay with a monthly spending cap in hivectl: hive's check is what
++holds that cap, and such a relay works without a reading anyway. It also sets
+ `HIVE_MAX_NEW_TASKS` to the number saved for the tool with `SetTaskLimit` (3
+ when none is, not set for no limit), which the snapshot carries as
+ `task_limit`. The relay counts, not Forager: hivectl reports the count as
+@@ -671,7 +674,9 @@ hive without its own; `SetDefaultModel` saves the default tool's. An empty value
+ in `relay_models` is not chosen: the hive's own relay then takes the default
+ (`Settings::model_for`), and effort `high` when there is none. The effort in
+ the name of an agy model wins over both. A tool the effort does not reach
+-(`tools::takes_effort`) always has `high`, and the window shows no effort for it. The snapshot carries the two as
++(`tools::takes_effort`) is given none, and the window shows no effort for it. Its
++relay tells the hive `default`, not known, so the hive's rules are asked for
++without one too. The snapshot carries the two as
+ `default_model` and `hive_model`, for the window to show which value is the
+ hive's own. A named relay does not follow the defaults: hivectl keeps the model
+ it was added with, or was last given with `EditRelay`. Whether the hive accepts the default is for the window to
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index d07aa7e2..3b26c868 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -170,9 +170,10 @@ After you join, the **Before you start** section asks for these choices:
+ - **Effort**: how much reasoning the model spends on each task, from `low`
+   to `max`. It starts at `high`. The name of an agy model says its effort,
+   such as `gemini-helium-high`, so there is nothing to choose for those. The list
+-  is not shown for Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi and
+-  vLLM: no effort reaches them, and they keep the one of their own setup. The hive
+-  is told `high` for them, so a hive with a higher minimum does not accept them.
++  is not shown for Goose, LiteLLM, llm-d, OpenHands, OpenRouter, Pi and vLLM: no
++  effort reaches them, and they keep the one of their own setup. The hive is told
++  that their effort is not known. A hive with a minimum may refuse them for that,
++  and the page then says so.
+   Cline has no `max`: with that choice it works at `xhigh`.
+ - **Model and effort**, in place of those two for Bob: Bob chooses both itself and
+   takes neither from Forager. What you chose for another tool stays. A hive that
+@@ -527,9 +528,9 @@ The card at the top has one of these states, and a line that says why:
+   looks at your open ones for comments, beside a task or without one. The card
+   says so, with a link to the pull request. An older hivectl (before 6.287.0)
+   does not tell Forager about this.
+-- **Idle**: no task runs right now. The line says whether Forager waits for a
+-  task from the hive, waits for agy's first usage reading, or is not
+-  contributing.
++- **Idle**: no task runs right now. The line says why: Forager waits for a task
++  from the hive or for agy's first usage reading, the relay reached the monthly
++  spending cap you gave it with hivectl, or Forager is not contributing.
+ - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
+   terminal. **Resume** goes on, and so does `hivectl relay resume` in a
+   terminal.
+diff --git a/docs/permissions.md b/docs/permissions.md
+index 19c35d9a..51aed33b 100644
+--- a/docs/permissions.md
++++ b/docs/permissions.md
+@@ -28,11 +28,11 @@ Forager requests the following permissions beyond the standard app sandbox. Each
+ **Details:**
+ - Profile creation, listing, and switching
+ - Joining a hive at its own address: `hivectl hives add <hive> --hub <address>` registers with the hive there and saves the profile. The address is the one you typed, in the form hivectl keeps, and one without encryption waits for your acceptance before Forager runs the join (see "Host network access")
+-- Named relays beside the hive's own: `hives add <hive> --relay <name> --backend <tool> --model <model> --effort <effort>` saves one (without `--model` and `--effort` for Bob, which chooses both itself), after `backends check <tool>` has hivectl look for the tool's program and record that it is there, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
++- Named relays beside the hive's own: `hives add <hive> --relay <name> --backend <tool> --model <model> --effort <effort>` saves one (without `--model` and `--effort` for Bob, which chooses both itself, and with an empty `--effort` for a tool that keeps the effort of its own setup), after `backends check <tool>` has hivectl look for the tool's program and record that it is there, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
+ - An API key saved for an AI tool is given to `hivectl relay start` in that program's environment, inside the Flatpak through a pipe, never on a command line. hivectl hands it to the relay's container by name
+ - Relay start, stop, pause, resume, status, drain
+ - When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
+-- When a relay is started with a model and effort, Forager adds `AGENT_BACKEND=claude`, `AGENT_MODEL=<model>` and `AGENT_REASONING_EFFORT=<effort>` to the environment of that one `hivectl relay start` call; without them it adds none of the three. Forager refuses, before it runs hivectl, a model or effort that is empty or contains a space, a single or double quote, `$`, a backtick, a backslash, a comma or a control character. A profile that saves its own model or effort in hivectl keeps it: hivectl uses the saved value and not the one Forager adds. The same goes for a saved backend, so Forager reads `hivectl hives list` before the start and refuses to start a profile that saves another AI tool than the chosen one; for Claude Code, a list that cannot be read does not stop the start
++- When a relay is started with a model and effort, Forager adds `AGENT_BACKEND=claude`, `AGENT_MODEL=<model>` and `AGENT_REASONING_EFFORT=<effort>` to the environment of that one `hivectl relay start` call; without them it adds none of the three. For a tool that keeps the effort of its own setup, such as OpenRouter, `AGENT_REASONING_EFFORT` is empty, and the relay tells the hive that the effort is not known. Forager refuses, before it runs hivectl, a chosen model or effort that is empty or contains a space, a single or double quote, `$`, a backtick, a backslash, a comma or a control character. A profile that saves its own model or effort in hivectl keeps it: hivectl uses the saved value and not the one Forager adds. The same goes for a saved backend, so Forager reads `hivectl hives list` before the start and refuses to start a profile that saves another AI tool than the chosen one; for Claude Code, a list that cannot be read does not stop the start
+ - When agy is the AI tool, Forager adds `AGENT_BACKEND=agy` and `HIVE_AGY_PERSIST_AUTH=1` to the environment of the `hivectl relay start` call, also without a model. The second has hivectl keep the Google sign-in you make inside the relay's container in its own folder on this computer, and give it to the next one. Forager never reads it
+ - When Bob is the AI tool, Forager adds `AGENT_BACKEND=bob` to the environment of the `hivectl relay start` call, and your API key as `BOB_API_KEY`. It never adds a model or an effort: Bob chooses both itself
+ - When Cline is the AI tool, Forager adds `AGENT_BACKEND=cline` to the environment of the `hivectl relay start` call, also without a model, and reads `hivectl version` before it. hivectl copies the API key of the chosen model's provider, and no other, from the Cline folder on this computer (`~/.cline/data/settings/providers.json`, or in `HIVE_CLINE_CONFIG_DIR`) for the relay's container. Forager never reads it
+@@ -43,7 +43,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
+ - When OpenHands is the AI tool, Forager adds `AGENT_BACKEND=openhands` to the environment of the `hivectl relay start` call, also without a model, and reads `hivectl version` before it. hivectl copies one file of OpenHands on this computer (`agent_settings.json` in `~/.openhands`, or in `OPENHANDS_PERSISTENCE_DIR`), with the API key in it, for the relay's container. Forager never reads it
+ - When Pi is the AI tool, Forager adds `AGENT_BACKEND=pi` to the environment of the `hivectl relay start` call, also without a model. hivectl copies the Pi folder on this computer (`~/.pi`), with the sign-in of the chosen model's provider in it, for the relay's container. Forager never reads it. hivectl gives a Pi container this computer's network, so it can reach programs that listen on this computer
+ - When OpenRouter, LiteLLM, llm-d or vLLM is the AI tool, Forager adds `AGENT_BACKEND=litellm` to the environment of the `hivectl relay start` call, also without a model, and the address Claude Code talks to as `HIVE_LITELLM_ENDPOINT`: always `https://openrouter.ai/api` for OpenRouter, and the one you gave in Preferences for LiteLLM, llm-d and vLLM. Forager reads `hivectl version` before that call. hive runs Claude Code with that address in place of Anthropic's. When no key is saved for your own server, Forager adds `ANTHROPIC_API_KEY=unused`, because Claude Code sends nothing without a key. A key saved for llm-d or vLLM goes in `ANTHROPIC_AUTH_TOKEN`; for the others it goes in `ANTHROPIC_API_KEY`. Forager empties the other of the two, and `HIVE_LITELLM_API_KEY`, so a key in your own environment does not go to this server
+-- For an AI tool that does not say how much is left, such as Pi, Forager adds `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a usage reading, and `HIVE_MAX_NEW_TASKS=<number>`, unless you chose no limit. It adds neither for any other tool
++- For an AI tool that does not say how much is left, such as Pi, Forager adds `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a usage reading, and `HIVE_MAX_NEW_TASKS=<number>`, unless you chose no limit. It adds neither for any other tool. For a relay that you gave a monthly spending cap with hivectl it leaves the first one out, because that would switch the cap off too
+ - Before each `hivectl relay start`, Forager runs `docker info` on the host, and `podman info` when Docker's daemon does not answer. When Docker's daemon does not answer and Podman can run containers, it adds `HIVE_CONTAINER_RUNTIME=podman` to the environment of that one call, so hivectl does not start the relay under a Docker that cannot run it; when Docker answers it adds nothing, and when `HIVE_CONTAINER_RUNTIME` is already set in Forager's own environment it runs neither and adds nothing
+ - When a memory or CPU limit has been chosen for a relay's hive, Forager adds `HIVE_CONTAINER_MEMORY=<memory>` (a number of GB, as `6g`) and `HIVE_CONTAINER_CPUS=<cpus>` to the environment of the one `hivectl relay start` call for that relay: the hive's own limit, or else the one chosen for every hive, and each of the two only when it was chosen; a limit nobody chose is not passed, so hivectl's own applies. A relay that is already running keeps the limits it was started with, and the hive's named relays get the same limits, except for what a relay has of its own in its **Settings**
+ - hivectl version and capability queries
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index 086cd886..92ad96d0 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -53,6 +53,18 @@ shows how much is left and where your reserve sits. To lend more, choose a
+ lower share under **Keep for myself** on the Preferences page. Even with
+ 0%, new work is held once nothing is left.
+ 
++### `SPENDING_CAP_REACHED` — "The relay reached its monthly spending cap"
++
++You gave this relay a cap with `hivectl hives relay edit <relay> --budget-kind
++pay_per_use --monthly-cap <dollars>`, and by hive's estimate it spent that much
++this month. A task it has goes on; it takes no new one. Each copy of a relay
++counts for itself. hive counts the cost only for some AI tools: Claude Code,
++LiteLLM, llm-d, Oh My Pi, OpenRouter and vLLM.
++
++*What to do:* nothing — the relay takes new tasks again next month. To go on
++now, raise the cap with the same command, then stop the relay and start it
++again: a relay keeps the cap it was started with.
++
+ ### `QUOTA_UNMEASURABLE` — "Cannot measure quota; not starting work"
+ 
+ The hive cannot report how much quota your AI tool has left, so Forager
+@@ -262,8 +274,10 @@ when there is one (see the [browser sign-in](using-forager.md#browser-sign-in)
+ section of Using Forager), so `gh auth status` in a terminal also tells you
+ whether that sign-in is still valid (a browser sign-in is kept by
+ `hivectl` separately from the terminal's `gh`, which then reports nothing
+-about it, so rely on the app's own state). After signing in, the app recovers
+-on its own; the notice fires once per expiry.
++about it, so rely on the app's own state). After signing in to Claude Code, the
++app recovers on its own. After signing in to GitHub, stop the relay and start
++it again: a relay that runs can keep the sign-in it was started with. The notice
++fires once per expiry.
+ 
+ While you lend GitHub Copilot, the GitHub message can also mean that Copilot
+ refused your GitHub account. Check that the account has a Copilot plan.
+diff --git a/ui/ai-tool.ts b/ui/ai-tool.ts
+index 738ee04f..8a0151db 100644
+--- a/ui/ai-tool.ts
++++ b/ui/ai-tool.ts
+@@ -148,7 +148,6 @@ export const TOOLS: readonly AiTool[] = [
+     note: "Oh My Pi uses the plan or account you signed in to in it on this computer, with /login. Each task uses that plan's allowance or costs money.",
+     signIn: "omp",
+     modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
+-    ownEffort: true,
+     countsTasks: true,
+   },
+   {
+diff --git a/ui/choose-hive-setup.ts b/ui/choose-hive-setup.ts
+index cfe2ab55..87bd750c 100644
+--- a/ui/choose-hive-setup.ts
++++ b/ui/choose-hive-setup.ts
+@@ -80,7 +80,8 @@ function shownChoice(): ModelEffort {
+ function refusedDefault(): string | null {
+   const model = page.state?.default_model?.model ?? "";
+   if (chosenModel() !== "" || nameMissing()) return null;
+-  return defaultRefusedText(model, page.checked?.effort ?? "", page.rules, offer);
++  const effort = page.checked?.effort ?? "";
++  return defaultRefusedText(model, effort, page.rules, offer, toolOf(page.state));
+ }
+ 
+ // Fill the Model list and show the Model name box when it is asked for. What
+diff --git a/ui/default-model.ts b/ui/default-model.ts
+index ecfd30b8..36a9519c 100644
+--- a/ui/default-model.ts
++++ b/ui/default-model.ts
+@@ -33,15 +33,21 @@ const rank = (effort: string) => EFFORT_LEVELS.findIndex((level) => level === ef
+ 
+ /// What to say when `check` refuses the default model, which the hive follows
+ /// with effort `effort`, or null when it does not refuse the model: it takes
+-/// it, wants more effort, or could not be asked (`again`).
++/// it, wants more effort, or could not be asked (`again`). A hive lists its
++/// models only when it refuses the model: that tells the two apart for a `tool`
++/// that keeps its own effort.
+ export function defaultRefusedText(
+   model: string,
+   effort: string,
+   check: (RulesCheck & { again?: string }) | null,
+   offer: ModelOffer | null,
++  tool = "claude",
+ ): string | null {
+   if (model === "" || !check || check.can_start || check.again) return null;
+-  if (check.min_effort && rank(effort) < rank(check.min_effort.toLowerCase())) return null;
++  const tooLow = toolInfo(tool).ownEffort
++    ? check.accepted_models.length === 0
++    : rank(effort) < rank(check.min_effort?.toLowerCase() ?? "");
++  if (check.min_effort && tooLow) return null;
+   // The offer was asked for at the highest effort.
+   if (offer?.models.includes(model)) return null;
+   return `This hive does not accept your default model, ${model}. Choose one for this hive.`;
+diff --git a/ui/relay-status.ts b/ui/relay-status.ts
+index 72044eeb..17ceb477 100644
+--- a/ui/relay-status.ts
++++ b/ui/relay-status.ts
+@@ -129,6 +129,7 @@ const REASON_TEXT: Record<string, string> = {
+   ModelUsageUnreadable:
+     "Forager cannot read how much of this model's usage is left, so the relay takes no tasks",
+   QuotaReserveReached: "Quota reserve reached; waiting for reset",
++  SpendingCapReached: "The relay reached its monthly spending cap",
+   QuotaUnmeasurable: "Cannot measure quota; not starting work",
+   AgySignInNeeded: "Waiting for agy: its sign-in, or its first usage reading",
+   ToolSignInNeeded: "The AI tool is not signed in",

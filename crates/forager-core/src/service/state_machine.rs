@@ -14,7 +14,7 @@ use crate::hive::openrouter::{self, KeyCredit};
 use crate::hive::{Hive, HiveError};
 use crate::join::{self, DEFAULT_TOOL};
 use crate::tools;
-use crate::keys::{KeyError, Secret, ToolKeys};
+use crate::keys::{EnteredKey, KeyError, ToolKeys};
 use crate::service::notify::{self, LoginExpiryNotifier};
 use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Relay, StartWatch};
 use crate::settings::Settings;
@@ -297,14 +297,14 @@ pub(super) async fn change_tool_key(
     keys: Option<Arc<ToolKeys>>,
     tool: String,
     name: String,
-    key: Option<Secret>,
+    key: Option<EnteredKey>,
 ) -> std::result::Result<(), KeyError> {
     let Some(keys) = keys else {
         return Err(KeyError::Store("this service was started without one".into()));
     };
     tokio::task::spawn_blocking(move || match key {
-        Some(key) => {
-            keys.save(&tool, &name, &key)?;
+        Some(new) => {
+            keys.save_for(&tool, &name, &new.key, new.address.as_deref())?;
             if let Some(client) = client {
                 read_key_credit(client.as_ref(), &tool);
             }
@@ -779,6 +779,7 @@ impl ServiceStateMachine {
         let tool = self.tool().to_string();
         let own = self.state.hive.as_ref().and_then(|h| self.settings.own_tool(&h.hive_name));
         self.state.hive_tool = own.map(str::to_string);
+        self.state.hive_tools = self.settings.hive_tools.clone();
         self.state.task_limit = self.settings.task_limit(&tool);
         self.state.default_model = self.settings.default_model_for(&tool);
         self.state.tool = tool;
@@ -851,6 +852,7 @@ impl ServiceStateMachine {
             starting: None,
             hold_deadline: None,
             hive_tool: None,
+            hive_tools: Default::default(),
             defaults: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {

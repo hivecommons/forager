@@ -83,6 +83,23 @@ async fn a_hive_follows_the_default_until_it_has_a_tool_of_its_own() {
     assert!(!written.contains("hive_tools"), "{written}");
 }
 
+/// Preferences says which hive a saved key is for, also while another one is
+/// chosen.
+#[tokio::test]
+async fn the_state_has_the_own_tool_of_every_hive() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(FakeHiveClient::new());
+    let mut sm = service(&fake, dir.path()).await;
+    send(&mut sm, join("bees")).await;
+    let (state, _) = send(&mut sm, set_tool(Some("bees"), "vllm")).await;
+    assert_eq!(state["hive_tools"], json!({"bees": "vllm"}));
+    let (state, _) = send(&mut sm, join("wasps")).await;
+    assert_eq!((&state["hive_tool"], &state["hive_tools"]), (&json!(null), &json!({"bees": "vllm"})));
+    send(&mut sm, join("bees")).await;
+    let (state, _) = send(&mut sm, set_tool(Some("bees"), "")).await;
+    assert_eq!(state.get("hive_tools"), None);
+}
+
 #[tokio::test]
 async fn the_relay_starts_with_the_hives_own_tool_and_its_model() {
     let dir = tempfile::tempdir().unwrap();

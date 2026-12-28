@@ -281,6 +281,7 @@ fn forager_state_serialization() {
         default_limits: Default::default(),
         hive_limits: Default::default(),
         hive_tool: None,
+        hive_tools: Default::default(),
         defaults: None,
         tool_keys: Default::default(),
         tool_addresses: Default::default(),

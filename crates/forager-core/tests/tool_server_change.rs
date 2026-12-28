@@ -85,6 +85,43 @@ async fn a_saved_key_is_removed_when_the_server_changes_and_only_then() {
     }
 }
 
+/// The window sends a key with the address it was entered for. When another
+/// server's is saved by then, as after a change that waited for the password
+/// store, the key is not saved beside it.
+#[tokio::test]
+async fn a_key_is_saved_only_for_the_server_it_was_entered_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FakeSecretStore::default());
+    let mut sm = service(store.clone(), dir.path());
+    let key_for = |address: &str| {
+        let mut command = set_key("litellm");
+        command["address"] = json!(address);
+        command
+    };
+    for address in ["https://b.example", "https://c.example"] {
+        assert_eq!(send(&mut sm, set_address(address)).await.1, None);
+    }
+    for other in ["https://b.example", ""] {
+        let (state, refused) = send(&mut sm, key_for(other)).await;
+        assert_eq!(
+            refused.as_deref(),
+            Some("TOOL_KEY: The address changed before the key was saved. Enter the key for the new server."),
+            "{other}"
+        );
+        assert!(state["tool_keys"].is_null(), "{state}");
+        assert_eq!(store.get("litellm", NAME), Ok(None));
+    }
+    // The same server, as it was typed.
+    assert_eq!(send(&mut sm, key_for("https://C.example/team/v1")).await.1, None);
+    assert_eq!(store.get("litellm", NAME), Ok(Some(Secret::new(KEY))));
+    // Nothing is saved for a server that is not there any more.
+    assert_eq!(send(&mut sm, set_address("")).await.1, None);
+    assert!(send(&mut sm, key_for("https://c.example")).await.1.is_some());
+    assert_eq!(store.get("litellm", NAME), Ok(None));
+    // A window from before says no address.
+    assert_eq!(send(&mut sm, set_key("litellm")).await.1, None);
+}
+
 /// The address stays with its key when the password store cannot remove it. The
 /// store is not asked when there is nothing to remove.
 #[tokio::test]

@@ -45,6 +45,9 @@ pub struct ForagerState {
     /// The AI tool the joined hive has of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hive_tool: Option<String>,
+    /// The AI tool of each hive that has its own, by the hive's hivectl name.
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub hive_tools: std::collections::HashMap<String, String>,
     /// The AI tool of every hive without its own, with what is chosen for it.
     /// Missing only from a service that does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

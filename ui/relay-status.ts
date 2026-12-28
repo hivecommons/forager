@@ -278,15 +278,6 @@ export function relayLine(row: RelaySummary): string {
   return line;
 }
 
-/// One line per named relay beside the hive's own, each with its name, role
-/// and what it is doing. The hive's own relay has no line: the rest of the
-/// view is its line.
-export function relayRows(state: RelaysState): string[] {
-  const rows = state.relays ?? [];
-  const own = state.hive?.hive_name ?? null;
-  return rows.filter((row) => row.name !== own).map((row) => `${row.name}: ${relayLine(row)}`);
-}
-
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelayState): string[] {
   const lines: string[] = [];

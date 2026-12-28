@@ -132,6 +132,25 @@
 
       <form id="form" class="settings" hidden>
         <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="copies">Copies</label>
+              <p class="row-desc" id="copies-desc">
+                How many of this relay run at once. Each works on its own task.
+              </p>
+            </div>
+            <input
+              class="field"
+              id="copies"
+              type="number"
+              min="1"
+              max="32"
+              step="1"
+              value="1"
+              required
+              aria-describedby="copies-desc"
+            />
+          </div>
           <div class="row" data-model-choice>
             <div class="row-text">
               <label class="row-label" for="model">Model</label>
@@ -183,13 +202,13 @@
           </div>
         </div>
 
-        <details class="disclosure card">
+        <details class="disclosure card" id="advanced">
           <summary>Advanced: memory and CPU</summary>
           <div class="row">
             <div class="row-text">
               <label class="row-label" for="memory">Memory limit</label>
               <p class="row-desc" id="memory-desc">
-                A task that needs more is stopped. <span id="room"></span>
+                For each copy. A task that needs more is stopped.
               </p>
             </div>
             <span class="select">
@@ -197,9 +216,13 @@
             </span>
           </div>
           <div class="row">
-            <div class="row-text"><label class="row-label" for="cpus">CPU limit</label></div>
-            <span class="select"><select id="cpus"></select></span>
+            <div class="row-text">
+              <label class="row-label" for="cpus">CPU limit</label>
+              <p class="row-desc" id="cpus-desc">For each copy.</p>
+            </div>
+            <span class="select"><select id="cpus" aria-describedby="cpus-desc"></select></span>
           </div>
+          <p class="copies-sum" id="copies-sum" role="status"></p>
         </details>
 
         <p class="hint" id="applies"></p>

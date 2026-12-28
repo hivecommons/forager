@@ -110,6 +110,23 @@ fn a_saved_key_that_is_gone_stops_the_start() {
     assert_eq!(read(dir.path().join("starts")), "bees none none\n");
 }
 
+/// Nor does one of a tool that cannot work without a key, when the key was
+/// removed after the service had looked whether there is one. hivectl would hand
+/// on the key in the contributor's own environment, which is for another server.
+#[test]
+fn a_tool_that_needs_a_key_does_not_start_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = keys(&Default::default(), dir.path());
+    let client = HivectlClient::lazy(Some(hivectl(dir.path(), ":"))).with_tool_keys(keys);
+    for tool in ["openrouter", "bob"] {
+        let refused = client.relay_start_with_tool("bees", 20, None, tool, None, None).unwrap_err();
+        assert!(refused.to_string().contains("Enter it again in Preferences"), "{refused}");
+    }
+    // One that works without a key starts.
+    client.relay_start_with_tool("bees", 20, None, "litellm", None, None).unwrap();
+    assert_eq!(read(dir.path().join("starts")), "bees litellm none\n");
+}
+
 #[test]
 fn what_is_not_a_key_for_a_tool_is_refused() {
     let dir = tempfile::tempdir().unwrap();

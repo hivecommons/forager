@@ -208,7 +208,8 @@ refuses to start, or stops, a relay when:
   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
 
 The window shows the reason in each case, also for a relay you added, until you
-start it again or choose **Dismiss** in the list of all relays; the
+start it again or choose **Dismiss** in the list of all relays. A relay you
+added that took all its new tasks is not listed: it ended as it should. The
 [troubleshooting page](troubleshooting.md) explains what each reason
 means and what to do about it.
 

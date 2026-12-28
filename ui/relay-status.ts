@@ -238,8 +238,14 @@ export function quitBlocked(state: RelaysState): boolean {
 /// What the window says while Forager finishes a task and then stops or quits,
 /// or null when it does not wait for that. A reason that is about something
 /// else, such as a status that cannot be read, follows it.
-export function afterTaskText(state: RelayState): string | null {
+export function afterTaskText(state: RelaysState): string | null {
   if (!state.after_task) return null;
+  const running = (state.relays ?? []).filter((row) => row.relay?.status !== "stopped");
+  const some = running.filter((row) => row.after_task).length;
+  if (state.after_task === "Stop" && some > 0 && some < running.length)
+    return some === 1
+      ? "One relay stops when its task is done. The others keep going."
+      : `${some} relays stop when their tasks are done. The others keep going.`;
   const other = state.reason !== null && Object.keys(state.reason)[0] !== "NoWork";
   if (quitBlocked(state))
     return "Forager cannot quit: a relay did not stop, so it may still take tasks. Forager tries again every 15 seconds.";
@@ -322,7 +328,7 @@ export const noNewTasksText = (state: RelayState): string =>
     : "Taking no new tasks.";
 
 /// The lines the window shows for the relay, most important first.
-export function relayStatusLines(state: RelayState): string[] {
+export function relayStatusLines(state: RelaysState): string[] {
   const lines: string[] = [];
   // The service gives every Draining state the NoWork reason. That is not
   // why nothing new starts, so the Simple View's Draining line is shown.

@@ -244,7 +244,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
-| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
+| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs, or with `relay` that relay alone. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub, or at its own address. |
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |

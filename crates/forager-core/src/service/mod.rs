@@ -130,6 +130,9 @@ pub enum ServiceCommand {
         name: String,
         finish_first: bool,
     },
+    KeepContributingNamed {
+        name: String,
+    },
     SetRoleNamed {
         name: String,
         role: Option<String>,
@@ -199,7 +202,10 @@ impl From<Command> for ServiceCommand {
                 relay: None,
             } => ServiceCommand::Quit { finish_first },
             Command::Dismiss { relay } => ServiceCommand::Dismiss { name: relay },
-            Command::KeepContributing => ServiceCommand::KeepContributing,
+            Command::KeepContributing { relay: Some(name) } => {
+                ServiceCommand::KeepContributingNamed { name }
+            }
+            Command::KeepContributing { relay: None } => ServiceCommand::KeepContributing,
             Command::Exit {
                 finish_first,
                 anyway,

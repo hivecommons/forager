@@ -62,7 +62,7 @@ fn reply_timeout(cmd: &Command) -> Duration {
             RELAY_EDIT_REPLY_TIMEOUT
         }
         Command::SetToolKey { .. } | Command::RemoveToolKey { .. } => KEY_REPLY_TIMEOUT,
-        Command::Quit { .. } | Command::Exit { .. } | Command::KeepContributing => {
+        Command::Quit { .. } | Command::Exit { .. } | Command::KeepContributing { .. } => {
             STOP_REPLY_TIMEOUT
         }
         _ => REPLY_TIMEOUT,

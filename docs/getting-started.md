@@ -320,11 +320,12 @@ added, each with its role, state and task. To add one, give it a name, a
 model and effort, and an agent role if you want one, then choose **Add
 relay**. Adding does not start it: choose **Start** on its row. You can
 pause, resume and stop each relay on its own, and remove one that is not
-running. While one you added runs, [the Status page](#the-status-page) shows
-all of them too. While a relay has a task or repairs one of your pull requests,
-which its row names, choose **Finish the task, then stop** or
-**Hand the task back and stop**. **Settings** changes its role, model, effort
-and limits: see [Settings for one relay](#settings-for-one-relay).
+running and has no running copy. While one you added runs,
+[the Status page](#the-status-page) shows all of them too. While a relay has a
+task or repairs one of your pull requests, which its row names, choose
+**Finish the task, then stop** or **Hand the task back and stop**. **Settings**
+changes its role, model, effort and limits: see
+[Settings for one relay](#settings-for-one-relay).
 
 To run the same relay more than once, you do not add it again: set **Copies** in
 its **Settings**. A copy that runs has a row here too, such as "docs 2", with
@@ -391,13 +392,13 @@ or cannot run copies, update hivectl.
 
 ## Watching the AI at work
 
-**Open session** on the **Status** page opens a window that shows what the AI
-of the hive's own relay shows on its screen, a new picture about every second.
-Each running relay you added has its own **Open session** on the **Your
-relays** screen. Until you take control, keys you press there do nothing, and
-the relay works on as if nobody looked. The window says when the relay stops,
-and shows its session again when it runs again. Nothing of the session is saved
-or logged.
+**Open session** on the **Status** page opens a window that shows what the
+relay's AI shows on its screen, a new picture about every second. While a relay
+you added runs too, the button is on each relay's own page. Each running relay
+you added also has it on the **Your relays** screen. Until you take control,
+keys you press there do nothing, and the relay works on as if nobody looked. The
+window says when the relay stops, and shows its session again when it runs
+again. Nothing of the session is saved or logged.
 
 Cline and OpenHands work without a screen, so there is no session to show. The
 window says so, and under **Use your own terminal** it has the command that shows
@@ -597,10 +598,14 @@ While a relay you added runs too, the page is about all of them:
   the sidebar. Its state, task, **Details** and controls are there for that relay
   alone, **No new tasks** and **Open session** too. **Usage** and **Recent work**
   are not: they are only on **All relays**. **Stop this relay** leaves the others
-  running.
+  running. **Keep contributing** on a relay's page keeps only that relay; on
+  **All relays** it keeps all of them. If Forager was going to quit, it then
+  stays open, and the other relays still stop after their tasks.
 - A relay that you added and that stopped by itself, or in a terminal, stays in
   the list and says why. **Start** starts it again. **Dismiss** takes it off the
-  list; it stays on [Your relays](#running-more-than-one-relay).
+  list; it stays on [Your relays](#running-more-than-one-relay). A relay that
+  took all its new tasks is not listed, because it ended as it should, and
+  neither is a copy: its relay says that fewer run.
 - A [copy](#settings-for-one-relay) of a relay is listed behind it with a number,
   such as "docs 2". When fewer copies run than you asked for, the relay's row and
   its page say why.
@@ -665,11 +670,12 @@ Report a security problem privately instead, as
 ## After you start
 
 A relay of an AI tool that does not say how much is left, such as Pi, takes a
-number of new tasks and then ends by itself. The **Status** page then says, for
-example, "Took its 3 new tasks". That is no error: choose **Start contributing**
-to let a relay take as many again. While the relay runs, the page counts them,
-such as "Took 1 of 3 new tasks", in place of what is left of your usage. The
-number is **Stop after** in [Preferences](#preferences).
+number of new tasks and then ends by itself. For the hive's own relay the
+**Status** page then says, for example, "Took its 3 new tasks". One you added
+leaves the list instead. That is no error: start the relay again to let it take
+as many again. While the relay runs, the page counts them, such as "Took 1 of
+3 new tasks", in place of what is left of your usage. The number is **Stop
+after** in [Preferences](#preferences).
 
 The **AI tool** card names the model and effort you chose. For a tool that keeps
 the effort of its own setup, such as OpenRouter or Goose, it names the model only.

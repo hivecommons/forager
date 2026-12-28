@@ -511,6 +511,7 @@ pub fn parse_registry(value: &serde_json::Value) -> Result<Vec<HiveListing>, Hiv
 
         listings.push(HiveListing {
             name,
+            id: text(entry, "id"),
             description: text(entry, "description").and_then(|d| one_line(&d)),
             open_work,
             hub_url: Some(hub_url),

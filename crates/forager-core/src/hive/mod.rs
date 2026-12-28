@@ -19,6 +19,9 @@ use std::sync::Arc;
 pub struct HiveListing {
     /// The hivectl profile name the hive is joined under.
     pub name: String,
+    /// The hub's own id for the hive, when the listing gives one.
+    #[serde(default)]
+    pub id: Option<String>,
     pub description: Option<String>,
     /// Open contributor work, when the hub reports it. `None` is unknown,
     /// not zero.

@@ -276,7 +276,9 @@ pub struct HubHive {
 
 /// The hub's hives, each marked joined when hivectl has a profile for it on
 /// the same hive address, whatever the profile is named. Where several
-/// listings share one address, the name decides between them.
+/// listings share one address, the name decides between them. A hive that was
+/// joined at the address of its id gets that address in the list, so that the
+/// pages see one hive and not two.
 pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError> {
     let listings = client.hubs_hives(hub)?;
     let joined = client.joined_hives()?;
@@ -287,15 +289,39 @@ pub fn hub_hives(client: &dyn Hive, hub: &str) -> Result<Vec<HubHive>, HiveError
     Ok(listings
         .into_iter()
         .enumerate()
-        .map(|(i, listing)| {
+        .map(|(i, mut listing)| {
             let shared = addresses.iter().filter(|a| same_hub(a, &addresses[i])).count() > 1;
-            let is_joined = matching_profile(&joined, &listing.name, &addresses[i], shared).is_some();
+            let mut is_joined =
+                matching_profile(&joined, &listing.name, &addresses[i], shared).is_some();
+            let by_id = id_address(&listing)
+                .filter(|by_id| !is_joined && !addresses.iter().any(|a| same_hub(a, by_id)));
+            if let Some(profile) =
+                by_id.and_then(|by_id| joined.iter().find(|p| same_hub(&p.hub, &by_id)))
+            {
+                listing.hub_url = Some(profile.hub.clone());
+                is_joined = true;
+            }
             HubHive {
                 listing,
                 joined: is_joined,
             }
         })
         .collect())
+}
+
+/// The other address of a hosted hive: its id on the domain it is listed at.
+/// The hub hosts both. A hive that moved to a new name keeps its id, and still
+/// answers there for the contributors who joined before.
+fn id_address(listing: &HiveListing) -> Option<String> {
+    // Hosted hives are the ones that ask for access. The owner of another
+    // hive chooses its id.
+    let id = listing.id.as_deref().filter(|_| listing.needs_access)?;
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let base = http::http_base(listing.hub_url.as_deref()?).ok()?;
+    let (_, domain) = base.split_once('.')?;
+    Some(format!("wss://{id}.{domain}/contribute"))
 }
 
 /// The hive that answers at an address the contributor typed.

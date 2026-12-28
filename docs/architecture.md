@@ -396,9 +396,10 @@ going back to an earlier release.
   the hive, stops its relays and lets go of the socket. No signal is needed,
   so this works between two Flatpak runs, where the process id of the service
   is not known.
-- A service from before `lending_for` does not save that it was lending, so
-  the window saves it, from the state the service answered with. The new
-  service then shows `LENDING_PAUSED_AFTER_RESTART`.
+- A service from before `named_running` does not save which relays ran, so the
+  window saves them, from the state the service answered with: the hive's own
+  relay in `lending_for`, the others in `named_running`. The new service then
+  shows `LENDING_PAUSED_AFTER_RESTART` for exactly those.
 - Only the start of the window does this. A window that loses its service
   later takes any service it can talk to, so two windows of different builds
   do not replace each other's service in turn.
@@ -537,8 +538,10 @@ reason, so the window and the tray can say so. A start of that relay, its remova
 does not know it. A copy is told at its relay instead, in `copies_short`, and a
 relay that took its new tasks ended as it should.
 
-**The named relays come back after a restart too.** While they run, the service
-keeps their names and AI tools in its settings (`named_running`). After a crash,
+**The named relays come back after a restart too.** From the moment their start
+begins until it is known that they do not run, the service keeps their names and
+AI tools in its settings (`named_running`), as it keeps the hive's own relay in
+`lending_for`: hivectl goes on with a start when the service is lost. After a crash,
 `adopt_named_relays` supervises the ones that still run, with the checks of the
 hive's own relay, so that the quota reserve and the pause limits hold for them
 again. It asks only for those names: a relay that was started in a terminal is
@@ -547,7 +550,16 @@ them too and keeps it: the names in it that do not run are the ones that
 "Resume lending" starts again, and the reason `LENDING_PAUSED_AFTER_RESTART`
 names them. Copies are not started from that list: `start_copies` follows the
 start of their relay there too, so the number chosen last and the free memory
-count, and a copy whose relay was stopped before does not come back. After a
+count, and a copy whose relay was stopped before does not come back. The offer
+stands until each of them is started or removed. Stop contributing and the choice
+of another hive take it away; a start of one named relay and another AI tool do
+not. The hive's own relay is the limit: the window has one reason, that relay's,
+so while it runs no offer is shown, and `named_running` is then saved without
+the relays that do not run. A start of that relay, or a crash it survives while
+a named relay ends, takes the offer away, and a logout or a crash while it runs
+then forgets those relays: the next service does not offer them. A service that
+ends while "Resume lending" is at work leaves the rest to the next one. After any
+other start a later service offers only what ran last. After a
 crash, a copy that no longer runs beside its relay is told in `copies_short`, and
 one that still runs above the chosen number finishes its task and stops.
 

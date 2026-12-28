@@ -20,7 +20,8 @@ use tokio::time::{Duration, timeout};
 fn settings_file() -> String {
     r#"{"start_at_login":false,"quota_reserve_percent":35,
     "consent":{"statement":NUMBER,"given_at":1798000000},
-    "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"}}"#
+    "consent_records":{"bees/claude":true},"relay_roles":{"bees":"reviewer"},
+    "relay_tools":{"tests":"codex"}}"#
         .replace("NUMBER", &CONSENT_STATEMENT_NUMBER.to_string())
 }
 
@@ -165,25 +166,41 @@ async fn replace_a_service_without_a_build_name(dir: &Path, shown: Value) -> Vec
 }
 
 #[tokio::test]
-async fn an_older_service_is_replaced_and_the_next_one_knows_whether_it_was_lending() {
+async fn an_older_service_is_replaced_and_the_next_one_knows_which_relays_ran() {
     let working = json!({"hive_name": "bees", "status": "working"});
     let stopped = json!({"hive_name": "bees", "status": "stopped"});
     let cases = [
-        ("lending", json!({"relay": working}), Some("bees")),
+        ("lending", json!({"relay": working}), Some("bees"), json!(null)),
         (
             "only a named relay",
-            json!({"relays": [{"relay": working}]}),
-            Some("bees"),
+            json!({"relays": [{"name": "docs", "relay": working}]}),
+            None,
+            json!({"docs": "claude"}),
         ),
-        ("stopped", json!({"relay": stopped}), None),
-        ("never started", json!({}), None),
+        (
+            "all but one",
+            json!({"relay": working, "relays": [
+                {"name": "bees", "relay": working},
+                {"name": "docs", "relay": working},
+                {"name": "scan", "relay": stopped},
+                {"name": "tests", "relay": working},
+            ]}),
+            Some("bees"),
+            json!({"docs": "claude", "tests": "codex"}),
+        ),
+        ("stopped", json!({"relay": stopped}), None, json!(null)),
+        ("never started", json!({}), None, json!(null)),
         (
             "stops after its task",
-            json!({"relay": working, "after_task": "Stop"}),
+            json!({"relay": working, "after_task": "Stop", "relays": [
+                {"name": "bees", "relay": working},
+                {"name": "docs", "relay": working},
+            ]}),
             None,
+            json!(null),
         ),
     ];
-    for (what, shown, lending_for) in cases {
+    for (what, shown, lending_for, named_running) in cases {
         let dir = tempfile::tempdir().unwrap();
         let state = ServiceStateMachine::initial_state();
         let mut answer = serde_json::to_value(Event::Reply(state)).unwrap();
@@ -204,6 +221,7 @@ async fn an_older_service_is_replaced_and_the_next_one_knows_whether_it_was_lend
         let saved = std::fs::read_to_string(dir.path().join("settings.json")).unwrap();
         let saved: Value = serde_json::from_str(&saved).unwrap();
         assert_eq!(saved["lending_for"].as_str(), lending_for, "{what}");
+        assert_eq!(saved["named_running"], named_running, "{what}");
         assert_eq!(saved["consent_records"]["bees/claude"], true, "{what}");
         assert_eq!(saved["relay_roles"]["bees"], "reviewer", "{what}");
         assert_eq!(saved["quota_reserve_percent"], 35, "{what}");

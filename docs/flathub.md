@@ -144,24 +144,37 @@ In short:
    link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
    resolve before going further.
-3. Render the submission from that tag:
+3. Render this repository's manifest from that tag, as a reference and to
+   confirm CI's build still holds for the tagged tree:
 
    ```sh
    git fetch --tags
    ./scripts/update-flathub-manifest.sh v0.1.0
    ```
 
-   Everything Flathub needs is now in `target/flathub/` — the manifest,
-   `cargo-sources.json`, `node-sources.json` and `shared-modules/`
-   (`forager-src.tar.gz` is a CI-only artifact; do not copy it).
-4. Build and install it locally once, from that directory, with
-   [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), and
-   run the app: `flatpak run io.github.hivecommons.Forager`.
+   `target/flathub/` is not the submission. The rendered manifest comes from
+   AI-written files and scripts, so under Flathub's
+   [generative AI policy](#flathubs-rules-to-settle-before-submitting) it
+   cannot be submitted or copied into the submission. Use it only to
+   check what the build needs.
+4. Write the submitted manifest by hand, in a fresh directory, pinned to the
+   tag's commit. Generate its `cargo-sources.json` and `node-sources.json`
+   yourself with the
+   [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
+   generators from the tag's lockfiles, and take the tray-icon modules
+   straight from [flathub/shared-modules](https://github.com/flathub/shared-modules).
+   Keep its `talk-name`, `own-name` and `filesystem` grants identical to the
+   release manifest, so [permissions.md](permissions.md) still describes
+   them. Build and install it locally once, from that directory, with
+   [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), run
+   `flatpak-builder-lint` on it, and run the app:
+   `flatpak run io.github.hivecommons.Forager`.
 5. Fork [flathub/flathub](https://github.com/flathub/flathub) (leaving
    "Copy the master branch only" unchecked), branch off its `new-pr`
-   branch, copy `target/flathub/`'s contents in, and open a pull request
-   against the `new-pr` base branch titled
-   `Add io.github.hivecommons.Forager`.
+   branch, copy in the manifest you wrote and the files it references, and
+   open a pull request against the `new-pr` base branch titled
+   `Add io.github.hivecommons.Forager`. Write the commit message and the
+   pull request text yourself, and disclose there how Forager is written.
 6. In the PR body, justify the permissions — Flathub reviews them
    separately. Point at [permissions.md](permissions.md) and the spike; the
    `--talk-name=org.freedesktop.Flatpak` grant for spawning `hivectl` on
@@ -178,15 +191,19 @@ usually within a couple of hours of the merge.
 ## Updating an existing app (per release)
 
 Updates are pull requests on the `flathub/io.github.hivecommons.Forager`
-repository, not the `new-pr` flow:
+repository, not the `new-pr` flow, and fall under the same AI policy: a
+person writes the change, its commit message and its text. Render this
+repository's manifest for the new tag first, to confirm it still builds:
 
 ```sh
 git fetch --tags
 ./scripts/update-flathub-manifest.sh v0.1.1
 ```
 
-then copy the four rendered items over the old ones in a checkout of that
-repository and open the pull request. The metainfo's `<releases>` entry for
+then update the hand-written manifest in a checkout of that repository by
+hand — the new tag and commit, regenerated `cargo-sources.json` and
+`node-sources.json` — using the rendered `target/flathub/` only as a reference,
+and open the pull request. The metainfo's `<releases>` entry for
 the new version goes in the same Forager release pull request that bumps
 the version everywhere else (see [releasing.md](releasing.md)).
 

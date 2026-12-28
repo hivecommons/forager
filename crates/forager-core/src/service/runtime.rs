@@ -3285,4 +3285,108 @@ pub(super) mod tests {
             }
         }
     }
+
+    /// A process standing in for an older service. SIGINT is reset in case
+    /// the test run itself ignores it.
+    fn older_process() -> tokio::process::Child {
+        let mut command = tokio::process::Command::new("sleep");
+        command.arg("30").kill_on_drop(true);
+        unsafe {
+            command.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+        command.spawn().unwrap()
+    }
+
+    /// The socket in `dir`, owned as a running older service owns it, and
+    /// the configuration a new window would replace it through.
+    async fn older_service(dir: &std::path::Path) -> (socket::ServiceSocket, SocketConfig) {
+        let owner = socket::ServiceSocket::new(SocketConfig::in_dir(dir, AuthToken::new()))
+            .await
+            .unwrap();
+        (owner, SocketConfig::in_dir(dir, AuthToken::new()))
+    }
+
+    #[tokio::test]
+    async fn an_older_service_that_retires_by_itself_is_not_signalled() {
+        let dir = tempdir().unwrap();
+        let (owner, config) = older_service(dir.path()).await;
+        let mut child = older_process();
+        let pid = child.id().map(|pid| pid as i32);
+
+        let retires = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            drop(owner);
+        };
+        let uid = Some(unsafe { libc::getuid() });
+        let (replaced, ()) = tokio::join!(replace_older_service(&config, pid, uid), retires);
+
+        replaced.unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_service_that_stays_is_stopped_with_sigint() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let dir = tempdir().unwrap();
+        let (owner, config) = older_service(dir.path()).await;
+        let mut child = older_process();
+        let pid = child.id().map(|pid| pid as i32);
+
+        // Its socket is free once its process has ended.
+        let ends = async {
+            let status = timeout(Duration::from_secs(10), child.wait())
+                .await
+                .expect("the older service was not signalled")
+                .unwrap();
+            drop(owner);
+            status
+        };
+        let uid = Some(unsafe { libc::getuid() });
+        let (replaced, status) = tokio::join!(replace_older_service(&config, pid, uid), ends);
+
+        replaced.unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGINT));
+    }
+
+    #[tokio::test]
+    async fn an_older_service_of_another_user_is_not_signalled() {
+        let dir = tempdir().unwrap();
+        let (_owner, config) = older_service(dir.path()).await;
+        let mut child = older_process();
+        let pid = child.id().map(|pid| pid as i32);
+        let other = Some(unsafe { libc::getuid() } + 1);
+
+        let error = replace_older_service(&config, pid, other)
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("another user"), "{error}");
+        assert!(child.try_wait().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_service_that_cannot_be_signalled_is_reported() {
+        let dir = tempdir().unwrap();
+        let (_owner, config) = older_service(dir.path()).await;
+        let uid = Some(unsafe { libc::getuid() });
+
+        // The socket did not name a process.
+        let unnamed = replace_older_service(&config, None, uid)
+            .await
+            .unwrap_err();
+        // No process has this id, so the signal cannot be sent.
+        let gone = replace_older_service(&config, Some(i32::MAX), uid)
+            .await
+            .unwrap_err();
+
+        assert!(
+            unnamed.to_string().contains("cannot be replaced automatically"),
+            "{unnamed}"
+        );
+        assert!(gone.to_string().contains("Cannot stop"), "{gone}");
+    }
 }

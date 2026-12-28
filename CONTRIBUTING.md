@@ -19,6 +19,9 @@ or come to the [community
 meeting](https://docs.hivecommons.dev/docs/community/meetings), held every
 other Thursday at 10:00 AM Eastern.
 
+You can also help without writing code: try the newest test build and report
+what does not work, as [Testing Forager](docs/testing.md) describes.
+
 ## Building and testing
 
 With Podman or Docker installed, run:

@@ -2,6 +2,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::HivectlClient;
+use forager_core::hive::http::parse_registry;
 use forager_core::hive::{Admission, Hive, HiveError, HiveListing};
 use forager_core::join::{
     self, check_hive_rules, hub_hives, join_hive, may_take_task, offered_models, ModelChoice,
@@ -231,6 +232,82 @@ fn joining_from_a_hub_list_under_another_profile_name_runs_no_hives_add() {
     let joined = join::join_hive_at(&client, HUB, Some(BLUEFIN), "bluefin").unwrap();
     assert_eq!(client.join_calls(), 0, "hives add was run for a hive hivectl already has");
     assert_eq!(joined.hive_name, "hosted-bluefin-nmq5");
+}
+
+/// The hub lists the bluefin hive at `hosted-projectbluefin-common-nmq5`. It
+/// also answers at the address made from its id, where it was joined before.
+const BY_ID: &str = "wss://hosted-projectbluefin-knuckle-gjvq.hive.hivecommons.dev/contribute";
+
+/// The hub's saved list, with `change` made to the bluefin hive's entry.
+fn registry_with(change: impl Fn(&mut serde_json::Value)) -> Vec<HiveListing> {
+    let saved = include_str!("hive_fixtures/hub_registry.json");
+    let mut registry: serde_json::Value = serde_json::from_str(saved).unwrap();
+    let hives = registry["hives"].as_array_mut().unwrap();
+    change(hives.iter_mut().find(|h| h["projectName"] == "bluefin").unwrap());
+    parse_registry(&registry).unwrap()
+}
+
+#[test]
+fn a_hive_joined_at_the_address_of_its_id_is_the_listed_one() {
+    let client = FakeHiveClient::new();
+    client.set_hives(registry_with(|_| {}));
+    client.add_joined_externally("knuckle", BY_ID);
+
+    let hives = hub_hives(&client, HUB).unwrap();
+    let joined: Vec<_> = hives.iter().filter(|h| h.joined).collect();
+    assert_eq!(joined.len(), 1, "hives shown as joined");
+    assert_eq!(joined[0].listing.title.as_deref(), Some("bluefin"));
+    // The pages compare addresses, so the hive has the one it is saved with.
+    assert_eq!(joined[0].listing.hub_url.as_deref(), Some(BY_ID));
+
+    // "Work for bluefin" in the hub's list chooses it and joins nothing.
+    let chosen = join::join_hive_at(&client, HUB, Some(BY_ID), "bluefin").unwrap();
+    assert_eq!((chosen.hive_name.as_str(), chosen.hub_url.as_str()), ("knuckle", BY_ID));
+    assert_eq!(client.join_calls(), 0);
+}
+
+#[test]
+fn the_address_a_hive_is_listed_at_goes_before_the_one_of_its_id() {
+    const LISTED: &str = "wss://hosted-projectbluefin-common-nmq5.hive.hivecommons.dev/contribute";
+    let client = FakeHiveClient::new();
+    client.set_hives(registry_with(|_| {}));
+    client.add_joined_externally("knuckle", BY_ID);
+    client.add_joined_externally("bluefin", LISTED);
+
+    let hives = hub_hives(&client, HUB).unwrap();
+    let joined: Vec<_> = hives.iter().filter(|h| h.joined).collect();
+    assert_eq!(joined.len(), 1, "hives shown as joined");
+    assert_eq!(joined[0].listing.hub_url.as_deref(), Some(LISTED));
+}
+
+/// The owner of a self-hosted hive chooses its id, so that proves nothing. An
+/// id with a dot or a slash would name a host on another domain.
+#[test]
+fn an_id_that_proves_nothing_is_not_an_address() {
+    let elsewhere = "wss://bees.example/contribute";
+    for (key, value, profile) in [
+        ("hiveType", "self-hosted", BY_ID),
+        ("id", "bees.example/x", elsewhere),
+        ("id", "bees.example", "wss://bees.example.hive.hivecommons.dev/contribute"),
+    ] {
+        let client = FakeHiveClient::new();
+        client.set_hives(registry_with(|hive| hive[key] = value.into()));
+        client.add_joined_externally("knuckle", profile);
+        let hives = hub_hives(&client, HUB).unwrap();
+        assert!(hives.iter().all(|h| !h.joined), "{key} {value}");
+    }
+}
+
+/// Another hive that is listed at the address of an id is the one there.
+#[test]
+fn an_address_in_the_list_is_the_hive_listed_there() {
+    let console = "wss://hosted-kubestellar-hive-ojv6.hive.hivecommons.dev/contribute";
+    let client = FakeHiveClient::new();
+    client.set_hives(registry_with(|hive| hive["id"] = "hosted-kubestellar-hive-ojv6".into()));
+    client.add_joined_externally("hivecommons", console);
+    let hives = hub_hives(&client, HUB).unwrap();
+    let joined: Vec<_> = hives.iter().filter(|h| h.joined).map(|h| h.listing.name.as_str()).collect();
+    assert_eq!(joined, ["hivecommons-hive"]);
 }
 
 #[test]

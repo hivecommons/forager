@@ -1,4 +1,4 @@
-//! After a logout or a restart "Resume lending" starts the relays again that
+//! After a logout or a restart "Start again" starts the relays again that
 //! ran until then, and no other one.
 
 use forager_core::hive::fake::FakeHiveClient;
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const ALL: [&str; 3] = ["bees", "docs", "scan"];
-const OWN_ONLY: &str = "Choose Resume lending on the Status page";
+const OWN_ONLY: &str = "Choose Start again on the Status page";
 
 /// hivectl with the hive `bees` and its saved relays `docs` and `scan`.
 fn hivectl(dir: &Path) -> Arc<FakeHiveClient> {
@@ -82,7 +82,7 @@ fn running(hive: &FakeHiveClient) -> Vec<&'static str> {
     ALL.into_iter().filter(|name| hive.relay_status(name).unwrap().status != "stopped").collect()
 }
 
-/// What the page says to do after "Lending is paused after a restart", or
+/// What the page says to do after "Your relays have not started again", or
 /// nothing when it does not say that.
 async fn paused(service: &ForagerService) -> Option<String> {
     let state = serde_json::to_value(service.get_state().await).unwrap();
@@ -95,9 +95,9 @@ async fn paused(service: &ForagerService) -> Option<String> {
 async fn the_relays_that_ran_until_a_logout_are_started_again() {
     for (ran, says) in [
         (&["bees"][..], OWN_ONLY),
-        (&["docs"][..], "Resume lending on the Status page starts docs again"),
-        (&["bees", "docs"][..], "Resume lending on the Status page starts bees and docs again"),
-        (&ALL[..], "Resume lending on the Status page starts bees, docs and scan again"),
+        (&["docs"][..], "Start again on the Status page starts docs"),
+        (&["bees", "docs"][..], "Start again on the Status page starts bees and docs"),
+        (&ALL[..], "Start again on the Status page starts bees, docs and scan"),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let hive = hivectl(dir.path());
@@ -129,7 +129,7 @@ async fn a_relay_that_was_stopped_is_not_started_again() {
     assert_eq!(running(&hive), ["docs"]);
     first.shutdown_gracefully().await.unwrap();
     let next = service(&hive, dir.path()).await;
-    let says = "Resume lending on the Status page starts docs again";
+    let says = "Start again on the Status page starts docs";
     assert_eq!(paused(&next).await.as_deref(), Some(says));
 
     // Stop contributing takes the offer back for good.
@@ -164,7 +164,7 @@ async fn a_relay_that_ended_with_the_service_is_offered_beside_one_that_works() 
     killed(|| async { start(&service(&hive, dir.path()).await, &["docs", "scan"]).await });
     hive.relay_stop("scan").unwrap();
     let next = service(&hive, dir.path()).await;
-    let says = "Resume lending on the Status page starts scan again";
+    let says = "Start again on the Status page starts scan";
     assert_eq!(paused(&next).await.as_deref(), Some(says));
     send(&next, json!({"type": "ResumeLending"})).await;
     assert_eq!(running(&hive), ["docs", "scan"]);
@@ -188,7 +188,7 @@ async fn starting_one_relay_leaves_the_offer_for_the_others() {
     first.shutdown_gracefully().await.unwrap();
     let next = service(&hive, dir.path()).await;
     start(&next, &["docs"]).await;
-    let says = "Resume lending on the Status page starts scan again";
+    let says = "Start again on the Status page starts scan";
     assert_eq!(paused(&next).await.as_deref(), Some(says));
 
     // A relay that is removed is not offered any more.
@@ -203,7 +203,7 @@ async fn another_ai_tool_for_the_hive_leaves_the_offer() {
     let hive = hivectl(dir.path());
     let next = after_a_logout(&hive, dir.path()).await;
     send(&next, json!({"type": "SetTool", "hive": "bees", "tool": "codex"})).await;
-    let says = "Resume lending on the Status page starts bees, docs and scan again";
+    let says = "Start again on the Status page starts bees, docs and scan";
     assert_eq!(paused(&next).await.as_deref(), Some(says));
     send(&next, json!({"type": "ResumeLending"})).await;
     // The hive's own relay has the new tool, and the added ones keep theirs.
@@ -242,4 +242,102 @@ async fn the_agreement_for_another_hive_offers_nothing_to_resume() {
     send(&next, json!({"type": "GiveConsent", "statement": CONSENT_STATEMENT_NUMBER})).await;
     let state = serde_json::to_value(next.get_state().await).unwrap();
     assert_eq!((&state["mode"], &state["reason"]), (&json!("Idle"), &Value::Null));
+}
+
+/// The relays the card of the Status page names.
+async fn card(service: &ForagerService) -> Value {
+    let state = serde_json::to_value(service.get_state().await).unwrap();
+    state.get("not_started_again").cloned().unwrap_or(json!([]))
+}
+
+/// Ends the service and starts the next one.
+async fn log_out(service: ForagerService, hive: &Arc<FakeHiveClient>, dir: &Path) -> ForagerService {
+    service.shutdown_gracefully().await.unwrap();
+    self::service(hive, dir).await
+}
+
+#[tokio::test]
+async fn the_others_are_offered_beside_the_hives_own_relay() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let next = after_a_logout(&hive, dir.path()).await;
+    assert_eq!(card(&next).await, json!([]), "the reason says it while nothing runs");
+    start(&next, &["bees"]).await;
+    assert_eq!(card(&next).await, json!(["docs", "scan"]));
+    assert_eq!(paused(&next).await, None, "the reason is that of bees");
+
+    // One that is started, and one that is removed, is decided.
+    start(&next, &["docs"]).await;
+    assert_eq!(card(&next).await, json!(["scan"]));
+    send(&next, json!({"type": "RemoveRelay", "name": "scan"})).await;
+    assert_eq!(card(&next).await, json!([]));
+}
+
+#[tokio::test]
+async fn the_hives_own_relay_that_goes_on_after_a_crash_does_not_hide_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    // Otherwise the end of docs is that of bees too.
+    hive.set_named_relay_status("bees", hive.get_relay_status());
+    killed(|| async { start(&service(&hive, dir.path()).await, &["bees", "docs"]).await });
+    hive.relay_stop("docs").unwrap();
+    let next = service(&hive, dir.path()).await;
+    assert_eq!(running(&hive), ["bees"]);
+    assert_eq!(card(&next).await, json!(["docs"]));
+
+    // Neither the end of bees nor a logout is a decision about docs.
+    send(&next, json!({"type": "Quit", "finish_first": false, "relay": "bees"})).await;
+    assert_eq!(card(&next).await, json!(["docs"]));
+    start(&next, &["bees"]).await;
+    let last = log_out(next, &hive, dir.path()).await;
+    let says = "Start again on the Status page starts bees and docs";
+    assert_eq!(paused(&last).await.as_deref(), Some(says));
+}
+
+#[tokio::test]
+async fn start_again_starts_the_others_and_leaves_what_runs_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let next = after_a_logout(&hive, dir.path()).await;
+    start(&next, &["bees"]).await;
+    let before = hive.relay_start_tools().len();
+    send(&next, json!({"type": "ResumeLending"})).await;
+    assert_eq!(running(&hive), ALL);
+    assert_eq!(hive.relay_start_tools().len(), before + 2);
+    assert_eq!(card(&next).await, json!([]));
+}
+
+/// While only an added relay runs, the hive's own is one of the others.
+#[tokio::test]
+async fn the_hives_own_relay_is_offered_beside_an_added_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let next = after_a_logout(&hive, dir.path()).await;
+    start(&next, &["scan"]).await;
+    assert_eq!(card(&next).await, json!(["bees", "docs"]));
+}
+
+#[tokio::test]
+async fn dismiss_and_stop_contributing_forget_the_others() {
+    for (decision, runs) in [
+        (json!({"type": "DismissNotStartedAgain"}), "bees"),
+        (json!({"type": "DismissNotStartedAgain"}), "docs"),
+        (json!({"type": "Quit", "finish_first": false}), "bees"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let hive = hivectl(dir.path());
+        let next = after_a_logout(&hive, dir.path()).await;
+        start(&next, &[runs]).await;
+        assert_ne!(card(&next).await, json!([]));
+        send(&next, decision.clone()).await;
+        assert_eq!(card(&next).await, json!([]), "{decision}, {runs} runs");
+        let stopped = running(&hive).is_empty();
+        let last = log_out(next, &hive, dir.path()).await;
+        let says = match runs {
+            _ if stopped => None,
+            "bees" => Some(OWN_ONLY),
+            _ => Some("Start again on the Status page starts docs"),
+        };
+        assert_eq!(paused(&last).await.as_deref(), says, "{decision}, {runs} ran");
+    }
 }

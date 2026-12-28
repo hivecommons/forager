@@ -76,17 +76,17 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted
 const item = (page: Page, name: string) => page.locator(`#relay-rows li[data-relay="${name}"]`);
 const error = (page: Page) => page.locator("#error");
 
-test("Resume lending in the list asks for every relay that ran until the restart", async ({
+test("Start again in the list asks for every relay that ran until the restart", async ({
   page,
 }) => {
   const reason = {
     LendingPausedAfterRestart: {
-      action: "Resume lending on the Status page starts bees and scan again",
+      action: "Start again on the Status page starts bees and scan",
     },
   };
   const paused = { ...state, mode: "NeedsAttention", reason, relay: null, task: null };
   await open(page, { ...paused, relays: [docs] }, { pending: "start_contributing" });
-  await item(page, "bees").getByRole("button", { name: "Resume lending: bees" }).click();
+  await item(page, "bees").getByRole("button", { name: "Start again: bees" }).click();
   expect(await calls(page)).toEqual([["start_contributing", { resume: true }]]);
   await expect(item(page, "bees")).toContainText("Starting…");
 });

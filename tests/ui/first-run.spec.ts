@@ -156,7 +156,7 @@ test("a restart that paused lending links to the resume prompt", async ({ page }
   await open(page, {
     relay: null,
     mode: "NeedsAttention",
-    reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+    reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
   });
   await stateWasRead(page);
 

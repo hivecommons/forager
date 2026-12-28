@@ -341,10 +341,10 @@ test("failing update checks say since when the last one got an answer", () => {
 
 test("a restart that paused lending says so and how to resume", () => {
   const paused = state(
-    '{"mode":"NeedsAttention","reason":{"LendingPausedAfterRestart":{"action":"Click Start to resume lending"}},"relay":null}',
+    '{"mode":"NeedsAttention","reason":{"LendingPausedAfterRestart":{"action":"Choose Start again on the Status page"}},"relay":null}',
   );
   assert.deepEqual(relayStatusLines(paused), [
-    "Lending is paused after a restart. Click Start to resume lending.",
+    "Your relay has not started again. Choose Start again on the Status page.",
   ]);
 });
 

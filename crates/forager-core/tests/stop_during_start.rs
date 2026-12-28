@@ -532,7 +532,7 @@ async fn a_logout_while_a_relay_starts_stops_every_relay() {
     hive.answer("start docs");
     end.await.unwrap().unwrap();
     assert_eq!(hive.running(), Vec::<String>::new());
-    // "Resume lending" is offered after the next login.
+    // "Start again" is offered after the next login.
     assert_eq!(saved(dir.path())["lending_for"], "bees");
 }
 
@@ -784,7 +784,7 @@ fn no_new_tasks(on: bool) -> Value {
     json!({"type": if on { "NoNewTasks" } else { "AllowNewTasks" }})
 }
 
-/// "Resume lending" is offered for bees, docs and scan.
+/// "Start again" is offered for bees, docs and scan.
 fn three_ran() -> Value {
     json!({"lending_for": "bees", "named_running": {"docs": "claude", "scan": "claude"}})
 }
@@ -860,7 +860,7 @@ async fn the_order_of_a_stop_and_a_start_is_kept_while_the_service_looks_for_rel
     }
 }
 
-/// "Resume lending", a start of scan and the stop all wait until the service has
+/// "Start again", a start of scan and the stop all wait until the service has
 /// looked for relays. bees is next while scan starts, and comes after the stop.
 #[tokio::test]
 async fn a_stop_ends_resume_lending_while_the_service_looks_for_relays() {
@@ -891,7 +891,7 @@ async fn a_stop_ends_resume_lending_while_the_service_looks_for_relays() {
 }
 
 /// docs starts, and scan is next. The stop cancels docs, and other commands
-/// come before it once docs has ended, so that "Resume lending" goes on first.
+/// come before it once docs has ended, so that "Start again" goes on first.
 #[tokio::test]
 async fn a_stop_during_resume_lending_ends_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -950,7 +950,7 @@ async fn a_relay_that_did_not_stop_gets_no_copies_after_the_stop() {
     assert!(!hive.was_asked("start docs.2"));
 }
 
-/// Press Start, or "Resume lending", as `start_contributing` does: it connects, and
+/// Press Start, or "Start again", as `start_contributing` does: it connects, and
 /// checks the setup first. `all` is pressed meanwhile.
 #[tokio::test]
 async fn a_stop_while_the_setup_is_checked_ends_the_start() {
@@ -991,7 +991,7 @@ async fn offered(dir: &Path) -> String {
     state(&service).await["reason"]["LendingPausedAfterRestart"]["action"].to_string()
 }
 
-const ALL_THREE: &str = r#""Resume lending on the Status page starts bees, docs and scan again""#;
+const ALL_THREE: &str = r#""Start again on the Status page starts bees, docs and scan""#;
 
 #[tokio::test]
 async fn a_logout_during_resume_lending_forgets_no_relay_and_starts_none() {
@@ -1013,9 +1013,9 @@ async fn a_logout_during_resume_lending_forgets_no_relay_and_starts_none() {
     assert_eq!(offered(dir.path()).await, ALL_THREE);
 }
 
-/// The contributor started one relay alone. The others did not run any more.
+/// The contributor started one relay alone and did not decide about the others.
 #[tokio::test]
-async fn a_logout_later_offers_only_what_ran() {
+async fn a_logout_later_still_offers_what_was_not_decided() {
     for (ran, resumed) in [("bees", false), ("docs", false), ("bees", true)] {
         let dir = tempfile::tempdir().unwrap();
         let hive = Hivectl::new();
@@ -1030,14 +1030,16 @@ async fn a_logout_later_offers_only_what_ran() {
             assert_eq!(send(&service, command("Start", ran)).await, "");
         }
         assert_eq!(hive.running(), [ran]);
-        // The first check finds that the others have ended.
+        // The checks do not take the others away.
         pause();
         sleep(Duration::from_secs(20)).await;
         resume();
         service.shutdown_gracefully().await.unwrap();
-        let says = match ran {
-            "bees" => r#""Choose Resume lending on the Status page""#,
-            _ => r#""Resume lending on the Status page starts docs again""#,
+        // scan was stopped, which is a decision.
+        let says = if resumed {
+            r#""Start again on the Status page starts bees and docs""#
+        } else {
+            ALL_THREE
         };
         assert_eq!(offered(dir.path()).await, says, "{ran}, resumed: {resumed}");
     }

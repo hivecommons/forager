@@ -106,3 +106,28 @@ async fn a_relay_that_was_asked_to_stop_is_not_listed() {
     send(&mut sm, json!({"type": "RemoveRelay", "name": "docs"})).await;
     assert_eq!(names(&sm, "ended"), Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn one_that_took_all_its_new_tasks_is_not_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, mut sm) = docs_runs(dir.path()).await;
+    let mut status = serde_json::to_value(hive.get_relay_status()).unwrap();
+    status["status"] = json!("ready");
+    status["tasks"] = json!({"taken": 3, "limit": 3, "done": true});
+    hive.set_named_relay_status("docs", serde_json::from_value(status).unwrap());
+    sm.poll_relay().await;
+    docs_ends(&hive, &mut sm).await;
+    assert_eq!(names(&sm, "ended"), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn another_hive_takes_the_list_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, mut sm) = docs_runs(dir.path()).await;
+    docs_ends(&hive, &mut sm).await;
+    assert_eq!(names(&sm, "ended"), ["docs"]);
+    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "wasps"});
+    send(&mut sm, join).await;
+    assert_eq!(sm.current_state().hive.as_ref().unwrap().hive_name, "wasps");
+    assert_eq!(names(&sm, "ended"), Vec::<String>::new());
+}

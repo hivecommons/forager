@@ -56,6 +56,21 @@ already proved that each bundle installs and starts, so focus on the
 keyboard-only and screen-reader checks and the permissions documented in
 [permissions.md](permissions.md).
 
+Upgrade over a running service as well. With the previous version's window
+closed on a desktop without a StatusNotifierItem host, its background
+service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
+Install the new bundle over it and start Forager: the new window must replace
+that older service, which hands any running task back first, and connect. The
+Status page then says that lending is paused if the older service was lending.
+
+To build the same package locally on an x86_64 or ARM64 Linux host with
+Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.
+The packaging step runs Flatpak Builder in a privileged container so that
+its nested sandbox can start. CI does this on disposable GitHub-hosted
+machines. The GNOME runtime supplies WebKitGTK 4.1; the tray libraries come
+from the pinned Debian image. The script writes the bundle and checksum to
+`target/flatpak-release/`.
+
 ### The reference desktop check
 
 The [Reference desktop check](../.github/workflows/desktop-check.yml)
@@ -88,21 +103,6 @@ task, or use Pause, Resume, No new tasks and Quit Forager: those need an
 account and a person. The machines are not installed from the desktops'
 own installers, have no graphics card, and log the user in automatically.
 So a person still does those steps on a desktop, once for each release.
-
-Upgrade over a running service as well. With the previous version's window
-closed on a desktop without a StatusNotifierItem host, its background
-service stays behind (its socket is `$XDG_RUNTIME_DIR/forager/socket`).
-Install the new bundle over it and start Forager: the new window must replace
-that older service, which hands any running task back first, and connect. The
-Status page then says that lending is paused if the older service was lending.
-
-To build the same package locally on an x86_64 or ARM64 Linux host with
-Docker, run `CONTAINER_ENGINE=docker ./scripts/build-linux.sh --flatpak`.
-The packaging step runs Flatpak Builder in a privileged container so that
-its nested sandbox can start. CI does this on disposable GitHub-hosted
-machines. The GNOME runtime supplies WebKitGTK 4.1; the tray libraries come
-from the pinned Debian image. The script writes the bundle and checksum to
-`target/flatpak-release/`.
 
 ## Cut a release
 

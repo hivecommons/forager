@@ -258,4 +258,8 @@ if grep -q '^FAIL' "$out/results.tsv"; then
   echo 'A check failed.' >&2
   exit 1
 fi
+if ! grep -q $'^INFO\tcompleted\t' "$out/results.tsv"; then
+  echo 'The check stopped before its end.' >&2
+  exit 1
+fi
 echo "Desktop check passed on $distro."

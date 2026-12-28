@@ -100,12 +100,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           rm -rf target/desktop-check/bundle
       - name: Scan what is kept for credentials
+        id: scan
         if: always()
         run: |
           ./scripts/credential-scan.sh --self-test
           ./scripts/credential-scan.sh "target/desktop-check"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.scan.outcome == 'success'
         with:
           name: desktop-check-${{ matrix.desktop }}
           path: target/desktop-check/${{ matrix.desktop }}

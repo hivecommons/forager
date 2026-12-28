@@ -30,8 +30,9 @@ finish() {
   set +e
   journalctl --user -b --no-pager 2>/dev/null | tail -n 600 > journal.txt
   logs=$HOME/.var/app/$app/.local/state/forager
-  [[ -d $logs ]] && tar -czf app-logs.tar.gz -C "$logs" .
-  for file in results.tsv guest.log journal.txt app-logs.tar.gz a11y-*.txt; do upload "$file"; done
+  # Plain text, not an archive: the credential scan reads files as they are.
+  [[ -d $logs ]] && find "$logs" -type f -exec tail -v -n +1 {} + > app-logs.txt
+  for file in results.tsv guest.log journal.txt app-logs.txt a11y-*.txt; do upload "$file"; done
   curl -fsS -m 10 "$host/done"
 }
 trap finish EXIT
@@ -55,6 +56,7 @@ tray_items() {
     --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Properties.Get \
     org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems 2>/dev/null
 }
+tray_count() { grep -o "'[^']*'" <<< "$1" | wc -l; }
 desktop_file() {
   local dir
   for dir in /var/lib/flatpak "$HOME/.local/share/flatpak"; do
@@ -98,7 +100,6 @@ else
   result INFO tray-host 'This desktop shows no tray icons (no StatusNotifierItem host on the session bus).'
   tray_host=
 fi
-tray_before=$(tray_items)
 result INFO shell-extensions "$(gnome-extensions list --enabled 2>/dev/null | tr '\n' ' ')"
 result INFO container-runtime "podman: $(podman --version 2>/dev/null || echo not installed); docker: $(docker --version 2>/dev/null || echo not installed)"
 
@@ -180,6 +181,7 @@ if ! desktop_file > /dev/null; then
   result FAIL desktop-entry 'The installed app has no desktop entry, so it is not in the app list.'
   exit 1
 fi
+tray_before=$(tray_items)
 launch
 if wait_for 90 service_up; then
   sleep 20
@@ -203,10 +205,10 @@ fi
 tray_after=$(tray_items)
 if [[ -z $tray_host ]]; then
   result SKIP tray-icon 'No tray on this desktop. Forager runs without one; see first-start.'
-elif [[ $tray_after != "$tray_before" ]]; then
+elif [[ -n $tray_before ]] && (( $(tray_count "$tray_after") > $(tray_count "$tray_before") )); then
   result PASS tray-icon "A tray icon was registered when Forager started: $tray_after"
 else
-  result FAIL tray-icon "This desktop has a tray, but Forager registered no icon: $tray_after"
+  result FAIL tray-icon "This desktop has a tray, but no icon was added when Forager started: before ${tray_before:-no answer}, after ${tray_after:-no answer}"
 fi
 
 # --- Reaching the host from inside the sandbox -------------------------------
@@ -252,4 +254,6 @@ shot forager-started-again
 result INFO autostart "Entries in ~/.config/autostart: $(find "$HOME/.config/autostart" -type f -printf '%f ' 2>/dev/null)"
 result INFO app-data "$(cd "$HOME/.var/app/$app" 2>/dev/null && find . -maxdepth 3 -type f | head -n 20 | tr '\n' ' ')"
 flatpak kill "$app"
+# run-vm.sh requires this line: the EXIT trap also reports a run cut short.
+result INFO completed 'The check ran to its end.'
 mark finished

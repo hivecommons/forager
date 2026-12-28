@@ -151,15 +151,17 @@ export interface AllRow {
   step: { href: string; words: string } | null;
 }
 
-/// `sinceSnapshot` is how many seconds have passed since the state arrived, and
-/// `pressed` the relay whose start has no answer yet.
+/// `sinceSnapshot` is how many seconds have passed since the state arrived,
+/// `pressed` the relay whose start has no answer yet, and `joined` says which AI
+/// tool each relay has.
 export function allRows(
   state: AllState,
   sinceSnapshot = 0,
   pressed: string | null = null,
+  joined: JoinedHive[] = [],
 ): AllRow[] {
   return relayNames(state).map((name) => {
-    const view = viewOf(state, name, []);
+    const view = viewOf(state, name, joined);
     const { task } = view;
     const runs = relayRunning(view);
     const pause = pauseControl(view);

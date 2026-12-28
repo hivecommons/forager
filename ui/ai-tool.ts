@@ -301,8 +301,8 @@ export function showModelChoice(tool: string): boolean {
 }
 
 /// Say in `box` what the tool of `state` needs, with the command that signs in
-/// to it, if there is one, or a link to Preferences while a key or an address
-/// is missing there. Left alone while nothing of that changes.
+/// to it, if there is one, or a link to its boxes in Preferences while a key or
+/// an address is missing there. Left alone while nothing of that changes.
 export function showToolNote(box: HTMLElement, state: AccessState | null): void {
   const { name, note, signIn } = toolInfo(toolOf(state));
   const missing = missingAccess(state);
@@ -318,7 +318,7 @@ export function showToolNote(box: HTMLElement, state: AccessState | null): void 
     const needed = line(`${missing} `);
     needed.className = "row-desc text-danger";
     const link = document.createElement("a");
-    link.href = "preferences.html";
+    link.href = `preferences.html#${name}`;
     link.textContent = "Enter it in Preferences";
     needed.append(link);
     box.append(needed);

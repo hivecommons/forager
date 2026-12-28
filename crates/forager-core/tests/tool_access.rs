@@ -38,6 +38,8 @@ case "$1 $2" in
 "relay start") echo "${ANTHROPIC_API_KEY-unset} ${ANTHROPIC_AUTH_TOKEN-unset} ${HIVE_LITELLM_API_KEY-unset}" > "$0.both"
     echo "$AGENT_BACKEND ${HIVE_LITELLM_ENDPOINT-none} ${ANTHROPIC_API_KEY-none} $HIVE_CONTRIBUTOR_QUOTA_GUARD" > "$0.start"
     echo "$AGENT_MODEL ${GOOSE_MODEL-none}" > "$0.model"
+    echo "${LLM_MODEL-none} ${LLM_API_KEY-none} ${LLM_BASE_URL-none}" > "$0.openhands"
+    echo "old name: [${BOBSHELL_API_KEY-kept}]" > "$0.old-bob"
     echo "${BOB_API_KEY-none} ${AGENT_MODEL-none} ${AGENT_REASONING_EFFORT-none}" > "$0.bob" ;;
 "hives add") echo "$*" > "$0.add"
     [ "$5" != Old ] || { echo 'relay "Old" needs a model' >&2; exit 2; } ;;
@@ -212,7 +214,9 @@ async fn cline_starts_with_its_own_key_and_an_effort_it_knows() {
 }
 
 /// OpenHands starts with the key it has on this computer, and with the chosen
-/// model, which hive gives it in a variable of its own.
+/// model, which it reads from a variable of its own. One of that name in the
+/// contributor's environment would win over the chosen model, and a key or an
+/// address there over the ones it was set up with.
 #[tokio::test]
 async fn openhands_starts_with_its_own_key() {
     let dir = tempfile::tempdir().unwrap();
@@ -225,6 +229,11 @@ async fn openhands_starts_with_its_own_key() {
     assert_eq!(handed_on("openhands", &store, dir.path()), "openhands none none off\n");
     let model = std::fs::read_to_string(dir.path().join("hivectl.model")).unwrap();
     assert_eq!(model, "gpt-6.3-astra none\n");
+    let read = || std::fs::read_to_string(dir.path().join("hivectl.openhands")).unwrap();
+    assert_eq!(read(), "gpt-6.3-astra  \n");
+    // Another tool does not get them.
+    handed_on("codex", &store, dir.path());
+    assert_eq!(read(), "none none none\n");
 }
 
 /// hivectl refuses to start Cline without its file of API keys, and without a
@@ -442,6 +451,11 @@ async fn bob_starts_with_its_key_and_without_a_model() {
     assert_eq!(handed_on("bob", &store, dir.path()), "bob none none off\n");
     let given = std::fs::read_to_string(dir.path().join("hivectl.bob")).unwrap();
     assert_eq!(given, format!("{KEY} none none\n"));
+    // Bob refuses to run with another key under its old name.
+    let old = || std::fs::read_to_string(dir.path().join("hivectl.old-bob")).unwrap();
+    assert_eq!(old(), "old name: []\n");
+    handed_on("codex", &store, dir.path());
+    assert_eq!(old(), "old name: [kept]\n");
 }
 
 /// A relay beside the hive's own. hivectl is asked for one without a model, and
@@ -457,7 +471,7 @@ async fn bob_is_added_as_a_relay_without_a_model() {
     assert_eq!(send(&mut sm, add("bob")).await.1, None);
     assert_eq!(hive.relay_add_models(), [(String::new(), String::new())]);
 
-    handed_on("bob", &store, dir.path());
+    handed_on("codex", &store, dir.path());
     let program = dir.path().join("hivectl");
     let client = HivectlClient::lazy(Some(program.display().to_string()));
     let none = RelayModel { model: "", effort: "" };

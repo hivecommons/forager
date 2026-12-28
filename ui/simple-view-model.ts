@@ -426,8 +426,9 @@ export function firstStep(state: SimpleState): { href: string; words: string } |
     return { href: "consent.html", words: "Review consent" };
   if (reason?.SetupIncomplete || reason?.LoginExpired)
     return { href: "first-run.html", words: "Open setup checklist" };
+  // Preferences has the boxes of this relay's AI tool, when it is known.
   if (reason?.ToolKeyRefused || reason?.KeyLimitReached)
-    return { href: "preferences.html", words: "Open Preferences" };
+    return { href: `preferences.html#${state.tool ?? ""}`, words: "Open Preferences" };
   return null;
 }
 

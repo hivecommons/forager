@@ -177,8 +177,8 @@ The AI tool you lend has no sign-in. It needs an API key, or the address of
 your own server, before a relay of it can start.
 
 *What to do:* open **Preferences** and fill in **API key** or **Address** under the AI
-tool. For a tool that only the chosen hive has, the boxes are under **Contributing**, with
-the name of the tool.
+tool. For another tool than the default one, such as that of a relay you added, the boxes
+are under **Contributing**, with the name of the tool.
 
 If the key cannot be saved, or a start says that the password store cannot be
 used, the row or the message says why:
@@ -203,9 +203,10 @@ this when it asks for a key and you saved none. The relay runs, but it takes no
 tasks. Forager says so only after the AI tool has tried for some minutes, and
 the task it had can fail.
 
-*What to do:* choose **Open Preferences**. Next to **API key**, choose
-**Remove**, paste a working key and choose **Save**. Then stop the relay and
-start it again: a relay keeps the key it was started with.
+*What to do:* choose **Open Preferences**, which goes to the API key of that
+relay's AI tool. Choose **Remove** next to it, paste a working key and choose
+**Save**. Then stop the relay and start it again: a relay keeps the key it was
+started with.
 
 ### `KEY_LIMIT_REACHED` — "The OpenRouter key has nothing left of its limit"
 

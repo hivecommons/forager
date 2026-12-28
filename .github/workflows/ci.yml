@@ -9,8 +9,10 @@ on:
 permissions:
   contents: read
 
+# Pull requests share a group, so a new push replaces the old run. Pushes to
+# main are grouped by commit, so every merged commit gets a complete run.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:

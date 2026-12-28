@@ -46,7 +46,8 @@ const RELAY_EDIT_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 const KEY_REPLY_TIMEOUT: Duration = Duration::from_secs(70);
 
 /// A quit, of the relays or of Forager itself, stops every relay through
-/// hivectl, one after another. hivectl gets up to 60 s for each.
+/// hivectl, one after another. hivectl gets up to 60 s for each. Taking a
+/// stop back asks every relay as well.
 const STOP_REPLY_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// How long to wait for the service to answer `cmd`.
@@ -61,7 +62,9 @@ fn reply_timeout(cmd: &Command) -> Duration {
             RELAY_EDIT_REPLY_TIMEOUT
         }
         Command::SetToolKey { .. } | Command::RemoveToolKey { .. } => KEY_REPLY_TIMEOUT,
-        Command::Quit { .. } | Command::Exit { .. } => STOP_REPLY_TIMEOUT,
+        Command::Quit { .. } | Command::Exit { .. } | Command::KeepContributing => {
+            STOP_REPLY_TIMEOUT
+        }
         _ => REPLY_TIMEOUT,
     }
 }

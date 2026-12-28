@@ -26,6 +26,30 @@ export interface TaskCount {
   done: boolean;
 }
 
+/// What a relay does without its hive's task, or beside it: a repair of one of
+/// the contributor's own pull requests, or a look at all of them for comments,
+/// which names none.
+export interface BesideView {
+  kind: "Repair" | "Review";
+  repository: string;
+  issue_or_pr: string;
+  elapsed_seconds: number;
+}
+
+/// What `work` is, without the pull request.
+export const besideWords = (work: BesideView): string =>
+  work.kind === "Repair"
+    ? "repairing your pull request"
+    : "checking your open pull requests for comments";
+
+/// Whether a relay does anything: its hive's task, or something beside it.
+export const works = (row: {
+  task?: object | null;
+  relay?: { beside?: BesideView[] } | null;
+}): boolean => Boolean(row.task) || Boolean(row.relay?.beside?.length);
+
+export const capital = (words: string): string => words[0].toUpperCase() + words.slice(1);
+
 /// "1 new task", "3 new tasks".
 export function newTasks(count: number): string {
   return `${count} new ${count === 1 ? "task" : "tasks"}`;
@@ -44,7 +68,9 @@ export interface RelayState {
     status?: unknown;
     model?: { model: string; effort: string } | null;
     tasks?: TaskCount;
+    beside?: BesideView[];
   } | null;
+  task?: object | null;
   // What Forager does by itself once the running task is done, when the
   // contributor asked for that. Missing after "No new tasks", which keeps the
   // relay.
@@ -257,6 +283,13 @@ const MODE_LABEL: Record<RelayState["mode"], string> = {
   NeedsAttention: "Needs attention",
 };
 
+/// What the relay does while it has no task, or null.
+function besideText(row: RelayState): string | null {
+  const work = row.task ? undefined : row.relay?.beside?.[0];
+  if (!work) return null;
+  return [besideWords(work), work.repository, work.issue_or_pr].filter(Boolean).join(" ");
+}
+
 /// What one relay is doing, with its role and task, in one line.
 /// Why a relay beside the hive's own ended, and what it means.
 export function endedText(reason: Reason | null): string {
@@ -269,14 +302,23 @@ export function endedText(reason: Reason | null): string {
 export function relayLine(row: RelaySummary): string {
   let line = MODE_LABEL[row.mode];
   if (row.role) line += ` (role: ${row.role})`;
+  const beside = besideText(row);
   if (row.task && (row.mode === "Working" || row.mode === "Draining")) {
     line += ` — ${row.task.repository} ${row.task.issue_or_pr}`;
+  } else if (beside && (row.mode === "Working" || row.mode === "Draining")) {
+    line += ` — ${beside}`;
   } else if (row.reason && !(row.mode === "Draining" && row.reason.NoWork)) {
     // That there is no work is not why a relay that finishes takes nothing new.
     line += ` — ${reasonText(row.reason)}`;
   }
   return line;
 }
+
+/// What the window says after "No new tasks".
+export const noNewTasksText = (state: RelayState): string =>
+  besideText(state) === null
+    ? "Taking no new tasks; the current one will finish."
+    : "Taking no new tasks.";
 
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelayState): string[] {
@@ -289,10 +331,11 @@ export function relayStatusLines(state: RelayState): string[] {
   const stopped = stoppedText(state);
   const after = afterTaskText(state);
   if (after !== null) lines.push(after);
-  else if (noNewTasks) lines.push("Taking no new tasks; the current one will finish.");
+  else if (noNewTasks) lines.push(noNewTasksText(state));
   else if (stopped !== null) lines.push(`${stopped}. To contribute again, choose Start.`);
   else if (state.reason) lines.push(reasonText(state.reason));
-  else if (state.mode === "Working") lines.push("Working on a task.");
+  else if (state.mode === "Working")
+    lines.push(`${capital(besideText(state) ?? "working on a task")}.`);
   if (state.relay?.isolation) lines.push(`Tasks run in a ${state.relay.isolation} container.`);
   const role = roleLine(state);
   if (role !== null) lines.push(role);

@@ -37,6 +37,22 @@ const line = (...parts: (string | Node)[]): HTMLElement => {
   return text;
 };
 
+/// `words` as a link to `task`, which `open` opens in the browser, or as plain
+/// text when the hive sent something that has no address.
+export function linkToGitHub(
+  words: string,
+  task: GitHubTask | null,
+  open: (event: Event, task: GitHubTask) => void,
+): HTMLElement {
+  const link = document.createElement(task ? "a" : "span");
+  link.textContent = words;
+  if (!task) return link;
+  link.setAttribute("href", task.address);
+  link.setAttribute("aria-label", `${words} on GitHub, opens in your browser`);
+  link.addEventListener("click", (event) => open(event, task));
+  return link;
+}
+
 /// Returns what fills `list`. It is rebuilt only when something in it changed,
 /// and the keyboard focus stays on the same control of the same relay, or goes
 /// to the relay's name.
@@ -74,16 +90,19 @@ export function relayList(
         text.className = "row-text";
         text.append(label);
         if (row.task) {
-          const { task } = row;
-          const link = document.createElement("a");
-          link.href = task.address;
-          link.textContent = row.detail;
+          const link = linkToGitHub(row.detail, row.task, open);
           link.dataset.control = "task";
-          link.setAttribute("aria-label", `${row.detail} on GitHub, opens in your browser`);
-          link.addEventListener("click", (event) => open(event, task));
           text.append(line(link));
         } else if (row.detail) text.append(line(row.detail));
+        const beside = row.beside.map((each, index) => {
+          if (!each.name) return line(each.words);
+          const link = linkToGitHub(each.name, each.link, open);
+          link.dataset.control = `beside ${index}`;
+          return line(`${each.words} `, link);
+        });
+        if (!row.task) text.append(...beside);
         if (row.note) text.append(line(row.note));
+        if (row.task) beside.forEach((each, i) => text.append(each, line(row.beside[i].time)));
         if (row.why) text.append(line(row.why));
 
         const actions = document.createElement("div");

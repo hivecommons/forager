@@ -5,6 +5,7 @@
 import { signInCommand } from "./ai-tool.ts";
 import {
   KIND_ICON,
+  besideLines,
   fields,
   modelText,
   taskOnGitHub,
@@ -12,6 +13,7 @@ import {
   tasksText,
 } from "./simple-view-model.ts";
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
+import { linkToGitHub } from "./all-relays.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { relayNames } from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
@@ -110,6 +112,35 @@ export function renderTask(): void {
     "aria-label",
     `${found.repository} ${taskText(task)} on GitHub, opens in your browser`,
   );
+}
+
+// What runs beside the task, or without one, below it in the banner. Only the
+// time changes while the same runs, so that a link keeps the keyboard focus.
+let besideShown = "";
+export function renderBeside(): void {
+  const since = Math.floor((Date.now() - page.receivedAt) / 1000);
+  const lines = page.state ? besideLines(page.state, since) : [];
+  const next = JSON.stringify(lines.map(({ words, name }) => [words, name]));
+  if (next !== besideShown) {
+    besideShown = next;
+    byId("beside").replaceChildren(
+      ...lines.map(({ words, name, link }) => {
+        const box = document.createElement("div");
+        const what = document.createElement("p");
+        what.className = "status-banner-detail";
+        what.append(words);
+        if (name) what.append(" ", linkToGitHub(name, link, openTask));
+        const time = document.createElement("p");
+        time.className = "status-banner-note";
+        box.append(what, time);
+        return box;
+      }),
+    );
+  }
+  const times = document.querySelectorAll("#beside .status-banner-note");
+  lines.forEach(({ time }, index) => {
+    if (times[index].textContent !== time) times[index].textContent = time;
+  });
 }
 
 // Open the task in the browser. The app checks and builds the address itself.

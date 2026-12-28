@@ -8,7 +8,7 @@ pub mod fake;
 pub mod hivectl;
 pub mod http;
 
-use crate::state::{Capabilities, HiveRef, ImagePull};
+use crate::state::{BesideKind, Capabilities, HiveRef, ImagePull};
 use crate::reason::Reason;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -119,6 +119,14 @@ pub struct RelayStatus {
     /// limit.
     #[serde(default)]
     pub tasks: Option<TaskCount>,
+    /// What the relay does without the current task, or beside it. An older
+    /// hivectl does not say.
+    #[serde(default)]
+    pub beside: Vec<(BesideKind, RelayTask)>,
+    /// The relay takes no work at all, repairs of its own pull requests
+    /// included.
+    #[serde(default)]
+    pub intake_stopped: bool,
 }
 
 /// The new tasks of a relay that was started with a limit. Work on its own
@@ -371,6 +379,16 @@ pub trait Hive: Send + Sync {
     /// Drain the relay saved as `name` (finish current task, take no new
     /// work).
     fn relay_drain(&self, name: &str) -> Result<(), HiveError>;
+
+    /// Have the relay saved as `name` take no work at all, or lift that. A drain
+    /// alone leaves it the repairs of its own pull requests. hivectl answers
+    /// once the relay does it.
+    fn relay_intake(&self, _name: &str, _stop: bool) -> Result<(), HiveError> {
+        Err(HiveError::CapabilityMissing {
+            capability: "relay.intake".to_string(),
+            fallback: "update hivectl".to_string(),
+        })
+    }
 
     /// Hand back the current task immediately on the relay saved as `name`.
     fn relay_hand_back(&self, name: &str) -> Result<(), HiveError>;

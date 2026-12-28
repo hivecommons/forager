@@ -196,6 +196,7 @@ fn relay_view_serialization() {
         role: None,
         model: None,
         tasks: None,
+        beside: Vec::new(),
     };
 
     let json = serde_json::to_string(&relay).unwrap();
@@ -239,6 +240,7 @@ fn forager_state_serialization() {
             role: None,
             model: None,
             tasks: None,
+            beside: Vec::new(),
         }),
         task: Some(TaskView {
             repository: "owner/repo".to_string(),

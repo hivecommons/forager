@@ -25,7 +25,7 @@ import {
   withToolName,
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
-import { failureText, startCancelled, startFailure } from "./relay-status.ts";
+import { failureText, startCancelled, startFailure, works } from "./relay-status.ts";
 import { whyRelay } from "./several-relays.ts";
 import { shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
@@ -39,6 +39,7 @@ import {
   showInBanner,
   showInSidebar,
   renderTask,
+  renderBeside,
   openTask,
   renderUsage,
   renderAgySignIn,
@@ -82,7 +83,7 @@ async function resumeLending(): Promise<void> {
 
 export function render(): void {
   if (!page.state || !page.all) return;
-  const running = page.state.task !== null;
+  const running = works(page.state);
   // A start pressed here is on its way before the service's state says so.
   const begins =
     page.starting && !relayRunning(page.state) && (page.startOf ?? page.relay) === page.relay;
@@ -104,6 +105,7 @@ export function render(): void {
   renderDetails();
   byId("details-card").hidden = false;
   renderTask();
+  renderBeside();
   renderUsage();
   renderTool();
   renderAgySignIn();
@@ -260,6 +262,7 @@ function disconnect(): void {
   saidOf.clear();
   followWork(null);
   renderAll();
+  renderBeside();
   byId("details").replaceChildren();
   for (const value of document.querySelectorAll("dd[data-field]")) value.textContent = "—";
   for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in"])
@@ -393,6 +396,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Keep the running time current; the service sends a state only on change.
   setInterval(() => {
     renderDetails();
+    renderBeside();
     if (several() && page.relay === null) showRows(allRowsNow());
   }, 15_000);
 });

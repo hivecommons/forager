@@ -36,6 +36,6 @@ test("a refused API key is named, and its button leads to the key", async ({ pag
   );
   await expect(page.getByRole("link", { name: "Open setup checklist" })).toHaveCount(0);
   await page.getByRole("link", { name: "Open Preferences" }).click();
-  await expect(page).toHaveURL(/\/preferences(\.html)?$/);
-  await expect(page.getByLabel("API key", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/preferences(\.html)?#openrouter$/);
+  await expect(page.getByLabel("API key", { exact: true })).toBeFocused();
 });

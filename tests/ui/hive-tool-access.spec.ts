@@ -96,7 +96,7 @@ test("the key of the hive's own tool is entered without changing the default", a
   await expect(key).toBeFocused();
   const name = "ANTHROPIC_API_KEY";
   expect(await saves(page)).toEqual([
-    ["set_tool_key", { tool: "openrouter", name, key: KEY }],
+    ["set_tool_key", { tool: "openrouter", name, key: KEY, address: "" }],
     ["remove_tool_key", { tool: "openrouter", name }],
   ]);
 });

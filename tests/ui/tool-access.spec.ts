@@ -194,7 +194,7 @@ test("Preferences keeps an API key and never shows it again", async ({ page }) =
   await expect(key(page)).toBeHidden();
   await expect(remove(page)).toBeFocused();
   expect(await saves(page)).toEqual([
-    ["set_tool_key", { tool: "openrouter", name: NAME, key: KEY }],
+    ["set_tool_key", { tool: "openrouter", name: NAME, key: KEY, address: "" }],
   ]);
   expect(await page.locator("#tool-key").inputValue()).toBe("");
   expect(await page.content()).not.toContain(KEY);
@@ -256,7 +256,7 @@ for (const [state, label] of [
     await key(page).press("Enter");
     await expect(key(page)).toHaveValue("");
     expect(await saves(page)).toEqual([
-      ["set_tool_key", { tool: state.tool, name: "ANTHROPIC_AUTH_TOKEN", key: KEY }],
+      ["set_tool_key", { tool: state.tool, name: "ANTHROPIC_AUTH_TOKEN", key: KEY, address: "" }],
     ]);
   });
 }
@@ -379,7 +379,7 @@ for (const url of ["/first-run", "/choose-hive", "/relays"]) {
     const note = page.locator("#tool-sign-in");
     await expect(note).toContainText("OpenRouter needs an API key before it can start.");
     const link = note.getByRole("link", { name: "Enter it in Preferences" });
-    await expect(link).toHaveAttribute("href", "preferences.html");
+    await expect(link).toHaveAttribute("href", "preferences.html#openrouter");
 
     await open(page, url, litellm);
     await expect(note).toContainText(

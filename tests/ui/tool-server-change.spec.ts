@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 
 const KEY = "made-up-key-0123456789";
 const NAME = "ANTHROPIC_API_KEY";
+const CHANGED = "The address changed before the key was saved. Enter the key for the new server.";
 const state = {
   mode: "Idle",
   reason: null,
@@ -33,9 +34,10 @@ const withKey = {
 const open = async (page: Page, state: object, { slow = false, refuse = "" } = {}) => {
   await page.setViewportSize({ width: 600, height: 500 });
   await page.addInitScript(
-    ({ state, slow, refuse }) => {
+    ({ state, slow, refuse, CHANGED }) => {
       let now: Record<string, any> = { ...state };
       const saves: unknown[] = [];
+      const origin = (address?: string) => (address ? new URL(address).origin : "");
       let answer = () => {};
       const answered = slow ? new Promise<void>((done) => (answer = done)) : Promise.resolve();
       const invoke = async (command: string, args: Record<string, string> = {}) => {
@@ -57,6 +59,8 @@ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {
           }
           case "set_tool_key":
             saves.push([command, args.key]);
+            if (origin(args.address) !== origin(now.tool_addresses?.litellm))
+              throw `${CHANGED} (TOOL_KEY)`;
             return (now = { ...now, tool_keys: { litellm: [args.name] } });
           case "remove_tool_key":
             saves.push([command]);
@@ -76,7 +80,7 @@ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {
         },
       });
     },
-    { state, slow, refuse },
+    { state, slow, refuse, CHANGED },
   );
   await page.goto("/preferences");
   await expect(page.locator("#tool-address-row")).toBeVisible();
@@ -139,6 +143,23 @@ test("Save of the key waits for the address that is being saved", async ({ page 
     ["set_tool_address", "https://ai.example"],
     ["set_tool_key", KEY],
   ]);
+});
+
+test("a key is not saved for another server than it was entered for", async ({ page }) => {
+  await open(page, state, { slow: true });
+  await address(page).fill("https://ai.example");
+  await key(page).fill(KEY);
+  await save(page).click();
+  // Another server is entered while the address of the first is being saved.
+  await address(page).fill("https://other.example");
+  await address(page).press("Tab");
+  await answer(page);
+  await expect(said(page)).toHaveText(`Could not save the key: ${CHANGED}`);
+  await expect(address(page)).toHaveValue("https://other.example");
+  // The key of the new server is.
+  await key(page).fill(KEY);
+  await save(page).click();
+  await expect(said(page)).toHaveText("The next start uses it.");
 });
 
 test("a key is not saved for a server whose address was refused", async ({ page }) => {

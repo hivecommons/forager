@@ -1,0 +1,395 @@
+diff --git a/tests/ui/relay-settings.spec.ts b/tests/ui/relay-settings.spec.ts
+index 6fd803a0..34b342b2 100644
+--- a/tests/ui/relay-settings.spec.ts
++++ b/tests/ui/relay-settings.spec.ts
+@@ -50,7 +50,8 @@ const open = async (
+ ) => {
+   await page.addInitScript(
+     ({ first, tools, refusal, away }) => {
+-      const calls: [string, unknown][] = [];
++      // Kept while a Save leads to another page.
++      const calls: [string, unknown][] = JSON.parse(sessionStorage.getItem("calls") ?? "[]");
+       let hear = (_: { payload: unknown }) => {};
+       const models: Record<string, object> = {
+         docs: { model: "claude-sonnet-5-5", effort: "low" },
+@@ -96,6 +97,7 @@ const open = async (
+                   };
+                 case "edit_relay":
+                   calls.push([command, args]);
++                  sessionStorage.setItem("calls", JSON.stringify(calls));
+                   if (refusal !== null) throw refusal;
+                   models[args!.name] = { model: args!.model, effort: args!.effort };
+                   return first;
+@@ -150,7 +152,7 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
+   await page.getByText("Advanced: memory and CPU").click();
+   await box(page, "Memory limit").selectOption("12");
+   await page.getByRole("button", { name: "Save" }).click();
+-  await expect(page.locator("#status")).toHaveText(
++  await expect(page.locator("#saved")).toHaveText(
+     "Saved for docs. What runs now keeps its model, role and limits until it is stopped and started again.",
+   );
+   expect(await calls(page)).toEqual([
+@@ -182,7 +184,7 @@ test("the hive's own relay can follow the defaults", async ({ page }) => {
+   await expect(box(page, "Effort")).toHaveValue("high");
+   await box(page, "Effort").selectOption({ label: "Default (high)" });
+   await page.getByRole("button", { name: "Save" }).click();
+-  await expect(page.locator("#status")).toContainText("Saved for bees.");
++  await expect(page.locator("#saved")).toContainText("Saved for bees.");
+   expect(await calls(page)).toEqual([
+     ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {}, copies: 1 }],
+   ]);
+@@ -208,7 +210,7 @@ for (const [what, more, shown, saved] of [
+     await expect(box(page, "Effort")).toBeEnabled({ enabled: what !== "the default model of agy" });
+     await box(page, "Role").fill("scanner");
+     await page.getByRole("button", { name: "Save" }).click();
+-    await expect(page.locator("#status")).toContainText("Saved for bees.");
++    await expect(page.locator("#saved")).toContainText("Saved for bees.");
+     const [[, args]] = (await calls(page)) as [string, { model: string; effort: string }][];
+     expect([args.model, args.effort]).toEqual(saved);
+   });
+@@ -252,6 +254,33 @@ test("a relay that does not run is reached from Your relays, and leads back ther
+   await expect(title(page)).toHaveText("Your relays");
+ });
+ 
++test("Save leads back to where the page was opened from, which says it once", async ({ page }) => {
++  await open(page, "/relays");
++  await page.getByRole("link", { name: "Settings: scan" }).click();
++  await box(page, "Role").fill("scanner");
++  await page.getByRole("button", { name: "Save" }).click();
++  await expect(title(page)).toHaveText("Your relays");
++  await expect(page.locator("#status")).toHaveText("Saved for scan. Used when it starts.");
++  await expect(page.getByRole("button", { name: "Start: scan" })).toBeVisible();
++  expect((await calls(page)).length).toBe(1);
++  await page.reload();
++  await expect(title(page)).toHaveText("Your relays");
++  await expect(page.getByRole("button", { name: "Start: scan" })).toBeVisible();
++  await expect(page.locator("#status")).toHaveText("");
++});
++
++test("what was saved for a running relay is said on its own page, until another is shown", async ({
++  page,
++}) => {
++  await open(page, "/relay-settings#docs");
++  await page.getByRole("button", { name: "Save" }).click();
++  await expect(title(page)).toHaveText("docs");
++  await expect(page.locator("#saved")).toContainText("Saved for docs.");
++  await page.locator(".nav-relays").getByRole("link", { name: "bees" }).click();
++  await expect(title(page)).toHaveText("bees");
++  await expect(page.locator("#saved")).toHaveText("");
++});
++
+ test("news of the relay leaves what is typed, and an unknown name is said", async ({ page }) => {
+   await open(page, "/relay-settings#docs");
+   await box(page, "Role").fill("ci");
+@@ -314,7 +343,7 @@ test("Copies adds up the memory, says when it does not fit, and is saved", async
+   expect(await calls(page)).toEqual([]);
+   await box(page, "Copies").fill("2");
+   await page.getByRole("button", { name: "Save" }).click();
+-  await expect(page.locator("#status")).toContainText("Saved for docs.");
++  await expect(page.locator("#saved")).toContainText("Saved for docs.");
+   expect((await calls(page)).map(([, args]) => (args as { copies: number }).copies)).toEqual([2]);
+ });
+ 
+diff --git a/tests/ui/saved-tool.spec.ts b/tests/ui/saved-tool.spec.ts
+new file mode 100644
+index 00000000..a1913a13
+--- /dev/null
++++ b/tests/ui/saved-tool.spec.ts
+@@ -0,0 +1,149 @@
++import { expect, test } from "@playwright/test";
++import type { Page } from "@playwright/test";
++
++// What is known before a start is said before it: that hivectl has another AI
++// tool saved for the hive, and that Forager cannot read the usage of a model.
++
++const model = "gemini-4-neon-high";
++const state = {
++  mode: "Idle",
++  reason: null,
++  relay: null,
++  task: null,
++  quota: null,
++  hive: { hub_url: "wss://bees.example/contribute", hive_name: "bees" },
++  quota_reserve_percent: 20,
++  tool: "agy",
++  relay_model: { model, effort: "high" },
++  hive_model: { model, effort: "" },
++  default_model: { model: "", effort: "" },
++  relay_role: null,
++  setup: { consent: "Ok" },
++};
++const claude = "claude-sonnet-5-5-high";
++const onClaude = {
++  relay_model: { model: claude, effort: "high" },
++  hive_model: { model: claude, effort: "" },
++};
++
++const open = async (page: Page, url: string, more: object = {}, own_tools?: string[]) => {
++  await page.addInitScript(
++    ({ state, own_tools, models }) => {
++      const answers: Record<string, unknown> = {
++        get_state: state,
++        default_hub: "https://hub.example",
++        list_hub_hives: [],
++        joined_hives: [
++          {
++            name: "bees",
++            hub: "wss://bees.example/contribute",
++            active: true,
++            disabled: false,
++            own_tools,
++            relays: ["docs"],
++            relay_tools: { docs: "agy" },
++            relay_models: { docs: { model: models[1], effort: "high" } },
++          },
++        ],
++        offered_models: { models, all_answered: true },
++        check_hive_rules: {
++          can_start: true,
++          why: null,
++          accepted_models: [],
++          min_effort: null,
++          any_model: true,
++        },
++        computer: { memory_gb: 32, free_memory_gb: 24, cpus: 8 },
++      };
++      Object.assign(window, {
++        __TAURI__: {
++          core: {
++            async invoke(command: string) {
++              if (command in answers) return answers[command];
++              throw new Error(`The test has no answer for ${command}`);
++            },
++          },
++          event: { listen: async () => () => {} },
++        },
++      });
++    },
++    { state: { ...state, ...more }, own_tools, models: [model, claude] },
++  );
++  await page.goto(url);
++};
++const why = (page: Page) => page.locator("#start-why");
++const start = (page: Page) => page.getByRole("button", { name: "Start", exact: true });
++
++test("another tool saved in hivectl is said before Start, with the ways on", async ({ page }) => {
++  await open(page, "/choose-hive", {}, ["omp"]);
++  await expect(why(page)).toHaveText(
++    'hivectl has Oh My Pi saved for this hive, so the hive\'s own relay cannot run agy. To use agy, add a relay for it under "Run more than one relay". Or choose Oh My Pi here.',
++  );
++  await expect(start(page)).toBeDisabled();
++  await expect(page.locator("#rules")).toHaveText("");
++});
++
++for (const [what, saved] of [
++  ["the same tool", ["agy"]],
++  ["tools of which one is the chosen one", ["litellm", "agy"]],
++  ["no tool", undefined],
++] as [string, string[] | undefined][])
++  test(`Start works when hivectl has ${what} saved`, async ({ page }) => {
++    await open(page, "/choose-hive", {}, saved);
++    await expect(page.locator("#rules")).toHaveText("This hive accepts any model.");
++    await expect(start(page)).toBeEnabled();
++    await expect(why(page)).toHaveText("");
++  });
++
++test("tools that share a name are both named, and an unknown one is not offered", async ({
++  page,
++}) => {
++  await open(page, "/choose-hive", {}, ["litellm", "openrouter"]);
++  await expect(why(page)).toContainText("hivectl has LiteLLM or OpenRouter saved");
++  await expect(why(page)).toContainText("Or choose LiteLLM or OpenRouter here.");
++  await open(page, "/choose-hive", {}, ["no-such-tool"]);
++  await expect(why(page)).toContainText("hivectl has no-such-tool saved");
++  await expect(why(page)).not.toContainText("Or choose");
++});
++
++const unread =
++  "With a Claude model, agy takes no tasks: Forager can read agy's usage only for Gemini models. Choose a Gemini model.";
++
++for (const url of ["/choose-hive", "/relays", "/relay-settings#docs"])
++  test(`${url} says that agy takes no tasks with a Claude model`, async ({ page }) => {
++    await open(page, url, onClaude);
++    const note = page.locator("#unread-model");
++    await expect(note).toHaveText(unread);
++    if (url === "/choose-hive") await expect(start(page)).toBeEnabled();
++    const list = page.locator("#model");
++    await list.selectOption(model);
++    await expect(note).toHaveText("");
++    await list.selectOption(claude);
++    await expect(note).toHaveText(unread);
++  });
++
++for (const url of ["/choose-hive", "/relays"])
++  test(`${url} says nothing of the kind for Claude Code`, async ({ page }) => {
++    await open(page, url, { ...onClaude, tool: "claude" });
++    await expect(page.locator("#model")).toHaveValue(claude);
++    await expect(page.locator("#unread-model")).toHaveText("");
++  });
++
++test("a default model counts too", async ({ page }) => {
++  const follows = { ...onClaude, hive_model: { model: "", effort: "" } };
++  await open(page, "/choose-hive", { ...follows, default_model: { model: claude, effort: "" } });
++  await expect(page.locator("#unread-model")).toHaveText(unread);
++});
++
++const starting = { relay: "docs", downloading: true, since: 1 };
++for (const url of ["/simple-view", "/relays", "/choose-hive", "/activity", "/preferences", "/help"])
++  test(`the foot of the sidebar names the relay that starts, on ${url}`, async ({ page }) => {
++    const reason = { RelayStartFailed: { action: "Choose Start" } };
++    await open(page, url, { mode: "NeedsAttention", reason, starting });
++    await expect(page.locator("#sidebar-state")).toHaveText("Downloading…");
++    await expect(page.locator("#sidebar-hive")).toHaveText("docs");
++    await expect(page.locator("#sidebar-status")).toHaveAttribute("data-kind", "working");
++    // The banner is about the hive's own relay, which still needs something.
++    if (url === "/simple-view")
++      await expect(page.locator("#state")).toHaveAttribute("data-kind", "attention");
++  });
+diff --git a/tests/ui/several-relays.spec.ts b/tests/ui/several-relays.spec.ts
+index b339c2aa..e9cf284a 100644
+--- a/tests/ui/several-relays.spec.ts
++++ b/tests/ui/several-relays.spec.ts
+@@ -324,6 +324,28 @@ test("the command for agy opens the relay that waits for the sign-in", async ({
+   await expect(page.locator("#agy-command")).toContainText("hive-contributor-docs-review");
+ });
+ 
++for (const [code, said] of [
++  ["AgyNotSignedIn", "agy is not signed in. Choose Sign in."],
++  ["AgySignInNeeded", "Waiting for agy: its sign-in, or its first usage reading. Choose Sign in."],
++])
++  for (const url of ["/simple-view", "/relays"])
++    test(`${url} leads from a relay to the steps of its sign-in, ${code}`, async ({ page }) => {
++      const reason = { [code]: { action: "Follow the steps on the Status page" } };
++      const waits = { mode: "NeedsAttention", reason, task: null };
++      const relays = [
++        { ...own, ...waits },
++        { ...review, ...waits },
++      ];
++      await open(page, { ...state, ...waits, relays }, url);
++      const row = page.locator('li[data-relay="docs-review"]');
++      await expect(row).toContainText(said);
++      await expect(page.locator("main")).not.toContainText("Follow the steps");
++      await expect(page.getByRole("link", { name: "Sign in: bees" })).toBeVisible();
++      await row.getByRole("link", { name: "Sign in: docs-review" }).click();
++      await expect(title(page)).toHaveText("docs-review");
++      await expect(page.locator("#agy-command")).toContainText("hive-contributor-docs-review");
++    });
++
+ test("Back leads to all relays, and so does the end of the relay shown", async ({ page }) => {
+   await open(page);
+   await menu(page).getByRole("link", { name: "docs-scan" }).click();
+diff --git a/tests/ui/slow-start.spec.ts b/tests/ui/slow-start.spec.ts
+index 7883b451..15f1cae0 100644
+--- a/tests/ui/slow-start.spec.ts
++++ b/tests/ui/slow-start.spec.ts
+@@ -213,7 +213,10 @@ test("the Status page shows the download in place of the idle banner", async ({
+   await sendState(page, named);
+   await expect(card(page, "Downloading what the relay docs needs")).toBeVisible();
+   await expect(page.locator("#state")).toBeVisible();
+-  await expect(page.locator("#sidebar-state")).toHaveText("Idle");
++  await expect(page.locator("#state")).toHaveAttribute("data-kind", "idle");
++  // The foot of the sidebar is about all relays, and names the one that starts.
++  await expect(page.locator("#sidebar-state")).toHaveText("Downloading…");
++  await expect(page.locator("#sidebar-hive")).toHaveText("docs");
+ });
+ 
+ test("the card names a copy as the pages do", async ({ page }) => {
+diff --git a/ui/app-icon.test.ts b/ui/app-icon.test.ts
+index bcbf9f14..609040b4 100644
+--- a/ui/app-icon.test.ts
++++ b/ui/app-icon.test.ts
+@@ -1,5 +1,5 @@
+ import assert from "node:assert/strict";
+-import { readFileSync } from "node:fs";
++import { readdirSync, readFileSync } from "node:fs";
+ import { test } from "node:test";
+ 
+ const read = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+@@ -12,7 +12,17 @@ test("the launcher, the window and the tray have the same icon", () => {
+   assert.equal(drawing("src-tauri/icons/tray/idle.svg"), launcher);
+ });
+ 
+-test("the icon is the orange hexagon of the sidebar", () => {
++test("every page with a sidebar shows the app's icon in it", () => {
++  const pages = readdirSync(new URL(".", import.meta.url)).filter((name) => name.endsWith(".html"));
++  const sidebars = pages.filter((name) => read(`ui/${name}`).includes('class="sidebar"'));
++  assert.ok(sidebars.length >= 8, String(sidebars));
++  for (const name of sidebars)
++    assert.match(read(`ui/${name}`), /<img class="sidebar-brand-mark" src="icon\.svg"/, name);
++  // The build puts the launcher's own drawing beside the pages.
++  assert.match(read("package.json"), /cp [^&]*src-tauri\/icons\/icon\.svg dist\//);
++});
++
++test("the icon has the orange of the brand", () => {
+   const orange = /--brand: (#f\w+);/.exec(read("ui/app.css"))![1];
+   assert.match(
+     drawing("flatpak/icons/icon.svg"),
+diff --git a/ui/help-sentences.test.ts b/ui/help-sentences.test.ts
+index aeeabec4..81606a02 100644
+--- a/ui/help-sentences.test.ts
++++ b/ui/help-sentences.test.ts
+@@ -24,6 +24,18 @@ test("the help says that a repair is finished too before the relay stops", () =>
+   );
+ });
+ 
++test("the help says what the first real test of an added relay asked for", () => {
++  const page = help("getting-started.md");
++  for (const said of [
++    "If hivectl has another AI tool saved for the hive, a red line under **Start** says so, and **Start** is unavailable for the tool you chose.",
++    "a red line under the choices says so",
++    "For a relay you added, choose **Sign in** in its row on **Your relays** or **All relays**: it leads to the relay's own page, with the command.",
++    "**Save** saves all of it and leads back to the page you came from, which says what was saved.",
++    "While an added relay starts and no other one you added runs, the foot of the sidebar says so, with its name.",
++  ])
++    assert.ok(page.includes(said), said);
++});
++
+ test("the help says what the list of all relays has", () => {
+   assert.ok(
+     help("getting-started.md").includes(
+diff --git a/ui/several-relays.test.ts b/ui/several-relays.test.ts
+index 92e87074..bbff78d6 100644
+--- a/ui/several-relays.test.ts
++++ b/ui/several-relays.test.ts
+@@ -9,7 +9,7 @@ import {
+   whyRelay,
+ } from "./several-relays.ts";
+ import type { AllState } from "./several-relays.ts";
+-import { fields, sidebarKind, sidebarLabel } from "./simple-view-model.ts";
++import { fields, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.ts";
+ 
+ const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6" };
+ const task = { repository: "org/app", issue_or_pr: "#5", elapsed_seconds: 600, progress: null };
+@@ -127,6 +127,32 @@ test("the foot of the sidebar counts the relays that work, and shows trouble fir
+   assert.equal(sidebarKind(trouble, true), "attention");
+ });
+ 
++test("the foot of the sidebar names an added relay that starts", () => {
++  // The hive's own relay failed to start before.
++  const failed = { ...alone, mode: "NeedsAttention", relay: null, task: null, relays: [] };
++  const starting = { relay: "docs", downloading: false, since: 1 };
++  const starts = { ...failed, starting } as unknown as AllState;
++  assert.deepEqual(
++    [sidebarLabel(starts), sidebarKind(starts, false), sidebarName(starts)],
++    ["Starting…", "working", "docs"],
++  );
++  const downloads = { ...starts, starting: { ...starting, relay: "docs.2", downloading: true } };
++  assert.equal(sidebarLabel(downloads), "Downloading…");
++  assert.equal(sidebarName(downloads), "docs 2");
++  const done = { ...starts, starting: null };
++  assert.deepEqual(
++    [sidebarLabel(done), sidebarKind(done, false), sidebarName(done)],
++    ["Needs attention", "attention", "bees"],
++  );
++  // Beside others that run it counts as one that works.
++  const third = { ...state, starting: { ...starting, relay: "scan" } } as AllState;
++  assert.equal(sidebarLabel(third), "2 of 3 working");
++  assert.equal(sidebarName(third), "bees");
++  const again = { ...state, relays: [own], ended: [{ ...docs, mode: "NeedsAttention" }], starting };
++  assert.equal(sidebarLabel(again as never), "2 of 2 working");
++  assert.equal(sidebarKind(again as never, true), "working");
++});
++
+ test("the words of a stop say which relays stop", () => {
+   assert.equal(
+     stopAllText(state),

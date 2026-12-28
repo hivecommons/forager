@@ -1,0 +1,1134 @@
+diff --git a/crates/forager-core/src/hive/fake.rs b/crates/forager-core/src/hive/fake.rs
+index addc6c8e..618a87ba 100644
+--- a/crates/forager-core/src/hive/fake.rs
++++ b/crates/forager-core/src/hive/fake.rs
+@@ -446,6 +446,7 @@ impl FakeHiveClient {
+             hub: hub.to_string(),
+             active: false,
+             disabled: false,
++            own_tools: Vec::new(),
+             relays: Vec::new(),
+             relay_tools: HashMap::new(),
+             relay_models: HashMap::new(),
+@@ -725,6 +726,7 @@ impl Hive for FakeHiveClient {
+                 hub: hub.to_string(),
+                 active: first,
+                 disabled: false,
++                own_tools: Vec::new(),
+                 relays: Vec::new(),
+                 relay_tools: HashMap::new(),
+                 relay_models: HashMap::new(),
+diff --git a/crates/forager-core/src/hive/hivectl.rs b/crates/forager-core/src/hive/hivectl.rs
+index f7547f44..0de0962e 100644
+--- a/crates/forager-core/src/hive/hivectl.rs
++++ b/crates/forager-core/src/hive/hivectl.rs
+@@ -1432,6 +1432,7 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
+                 hub: text("hub"),
+                 active: flag("active"),
+                 disabled: flag("disabled"),
++                own_tools: crate::tools::names_of_backend(&text("backend")),
+                 relays,
+                 relay_tools,
+                 relay_models,
+@@ -1515,6 +1516,19 @@ mod tests {
+         assert!(parse_joined_hives(before).unwrap()[0].relays.is_empty());
+     }
+ 
++    /// The tool a hive itself has saved wins over the one Forager gives, so the
++    /// pages say so before a start. Tools that share a name in hivectl all run.
++    #[test]
++    fn joined_hives_parse_the_tool_the_hive_itself_has_saved() {
++        let rows = r#"[{"name":"bees","backend":"omp"},{"name":"wasps","backend":"litellm"},
++          {"name":"ants","backend":"no-such-tool"},{"name":"moths"}]"#;
++        let tools: Vec<_> =
++            parse_joined_hives(rows).unwrap().into_iter().map(|hive| hive.own_tools.join(" ")).collect();
++        assert_eq!(tools[0], "omp");
++        assert!(tools[1].contains("litellm") && tools[1].contains("openrouter"), "{}", tools[1]);
++        assert_eq!(tools[2..], ["no-such-tool", ""]);
++    }
++
+     #[test]
+     fn no_profiles_yet_is_recognised() {
+         assert!(no_hives_yet("Error: no hives configured yet — run 'hivectl hives add <name> --hub <url>'"));
+diff --git a/crates/forager-core/src/hive/mod.rs b/crates/forager-core/src/hive/mod.rs
+index 0000dfab..0c52e0cf 100644
+--- a/crates/forager-core/src/hive/mod.rs
++++ b/crates/forager-core/src/hive/mod.rs
+@@ -59,6 +59,12 @@ pub struct JoinedHive {
+     /// Kept, but taking no new work.
+     #[serde(default)]
+     pub disabled: bool,
++    /// The AI tools the hive's own relay can run, by Forager's names, when
++    /// hivectl has one saved for the hive: several when they share a name in
++    /// hivectl. hivectl's name for one Forager cannot lend. Empty when none is
++    /// saved, and then the relay runs the one Forager gives.
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    pub own_tools: Vec<String>,
+     /// The named relays saved beside the hive's own (a hivectl `hives add
+     /// <hive> --relay <name>` for each), when hivectl's `hives list`
+     /// reports them. Empty with an older hivectl.
+diff --git a/crates/forager-core/src/join.rs b/crates/forager-core/src/join.rs
+index 2f4054b1..a4dc6ed9 100644
+--- a/crates/forager-core/src/join.rs
++++ b/crates/forager-core/src/join.rs
+@@ -543,6 +543,7 @@ mod tests {
+             hub: hub.into(),
+             active: false,
+             disabled: false,
++            own_tools: Vec::new(),
+             relays: vec!["home-2".into()],
+             relay_tools: Default::default(),
+             relay_models: Default::default(),
+diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
+index 95d6b22c..bb3fa5f2 100644
+--- a/crates/forager-core/src/service/state_machine.rs
++++ b/crates/forager-core/src/service/state_machine.rs
+@@ -5596,6 +5596,7 @@ mod tests {
+                 hub: "https://alpha.example".into(),
+                 active: false,
+                 disabled: false,
++                own_tools: Vec::new(),
+                 relays: Vec::new(),
+                 relay_tools: Default::default(),
+                 relay_models: Default::default(),
+@@ -5605,6 +5606,7 @@ mod tests {
+                 hub: "https://beta.example".into(),
+                 active: true,
+                 disabled: false,
++                own_tools: Vec::new(),
+                 relays: Vec::new(),
+                 relay_tools: Default::default(),
+                 relay_models: Default::default(),
+diff --git a/crates/forager-core/src/tools.rs b/crates/forager-core/src/tools.rs
+index 875ca151..5d7b0a64 100644
+--- a/crates/forager-core/src/tools.rs
++++ b/crates/forager-core/src/tools.rs
+@@ -385,6 +385,14 @@ pub fn name_of_backend(backend: &str) -> &str {
+     }
+ }
+ 
++/// Forager's names for the tools hivectl calls `backend`, or hivectl's name when
++/// Forager cannot lend it. None for an empty name.
++pub fn names_of_backend(backend: &str) -> Vec<String> {
++    let known: Vec<String> =
++        TOOLS.iter().filter(|tool| tool.backend == backend).map(|tool| tool.name.to_string()).collect();
++    if known.is_empty() && !backend.is_empty() { vec![backend.to_string()] } else { known }
++}
++
+ /// Whether hivectl has the same name for the tool called `name` and for
+ /// another one.
+ pub fn shares_backend(name: &str) -> bool {
+diff --git a/docs/design/app-window.md b/docs/design/app-window.md
+index 51e333fc..62fe8b39 100644
+--- a/docs/design/app-window.md
++++ b/docs/design/app-window.md
+@@ -72,7 +72,7 @@ scrolls itself:
+ 
+ - **Sidebar** (`<header class="sidebar">`), 188px wide, on the left, with
+   its own background and a line on its right edge. From top to bottom:
+-  1. The name (`.sidebar-brand`): a small hexagon (`.sidebar-brand-mark`)
++  1. The name (`.sidebar-brand`): the app's icon, the bee on the hexagon (`.sidebar-brand-mark`),
+      and "Forager".
+   2. The sections, a `<nav aria-label="Sections">` holding a list of
+      `.nav-item` links in this order: Status, Activity, Hives,
+@@ -169,7 +169,7 @@ need 4.5; pairs marked "shape" are borders, icons and fills, and need 3.
+ | `--on-primary`              | `#ffffff` | `#ffffff` | Text on the primary button                                                                    | on primary 5.17 / 4.81, on primary-hover 6.70 / 4.94                                                                                  |
+ | `--accent-fill`             | `#2563eb` | `#3b82f6` | The switch when on; the filled part of the usage bar                                          | shape, on surface 5.17 / 4.13, on meter-track 3.65 / 3.10                                                                             |
+ | `--switch-thumb`            | `#ffffff` | `#ffffff` | The switch thumb when on                                                                      | shape, on accent-fill 5.17 / 3.68                                                                                                     |
+-| `--brand`                   | `#b45309` | `#f59e0b` | The hexagon beside "Forager"                                                                  | shape, on sidebar 4.21 / 8.33                                                                                                         |
++| `--brand`                   | `#b45309` | `#f59e0b` | The hexagon in the prototypes                                                                 | shape, on sidebar 4.21 / 8.33                                                                                                         |
+ | `--success`                 | `#166534` | `#4ade80` | "Ready", "Signed in", "Chosen", "Your choice is accepted"; the tick; the waiting mark         | text on surface 7.13 / 8.71, on page 6.54 / 9.76; shape on success-surface 6.49 / 8.00, on sidebar 5.97 / 10.27                       |
+ | `--success-surface`         | `#dcfce7` | `#14321f` | The circle behind the banner icon while waiting                                               | background                                                                                                                            |
+ | `--success-border`          | `#16a34a` | `#2f6b45` | The edge of the "Chosen" chip                                                                 | decoration, no minimum                                                                                                                |
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 544439c0..60c6e428 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -203,6 +203,10 @@ stays unavailable until you pick a model and effort it accepts. A hive that
+ does not accept your default model says so, and needs one of its own: Forager
+ never picks another for you. While the hive is being asked, the line under
+ **Start** says that.
++If hivectl has another AI tool saved for the hive, a red line under **Start**
++says so, and **Start** is unavailable for the tool you chose. The saved tool
++would run in its place. Choose the saved one here, or add a relay for the other
++with **Run more than one relay**.
+ If the hive could not be asked, for example because it has a problem right
+ now, **Try again** beside that message checks the rules again and refreshes
+ the **Model** list if it is incomplete. If only the list is incomplete,
+@@ -239,6 +243,8 @@ each relay that uses agy. Forager cannot do it for you yet.
+ 
+ 1. Choose **Start**. After a moment the **Status** page says that agy is
+    not signed in, and shows a command. It takes no task while it waits.
++   For a relay you added, choose **Sign in** in its row on **Your relays** or
++   **All relays**: it leads to the relay's own page, with the command.
+ 2. Run that command in a terminal, for example
+    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
+    hive named `bees`. It opens agy in the relay's container. A sign-in
+@@ -256,7 +262,8 @@ nothing to do. Until then it looks the same as before the sign-in, and with a
+ hivectl older than 6.434.0 it looks that way until the first reading comes.
+ 
+ Forager reads agy's usage for the Gemini models only. With a Claude model in agy
+-the relay takes no tasks, and the Status page says so.
++the relay takes no tasks, and the Status page says so. Where you choose the
++model, a red line under the choices says so before you start.
+ 
+ hivectl saves the sign-in on this
+ computer, in its folder for that hive, each time the relay stops normally, and
+@@ -393,7 +400,8 @@ what is saved for that relay:
+   "Default" is what is in **Preferences**. For a relay you added it is what the hive
+   has on the **Hives** page, or else what is in **Preferences**.
+ 
+-**Save** saves all of it. Except for the number of copies, a relay that runs keeps
++**Save** saves all of it and leads back to the page you came from, which says
++what was saved. If it could not be saved, the page stays and says why. Except for the number of copies, a relay that runs keeps
+ what it was started with until you stop it and start it again. The limits of the hive's own relay are the
+ hive's: its other relays have them too, unless you give them their own.
+ 
+@@ -635,7 +643,8 @@ While a relay you added runs too, the page is about all of them:
+   such as "docs 2". When fewer copies run than you asked for, the relay's row and
+   its page say why.
+ - The foot of the sidebar counts them, such as "2 of 3 working". It is red when
+-  one of them needs you.
++  one of them needs you. While an added relay starts and no other one you added
++  runs, the foot of the sidebar says so, with its name.
+ 
+ ## Seeing what you have done
+ 
+diff --git a/package.json b/package.json
+index 853a2b1b..da154d75 100644
+--- a/package.json
++++ b/package.json
+@@ -5,7 +5,7 @@
+   "type": "module",
+   "license": "Apache-2.0",
+   "scripts": {
+-    "build": "tsc && cp ui/*.html ui/*.css dist/ && cp -r ui/prototype dist/ && node scripts/build-help.mjs",
++    "build": "tsc && cp ui/*.html ui/*.css src-tauri/icons/icon.svg dist/ && cp -r ui/prototype dist/ && node scripts/build-help.mjs",
+     "test": "cd ui && node --test",
+     "format": "prettier --write .",
+     "format:check": "prettier --check .",
+diff --git a/ui/activity.html b/ui/activity.html
+index 67518fc6..ac8efcfd 100644
+--- a/ui/activity.html
++++ b/ui/activity.html
+@@ -10,15 +10,7 @@
+   <body class="app">
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+diff --git a/ui/activity.ts b/ui/activity.ts
+index a1fb9f58..884327d5 100644
+--- a/ui/activity.ts
++++ b/ui/activity.ts
+@@ -4,7 +4,13 @@
+ import { fill, finishedTasks, messageCard, workList } from "./activity-list.ts";
+ import { byDay, kindOf, noList, totals } from "./activity-model.ts";
+ import type { Activity } from "./activity-model.ts";
+-import { KIND_ICON, sidebarKind, sidebarLabel, taskRunning } from "./simple-view-model.ts";
++import {
++  KIND_ICON,
++  sidebarKind,
++  sidebarLabel,
++  sidebarName,
++  taskRunning,
++} from "./simple-view-model.ts";
+ import type { SimpleState } from "./simple-view-model.ts";
+ import { invoke, listen } from "./tauri.ts";
+ 
+@@ -92,7 +98,7 @@ function renderSidebar(state: SimpleState | null): void {
+   byId("sidebar-status").dataset.kind = kind;
+   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
+-  byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
++  byId("sidebar-hive").textContent = state ? sidebarName(state) : "";
+ }
+ 
+ function receive(state: SimpleState | null): void {
+diff --git a/ui/all-relays.ts b/ui/all-relays.ts
+index c63bf1b6..90173863 100644
+--- a/ui/all-relays.ts
++++ b/ui/all-relays.ts
+@@ -123,9 +123,11 @@ export function relayList(
+         };
+         if (row.step) {
+           const link = document.createElement("a");
+-          link.className = "btn";
++          link.className = row.step.primary ? "btn btn-primary" : "btn";
+           link.href = row.step.href;
+           link.textContent = row.step.words;
++          // More than one row can have it.
++          if (row.step.primary) link.setAttribute("aria-label", `${row.step.words}: ${row.shown}`);
+           link.dataset.control = "step";
+           actions.append(link);
+         }
+diff --git a/ui/choose-hive-setup.ts b/ui/choose-hive-setup.ts
+index 87bd750c..b1a3f4b4 100644
+--- a/ui/choose-hive-setup.ts
++++ b/ui/choose-hive-setup.ts
+@@ -8,7 +8,9 @@ import {
+   modelOptions,
+   modelsNote,
+   rulesSummary,
++  savedToolText,
+   startBlockedReason,
++  unreadModelText,
+ } from "./hive-choice.js";
+ import type { ModelOffer } from "./hive-choice.js";
+ import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
+@@ -18,6 +20,7 @@ import type { ModelEffort } from "./default-model.js";
+ import { fillList, limitsSavedText } from "./limits.js";
+ import {
+   byId,
++  joinedHives,
+   page,
+   renderChosen,
+   renderChosenAddress,
+@@ -119,6 +122,7 @@ function renderEffort(): void {
+   if (named !== null) effort.value = named;
+   else if (effort.disabled && defaults) effort.value = savedChoice().effort;
+   effort.disabled = named !== null;
++  byId("unread-model").textContent = unreadModelText(model, toolOf(page.state));
+ }
+ 
+ // "Try again" stands beside the reason that the hive could not be asked, and
+@@ -165,7 +169,11 @@ export function renderSetup(): void {
+   const shown = page.rules ?? page.accepts;
+   // Patterns are of use only when Forager has no model of its own to offer.
+   const withPatterns = offer !== null && offer.models.length === 0;
+-  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
++  const saved = joinedHives().find(({ name }) => name === hive);
++  const another = consent === "Ok" ? savedToolText(saved, toolOf(page.state)) : null;
++  // What the hive accepts is of no use for a tool that cannot run here.
++  byId("rules").textContent =
++    shown && another === null ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
+ 
+   // While a start is on its way, Start is unavailable and needs no reason.
+   const busy = page.starting || Boolean(page.state?.starting);
+@@ -179,7 +187,7 @@ export function renderSetup(): void {
+   const refused = consent === "Ok" ? refusedDefault() : null;
+   const asking = page.rules === null && page.rulesAsked === page.rulesRequest;
+   const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;
+-  const why = busy ? "" : (refused ?? waits);
++  const why = busy ? "" : (another ?? refused ?? waits);
+   byId("start-why").textContent = why ?? "";
+   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
+   renderModelKept();
+diff --git a/ui/choose-hive-start.ts b/ui/choose-hive-start.ts
+index 294a5909..c84b150e 100644
+--- a/ui/choose-hive-start.ts
++++ b/ui/choose-hive-start.ts
+@@ -10,7 +10,7 @@ import {
+   works,
+ } from "./relay-status.js";
+ import { slowStartCard } from "./slow-start.js";
+-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
++import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+ import type { StatusKind } from "./simple-view-model.js";
+ import { savingLimits } from "./limits.js";
+ import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
+@@ -31,7 +31,7 @@ export function showInSidebar(kind: StatusKind, label: string, hive: string): vo
+ export function renderSidebar(): void {
+   if (page.state === null) return showInSidebar("disconnected", "Not connected", "");
+   const kind = sidebarKind(page.state, works(page.state));
+-  showInSidebar(kind, sidebarLabel(page.state), page.state.hive?.hive_name ?? "");
++  showInSidebar(kind, sidebarLabel(page.state), sidebarName(page.state));
+ }
+ 
+ // Why no task is running, where tasks run, and whether a newer Forager is
+diff --git a/ui/choose-hive.html b/ui/choose-hive.html
+index e1e62450..44302e7c 100644
+--- a/ui/choose-hive.html
++++ b/ui/choose-hive.html
+@@ -10,15 +10,7 @@
+   <body class="app">
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+@@ -191,7 +183,7 @@
+               <div class="labelled" data-model-choice>
+                 <label for="model">Model<span id="model-own" class="own"></span></label>
+                 <span class="select">
+-                  <select id="model" aria-describedby="model-note"></select>
++                  <select id="model" aria-describedby="model-note unread-model"></select>
+                 </span>
+               </div>
+               <div class="labelled" id="model-name-field" hidden>
+@@ -277,6 +269,7 @@
+                 Try again
+               </button>
+             </div>
++            <p id="unread-model" class="hint card-hint text-danger" aria-live="polite"></p>
+             <p id="model-status" class="hint card-hint" aria-live="polite"></p>
+             <p id="role-status" class="hint card-hint" aria-live="polite"></p>
+             <p id="limits-status" class="hint card-hint" aria-live="polite"></p>
+diff --git a/ui/feedback.html b/ui/feedback.html
+index e1b6a110..c70c600d 100644
+--- a/ui/feedback.html
++++ b/ui/feedback.html
+@@ -10,15 +10,7 @@
+   <body class="app">
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+diff --git a/ui/feedback.ts b/ui/feedback.ts
+index 42a314ad..ed152b3b 100644
+--- a/ui/feedback.ts
++++ b/ui/feedback.ts
+@@ -4,7 +4,7 @@
+ 
+ import { blank, draftOf, kindOf, QUESTIONS, similar } from "./feedback-model.js";
+ import type { OpenIssue, Written } from "./feedback-model.js";
+-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
++import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+ import type { Mode } from "./simple-view-model.js";
+ import { works } from "./relay-status.js";
+ import type { SlowStart } from "./relay-status.js";
+@@ -59,7 +59,7 @@ function renderSidebar(state: AppState | null): void {
+   byId("sidebar-status").dataset.kind = kind;
+   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
+-  byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
++  byId("sidebar-hive").textContent = state ? sidebarName(state) : "";
+ }
+ 
+ function renderSimilar(): void {
+diff --git a/ui/help.html b/ui/help.html
+index 5c038478..e51325b5 100644
+--- a/ui/help.html
++++ b/ui/help.html
+@@ -10,15 +10,7 @@
+   <body class="app">
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+diff --git a/ui/help.ts b/ui/help.ts
+index d5a86e1d..19d9720b 100644
+--- a/ui/help.ts
++++ b/ui/help.ts
+@@ -5,7 +5,7 @@
+ import type { CheckResult } from "./hive-choice.js";
+ import { works } from "./relay-status.js";
+ import type { SlowStart } from "./relay-status.js";
+-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
++import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+ import type { Mode } from "./simple-view-model.js";
+ import { invoke, listen } from "./tauri.js";
+ 
+@@ -46,7 +46,7 @@ function renderSidebar(state: HelpState | null): void {
+   byId("sidebar-status").dataset.kind = kind;
+   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
+-  byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
++  byId("sidebar-hive").textContent = state ? sidebarName(state) : "";
+ }
+ 
+ // The topic "What you agreed to" starts with when that was. The document itself
+diff --git a/ui/hive-choice.ts b/ui/hive-choice.ts
+index 1421fdcc..e1a60a83 100644
+--- a/ui/hive-choice.ts
++++ b/ui/hive-choice.ts
+@@ -33,6 +33,9 @@ export interface JoinedHive {
+   hub: string;
+   active: boolean;
+   disabled: boolean;
++  // The AI tools the hive's own relay can run, when hivectl has one saved for
++  // the hive. Missing when it has none: then it runs any.
++  own_tools?: string[];
+   // The named relays saved beside the hive's own. Missing when there are
+   // none, or when hivectl is too old to list them.
+   relays?: string[];
+@@ -246,6 +249,26 @@ export function modelsNote(
+   return "";
+ }
+ 
++// Why the hive's own relay cannot run `tool`, or null when it can: hivectl has
++// another tool saved for the hive, and that one wins.
++export function savedToolText(hive: JoinedHive | undefined, tool: string): string | null {
++  const saved = hive?.own_tools ?? [];
++  if (saved.length === 0 || saved.includes(tool)) return null;
++  const { short } = toolInfo(tool);
++  const known = TOOLS.filter(({ name }) => saved.includes(name));
++  const names = known.map((each) => each.short).join(" or ") || saved[0];
++  const instead = known.length === 0 ? "" : ` Or choose ${names} here.`;
++  return `hivectl has ${names} saved for this hive, so the hive's own relay cannot run ${short}. To use ${short}, add a relay for it under "Run more than one relay".${instead}`;
++}
++
++// What to say about a model whose usage Forager cannot read, so that its relay
++// takes no tasks, or "".
++export function unreadModelText(model: string, tool: string): string {
++  return tool === "agy" && model.startsWith("claude-")
++    ? "With a Claude model, agy takes no tasks: Forager can read agy's usage only for Gemini models. Choose a Gemini model."
++    : "";
++}
++
+ // The models the hive accepts, without the ones only another tool takes.
+ function modelsFor(check: RulesCheck, tool?: string): string[] {
+   if (tool === undefined || check.accepted_models_are_patterns) return check.accepted_models;
+diff --git a/ui/preferences.html b/ui/preferences.html
+index 48c5595b..42c476e4 100644
+--- a/ui/preferences.html
++++ b/ui/preferences.html
+@@ -10,15 +10,7 @@
+   <body class="app">
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+diff --git a/ui/preferences.ts b/ui/preferences.ts
+index d521c391..cdadaea5 100644
+--- a/ui/preferences.ts
++++ b/ui/preferences.ts
+@@ -18,7 +18,7 @@ import { relayStopped, works } from "./relay-status.js";
+ import type { RelayState } from "./relay-status.js";
+ import { CHECK_LABELS, checksFor, claudeFor, failingChecks } from "./setup-checks.js";
+ import type { CheckName, SetupChecks } from "./setup-checks.js";
+-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
++import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+ import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
+ import { saveLimits, savingLimits, showLimit } from "./limits.js";
+ import type { Computer, Limit, RelayLimits } from "./limits.js";
+@@ -105,7 +105,7 @@ function renderSidebar(): void {
+   byId("sidebar-status").dataset.kind = kind;
+   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
+-  byId("sidebar-hive").textContent = now?.hive?.hive_name ?? "";
++  byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
+ }
+ 
+ // The chosen AI tool. A running relay keeps its tool.
+diff --git a/ui/relay-settings.html b/ui/relay-settings.html
+index a2f6c429..cdc47b3c 100644
+--- a/ui/relay-settings.html
++++ b/ui/relay-settings.html
+@@ -13,15 +13,7 @@
+          this page belongs under Status and is not it. -->
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+@@ -155,10 +147,11 @@
+             <div class="row-text">
+               <label class="row-label" for="model">Model</label>
+               <p class="row-desc" id="model-note" aria-live="polite"></p>
++              <p id="unread-model" class="row-desc text-danger" aria-live="polite"></p>
+               <p class="row-desc" id="rules"></p>
+             </div>
+             <span class="select">
+-              <select id="model" aria-describedby="model-note rules"></select>
++              <select id="model" aria-describedby="model-note unread-model rules"></select>
+             </span>
+           </div>
+           <div class="row" id="model-name-row" hidden>
+diff --git a/ui/relay-settings.ts b/ui/relay-settings.ts
+index 642b8222..75e7b54b 100644
+--- a/ui/relay-settings.ts
++++ b/ui/relay-settings.ts
+@@ -11,6 +11,7 @@ import {
+   modelOptions,
+   modelsNote,
+   rulesSummary,
++  unreadModelText,
+ } from "./hive-choice.js";
+ import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
+ import { FIRST_EFFORT } from "./default-model.js";
+@@ -21,7 +22,8 @@ import { works } from "./relay-status.js";
+ import { appliesText, noModelText, settingsOf, settingsSavedText } from "./relay-settings-model.js";
+ import type { RelaySettings, SettingsState } from "./relay-settings-model.js";
+ import { allRows, relayNames } from "./several-relays.js";
+-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
++import { keepSaved } from "./saved-news.js";
++import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+ import { invoke, listen } from "./tauri.js";
+ 
+ const byId = <T extends HTMLElement>(id: string): T => {
+@@ -67,7 +69,7 @@ function renderSidebar(connected: boolean): void {
+   byId("sidebar-status").dataset.kind = kind;
+   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
+-  byId("sidebar-hive").textContent = now?.hive?.hive_name ?? "";
++  byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
+   const rows = now ? allRows(now) : [];
+   showMenu(rows, settings?.name ?? "");
+ }
+@@ -116,6 +118,8 @@ function renderModels(): void {
+   else if (effort.disabled) effort.value = settings.model.effort || (settings.own ? "" : "high");
+   effort.disabled = said !== null || (!settings.own && model.value === "");
+   byId("model-note").textContent = modelsNote(offer, [accepts], tool);
++  const used = chosenModel() || (typed ? "" : (fallback?.model ?? ""));
++  byId("unread-model").textContent = unreadModelText(used, tool);
+   const withPatterns = offer !== null && offer.models.length === 0;
+   byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, tool) : "";
+ }
+@@ -209,13 +213,18 @@ async function save(): Promise<void> {
+       copies: copies.valueAsNumber,
+     });
+     joined = await invoke<JoinedHive[]>("joined_hives").catch(() => joined);
+-    // What was typed meanwhile stays, for the next Save.
+-    if (typed() === sent) await fill();
+-    else {
+-      settings = settingsOf(state, joined, settings.name) ?? settings;
+-      renderSum();
++    settings = settingsOf(state, joined, settings.name) ?? settings;
++    const said = settingsSavedText(settings);
++    if (typed() === sent) {
++      // Back to where the page was opened from, which says it.
++      renderBack();
++      keepSaved(said);
++      window.location.href = byId<HTMLAnchorElement>("back").href;
++      return;
+     }
+-    byId("status").textContent = settingsSavedText(settings);
++    // What was typed meanwhile stays, for the next Save.
++    renderSum();
++    byId("status").textContent = said;
+   } catch (err) {
+     byId("error").textContent = `Could not save the settings: ${err}`;
+   }
+diff --git a/ui/relay-status.ts b/ui/relay-status.ts
+index ea1f1dd6..c8dede62 100644
+--- a/ui/relay-status.ts
++++ b/ui/relay-status.ts
+@@ -190,6 +190,18 @@ export function reasonText(reason: Reason): string {
+   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
+ }
+ 
++/// Whether a relay waits for a sign-in to agy, whose steps are on its own page.
++export const waitsForAgy = (reason: Reason | null | undefined): boolean =>
++  Boolean(reason?.AgyNotSignedIn || reason?.AgySignInNeeded);
++
++/// `reasonText` for a relay's row in a list. The steps to sign in to agy are not
++/// on the page with the list: its button Sign in leads to them.
++export function rowReasonText(reason: Reason): string {
++  if (!waitsForAgy(reason)) return reasonText(reason);
++  const [code] = Object.keys(reason);
++  return reasonText({ [code]: { action: "Choose Sign in" } } as Reason);
++}
++
+ /// What a page says about a command that failed with `error`: the error's
+ /// words, which `invoke` passes on without the service's code. Null when the
+ /// reason in `state` already says them, so the failure is not told twice.
+@@ -326,7 +338,7 @@ export function relayLine(row: RelaySummary): string {
+     line += ` — ${beside}`;
+   } else if (row.reason && !(row.mode === "Draining" && row.reason.NoWork)) {
+     // That there is no work is not why a relay that finishes takes nothing new.
+-    line += ` — ${reasonText(row.reason)}`;
++    line += ` — ${rowReasonText(row.reason)}`;
+   }
+   return line;
+ }
+diff --git a/ui/relays-model.ts b/ui/relays-model.ts
+index 4e58b9ad..e4d3a2d1 100644
+--- a/ui/relays-model.ts
++++ b/ui/relays-model.ts
+@@ -10,6 +10,7 @@ import {
+   relayStopped,
+   roleLine,
+   stoppedText,
++  waitsForAgy,
+   works,
+ } from "./relay-status.ts";
+ import type { RelaysState } from "./relay-status.ts";
+@@ -24,6 +25,8 @@ export interface RelayRow {
+   /// What the relay is doing, in one line.
+   text: string;
+   actions: RelayAction[];
++  /// It waits for a sign-in to agy, whose steps are on the relay's own page.
++  signIn?: boolean;
+ }
+ 
+ export interface RelaysPageState extends RelaysState {
+@@ -97,7 +100,16 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
+       : ownRow
+         ? relayLine(ownRow)
+         : "Running";
+-  const rows: RelayRow[] = [{ name: hive, own: true, text: ownText, actions: [] }];
++  const ownWaits = ownRow !== undefined && ownText === relayLine(ownRow);
++  const rows: RelayRow[] = [
++    {
++      name: hive,
++      own: true,
++      text: ownText,
++      actions: [],
++      ...(ownWaits && waitsForAgy(ownRow.reason) ? { signIn: true } : {}),
++    },
++  ];
+ 
+   const profile = joined.find((candidate) => sameName(candidate.name, hive));
+   const known = knownNames(hive, joined);
+@@ -117,6 +129,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
+       own: false,
+       text: toolPrefix(copyOf(row.name, known).relay, profile, state.relay_tools) + relayLine(row),
+       actions,
++      ...(waitsForAgy(row.reason) ? { signIn: true } : {}),
+     });
+   }
+ 
+diff --git a/ui/relays.html b/ui/relays.html
+index acc92f8f..50e9fbef 100644
+--- a/ui/relays.html
++++ b/ui/relays.html
+@@ -12,15 +12,7 @@
+          this page belongs under Status and is not it. -->
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+@@ -183,7 +175,11 @@
+             <div class="labelled" data-model-choice>
+               <label for="model">Model</label>
+               <span class="select">
+-                <select id="model" required aria-describedby="model-note rules"></select>
++                <select
++                  id="model"
++                  required
++                  aria-describedby="model-note unread-model rules"
++                ></select>
+               </span>
+             </div>
+             <div class="labelled">
+@@ -213,6 +209,7 @@
+             GitHub login first.
+           </p>
+           <p id="model-note" class="hint card-hint" aria-live="polite"></p>
++          <p id="unread-model" class="hint card-hint text-danger" aria-live="polite"></p>
+           <p id="rules" class="hint card-hint"></p>
+           <div class="field-row">
+             <button class="btn btn-primary field-row-end" type="submit">Add relay</button>
+diff --git a/ui/relays.ts b/ui/relays.ts
+index ec70587f..47fbbfcc 100644
+--- a/ui/relays.ts
++++ b/ui/relays.ts
+@@ -1,6 +1,7 @@
+ // Your relays: the relays of the chosen hive, each with its role, state and
+ // task, and adding, starting, pausing, stopping and removing the named ones.
+ 
++import { relayAddress } from "./all-relays.js";
+ import { copyOf, knownNames, shownName } from "./relay-copies.js";
+ import {
+   ANOTHER_MODEL,
+@@ -9,13 +10,15 @@ import {
+   modelOptions,
+   modelsNote,
+   rulesSummary,
++  unreadModelText,
+   tasksHint,
+ } from "./hive-choice.js";
+ import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
+ import { FIRST_EFFORT } from "./default-model.js";
+ import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
+ import type { RelayAction, RelaysPageState } from "./relays-model.js";
+-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
++import { takeSaved } from "./saved-news.js";
++import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+ import { startCancelled, startFailure } from "./relay-status.js";
+ import { slowStartCard } from "./slow-start.js";
+ import {
+@@ -87,7 +90,7 @@ function renderSidebar(): void {
+   byId("sidebar-status").dataset.kind = kind;
+   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
+   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
+-  byId("sidebar-hive").textContent = hive;
++  byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
+ }
+ 
+ function renderList(): void {
+@@ -125,16 +128,27 @@ function renderList(): void {
+       about.append(name, text);
+       item.append(about);
+       if (row.name === focusedRow) target = name;
++      const actions = document.createElement("div");
++      actions.className = "actions";
++      if (row.signIn) {
++        const link = document.createElement("a");
++        link.className = "btn btn-primary";
++        link.dataset.action = "sign-in";
++        link.textContent = "Sign in";
++        link.href = `simple-view.html${relayAddress(row.name)}`;
++        link.setAttribute("aria-label", `Sign in: ${shownName(row.name, known())}`);
++        if (row.name === focusedRow && focusedAction === "sign-in") target = link;
++        actions.append(link);
++      }
+       if (row.own) {
+         const note = document.createElement("p");
+         note.className = "row-desc";
+         note.textContent =
+           "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.";
+         about.append(note);
++        if (row.signIn) item.append(actions);
+         return item;
+       }
+-      const actions = document.createElement("div");
+-      actions.className = "actions";
+       row.actions.forEach((action, i) => {
+         const button = document.createElement("button");
+         button.type = "button";
+@@ -223,6 +237,7 @@ function renderEffort(): void {
+   const named = effortInName(chosenTool(), chosenModel());
+   if (named !== null) effort.value = named;
+   effort.disabled = named !== null;
++  byId("unread-model").textContent = unreadModelText(chosenModel(), chosenTool());
+ }
+ 
+ // Fill the Model list, show the Model name box when it is asked for, and say
+@@ -470,4 +485,7 @@ document.addEventListener("DOMContentLoaded", async () => {
+     fail(`Forager's background service is not answering: ${err}`);
+   }
+   render();
++  // Said last, so that a screen reader hears it.
++  const saved = takeSaved();
++  if (saved !== "") say(saved);
+ });
+diff --git a/ui/saved-news.ts b/ui/saved-news.ts
+new file mode 100644
+index 00000000..e97cb2f6
+--- /dev/null
++++ b/ui/saved-news.ts
+@@ -0,0 +1,15 @@
++// What a page says of settings that were saved on another one, which then led
++// here. It is said once.
++
++const KEY = "forager-saved";
++
++export function keepSaved(text: string): void {
++  sessionStorage.setItem(KEY, text);
++}
++
++/// What there is to say, or "".
++export function takeSaved(): string {
++  const text = sessionStorage.getItem(KEY) ?? "";
++  sessionStorage.removeItem(KEY);
++  return text;
++}
+diff --git a/ui/several-relays.ts b/ui/several-relays.ts
+index c420f287..0f12d67d 100644
+--- a/ui/several-relays.ts
++++ b/ui/several-relays.ts
+@@ -3,7 +3,15 @@
+ 
+ import type { JoinedHive } from "./hive-choice.ts";
+ import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
+-import { afterTaskText, endedText, reasonText, relayStopped, works } from "./relay-status.ts";
++import {
++  afterTaskText,
++  endedText,
++  reasonText,
++  relayStopped,
++  rowReasonText,
++  waitsForAgy,
++  works,
++} from "./relay-status.ts";
+ import type { Reason, RelaySummary } from "./relay-status.ts";
+ import { savedTool } from "./relays-model.ts";
+ import { toolInfo } from "./ai-tool.ts";
+@@ -151,7 +159,7 @@ export interface AllRow {
+   /// Another relay starts now, and the service starts one at a time.
+   wait: boolean;
+   /// What comes before a start: where it is done.
+-  step: { href: string; words: string } | null;
++  step: { href: string; words: string; primary?: boolean } | null;
+ }
+ 
+ /// `sinceSnapshot` is how many seconds have passed since the state arrived,
+@@ -192,7 +200,9 @@ export function allRows(
+             ? whyIdle(view.reason)
+             : view.reason?.RelayStopped && name !== ownName(state)
+               ? endedText(view.reason)
+-              : whyRelay(view),
++              : waitsForAgy(view.reason) && !view.after_task
++                ? rowReasonText(view.reason!)
++                : whyRelay(view),
+       task: task && taskOnGitHub(task),
+       beside: besideLines(view, sinceSnapshot),
+       busy: works(view),
+@@ -217,7 +227,11 @@ export function allRows(
+             : null,
+       dismiss: !starts && Boolean(state.ended?.some((row) => row.name === name)),
+       wait: pressed !== null || Boolean(state.starting),
+-      step: starts ? null : firstStep(view),
++      step: starts
++        ? null
++        : waitsForAgy(view.reason)
++          ? { href: `#relay=${encodeURIComponent(name)}`, words: "Sign in", primary: true }
++          : firstStep(view),
+     };
+   });
+ }
+diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
+index a57b24a3..9681d749 100644
+--- a/ui/simple-view-model.ts
++++ b/ui/simple-view-model.ts
+@@ -4,6 +4,7 @@
+ 
+ import { toolInfo, toolOf } from "./ai-tool.ts";
+ import { afterTaskText, besideWords, capital, newTasks, noNewTasksText } from "./relay-status.ts";
++import { knownNames, shownName } from "./relay-copies.ts";
+ import { reasonText, relayStopped, stoppedText, works } from "./relay-status.ts";
+ import type { BesideView, QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
+ 
+@@ -105,9 +106,13 @@ function severalKinds(state: MaybeStarting & { mode: Mode }, taskRunning: boolea
+     (row) => row.name !== state.hive?.hive_name,
+   );
+   if (named.length === 0) return [];
++  const starts = state.starting?.relay;
++  // One that starts is in neither list yet, unless it ended before.
++  const first = starts && !ownRelayStarts(state) && !named.some((row) => row.name === starts);
+   return [
+     ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning),
+-    ...named.map((row) => statusKind(row.mode, works(row))),
++    ...named.map((row) => (row.name === starts ? "working" : statusKind(row.mode, works(row)))),
++    ...(first ? (["working"] as const) : []),
+   ];
+ }
+ 
+@@ -115,16 +120,40 @@ export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
+   return Boolean(starting) && starting?.relay === hive?.hive_name;
+ }
+ 
+-/// The words at the foot of the sidebar: the mode's, or that the hive's own
+-/// relay is still being started. With more than one relay, how many work.
++const startLabel = (starting: SlowStart): string =>
++  starting.downloading ? "Downloading…" : "Starting…";
++
++/// The words in the banner of one relay: the mode's, or that it is the hive's
++/// own relay and is still being started.
++export function bannerLabel(state: MaybeStarting & { mode: Mode }): string {
++  return ownRelayStarts(state) ? startLabel(state.starting!) : modeLabel(state.mode);
++}
++
++/// The kind those words go with.
++export function bannerKind(
++  state: MaybeStarting & { mode: Mode },
++  taskRunning: boolean,
++): StatusKind {
++  return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
++}
++
++/// The name at the foot of the sidebar: the relay that starts while no added
++/// one runs, or the hive.
++export function sidebarName(state: MaybeStarting & { mode: Mode }): string {
++  const hive = state.hive?.hive_name;
++  const starts = severalKinds(state, false).length === 0 ? state.starting?.relay : undefined;
++  return starts === undefined ? (hive ?? "") : shownName(starts, knownNames(hive));
++}
++
++/// The words at the foot of the sidebar: the mode's, or that a relay is still
++/// being started. With more than one relay, how many work.
+ export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
+   const kinds = severalKinds(state, works(state));
+   if (kinds.length > 0) {
+     const working = kinds.filter((kind) => kind === "working");
+     return `${working.length} of ${kinds.length} working`;
+   }
+-  if (!ownRelayStarts(state)) return modeLabel(state.mode);
+-  return state.starting?.downloading ? "Downloading…" : "Starting…";
++  return state.starting ? startLabel(state.starting) : modeLabel(state.mode);
+ }
+ 
+ /// The kind those words go with. The mode is Idle during a start, and the
+@@ -139,7 +168,7 @@ export function sidebarKind(
+     kinds.includes(kind),
+   );
+   if (first) return first;
+-  return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
++  return state.starting ? "working" : statusKind(state.mode, taskRunning);
+ }
+ 
+ export function windowTitle(mode: Mode, label = modeLabel(mode)): string {
+diff --git a/ui/simple-view-relays.ts b/ui/simple-view-relays.ts
+index c5eec307..ebad3612 100644
+--- a/ui/simple-view-relays.ts
++++ b/ui/simple-view-relays.ts
+@@ -109,7 +109,8 @@ export function choose(): void {
+   const before = page.relay;
+   page.relay = asked !== null && names.includes(asked) ? asked : null;
+   if (before !== page.relay) page.shown = null;
+-  // An error is about the relay that was shown.
++  // An error, and what was saved, is about the relay that was shown.
++  if (before !== page.relay) byId("saved").textContent = "";
+   if (before !== page.relay) byId("error").textContent = "";
+   const own = page.all.hive?.hive_name;
+   page.state =
+diff --git a/ui/simple-view.html b/ui/simple-view.html
+index 8d91acc9..cd4b8c81 100644
+--- a/ui/simple-view.html
++++ b/ui/simple-view.html
+@@ -10,15 +10,7 @@
+   <body class="app">
+     <header class="sidebar">
+       <p class="sidebar-brand">
+-        <svg
+-          class="sidebar-brand-mark"
+-          width="18"
+-          height="18"
+-          viewBox="0 0 16 16"
+-          aria-hidden="true"
+-        >
+-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
+-        </svg>
++        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
+         <span class="sidebar-text">Forager</span>
+       </p>
+       <nav aria-label="Sections">
+@@ -189,6 +181,7 @@
+           </div>
+         </section>
+         <p id="connection-error" class="page-alert text-danger" role="alert"></p>
++        <p id="saved" class="page-alert" aria-live="polite"></p>
+         <p id="error" class="page-alert text-danger" role="alert"></p>
+       </div>
+ 
+diff --git a/ui/simple-view.ts b/ui/simple-view.ts
+index 0dbe79d1..446ab058 100644
+--- a/ui/simple-view.ts
++++ b/ui/simple-view.ts
+@@ -13,12 +13,15 @@
+ import { signInCommand } from "./ai-tool.ts";
+ import {
+   announcement,
++  bannerKind,
++  bannerLabel,
+   firstStep,
+   ownRelayStarts,
+   pauseControl,
+   relayRunning,
+   sidebarKind,
+   sidebarLabel,
++  sidebarName,
+   startOffer,
+   whyLine,
+   windowTitle,
+@@ -30,6 +33,7 @@ import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
+ import { knownNames, shownName } from "./relay-copies.ts";
+ import { recentWork } from "./recent-work.ts";
+ import { notStartedCard } from "./not-started-again.ts";
++import { takeSaved } from "./saved-news.ts";
+ import { slowStartCard } from "./slow-start.ts";
+ import { invoke, listen } from "./tauri.ts";
+ import {
+@@ -99,12 +103,12 @@ export function render(): void {
+   const elsewhere =
+     page.relay !== null && page.all.starting?.relay === page.relay && !ownRelayStarts(page.state);
+   const begins = !relayRunning(page.state) && (pressed || elsewhere);
+-  const kind = begins ? "working" : sidebarKind(page.state, running);
+-  const label = begins && !ownRelayStarts(page.state) ? "Starting…" : sidebarLabel(page.state);
++  const kind = begins ? "working" : bannerKind(page.state, running);
++  const label = begins && !ownRelayStarts(page.state) ? "Starting…" : bannerLabel(page.state);
+   showInBanner(kind, label, begins);
+   if (several()) {
+     const foot = sidebarLabel(page.all);
+-    showInSidebar(sidebarKind(page.all, running), foot, page.all.hive?.hive_name ?? "");
++    showInSidebar(sidebarKind(page.all, running), foot, sidebarName(page.all));
+     document.title = windowTitle(
+       page.state.mode,
+       page.relay === null
+@@ -112,8 +116,10 @@ export function render(): void {
+         : `${shownName(page.relay, knownNames(page.all.hive?.hive_name))}: ${label}`,
+     );
+   } else {
+-    showInSidebar(kind, label, page.state.hive?.hive_name ?? "");
+-    document.title = windowTitle(page.state.mode, label);
++    // An added relay that starts is not what the banner is about.
++    const foot = begins ? label : sidebarLabel(page.all);
++    showInSidebar(begins ? kind : sidebarKind(page.all, running), foot, sidebarName(page.all));
++    document.title = windowTitle(page.state.mode, foot);
+   }
+ 
+   renderDetails();
+@@ -330,6 +336,7 @@ export async function send(
+   failed = "Forager could not do that",
+ ): Promise<void> {
+   byId("error").textContent = "";
++  byId("saved").textContent = "";
+   try {
+     const next = await invoke<SimpleState>(command, args);
+     if (command === "start_contributing") page.starting = false;
+@@ -426,6 +433,8 @@ document.addEventListener("DOMContentLoaded", async () => {
+   } catch (err) {
+     if (!page.state) showDisconnected(`Forager's background service is not answering: ${err}`);
+   }
++  // Said last, so that a screen reader hears it, and no other relay's page clears it.
++  byId("saved").textContent = takeSaved();
+   // Keep the running time current; the service sends a state only on change.
+   setInterval(() => {
+     renderDetails();

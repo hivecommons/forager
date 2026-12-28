@@ -49,6 +49,8 @@ struct Script {
     /// The relays whose image is downloaded first: the first answer to `start
     /// docs` says so, and then `start again docs` is asked.
     downloads: BTreeSet<String>,
+    /// The relays that hivectl still brings up, although nobody waits for them.
+    coming: BTreeSet<String>,
     /// How much of the usage is left.
     left: u8,
 }
@@ -187,6 +189,9 @@ impl Hive for Hivectl {
         self.run("status", name, |_| {})?;
         let one = self.one(name);
         let (status, why) = match (one.runs, one.has_task, one.drained) {
+            (false, ..) if self.script.lock().unwrap().coming.contains(name) => {
+                ("stopped", Some("still_starting"))
+            }
             (false, ..) => ("stopped", None),
             (_, true, false) => ("working", None),
             (_, true, true) => ("draining", Some("drain_requested")),
@@ -976,4 +981,182 @@ async fn a_stop_while_the_setup_is_checked_ends_the_start() {
             assert!(hive.one("docs").runs, "{start} {all}");
         }
     }
+}
+
+/// The relays that a service started after `dir`'s offers to start again.
+async fn offered(dir: &Path) -> String {
+    let hive = Hivectl::new();
+    let next = tempfile::tempdir().unwrap();
+    let service = service(&hive, next.path(), saved(dir)).await;
+    state(&service).await["reason"]["LendingPausedAfterRestart"]["action"].to_string()
+}
+
+const ALL_THREE: &str = r#""Resume lending on the Status page starts bees, docs and scan again""#;
+
+#[tokio::test]
+async fn a_logout_during_resume_lending_forgets_no_relay_and_starts_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Hivectl::new();
+    let service = service(&hive, dir.path(), three_ran()).await;
+    hive.hold("start docs");
+    let resumed = press(window(dir.path()).await, json!({"type": "ResumeLending"}));
+    hive.wait_until_asked("start docs").await;
+    // A crash here leaves this.
+    assert_eq!(offered(dir.path()).await, ALL_THREE);
+    let ends = service.clone();
+    let end = tokio::spawn(async move { ends.shutdown_gracefully().await });
+    settle().await;
+    hive.answer("start docs");
+    end.await.unwrap().unwrap();
+    resumed.await.unwrap();
+    assert_eq!(hive.running(), NONE);
+    assert_eq!(offered(dir.path()).await, ALL_THREE);
+}
+
+/// The contributor started one relay alone. The others did not run any more.
+#[tokio::test]
+async fn a_logout_later_offers_only_what_ran() {
+    for (ran, resumed) in [("bees", false), ("docs", false), ("bees", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let hive = Hivectl::new();
+        let service = service(&hive, dir.path(), three_ran()).await;
+        if resumed {
+            // docs does not start, and scan is stopped again.
+            hive.fail("start docs");
+            assert_ne!(send(&service, json!({"type": "ResumeLending"})).await, "");
+            assert_eq!(hive.running(), ["bees", "scan"]);
+            assert_eq!(send(&service, stop(Some("scan"))).await, "");
+        } else {
+            assert_eq!(send(&service, command("Start", ran)).await, "");
+        }
+        assert_eq!(hive.running(), [ran]);
+        // The first check finds that the others have ended.
+        pause();
+        sleep(Duration::from_secs(20)).await;
+        resume();
+        service.shutdown_gracefully().await.unwrap();
+        let says = match ran {
+            "bees" => r#""Choose Resume lending on the Status page""#,
+            _ => r#""Resume lending on the Status page starts docs again""#,
+        };
+        assert_eq!(offered(dir.path()).await, says, "{ran}, resumed: {resumed}");
+    }
+}
+
+/// The relays that run and that `service` does not show.
+async fn unseen(hive: &Hivectl, service: &ForagerService) -> Vec<String> {
+    let state = state(service).await;
+    let rows = state["relays"].as_array().cloned().unwrap_or_default();
+    let shown = |name: &String| {
+        rows.iter().any(|row| row["name"] == name.as_str() && row["relay"]["status"] != "stopped")
+    };
+    hive.running().into_iter().filter(|name| !shown(name)).collect()
+}
+
+/// hivectl goes on with the start by itself. Later the relay runs: at once, or
+/// only after its container image was downloaded.
+#[tokio::test]
+async fn a_relay_that_starts_while_the_service_is_lost_is_found() {
+    let mut wrong = Vec::new();
+    for (pressed, comes_up) in [("bees", "bees"), ("docs", "docs"), ("docs", "docs.2")] {
+        for downloads in [false, true] {
+            let what = format!("{comes_up}, downloads: {downloads}");
+            let dir = tempfile::tempdir().unwrap();
+            let hive = Hivectl::new();
+            let copies = json!({"relay_copies": {"docs": if comes_up == "docs.2" { 2 } else { 1 }}});
+            let first = service(&hive, dir.path(), copies).await;
+            hive.hold(&format!("start {comes_up}"));
+            let _start = later(&first, command("Start", pressed));
+            hive.wait_until_asked(&format!("start {comes_up}")).await;
+            settle().await;
+            // Killed here: this is all that is left of it.
+            let left = saved(dir.path());
+            // The service of this test cannot be killed: its start ends, so that it
+            // does nothing any more and the clock below moves.
+            hive.fail(&format!("start {comes_up}"));
+            hive.answer(&format!("start {comes_up}"));
+            hive.wait_until_asked(&format!("stop {comes_up}")).await;
+            let comes = || {
+                hive.set(|script| {
+                    script.coming.remove(comes_up);
+                    script.relays.entry(comes_up.into()).or_default().runs = true;
+                });
+            };
+            if downloads {
+                hive.set(|script| _ = script.coming.insert(comes_up.into()));
+            } else {
+                comes();
+            }
+            let next_dir = tempfile::tempdir().unwrap();
+            let next = service(&hive, next_dir.path(), left).await;
+            if downloads {
+                pause();
+                sleep(Duration::from_secs(20)).await;
+                comes();
+                sleep(Duration::from_secs(20)).await;
+                resume();
+            }
+            let lost = unseen(&hive, &next).await;
+            send(&next, stop(None)).await;
+            let after = hive.running();
+            if !lost.is_empty() || !after.is_empty() {
+                wrong.push(format!("{what}: not shown {lost:?}, runs after Stop all {after:?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, [""; 0]);
+}
+
+/// The one that is stopped while its image is downloaded, after the crash.
+#[tokio::test]
+async fn a_stop_reaches_a_relay_that_still_comes_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Hivectl::new();
+    hive.set(|script| _ = script.coming.insert("docs".into()));
+    let ran = json!({"named_running": {"docs": "claude"}});
+    let service = service(&hive, dir.path(), ran).await;
+    assert_eq!(send(&service, stop(None)).await, "");
+    assert_eq!(saved(dir.path())["left_running"], json!(["docs"]));
+    let next_dir = tempfile::tempdir().unwrap();
+    let left = saved(dir.path());
+    let _next = self::service(&hive, next_dir.path(), left).await;
+    assert!(hive.was_asked("stop docs"));
+}
+
+/// A start that fails leaves nothing behind for a later service.
+#[tokio::test]
+async fn a_start_that_failed_is_not_remembered() {
+    for relay in ["bees", "docs"] {
+        let dir = tempfile::tempdir().unwrap();
+        let hive = Hivectl::new();
+        let service = service(&hive, dir.path(), json!({})).await;
+        hive.fail(&format!("start {relay}"));
+        assert_ne!(send(&service, command("Start", relay)).await, "");
+        let left = saved(dir.path());
+        assert_eq!((&left["lending_for"], &left["named_running"]), (&Value::Null, &Value::Null), "{relay}");
+        // Nor does one that is cancelled.
+        let dir = tempfile::tempdir().unwrap();
+        let hive = Hivectl::new();
+        let service = self::service(&hive, dir.path(), json!({})).await;
+        let start = starting(&hive, &service, relay).await;
+        assert_eq!(send_while_held(&hive, &service, stop(Some(relay)), &format!("start {relay}")).await, "");
+        assert_eq!(start.await.unwrap(), CANCELLED);
+        let left = saved(dir.path());
+        assert_eq!((&left["lending_for"], &left["named_running"]), (&Value::Null, &Value::Null), "{relay}");
+    }
+}
+
+#[tokio::test]
+async fn another_hive_is_not_asked_to_resume_the_relays_of_the_one_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Hivectl::new();
+    hive.inner.add_joined_externally("wasps", "https://hub.example.com");
+    let service = service(&hive, dir.path(), three_ran()).await;
+    let join = json!({"type": "JoinHive", "hub": "https://hub.example.com", "hive": "wasps"});
+    assert_eq!(send(&service, join).await, "");
+    let now = state(&service).await;
+    assert_eq!((&now["mode"], &now["reason"]), (&json!("Idle"), &Value::Null));
+    assert_eq!(saved(dir.path())["named_running"], Value::Null);
+    assert_eq!(send(&service, json!({"type": "ResumeLending"})).await, "");
+    assert_eq!(hive.running(), NONE);
 }

@@ -572,7 +572,8 @@ What you can do here:
   may still be repaired meanwhile, and the card then says so.
 - **No new tasks** finishes the current task and then waits, with the relay
   still running, until you turn it off again. Here too, one of your pull
-  requests that needs it may still be repaired.
+  requests that needs it may still be repaired. Copies that have not started
+  yet wait until you turn it off.
 - **Stop contributing** stops the relay. With a task or a repair running, you
   choose between finishing it first and handing it back to the hive now. While
   a stop waits, the relay takes no new repairs either (with hivectl 6.285.0 or
@@ -597,7 +598,8 @@ What else is on the page:
 - **Limits**: how much memory and how many CPUs the relay may use, as it was
   started. "From the next start" is a choice you saved since then. **Settings**
   changes them, and the model, effort and role: see
-  [Settings for one relay](#settings-for-one-relay).
+  [Settings for one relay](#settings-for-one-relay). Not shown for a relay that
+  already ran when Forager took it over.
 - **Recent work**: your last three tasks on this hive. **See all** opens
   [Activity](#seeing-what-you-have-done).
 - **Details**: the role, the container and the quota in words.

@@ -114,7 +114,15 @@ drained, since it may still wait for its sign-in); a relay running for any furth
 stopped, as Forager works for one hive at a time. Then it looks for the
 named relays (`<hive>-review`) that ran under the previous service, and
 supervises those again too (`adopt_named_relays`, below). One started in a
-terminal is left alone. Adoption needs hivectl's
+terminal is left alone. When hivectl did not list the hives for the restore,
+no relay of a hive is looked for, because the hive says which relay that is and
+which AI tool it runs. Each status poll then asks for the hives again
+(`adopt_unanswered_relays`), and the restore and the adoption follow once they
+are listed. Until then that is not taken for "no hive joined": a start, and a
+change for the chosen hive or its relays, is refused with `START_IN_PROGRESS`.
+After four lists in a row that failed, the reason is `RELAY_STATUS_UNREADABLE`
+for a contributor who has chosen a hive before. A `JoinHive` asks for the hives
+first, because it can leave the chosen one for another. Adoption needs hivectl's
 relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
@@ -559,9 +567,9 @@ so while it runs no offer is shown, and `named_running` is then saved without
 the relays that do not run. A start of that relay, or a crash it survives while
 a named relay ends, takes the offer away, and a logout or a crash while it runs
 then forgets those relays: the next service does not offer them. A service that
-ends while "Resume lending" is at work leaves the rest to the next one. After any
-other start a later service offers only what ran last. After a
-crash, a copy that no longer runs beside its relay is told in `copies_short`, and
+ends while "Resume lending" is at work, or before hivectl has listed the hives,
+leaves the rest to the next one. After any other start a later service offers
+only what ran last. After a crash, a copy that no longer runs beside its relay is told in `copies_short`, and
 one that still runs above the chosen number finishes its task and stops.
 
 **Long-running commands do not block other windows.** Joining a hive and
@@ -702,7 +710,8 @@ passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
 `HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
 applies. The hive's named relays get the same limits, except for what a relay has
 of its own in `relay_limits`, which `EditRelay` saves. `started_limits` in the
-snapshot has what each relay was started with. The snapshot carries
+snapshot has what each relay was started with, and nothing for one that ran
+already when Forager took it over. The snapshot carries
 `default_limits` and the joined hive's `hive_limits`. The window reads what this
 computer has with the `computer` command, to offer only limits it can give.
 

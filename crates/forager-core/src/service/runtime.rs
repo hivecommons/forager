@@ -247,7 +247,18 @@ impl Shared {
         }
         let cmd = match cmd {
             ServiceCommand::JoinHive { hub, address, hive } => {
-                return self.join(hub, address, hive).await;
+                // It can be another hive than the chosen one, so that one has to
+                // be known.
+                let mut starts = turn._starts;
+                if self.state_machine.lock().await.hives_unread() {
+                    if starts.is_none() {
+                        starts = Some(self.starting.lock().await);
+                    }
+                    self.ask_again_for_hives().await;
+                }
+                let joined = self.join(hub, address, hive).await;
+                drop(starts);
+                return joined;
             }
             ServiceCommand::Start => {
                 let reply = self.start(None, asked).await;
@@ -756,7 +767,7 @@ impl Shared {
     /// `starting`, so a Start that arrives meanwhile sees the adopted relay
     /// instead of starting beside it.
     async fn adopt_orphaned_relay(self: &Arc<Self>) {
-        let ((client, reserve, tool), preferred, left) = {
+        let ((client, reserve, tool), preferred, left, hives_unread) = {
             let mut sm = self.state_machine.lock().await;
             let Some(taken) = sm.begin_adopt() else {
                 return;
@@ -764,7 +775,7 @@ impl Shared {
             // The hive the window shows — the one the restore picked, or
             // one joined while hivectl was read — is the one whose relay
             // the adoption prefers over hivectl's list order.
-            (taken, sm.joined_hive_name(), sm.left_running())
+            (taken, sm.joined_hive_name(), sm.left_running(), sm.hives_unread())
         };
         // A relay the contributor quit is stopped, not adopted.
         if !left.is_empty() {
@@ -779,10 +790,16 @@ impl Shared {
             }
             self.state_machine.lock().await.set_left_running(still);
         }
-        let found = tokio::task::spawn_blocking(move || {
-            relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
-        })
-        .await;
+        // Without the hive it is not known which relay to look for, and which AI
+        // tool it runs. The next check looks for it.
+        let found = if hives_unread {
+            Ok(Ok(None))
+        } else {
+            tokio::task::spawn_blocking(move || {
+                relay::adopt_running(client.as_ref(), reserve, preferred.as_deref(), &tool)
+            })
+            .await
+        };
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let events = sm.finish_adopt(found).await;
@@ -855,14 +872,32 @@ impl Shared {
         })
     }
 
-    /// Look again for the relays of a lost service that hivectl gave no answer
-    /// about. Not beside a start: that would supervise one relay twice.
+    /// Restore the hive and find its relay, when hivectl did not list the hives
+    /// before. The caller holds `starting`.
+    async fn ask_again_for_hives(self: &Arc<Self>) {
+        if !self.state_machine.lock().await.hives_unread() {
+            return;
+        }
+        self.restore_joined_hive().await;
+        if !self.state_machine.lock().await.hives_unread() {
+            self.adopt_orphaned_relay().await;
+        }
+    }
+
+    /// Ask again for the hives, and look again for the relays of a lost service,
+    /// when hivectl gave no answer about them. Not beside a start: that would
+    /// supervise one relay twice.
     async fn adopt_unanswered_relays(self: &Arc<Self>) {
         let Ok(_not_while_starting) = self.starting.clone().try_lock_owned() else {
             return;
         };
-        let own = self.state_machine.lock().await.own_unanswered();
-        if let Some((client, name)) = own {
+        let (hives_unread, own) = {
+            let sm = self.state_machine.lock().await;
+            (sm.hives_unread(), sm.own_unanswered())
+        };
+        if hives_unread {
+            self.ask_again_for_hives().await;
+        } else if let Some((client, name)) = own {
             let runs = tokio::task::spawn_blocking(move || relay::runs(client.as_ref(), &name)).await;
             match runs {
                 Ok(Some(true)) => self.adopt_orphaned_relay().await,

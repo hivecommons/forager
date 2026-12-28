@@ -362,7 +362,8 @@ Forager polls the relay's status and could not read it four polls in a
 row — long enough that what the window shows can no longer be trusted,
 so it asks for attention instead of showing an unverified "working". A
 single failed poll is ignored and the first successful poll clears this
-and resumes the normal display.
+and resumes the normal display. It also comes when `hivectl` did not list
+your hives four times in a row after the service started.
 
 *What to do:* check that `hivectl` and the hive are reachable (try
 `hivectl capabilities`, and check the hive's status); the display

@@ -528,17 +528,25 @@ still run. Forager finds the hive's own relay again, but the list of your
 other running relays was in the settings, so it no longer supervises them and
 they can go on using your quota.
 
+The numbers of [copies](getting-started.md#running-more-than-one-relay)
+were in the settings too. Forager does not supervise copies left over, such as
+"docs 2", its **Stop** leaves them running, and `hivectl hives list` does not
+name them. In a terminal, `hivectl relay stop <name>` stops a relay together
+with its copies, and hands back their tasks.
+
 Forager supervises the relays of one hive at a time, and choosing another hive
 stops the ones it supervises. So decide which hive you will stay on:
 
 - For every other hive, run `hivectl relay stop <name>` in a terminal for each
   relay left over. `hivectl hives list -o json` shows the names, under `relays`
-  of each hive.
+  of each hive; a hive's own relay has the hive's name.
 - For the hive you stay on, choose it on the **Choose a hive** screen if it is
   not chosen already, then **Run more than one relay**, which opens
   **Your relays**. A relay left over is listed as "Not started by Forager", and
   so is one that does not run. Choose **Start** to have Forager supervise it,
-  or stop it in a terminal as above.
+  or stop it in a terminal as above. For a relay that ran copies, the hive's
+  own included, run `hivectl relay stop <name>` first, then start it in Forager
+  and choose its number of copies again.
 
 To get your settings back, choose **Quit Forager**, correct the copy (the log
 line says what could not be read), save it as `settings.json` in the folder of

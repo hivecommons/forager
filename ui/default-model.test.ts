@@ -38,6 +38,12 @@ test("only a refusal of the default model itself asks for another", () => {
   // The effort is what the hive refuses.
   assert.equal(says(max.model, "low", { ...refused, min_effort: "medium" }, null), null);
   assert.notEqual(says(max.model, "max", { ...refused, min_effort: "medium" }, null), null);
+  // For a tool that keeps its own effort none is known, and a hive that wants
+  // to know one lists no models. One that refuses the model lists them.
+  const strict = { ...refused, min_effort: "high" };
+  assert.equal(says(max.model, "high", strict, null, "openrouter"), null);
+  const listed = { ...strict, accepted_models: ["gpt-*"] };
+  assert.notEqual(says(max.model, "high", listed, null, "openrouter"), null);
   const offer = { models: [max.model], all_answered: true };
   assert.equal(says(max.model, "low", refused, offer), null);
 });

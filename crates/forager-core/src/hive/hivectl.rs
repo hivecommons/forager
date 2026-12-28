@@ -2,7 +2,7 @@
 
 use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
-    RelayQuota, RelayStatus, RelayTask, Repeat, TaskCount, MIN_HIVECTL_VERSION,
+    RelayQuota, RelayStatus, RelayTask, Repeat, STILL_STARTING, TaskCount, MIN_HIVECTL_VERSION,
 };
 use crate::hive::openrouter;
 use crate::keys::{hide, Secret, ToolKeys};
@@ -1227,11 +1227,18 @@ pub fn parse_relay_status(data: &Value) -> RelayStatus {
         })
     });
 
+    // hivectl calls a relay stopped until its container runs. Only the process
+    // that starts it says that it will.
+    let status = first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string());
+    let supervisor = data.pointer("/supervisor/state").and_then(Value::as_str);
+    let starts = status == "stopped" && supervisor == Some("running");
+
     RelayStatus {
         hive: first(&["hive"]).unwrap_or_default(),
-        status: first(&["state", "status"]).unwrap_or_else(|| "unknown".to_string()),
+        status,
         readiness,
-        idle_reason: first(&["reason", "idle_reason"]),
+        idle_reason: first(&["reason", "idle_reason"])
+            .or_else(|| starts.then(|| STILL_STARTING.to_string())),
         login: first(&["login"]),
         current_task,
         isolation: data.get("isolation").and_then(isolation_text),

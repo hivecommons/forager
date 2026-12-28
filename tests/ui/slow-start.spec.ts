@@ -249,17 +249,17 @@ test("a cancelled start is no failure", async ({ page }) => {
   await expect(start).toBeEnabled();
 });
 
-// Lending a restart paused: the Status page offers "Resume lending", which
+// Lending a restart paused: the Status page offers "Start again", which
 // sends Start.
 const pausedAfterRestart = {
   ...idle,
   mode: "NeedsAttention",
-  reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+  reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
 };
 
 test("a cancelled start is no failure on the Status page", async ({ page }) => {
   await open(page, "/simple-view", pausedAfterRestart);
-  await page.getByRole("link", { name: "Resume lending" }).click();
+  await page.getByRole("link", { name: "Start again" }).click();
 
   await page.evaluate(() =>
     (window as unknown as { answerStart(e: string): void }).answerStart(

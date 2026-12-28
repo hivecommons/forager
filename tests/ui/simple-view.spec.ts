@@ -190,12 +190,12 @@ test("offers one action to resume the lending a restart paused", async ({ page }
     mode: "NeedsAttention",
     task: null,
     relay: null,
-    reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+    reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
   });
   await expect(page.locator("#why")).toHaveText(
-    "Lending is paused after a restart. Click Start to resume lending.",
+    "Your relay has not started again. Choose Start again on the Status page.",
   );
-  const resume = page.getByRole("link", { name: "Resume lending" });
+  const resume = page.getByRole("link", { name: "Start again" });
   await expect(resume).toBeVisible();
 
   // The action is the Start the choose-hive screen offers, not navigation.

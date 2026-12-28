@@ -1,4 +1,4 @@
-//! After a logout or a restart "Resume lending" starts a relay with its copies,
+//! After a logout or a restart "Start again" starts a relay with its copies,
 //! as any other start of it does.
 
 use forager_core::hive::fake::FakeHiveClient;
@@ -118,7 +118,7 @@ async fn each_relay_and_each_copy_starts_once_and_is_named() {
     let before = hive.relay_starts().len();
     assert_eq!(
         offer(&next).await,
-        "Resume lending on the Status page starts bees, bees 2, docs, docs 2 and docs 3 again"
+        "Start again on the Status page starts bees, bees 2, docs, docs 2 and docs 3"
     );
     runs(&next, &[]).await;
     assert_eq!(hive.relay_starts().len(), before, "nothing starts by itself");
@@ -141,7 +141,7 @@ async fn the_number_chosen_before_the_resume_counts() {
         let hive = hivectl(dir.path());
         let next = after_a_restart(&hive, dir.path()).await;
         send(&next, copies("docs", number)).await.unwrap();
-        let says = format!("Resume lending on the Status page starts {said} again");
+        let says = format!("Start again on the Status page starts {said}");
         assert_eq!(offer(&next).await, says);
         resume(&next).await.unwrap();
         runs(&next, names).await;
@@ -188,7 +188,7 @@ async fn a_copy_does_not_come_back_without_its_relay() {
     first.shutdown_gracefully().await.unwrap();
 
     let next = service(&hive, dir.path()).await;
-    let says = "Resume lending on the Status page starts bees and bees 2 again";
+    let says = "Start again on the Status page starts bees and bees 2";
     assert_eq!(offer(&next).await, says);
     resume(&next).await.unwrap();
     runs(&next, &["bees", "bees.2"]).await;
@@ -210,4 +210,17 @@ fn a_copy_that_ended_while_no_service_ran_is_missed_at_its_relay() {
         assert_eq!(state["copies_short"], json!({"docs": "docs 2 stopped: The relay stopped."}));
         assert_eq!(hive.relay_starts().len(), before, "nothing starts by itself");
     });
+}
+
+#[tokio::test]
+async fn the_card_beside_a_relay_that_runs_names_each_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = hivectl(dir.path());
+    let next = after_a_restart(&hive, dir.path()).await;
+    send(&next, json!({"type": "Start"})).await.unwrap();
+    runs(&next, &ALL[..2]).await;
+    assert_eq!(state(&next).await["not_started_again"], json!(["docs", "docs.2", "docs.3"]));
+    resume(&next).await.unwrap();
+    runs(&next, &ALL).await;
+    assert_eq!(state(&next).await.get("not_started_again"), None);
 }

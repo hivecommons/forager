@@ -1,14 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-// After a restart the Status page says which relays "Resume lending" starts
+// After a restart the Status page says which relays "Start again" starts
 // again, and one press asks the service for all of them.
-test("Resume lending asks for every relay that ran until the restart", async ({ page }) => {
+test("Start again asks for every relay that ran until the restart", async ({ page }) => {
   await page.addInitScript(() => {
     const state = {
       mode: "NeedsAttention",
       reason: {
         LendingPausedAfterRestart: {
-          action: "Resume lending on the Status page starts bees and docs again",
+          action: "Start again on the Status page starts bees and docs",
+          several: true,
         },
       },
       hive: { hub_url: "https://hub.example", hive_name: "bees" },
@@ -33,21 +34,21 @@ test("Resume lending asks for every relay that ran until the restart", async ({ 
   });
   await page.goto("/simple-view");
   await expect(page.locator("#why")).toHaveText(
-    "Lending is paused after a restart. Resume lending on the Status page starts bees and docs again.",
+    "Your relays have not started again. Start again on the Status page starts bees and docs.",
   );
-  await page.getByRole("link", { name: "Resume lending" }).click();
+  await page.getByRole("link", { name: "Start again" }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls))
     .toEqual([{ resume: true }]);
 });
 
-test("Resume lending says that it starts after a named relay was started", async ({ page }) => {
+test("Start again says that it starts after a named relay was started", async ({ page }) => {
   await page.addInitScript(() => {
     const paused = {
       mode: "NeedsAttention",
       reason: {
         LendingPausedAfterRestart: {
-          action: "Resume lending on the Status page starts bees again",
+          action: "Start again on the Status page starts bees",
         },
       },
       hive: { hub_url: "https://hub.example", hive_name: "bees" },
@@ -69,7 +70,7 @@ test("Resume lending says that it starts after a named relay was started", async
         core: {
           async invoke(command: string, args?: { resume?: boolean }) {
             if (command === "finished_tasks") throw new Error("Not running");
-            // The start that "Resume lending" asks for stays on its way.
+            // The start that "Start again" asks for stays on its way.
             if (args?.resume) return new Promise(() => {});
             // The service was started again after the start of the named relay.
             if (command === "start_contributing") current = paused;
@@ -82,6 +83,6 @@ test("Resume lending says that it starts after a named relay was started", async
   });
   await page.goto("/simple-view");
   await page.getByRole("button", { name: "Start: docs" }).click();
-  await page.getByRole("link", { name: "Resume lending" }).click();
+  await page.getByRole("link", { name: "Start again" }).click();
   await expect(page.locator("#why")).toHaveText("Starting the relay. This can take a minute.");
 });

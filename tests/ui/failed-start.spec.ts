@@ -131,11 +131,11 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
   await page.getByRole("button", { name: "Start", exact: true }).click();
 };
 
-// Lending a restart paused: the status page offers "Resume lending", which
+// Lending a restart paused: the status page offers "Start again", which
 // sends Start.
 const pausedAfterRestart = {
   mode: "NeedsAttention",
-  reason: { LendingPausedAfterRestart: { action: "Click Start to resume lending" } },
+  reason: { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } },
   hive: { hub_url: "https://hub.example", hive_name: "example-hive" },
   relay: null,
   task: null,
@@ -144,7 +144,7 @@ const pausedAfterRestart = {
 
 test("the status page says a failed start once, and shows no code", async ({ page }) => {
   await openSimpleView(page, pausedAfterRestart, "start_contributing", failedStart);
-  await page.getByRole("link", { name: "Resume lending" }).click();
+  await page.getByRole("link", { name: "Start again" }).click();
 
   // The reason line says it; the error line under the controls stays empty.
   await expect(page.locator("#why")).toHaveText(reasonLine);

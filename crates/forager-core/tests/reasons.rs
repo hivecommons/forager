@@ -210,6 +210,34 @@ fn lending_paused_after_restart_names_the_button_that_resumes_it() {
     // hive page and in a notification too, so it names the page.
     assert_eq!(
         Reason::lending_paused_after_restart().action(),
-        Some("Choose Resume lending on the Status page"),
+        Some("Choose Start again on the Status page"),
     );
+}
+
+#[test]
+fn a_restart_says_whether_one_relay_or_several_have_not_started_again() {
+    let several = ["bees".to_string(), "docs".to_string()];
+    for (reason, text, action) in [
+        (
+            Reason::lending_paused_after_restart(),
+            "Your relay has not started again",
+            "Choose Start again on the Status page",
+        ),
+        (
+            Reason::lending_paused_for(&several[1..]),
+            "Your relay has not started again",
+            "Start again on the Status page starts docs",
+        ),
+        (
+            Reason::lending_paused_for(&several),
+            "Your relays have not started again",
+            "Start again on the Status page starts bees and docs",
+        ),
+    ] {
+        assert_eq!((reason.text().as_ref(), reason.action()), (text, Some(action)));
+        assert_eq!(reason.code(), "LENDING_PAUSED_AFTER_RESTART");
+    }
+    // A state an older service sent has no `several`.
+    let old = r#"{"LendingPausedAfterRestart":{"action":"Choose Start again on the Status page"}}"#;
+    assert_eq!(serde_json::from_str::<Reason>(old).unwrap(), Reason::lending_paused_after_restart());
 }

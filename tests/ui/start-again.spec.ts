@@ -252,10 +252,12 @@ test("a start that fails says why, and can be tried again", async ({ page }) => 
   expect(await calls(page, "start_contributing")).toHaveLength(3);
 });
 
-test("Resume lending says that the relay is starting too, and starts it once", async ({ page }) => {
-  const lending = { LendingPausedAfterRestart: { action: "Click Start to resume lending" } };
+test("Start again says that the relay is starting too, and starts it once", async ({ page }) => {
+  const lending = {
+    LendingPausedAfterRestart: { action: "Choose Start again on the Status page" },
+  };
   await open(page, attention(lending, { relay: null }));
-  const resume = page.getByRole("link", { name: "Resume lending" });
+  const resume = page.getByRole("link", { name: "Start again" });
   await resume.focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
   await says(page, "Starting…", true);
@@ -317,8 +319,8 @@ test("there is one primary action: a state's own comes before Start contributing
   await shows(attention({ SetupIncomplete: { action: "See it" } }), "Open setup checklist");
   const login = { LoginExpired: { which: "github", action: "Sign in" } };
   await shows(attention(login), "Open setup checklist");
-  const resume = { LendingPausedAfterRestart: { action: "Click Start to resume lending" } };
-  await shows(attention(resume, { relay: null }), "Resume lending");
+  const resume = { LendingPausedAfterRestart: { action: "Choose Start again on the Status page" } };
+  await shows(attention(resume, { relay: null }), "Start again");
   // Relays that finish their task first: named ones, beside the stopped own.
   const finishing = { ...docs, mode: "Draining" };
   for (const after_task of ["Stop", "Quit"])

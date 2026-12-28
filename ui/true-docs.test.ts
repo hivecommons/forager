@@ -37,3 +37,28 @@ test("the tester guide sends you to Troubleshooting with the sentence the window
     /\*\*Forager needs attention\*\*: the Status page says why\. Search for that sentence/,
   );
 });
+
+test("the architecture page has a row for every command the window can send", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  const commands = read("crates/forager-core/src/protocol.rs").match(
+    /^pub enum Command \{\n([\s\S]*?)^\}/m,
+  )?.[1];
+  assert.ok(commands, "no `pub enum Command` in protocol.rs");
+  // Only a variant starts with a capital letter at this depth.
+  const variants = [...commands.matchAll(/^ {4}([A-Z]\w*)/gm)].map((found) => found[1]);
+  assert.ok(variants.includes("Hello") && variants.includes("StartSignIn"), variants.join(", "));
+
+  const table = read("docs/architecture.md")
+    .split("### Commands (window → service)\n")[1]
+    ?.match(/^\|.*(?:\n\|.*)*/m)?.[0];
+  assert.ok(table, "no table of commands in architecture.md");
+  // A row can name more than one command: "`Pause` / `Resume`".
+  const named = table
+    .split("\n")
+    .flatMap((row) => [...row.split("|")[1].matchAll(/`(\w+)`/g)].map((found) => found[1]));
+  assert.deepEqual(
+    variants.filter((variant) => !named.includes(variant)),
+    [],
+    "commands without a row in docs/architecture.md",
+  );
+});

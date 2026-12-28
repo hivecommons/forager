@@ -502,7 +502,7 @@ state on the right. While a task runs, the detail line is the repository
 and the issue or pull request, as one link to it on GitHub: the link
 (`#task-link`) is as wide as its words, and loses its `href` and reads as
 plain text when the hive sends no address for the task
-(`ui/simple-view.ts`). The note says how long the task has run.
+(`ui/simple-view-cards.ts`). The note says how long the task has run.
 `data-kind` picks the icon's colours:
 
 | `data-kind`    | Icon          | Colours                                | Title             | Actions          |

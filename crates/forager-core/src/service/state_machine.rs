@@ -19,7 +19,7 @@ use crate::service::relay::{self, AdoptedRelay, HandBack, Observation, Poll, Rel
 use crate::settings::Settings;
 use crate::service::ServiceCommand;
 use anyhow::Result;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -471,6 +471,25 @@ fn log_start_plan(name: Option<&str>, plan: &StartPlan) {
     }
 }
 
+/// The copies of a relay that should run and wait for their start. One that the
+/// contributor stopped, or that took its new tasks, is none of them.
+#[derive(Default)]
+struct WaitingCopies {
+    numbers: BTreeSet<u32>,
+    /// Whether "No new tasks" of the relay holds them back.
+    held: bool,
+}
+
+/// A copy to start.
+pub(super) struct NextCopy {
+    pub name: String,
+    pub number: u32,
+    /// The memory in GB that it needs.
+    pub memory: u64,
+    /// Whether "No new tasks" of its relay holds it back.
+    pub held: bool,
+}
+
 /// Service state machine.
 pub struct ServiceStateMachine {
     state: ForagerState,
@@ -499,6 +518,8 @@ pub struct ServiceStateMachine {
     /// The named relays that ran until the service or the computer was
     /// restarted, each with its AI tool, for "Resume lending".
     named_to_resume: BTreeMap<String, String>,
+    /// The copies that wait for their start, by relay in lower case.
+    waiting_copies: BTreeMap<String, WaitingCopies>,
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
     /// Events produced by the command being handled. `handle_command` hands
     /// them to the caller, which separates replies from observer updates.
@@ -507,6 +528,8 @@ pub struct ServiceStateMachine {
     /// machine can ask — without holding the state — whether the service
     /// was asked to stop while it could not act on it.
     shutdown_rx: tokio::sync::broadcast::Receiver<()>,
+    /// That signal has come. It is received only once.
+    signalled: bool,
     /// The client used to join hives and start relays.
     hive_client: Option<Arc<dyn Hive>>,
     /// Forager's own settings, where consent is recorded.
@@ -556,12 +579,14 @@ impl ServiceStateMachine {
             before_no_new_tasks: None,
             quitting: false,
             shutdown_rx: shutdown_tx.subscribe(),
+            signalled: false,
             exiting: false,
             leaving: false,
             named_looked_for: false,
             named_unanswered: BTreeMap::new(),
             own_unanswered: None,
             named_to_resume: BTreeMap::new(),
+            waiting_copies: BTreeMap::new(),
             shutdown_tx,
             outbox: Vec::new(),
             hive_client: None,
@@ -1057,10 +1082,19 @@ impl ServiceStateMachine {
     }
 
     /// Add `names` to the relays the contributor quit that still run.
-    fn leave_running(&mut self, names: Vec<String>) {
+    pub(super) fn leave_running(&mut self, names: Vec<String>) {
         let mut left = self.left_running();
         left.extend(names.into_iter().filter(|name| !self.settings.left_running.contains(name)));
         self.set_left_running(left);
+    }
+
+    /// The relay `name` stopped after all: the next service leaves it alone.
+    fn no_longer_left_running(&mut self, name: &str) {
+        let mut left = self.left_running();
+        left.retain(|other| other != name);
+        if left != self.settings.left_running {
+            self.set_left_running(left);
+        }
     }
 
     /// The hive's own relay of a lost service, when hivectl gave no answer
@@ -1621,6 +1655,54 @@ impl ServiceStateMachine {
         std::mem::take(&mut self.outbox)
     }
 
+    /// Supervise the relay of a start that was given up and that did not stop:
+    /// hivectl may still bring it up. It is shown with the warning of any relay
+    /// that did not stop, and can be stopped again. Returns the events to
+    /// publish.
+    pub(super) async fn keep_unstopped(&mut self, relay: Relay, named: bool) -> Vec<Event> {
+        self.outbox.clear();
+        let view = RelayView {
+            hive_name: self.joined_hive_name().unwrap_or_default(),
+            status: RelayStatus::Starting,
+            isolation: String::new(),
+            version: String::new(),
+            role: relay.role().map(str::to_string),
+            model: None,
+            tasks: None,
+        };
+        if named {
+            let name = relay.profile().to_string();
+            self.named.retain(|entry| entry.name != name);
+            self.named.push(NamedRelay {
+                name: name.clone(),
+                backup: None,
+                paused_at: None,
+                hold_deadline: None,
+                quitting: false,
+                before_no_new_tasks: None,
+                poll_failures: 0,
+                view: RelaySummary {
+                    name,
+                    mode: Mode::NeedsAttention,
+                    reason: Some(Reason::relay_stop_failed("Stop")),
+                    role: view.role.clone(),
+                    relay: Some(view),
+                    task: None,
+                    quota: None,
+                    after_task: None,
+                },
+                relay,
+            });
+        } else {
+            self.relay = Some(relay);
+            self.state.relay = Some(view);
+            self.state.mode = Mode::NeedsAttention;
+            self.state.reason = Some(Reason::relay_stop_failed("Stop contributing"));
+        }
+        self.broadcast_state().await;
+        std::mem::take(&mut self.outbox)
+    }
+
     /// Whether the relay a start was for is supervised: the one saved as
     /// `name` when it is a named relay, else the hive's own, which a poll
     /// may have out of the machine.
@@ -1858,11 +1940,12 @@ impl ServiceStateMachine {
     /// stopped — the way that quit would have — instead of supervised by
     /// a service that is leaving, which would run it unsupervised.
     fn shutdown_signalled(&mut self) -> bool {
-        matches!(
+        self.signalled |= matches!(
             self.shutdown_rx.try_recv(),
             Ok(())
                 | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
-        )
+        );
+        self.signalled
     }
 
     /// Record a relay adopted at service startup: it is supervised again,
@@ -2292,6 +2375,7 @@ impl ServiceStateMachine {
         if stopped {
             let entry = self.named.remove(position);
             info!("relay stop of {}: done", entry.name);
+            self.no_longer_left_running(&entry.name);
             return;
         }
         let entry = &mut self.named[position];
@@ -2676,7 +2760,8 @@ impl ServiceStateMachine {
     }
 
     async fn handle_set_no_new_tasks(&mut self, enabled: bool) -> Result<()> {
-        if let Some(error) = self.start_in_progress() {
+        // A start of another relay is not in the way of one that runs.
+        if let Some(error) = self.start_in_progress().filter(|_| self.relay.is_none()) {
             self.outbox.push(error);
             return Ok(());
         }
@@ -2902,7 +2987,9 @@ impl ServiceStateMachine {
     /// One that cannot take work again stays drained and keeps waiting for
     /// its quit, and the error says so.
     async fn handle_keep_contributing(&mut self) {
-        if let Some(error) = self.start_in_progress() {
+        // A start under way is for a relay that no stop waits for.
+        let looks = self.starting == Some(StartKind::Adoption);
+        if let Some(error) = self.start_in_progress().filter(|_| looks) {
             self.outbox.push(error);
             return;
         }
@@ -3056,8 +3143,9 @@ impl ServiceStateMachine {
         .await;
         match stopped {
             // The relay stopped: it is no longer supervised.
-            Ok((_, true)) => {
+            Ok((relay, true)) => {
                 info!("relay stop: done");
+                self.no_longer_left_running(relay.profile());
                 self.state.mode = Mode::Idle;
                 self.state.reason = Some(Reason::no_work());
                 self.state.task = None;
@@ -3205,7 +3293,9 @@ impl ServiceStateMachine {
     /// Turn "no new tasks" on or off for the relay saved as `name`, the way
     /// [`Self::handle_set_no_new_tasks`] does for the hive's own.
     async fn handle_set_no_new_tasks_named(&mut self, name: &str, enabled: bool) -> Result<()> {
-        if let Some(error) = self.start_in_progress() {
+        // As in `handle_set_no_new_tasks`.
+        let runs = self.named.iter().any(|entry| entry.name == name);
+        if let Some(error) = self.start_in_progress().filter(|_| !runs) {
             self.outbox.push(error);
             return Ok(());
         }
@@ -3262,13 +3352,16 @@ impl ServiceStateMachine {
     /// and let the poll stop it once its task is done — and keep the
     /// service running for the others.
     async fn handle_quit_named(&mut self, name: &str, finish_first: bool) -> Result<()> {
-        if let Some(error) = self.start_in_progress() {
+        // As in `handle_set_no_new_tasks`.
+        let own = self.relay.as_ref().is_some_and(|relay| relay.profile() == name);
+        let runs = own || self.named.iter().any(|entry| entry.name == name);
+        if let Some(error) = self.start_in_progress().filter(|_| !runs) {
             self.outbox.push(error);
             return Ok(());
         }
         // The hive's own relay goes by its name too: the card of a slow
         // start cancels with it, also when the start has just finished.
-        if self.relay.as_ref().is_some_and(|relay| relay.profile() == name) {
+        if own {
             self.quit_own_relay(finish_first, None).await;
             self.broadcast_state().await;
             return Ok(());
@@ -3835,7 +3928,8 @@ impl ServiceStateMachine {
         if self.is_taken_away(name) || matches!(reason, Reason::TasksTaken { .. }) {
             return;
         }
-        if let Some((relay, _)) = crate::settings::copy_of(name) {
+        if let Some((relay, number)) = crate::settings::copy_of(name) {
+            self.want_copy(relay, number);
             let text = format!("{} stopped: {}.", crate::settings::shown_name(name), reason.text());
             self.state.copies_short.insert(relay.to_lowercase(), text);
         }
@@ -3868,26 +3962,88 @@ impl ServiceStateMachine {
         limits.memory_gb.unwrap_or(crate::settings::HIVECTL_MEMORY_GB).into()
     }
 
-    /// The first copy of `relay` after number `after` that does not run and
-    /// should, with its number, and the memory in GB that it needs. One that
-    /// still finishes its task has its memory already.
-    pub(super) fn missing_copy(&self, relay: &str, after: u32) -> Option<(String, u32, u64)> {
-        if !self.lends(relay) {
-            return None;
+    /// Whether "No new tasks" is on for `relay`.
+    pub(super) fn takes_no_new_tasks(&self, relay: &str) -> bool {
+        if self.is_own(relay) {
+            return self.before_no_new_tasks.is_some();
         }
-        (after + 1..=self.settings.copies(relay)).find_map(|number| {
-            let name = crate::settings::copy_name(relay, number);
-            match self.named.iter().find(|entry| entry.name.eq_ignore_ascii_case(&name)) {
-                Some(entry) if !entry.quitting => None,
-                Some(_) => Some((name, number, 0)),
-                None => Some((name, number, self.memory_of(relay))),
+        let entry = self.named.iter().find(|entry| entry.name.eq_ignore_ascii_case(relay));
+        entry.is_some_and(|entry| entry.before_no_new_tasks.is_some())
+    }
+
+    /// How many copies of `relay` should run.
+    pub(super) fn copies(&self, relay: &str) -> u32 {
+        self.settings.copies(relay)
+    }
+
+    /// Whether the copy `name` runs and nobody asked it to stop.
+    fn copy_runs(&self, name: &str) -> bool {
+        self.named.iter().any(|entry| entry.name.eq_ignore_ascii_case(name) && !entry.quitting)
+    }
+
+    /// Have the copy `number` of `relay` wait for its start.
+    pub(super) fn want_copy(&mut self, relay: &str, number: u32) {
+        self.waiting_copies.entry(relay.to_lowercase()).or_default().numbers.insert(number);
+    }
+
+    /// Have every copy of `relay` that does not run wait for its start.
+    pub(super) fn want_all_copies(&mut self, relay: &str) {
+        for number in 2..=self.settings.copies(relay) {
+            self.want_copy(relay, number);
+        }
+    }
+
+    /// Before `name` is stopped: when it is a copy, it waits for its start no
+    /// more, and when it is a relay, none of its copies does.
+    pub(super) fn give_up_copies(&mut self, name: &str) {
+        self.waiting_copies.remove(&name.to_lowercase());
+        if let Some((relay, number)) = crate::settings::copy_of(name) {
+            if let Some(waiting) = self.waiting_copies.get_mut(&relay.to_lowercase()) {
+                waiting.numbers.remove(&number);
             }
-        })
+        }
+    }
+
+    /// Before every relay is stopped: no copy waits for its start any more.
+    pub(super) fn give_up_all_copies(&mut self) {
+        self.waiting_copies.clear();
+    }
+
+    /// The relays whose copies "No new tasks" held back and does no more.
+    pub(super) fn freed_copies(&self) -> Vec<String> {
+        let held = self.waiting_copies.iter().filter(|(_, waiting)| waiting.held);
+        let freed = held.filter(|(relay, _)| self.lends(relay) && !self.takes_no_new_tasks(relay));
+        freed.map(|(relay, _)| self.spelled(relay)).collect()
+    }
+
+    /// The relay `relay` as it is written where it runs.
+    fn spelled(&self, relay: &str) -> String {
+        let own = self.joined_hive_name();
+        let mut names = own.into_iter().chain(self.named.iter().map(|entry| entry.name.clone()));
+        names.find(|name| name.eq_ignore_ascii_case(relay)).unwrap_or_else(|| relay.to_string())
+    }
+
+    /// The first copy of `relay` after number `after` that waits for its start.
+    pub(super) fn next_copy(&mut self, relay: &str, after: u32) -> Option<NextCopy> {
+        let copies = self.settings.copies(relay);
+        let runs = |number| self.copy_runs(&crate::settings::copy_name(relay, number));
+        let mut numbers = self.waiting_copies.get(&relay.to_lowercase())?.numbers.clone();
+        numbers.retain(|number| *number <= copies && !runs(*number));
+        let next = numbers.iter().copied().find(|number| *number > after);
+        let next = next.filter(|_| self.lends(relay));
+        let held = next.is_some() && self.takes_no_new_tasks(relay);
+        self.waiting_copies.insert(relay.to_lowercase(), WaitingCopies { numbers, held });
+        let number = next?;
+        let name = crate::settings::copy_name(relay, number);
+        // One that still finishes its task has its memory already.
+        let finishes = self.named.iter().any(|entry| entry.name.eq_ignore_ascii_case(&name));
+        let memory = if finishes { 0 } else { self.memory_of(relay) };
+        Some(NextCopy { name, number, memory, held })
     }
 
     /// Record why no more copies of `relay` were started, or that all of them
-    /// run. `last` is the number of the one tried last: when it is no longer
-    /// wanted, nothing is missing. Returns the events to publish.
+    /// run. `last` is the number of the one tried last: when it does not wait
+    /// any more, that is no news. Returns the events to publish.
     pub(super) async fn copies_started(
         &mut self,
         relay: &str,
@@ -3895,7 +4051,7 @@ impl ServiceStateMachine {
         short: Option<String>,
     ) -> Vec<Event> {
         self.outbox.clear();
-        let missing = self.missing_copy(relay, last - 1).is_some_and(|(_, number, _)| number == last);
+        let missing = self.next_copy(relay, last - 1).is_some_and(|next| next.number == last);
         let short = short.filter(|_| missing);
         let relay = relay.to_lowercase();
         if self.state.copies_short.get(&relay) != short.as_ref() {
@@ -4791,6 +4947,9 @@ impl ServiceStateMachine {
                 row.name.eq_ignore_ascii_case(relay) && !stopped
             })
         });
+        let mut waiting = std::mem::take(&mut self.waiting_copies);
+        waiting.retain(|relay, _| self.lends(relay));
+        self.waiting_copies = waiting;
         self.state.relay_roles = self.settings.relay_roles.clone();
         self.state.relay_limits = self.settings.relay_limits.clone();
         self.state.relay_copies = self.settings.relay_copies.clone();

@@ -17,6 +17,7 @@ use forager_core::{
         hivectl::{auth, download, HivectlClient},
         http, Hive,
     },
+    service::{client::send_command_after, socket::default_dir},
     signin::github,
 };
 use std::sync::Mutex;
@@ -695,9 +696,10 @@ pub async fn start_contributing(
     relay: Option<String>,
     resume: Option<bool>,
 ) -> Result<ForagerState, String> {
-    run_setup_checks_cmd(signin).await?;
+    let checks = async { run_setup_checks_cmd(signin).await.map(|_| ()) };
     let resume = resume.unwrap_or(false);
-    send_command(if resume { Command::ResumeLending } else { Command::Start { relay } }).await
+    let start = if resume { Command::ResumeLending } else { Command::Start { relay } };
+    send_command_after(&default_dir(), checks, start).await
 }
 
 /// Pause the current task, on the named relay when one is given.

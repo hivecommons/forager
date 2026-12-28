@@ -544,7 +544,8 @@ them too and keeps it: the names in it that do not run are the ones that
 names them. Copies are not started from that list: `start_copies` follows the
 start of their relay there too, so the number chosen last and the free memory
 count, and a copy whose relay was stopped before does not come back. After a
-crash, a copy that no longer runs beside its relay is told in `copies_short`.
+crash, a copy that no longer runs beside its relay is told in `copies_short`, and
+one that still runs above the chosen number finishes its task and stops.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

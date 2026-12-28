@@ -404,6 +404,53 @@ async fn copies_come_back_after_a_restart_and_go_with_their_relay() {
 }
 
 #[tokio::test]
+async fn a_copy_taken_away_before_a_restart_stops_after_its_task() {
+    // What hivectl says of the copy to the next service: the drain never
+    // reached it, it still finishes its task, or it finished it meanwhile.
+    for (said, idle_reason) in [("working", None), ("draining", None), ("idle", Some("drained"))] {
+        let dir = tempfile::tempdir().unwrap();
+        let hive = hivectl();
+        hive.set_named_relay_status("docs.3", with_task(hive.get_relay_status()));
+        // A runtime of its own ends every task of the service with it, as a
+        // crash does. A service that is only dropped keeps polling.
+        std::thread::scope(|scope| {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            scope.spawn(|| {
+                runtime.unwrap().block_on(async {
+                    let lost = service(&hive, dir.path()).await;
+                    send(&lost, copies("docs", 3)).await.unwrap();
+                    send(&lost, json!({"type": "Start", "relay": "docs"})).await.unwrap();
+                    wait_for_relays(&lost, &["docs", "docs.2", "docs.3"]).await;
+                    send(&lost, copies("docs", 1)).await.unwrap();
+                    wait_for_relays(&lost, &["docs", "docs.3"]).await;
+                });
+            });
+        });
+        let mut status = with_task(hive.get_relay_status());
+        (status.status, status.idle_reason) = (said.into(), idle_reason.map(String::from));
+        if said == "idle" {
+            status.current_task = None;
+        }
+        hive.set_named_relay_status("docs.3", status.clone());
+
+        let next = service(&hive, dir.path()).await;
+        // One with a task stays for it. One without stops at the next poll.
+        if status.current_task.is_some() {
+            let now = wait_for_relays(&next, &["docs", "docs.3"]).await;
+            assert_eq!(now["relays"][1]["mode"], "Draining", "{said}");
+            assert_eq!(now["relays"][1]["after_task"], "Stop", "{said}");
+            (status.status, status.current_task) = ("idle".into(), None);
+            hive.set_named_relay_status("docs.3", status);
+        }
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(40)).await;
+        tokio::time::resume();
+        wait_for_relays(&next, &["docs"]).await;
+        assert_eq!(hive.relay_status("docs.3").unwrap().status, "stopped", "{said}");
+    }
+}
+
+#[tokio::test]
 async fn a_copy_that_cannot_start_ends_the_row_of_starts() {
     let dir = tempfile::tempdir().unwrap();
     let hive = hivectl();

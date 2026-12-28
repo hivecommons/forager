@@ -1139,7 +1139,8 @@ impl ServiceStateMachine {
 
     /// Supervise `found`, the named relays that still run. One found while the
     /// service ends is stopped, as [`Self::finish_adopt`] does, and so is one
-    /// the contributor quit. Returns the events to publish.
+    /// the contributor quit. A copy above the chosen number stops after its
+    /// task. Returns the events to publish.
     pub(super) async fn finish_adopt_named(
         &mut self,
         (found, unanswered): (Vec<(Relay, Observation)>, BTreeMap<String, String>),
@@ -1163,6 +1164,11 @@ impl ServiceStateMachine {
                     let why = if quit { "it was quit before" } else { "its service is ending" };
                     log_stop_asked(Some(&name), Some(why), HANDS_BACK);
                     self.finish_named_quit(self.named.len() - 1, &client).await;
+                }
+            } else if self.is_taken_away(&name) {
+                // That it was drained for a smaller number is not saved.
+                if let Err(e) = self.handle_quit_named(&name, true).await {
+                    warn!("Cannot stop the relay {name} after its task: {}", e);
                 }
             }
         }

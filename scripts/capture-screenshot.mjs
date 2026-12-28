@@ -64,7 +64,9 @@ const state = {
 };
 
 // The hive the page says it has joined, as `joined_hives` answers.
-const joined = [{ name: "example-hive", hub: "https://hub.example", active: true, disabled: false }];
+const joined = [
+  { name: "example-hive", hub: "https://hub.example", active: true, disabled: false },
+];
 
 // "Recent work" asks for the finished tasks by itself (`finished_tasks`).
 // Three example tasks of the last day, each ended so many minutes before the

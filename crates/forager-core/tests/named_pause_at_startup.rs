@@ -2,9 +2,11 @@
 //! service, just started, still looks for the relays that ran before.
 
 use forager_core::hive::fake::FakeHiveClient;
+use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::AuthToken;
 use forager_core::service::socket::SocketConfig;
 use forager_core::service::{ForagerService, ServiceCommand, ServiceOptions};
+use serde_json::json;
 use std::sync::Arc;
 use tokio::time::Duration;
 
@@ -14,9 +16,12 @@ use tokio::time::Duration;
 async fn send_at_startup(command: ServiceCommand, paused: bool) -> (Result<(), String>, bool) {
     let dir = tempfile::tempdir().unwrap();
     let settings = dir.path().join("settings.json");
-    let saved = r#"{"start_at_login":false,"quota_reserve_percent":20,
-        "named_running":{"docs":"claude"}}"#;
-    std::fs::write(&settings, saved).unwrap();
+    let consent = json!({"statement": CONSENT_STATEMENT_NUMBER, "given_at": 1_798_000_000});
+    let saved = json!({
+        "start_at_login": false, "quota_reserve_percent": 20, "consent": consent,
+        "named_running": {"docs": "claude"},
+    });
+    std::fs::write(&settings, saved.to_string()).unwrap();
     let hive = Arc::new(FakeHiveClient::new());
     hive.add_joined_externally("bees", "https://hub.example.com");
     hive.start_relay_externally("docs");

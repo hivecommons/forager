@@ -15,10 +15,10 @@ test("the window and the service agree on which tools keep their own effort", ()
   const own = readFileSync(file, "utf8").match(/fn takes_effort[^[]*\[([^\]]*)\]/)?.[1] ?? "";
   const names = TOOLS.filter((tool) => "ownEffort" in tool).map((tool) => tool.name);
   assert.deepEqual([...own.matchAll(/"(.*?)"/g)].map((match) => match[1]).sort(), names.sort());
-  assert.equal(names.length, 8);
+  assert.equal(names.length, 7);
 });
 
-test("a hive is asked at high for such a tool, whatever is saved", () => {
+test("an effort saved for such a tool is not used", () => {
   const low = { model: "", effort: "low" };
   assert.deepEqual(startsWith("openrouter", low, { model, effort: "max" }), {
     model,

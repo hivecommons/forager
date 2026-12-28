@@ -1,7 +1,7 @@
 app-id: io.github.hivecommons.Forager
 # GNOME's Freedesktop-based runtime provides WebKitGTK 4.1 for Tauri.
 runtime: org.gnome.Platform
-runtime-version: '50'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 command: forager
 # The GNOME SDK ships no appstream-compose, so flatpak-builder cannot run it

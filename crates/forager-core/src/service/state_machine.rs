@@ -1164,6 +1164,11 @@ impl ServiceStateMachine {
                     log_stop_asked(Some(&name), Some(why), HANDS_BACK);
                     self.finish_named_quit(self.named.len() - 1, &client).await;
                 }
+            } else if self.is_taken_away(&name) {
+                // That it was drained for a smaller number is not saved.
+                if let Err(e) = self.handle_quit_named(&name, true).await {
+                    warn!("Cannot stop the relay {name} after its task: {}", e);
+                }
             }
         }
         if self.leaving {

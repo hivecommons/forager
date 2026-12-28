@@ -547,7 +547,9 @@ What you can do here:
   relays again that ran until then, with their copies. Forager does not do that
   by itself. The line above the button names them when it is not only the hive's
   own relay. The offer stays until you start them, choose **Stop all**, or
-  choose another hive.
+  choose another hive. It is not shown while the hive's own relay runs: a start
+  of that relay takes it away, and only a service that starts again without it
+  brings it back.
 - **Start contributing** starts the relay with the choices you saved. Without
   a hive the button is **Choose a hive**. **Review consent** means that you
   have to agree to what Forager will do first.

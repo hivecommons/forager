@@ -552,9 +552,14 @@ names them. Copies are not started from that list: `start_copies` follows the
 start of their relay there too, so the number chosen last and the free memory
 count, and a copy whose relay was stopped before does not come back. The offer
 stands until each of them is started or removed. Stop contributing and the choice
-of another hive take it away; a start of one relay and another AI tool do not. A
-service that ends while "Resume lending" is at work leaves the rest to the next
-one. After any other start a later service offers only what ran last. After a
+of another hive take it away; a start of one named relay and another AI tool do
+not. The hive's own relay is the limit: the window has one reason, that relay's,
+so while it runs no offer is shown, and `named_running` is then saved without
+the relays that do not run. A start of that relay, or a crash it survives while
+a named relay ends, takes the offer away; it comes back only from a service
+that starts while the own relay does not run. A service that ends while
+"Resume lending" is at work leaves the rest to the next one. After any other
+start a later service offers only what ran last. After a
 crash, a copy that no longer runs beside its relay is told in `copies_short`, and
 one that still runs above the chosen number finishes its task and stops.
 

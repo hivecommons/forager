@@ -7,57 +7,57 @@ use crate::reason::{LoginType, Reason};
 /// other notices.
 const PREFIX: &str = "Login expired: ";
 
-/// Remembers which expired login was already announced, so a login that
-/// stays expired is announced once, and again only after it was fixed.
+/// Remembers which expired logins were already announced, so a login that
+/// stays expired is announced once, and again only after it was fixed. Relays
+/// that need the same login share its notice.
 #[derive(Debug, Default)]
 pub struct LoginExpiryNotifier {
-    announced: Option<Expired>,
+    /// The notices for what is expired now.
+    announced: Vec<String>,
 }
 
-/// Which sign-in a notice was already sent for: one of the logins, or the
-/// AI tool's own sign-in on this computer. A tool like that shows up as
+/// The notice for `reason`, if it is about a login, the AI tool's own sign-in on
+/// this computer, or its API key. A tool like that shows up as
 /// [`Reason::ToolSignInNeeded`] instead of [`Reason::LoginExpired`], because
 /// `for_tool` puts its sign-in command in the reason. A tool with an API key
 /// shows up as [`Reason::ToolKeyRefused`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Expired {
-    Login(LoginType),
-    Tool,
-    Key,
+fn sign_in_notice(reason: &Reason) -> Option<String> {
+    match reason {
+        Reason::LoginExpired { which, action } => {
+            Some(format!("{PREFIX}{}. {action}.", login_name(*which)))
+        }
+        Reason::ToolSignInNeeded { action } => {
+            Some(format!("{PREFIX}the AI tool is not signed in. {action}."))
+        }
+        Reason::ToolKeyRefused { action } => {
+            Some(format!("{PREFIX}the AI server refused the API key. {action}."))
+        }
+        _ => None,
+    }
 }
 
 impl LoginExpiryNotifier {
-    /// Look at the current reason. Returns the notice text the first time a
-    /// login is seen expired, a tool seen as not signed in or its key seen
-    /// refused; signing in again (any other reason) re-arms it.
+    /// [`Self::observe_all`] for a single relay.
     pub fn observe(&mut self, reason: Option<&Reason>) -> Option<String> {
-        match reason {
-            Some(Reason::LoginExpired { which, action }) => {
-                if self.announced == Some(Expired::Login(*which)) {
-                    return None;
-                }
-                self.announced = Some(Expired::Login(*which));
-                Some(format!("{PREFIX}{}. {action}.", login_name(*which)))
-            }
-            Some(Reason::ToolSignInNeeded { action }) => {
-                if self.announced == Some(Expired::Tool) {
-                    return None;
-                }
-                self.announced = Some(Expired::Tool);
-                Some(format!("{PREFIX}the AI tool is not signed in. {action}."))
-            }
-            Some(Reason::ToolKeyRefused { action }) => {
-                if self.announced == Some(Expired::Key) {
-                    return None;
-                }
-                self.announced = Some(Expired::Key);
-                Some(format!("{PREFIX}the AI server refused the API key. {action}."))
-            }
-            _ => {
-                self.announced = None;
-                None
+        self.observe_all(reason).pop()
+    }
+
+    /// Look at the current reason of every relay. Returns a notice for each
+    /// login newly seen expired, tool newly seen as not signed in and key newly
+    /// seen refused; one that no relay names any more is re-armed.
+    pub fn observe_all<'a>(
+        &mut self,
+        reasons: impl IntoIterator<Item = &'a Reason>,
+    ) -> Vec<String> {
+        let mut now: Vec<String> = Vec::new();
+        for notice in reasons.into_iter().filter_map(sign_in_notice) {
+            if !now.contains(&notice) {
+                now.push(notice);
             }
         }
+        let new = now.iter().filter(|notice| !self.announced.contains(notice)).cloned().collect();
+        self.announced = now;
+        new
     }
 }
 
@@ -88,11 +88,6 @@ pub fn hand_back_notice(task: Option<&str>, released: bool) -> String {
 /// Whether `notice` is a hand-back notice from [`hand_back_notice`].
 pub fn is_hand_back_notice(notice: &str) -> bool {
     notice.starts_with(HAND_BACK_PREFIX)
-}
-
-/// Whether [`LoginExpiryNotifier`] sends a notice for `reason`.
-pub fn needs_sign_in(reason: &Reason) -> bool {
-    LoginExpiryNotifier::default().observe(Some(reason)).is_some()
 }
 
 /// Whether `notice` is a login-expiry notice from [`LoginExpiryNotifier`].

@@ -202,7 +202,9 @@ once its version is no longer listed, so an entry added by mistake can be
 taken back. Once the fix-forward release is out, point the
 entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
 it does not know ignores the list rather than guessing, so a newer schema
-would silently reach no one. Remove the entry only when no install base can
+would silently reach no one, and would also clear a warning a running app
+already shows. A missing file clears it too; a check that fails leaves it as
+it is. Remove the entry only when no install base can
 plausibly remain on the version.
 
 Installed apps skip what they cannot read without saying so, so CI tests the

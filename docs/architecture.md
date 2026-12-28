@@ -731,7 +731,9 @@ file so a restart does not forget it; the window's failing line says
 without a date when no check ever got an answer. The failure count is kept
 in memory, so a restart starts it again. The check also reads the
 repository's list of withdrawn releases and sets `known_bad` (the running
-version was withdrawn as faulty, with the version to install instead).
+version was withdrawn as faulty, with the version to install instead),
+clearing it when the version is not listed, the list is missing or its
+`schema` is unknown; a check that fails leaves it as it is.
 Forager never updates itself.
 
 ## How state reaches the window

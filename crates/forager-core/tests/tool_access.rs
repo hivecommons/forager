@@ -5,6 +5,7 @@
 
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::hivectl::HivectlClient;
+use forager_core::hive::openrouter::KeyCredit;
 use forager_core::hive::{Admission, Hive, HiveError, RelayModel};
 use forager_core::join::{check_hive_rules, check_rules, ModelChoice};
 use forager_core::keys::{FakeSecretStore, Secret, ToolKeys};
@@ -283,6 +284,94 @@ async fn openrouter_starts_with_its_key_and_address() {
         handed_on("openrouter", &store, dir.path()),
         format!("litellm https://openrouter.ai/api {KEY} off\n")
     );
+}
+
+/// What is left of the key's own limit is read when the key is saved and when a
+/// relay starts. Once nothing is left, no new relay starts.
+#[tokio::test]
+async fn openrouter_starts_no_relay_once_its_key_has_nothing_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "openrouter").await;
+    hive.set_key_credit(Some(KeyCredit { cents_left: Some(420) }));
+    let (state, _) = send(&mut sm, set_key("openrouter")).await;
+    assert_eq!(state["openrouter_credit"], json!({"cents_left": 420}));
+
+    hive.set_key_credit(Some(KeyCredit { cents_left: Some(0) }));
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    let refused = refused.unwrap_or_default();
+    assert!(refused.starts_with("KEY_LIMIT_REACHED: "), "{refused}");
+    assert_eq!(state["mode"], "NeedsAttention");
+    assert!(state["reason"]["KeyLimitReached"]["action"].is_string(), "{state}");
+    assert_eq!(state["openrouter_credit"], json!({"cents_left": 0}));
+
+    let add = json!({"type": "AddRelay", "name": "Scan", "tool": "openrouter",
+        "model": "anthropic/claude-sonnet-5.6", "effort": "high"});
+    assert_eq!(send(&mut sm, add).await.1, None);
+    let refused = send(&mut sm, json!({"type": "Start", "relay": "Scan"})).await.1;
+    assert!(refused.unwrap_or_default().starts_with("KEY_LIMIT_REACHED: "));
+    assert_eq!(hive.relay_start_tools(), [""; 0]);
+
+    // The limit reset, or was raised.
+    hive.set_key_credit(Some(KeyCredit { cents_left: Some(1) }));
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["openrouter_credit"]), (None, &json!({"cents_left": 1})));
+    assert_eq!(hive.relay_start_tools(), ["openrouter"]);
+}
+
+/// A key without a limit is said to be one, and starts relays as before. A
+/// removed key takes what was read about it with it.
+#[tokio::test]
+async fn an_openrouter_key_without_a_limit_is_shown_as_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "openrouter").await;
+    hive.set_key_credit(Some(KeyCredit { cents_left: None }));
+    let (state, _) = send(&mut sm, set_key("openrouter")).await;
+    assert_eq!(state["openrouter_credit"], json!({"cents_left": null}));
+    assert_eq!(send(&mut sm, json!({"type": "Start"})).await.1, None);
+    assert_eq!(hive.relay_start_tools(), ["openrouter"]);
+
+    let remove = json!({"type": "RemoveToolKey", "tool": "openrouter", "name": "ANTHROPIC_API_KEY"});
+    let (state, _) = send(&mut sm, remove).await;
+    assert_eq!(state.get("openrouter_credit"), None);
+}
+
+/// A relay that already runs is taken back into supervision whatever is left:
+/// refusing would leave it taking tasks that nothing watches.
+#[tokio::test]
+async fn a_running_openrouter_relay_is_adopted_with_nothing_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hive, store) = <(Arc<FakeHiveClient>, Arc<FakeSecretStore>)>::default();
+    let mut sm = service(&hive, &store, dir.path()).await;
+    choose(&mut sm, "openrouter").await;
+    hive.set_key_credit(Some(KeyCredit { cents_left: Some(0) }));
+    send(&mut sm, set_key("openrouter")).await;
+    hive.start_relay_externally("bees");
+    let (state, refused) = send(&mut sm, json!({"type": "Start"})).await;
+    assert_eq!((refused, &state["mode"]), (None, &json!("Idle")), "{state}");
+    assert!(state["reason"]["NoWork"].is_object(), "{state}");
+    assert_eq!(hive.relay_start_tools(), [""; 0]);
+    // Forager has the relay: it stops it on Quit.
+    send(&mut sm, json!({"type": "Quit", "finish_first": false})).await;
+    assert_eq!(hive.relay_status("bees").unwrap().status, "stopped");
+}
+
+/// An answer about a key that was changed while it was asked for is not kept.
+#[test]
+fn what_was_read_about_an_earlier_key_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = keys(&Default::default(), dir.path());
+    let credit = Some(KeyCredit { cents_left: Some(5) });
+    let read = keys.read_openrouter_credit(|| {
+        keys.save("openrouter", "ANTHROPIC_API_KEY", &Secret::new(KEY)).unwrap();
+        credit
+    });
+    assert_eq!((read, keys.openrouter_credit()), (credit, None));
+    keys.read_openrouter_credit(|| credit);
+    assert_eq!(keys.openrouter_credit(), credit);
 }
 
 /// A tool that needs a later hivectl than the others. An older one is not

@@ -1,5 +1,6 @@
 //! Shared state snapshot and setup checks.
 
+use crate::hive::openrouter::KeyCredit;
 use crate::reason::Reason;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -94,6 +95,11 @@ pub struct ForagerState {
     /// reserve. A running relay has its own, on its [`RelayView`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_limit: Option<u32>,
+    /// What OpenRouter last said is left of the limit of the saved key, asked
+    /// when the key was saved or a relay started. Missing when it was not asked
+    /// or could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub openrouter_credit: Option<KeyCredit>,
     /// Whether the last few checks for a newer release all failed, so
     /// nothing is known about newer releases.
     #[serde(default)]

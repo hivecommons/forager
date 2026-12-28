@@ -90,6 +90,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - POST https://github.com/login/device/code — start GitHub sign-in: sends the OAuth client ID and the `repo read:org workflow` scope; contacted only during browser sign-in
 - POST https://github.com/login/oauth/access_token — poll until GitHub returns the access token: sends the OAuth client ID and the device code; the token arrives in the reply and is handed to hivectl on standard input; contacted only during browser sign-in
 - https://github.com/login/device — the verification page Forager opens in your browser, where you enter the sign-in code; your browser visits it, not Forager
+- GET https://openrouter.ai/api/v1/key — what is left of your OpenRouter key's spending limit, asked when you save the key and when a relay starts while it is saved; sent with that key, redirects refused
 - GET https://api.github.com/repos/hivecommons/hive/releases/latest: whether hive's latest release has a signed hivectl, asked only while hivectl is not installed; no credentials sent, redirects refused
 - GET https://github.com/hivecommons/hive/releases/download/...: hivectl, its checksum and its signature bundle, only when you choose to download it; no credentials sent, redirects followed only to github.com and githubusercontent.com
 - The hub and GitHub are reached over HTTPS only, on their standard ports. A hive at its own address is reached where you typed it, which may be an http:// or ws:// address on any port; nothing Forager itself sends there carries a credential, and registering with the hive, which hivectl does on the host (see "hivectl execution"), waits for your acceptance as the next item says
@@ -170,6 +171,7 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 - `tool-keys.json` beside Forager's settings says which tools have a key, never the key
 - The key saved for your own server is removed when its address becomes that of another server or is emptied, so no server is sent the key of another one
 - A running relay has its key in the environment of its container, so `podman inspect` or `docker inspect` shows it to anyone who can run them as you. Forager itself never shows a saved key again, writes it to no log, and does not put it in a feedback report
+- Forager itself sends one saved key over the network: the OpenRouter key, to `openrouter.ai`, to read what is left of its spending limit (see "Host network access")
 - The address of a server is no secret: it is in `tool-addresses.json` beside Forager's settings. Forager refuses an address with a user name or password in it
 - **Remove** in Preferences deletes the key from the store. A relay that runs keeps the key it was started with until it stops
 - Without a working password store, saving a key is refused and nothing is kept

@@ -449,6 +449,8 @@ value again.
   again. **Remove** deletes it; to change it, remove it and save the new one.
   For Bob it is a key of the kind **Inference** from
   `bob.ibm.com`.
+  For OpenRouter, Forager asks `openrouter.ai` what is left of the key's own
+  spending limit when you save it and when a relay starts: see **Stop after**.
   LiteLLM, llm-d and vLLM work without a key if your server asks for none. For
   vLLM it is the one you gave its `--api-key` option. A key for llm-d or vLLM is
   sent as a bearer token, and one for LiteLLM as `x-api-key`. If a relay with your own server does no work, see
@@ -497,6 +499,9 @@ value again.
   and the row is for the default tool. To change it for a tool that only the
   chosen hive has, make that tool the default, change the number, and choose
   the old default again: the number stays saved.
+  For OpenRouter this row also says what was left of the key's spending limit
+  when Forager last asked. With nothing left, no new relay starts; a running
+  one goes on. If the key has no limit, set one on the key at `openrouter.ai`.
 - **Setup checks**: whether the checks of the Welcome screen pass.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.

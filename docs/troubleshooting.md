@@ -196,6 +196,16 @@ the task it had can fail.
 **Remove**, paste a working key and choose **Save**. Then stop the relay and
 start it again: a relay keeps the key it was started with.
 
+### `KEY_LIMIT_REACHED` — "The OpenRouter key has nothing left of its limit"
+
+Your OpenRouter key has a spending limit, and all of it was used when Forager
+last asked OpenRouter. No new relay starts with that key.
+
+*What to do:* at `openrouter.ai`, raise the key's limit or wait until it
+resets. Or choose **Open Preferences**, choose **Remove** next to **API key**,
+paste another key and choose **Save**. Then choose **Start**: Forager asks
+OpenRouter again.
+
 ### A relay with your own server does no work
 
 The relay runs, with LiteLLM, llm-d or vLLM as the AI tool, but no task gets

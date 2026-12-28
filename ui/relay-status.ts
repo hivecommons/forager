@@ -133,6 +133,7 @@ const REASON_TEXT: Record<string, string> = {
   AgySignInNeeded: "Waiting for agy: its sign-in, or its first usage reading",
   ToolSignInNeeded: "The AI tool is not signed in",
   ToolKeyRefused: "The AI server refused the API key",
+  KeyLimitReached: "The OpenRouter key has nothing left of its limit",
   ModelNotAccepted: "Chosen model not accepted by this hive",
   HiveTooOld: "Hive version too old for Forager",
   FeatureMissing: "Hive is missing an optional feature",

@@ -8,6 +8,7 @@
 //! so Forager needs no permission for it and cannot see other programs'
 //! passwords. Outside the Flatpak it uses the desktop's Secret Service.
 
+use crate::hive::openrouter::{self, KeyCredit};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -101,6 +102,16 @@ pub struct ToolKeys {
     store: Arc<dyn SecretStore>,
     names_file: PathBuf,
     changing: Mutex<()>,
+    openrouter_credit: Mutex<CreditRead>,
+}
+
+/// What OpenRouter last said about the saved key.
+#[derive(Default)]
+struct CreditRead {
+    /// How often the key was changed, so that an answer about an earlier one is
+    /// not kept.
+    changes: u64,
+    credit: Option<KeyCredit>,
 }
 
 /// The addresses of the contributor's own servers, by AI tool.
@@ -112,6 +123,39 @@ impl ToolKeys {
             store,
             names_file,
             changing: Mutex::new(()),
+            openrouter_credit: Mutex::default(),
+        }
+    }
+
+    /// What OpenRouter last said is left on the saved key.
+    pub fn openrouter_credit(&self) -> Option<KeyCredit> {
+        self.credit_read().credit
+    }
+
+    /// Ask `read` about the saved OpenRouter key, and keep the answer unless
+    /// the key was changed meanwhile.
+    pub fn read_openrouter_credit(
+        &self,
+        read: impl FnOnce() -> Option<KeyCredit>,
+    ) -> Option<KeyCredit> {
+        let changes = self.credit_read().changes;
+        let credit = read();
+        let mut kept = self.credit_read();
+        if kept.changes == changes {
+            kept.credit = credit;
+        }
+        credit
+    }
+
+    fn credit_read(&self) -> std::sync::MutexGuard<'_, CreditRead> {
+        self.openrouter_credit.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn forget_credit(&self, tool: &str) {
+        if tool == openrouter::TOOL {
+            let mut kept = self.credit_read();
+            kept.changes += 1;
+            kept.credit = None;
         }
     }
 
@@ -141,6 +185,7 @@ impl ToolKeys {
         let key = checked_key(key)?;
         let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         self.store.set(tool, name, &key)?;
+        self.forget_credit(tool);
         let mut names = self.names();
         names.entry(tool.into()).or_default().insert(name.into());
         self.write(&names)
@@ -151,6 +196,7 @@ impl ToolKeys {
         check_owner(tool, name)?;
         let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         self.store.remove(tool, name)?;
+        self.forget_credit(tool);
         let mut names = self.names();
         if let Some(saved) = names.get_mut(tool) {
             saved.remove(name);

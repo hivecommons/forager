@@ -4,6 +4,7 @@ use crate::hive::{
     http, Admission, Capabilities, Hive, HiveError, HiveListing, HiveRef, JoinedHive, RelayModel,
     RelayQuota, RelayStatus, RelayTask, Repeat, TaskCount, MIN_HIVECTL_VERSION,
 };
+use crate::hive::openrouter;
 use crate::keys::{hide, Secret, ToolKeys};
 use crate::host::podman_maps_subordinate_ids;
 use crate::reason::RoleRefusal;
@@ -719,6 +720,15 @@ impl HivectlClient {
 impl Hive for HivectlClient {
     fn tool_keys(&self) -> Option<Arc<ToolKeys>> {
         self.tool_keys.clone()
+    }
+
+    fn key_credit(&self, tool: &str) -> Option<openrouter::KeyCredit> {
+        if tool != openrouter::TOOL {
+            return None;
+        }
+        // A key that cannot be read is what the start itself says.
+        let (_, key) = self.tool_keys.as_ref()?.load(tool).ok()?.into_iter().next()?;
+        openrouter::key_credit(&key)
     }
 
     fn capabilities(&self) -> Result<Capabilities, HiveError> {

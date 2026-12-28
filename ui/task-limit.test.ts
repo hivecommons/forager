@@ -30,6 +30,17 @@ test("a tool that says how much is left keeps a share, another stops after tasks
   assert.equal(choice.keepChoice(null), null);
 });
 
+test("an OpenRouter key's own limit is said next to the task count", () => {
+  const hint = (tool: string, openrouter_credit?: { cents_left: number | null }) =>
+    choice.keepChoice({ tool, task_limit: 3, openrouter_credit })?.hint ?? "";
+  assert.match(hint("openrouter", { cents_left: 420 }), /^\$4\.20 was left of this OpenRouter key/);
+  assert.match(hint("openrouter", { cents_left: 0 }), /^\$0\.00 was left/);
+  assert.match(hint("openrouter", { cents_left: null }), /has no spending limit. Set one/);
+  assert.match(hint("openrouter"), /^OpenRouter does not say how much is left/);
+  // Kept in the state while another tool is chosen.
+  assert.match(hint("pi", { cents_left: 420 }), /^Pi does not say how much is left/);
+});
+
 test("a limit from the settings file is offered too, and no limit stays last", () => {
   assert.deepEqual(choice.keepChoice(pi(7))?.values, [1, 3, 5, 7, 10, 20, 0]);
 });

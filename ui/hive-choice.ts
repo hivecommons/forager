@@ -363,10 +363,33 @@ export interface KeepChoice {
   failed: string;
 }
 
+const AFTER_THE_LAST_TASK =
+  "After the last one, the relay still fixes its own pull requests, then stops.";
+
+// What is left of the OpenRouter key's own spending limit, in cents, or null
+// when the key has none. Read when the key is saved and when a relay starts.
+type KeyCredit = { cents_left: number | null };
+
+function countedTasksHint(tool: string, credit: KeyCredit | undefined): string {
+  if (tool !== "openrouter" || credit === undefined) {
+    return `${toolInfo(tool).short} does not say how much is left, so Forager counts new tasks, not money. ${AFTER_THE_LAST_TASK} One big task can still use much of your plan or cost a lot. If your provider has a spending limit, set one there too.`;
+  }
+  const about =
+    credit.cents_left === null
+      ? "This OpenRouter key has no spending limit. Set one on the key at openrouter.ai; until then Forager only counts new tasks, not money."
+      : `$${(credit.cents_left / 100).toFixed(2)} was left of this OpenRouter key's limit at the last check. Once nothing is left, Forager starts no new relay, but a running one goes on. Forager also counts new tasks.`;
+  return `${about} ${AFTER_THE_LAST_TASK} One big task can still cost a lot.`;
+}
+
 // The one of the two that is for the chosen tool. Null while the service has
 // not said what is saved.
 export function keepChoice(
-  state: { tool?: string; quota_reserve_percent?: number; task_limit?: number } | null,
+  state: {
+    tool?: string;
+    quota_reserve_percent?: number;
+    task_limit?: number;
+    openrouter_credit?: KeyCredit;
+  } | null,
 ): KeepChoice | null {
   const limit = state?.task_limit;
   if (limit !== undefined) {
@@ -374,7 +397,7 @@ export function keepChoice(
     const counts = [...new Set([...TASK_CHOICES, limit])].filter((count) => count > 0);
     return {
       label: "Stop after",
-      hint: `${toolInfo(tool).short} does not say how much is left, so Forager counts new tasks, not money. After the last one, the relay still fixes its own pull requests, then stops. One big task can still use much of your plan or cost a lot. If your provider has a spending limit, set one there too.`,
+      hint: countedTasksHint(tool, state?.openrouter_credit),
       values: [...counts.sort((a, b) => a - b), 0],
       saved: limit,
       text: (count) => (count === 0 ? "No limit" : newTasks(count)),

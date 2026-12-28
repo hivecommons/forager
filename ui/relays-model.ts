@@ -4,7 +4,14 @@
 import type { JoinedHive } from "./hive-choice.ts";
 import { TOOLS } from "./ai-tool.ts";
 import { copyOf, knownNames, withCopies } from "./relay-copies.ts";
-import { endedText, relayLine, relayStopped, roleLine, stoppedText } from "./relay-status.ts";
+import {
+  endedText,
+  relayLine,
+  relayStopped,
+  roleLine,
+  stoppedText,
+  works,
+} from "./relay-status.ts";
 import type { RelaysState } from "./relay-status.ts";
 
 /// What the page can ask of a named relay.
@@ -103,7 +110,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
     if (row.mode === "Paused") actions.push("resume");
     else if (row.mode !== "Draining") actions.push("pause");
     // A relay that is draining is finishing its task already.
-    if (row.task && row.mode !== "Draining") actions.push("finish");
+    if (works(row) && row.mode !== "Draining") actions.push("finish");
     actions.push("stop");
     rows.push({
       name: row.name,
@@ -136,7 +143,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
   return rows;
 }
 
-/// Whether the named relay `name` has a task, so stopping it is a choice.
+/// Whether the named relay `name` does something, so stopping it is a choice.
 export function hasTask(state: RelaysPageState, name: string): boolean {
-  return (state.relays ?? []).some((row) => row.name === name && row.task !== null);
+  return (state.relays ?? []).some((row) => row.name === name && works(row));
 }

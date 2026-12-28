@@ -321,7 +321,8 @@ model and effort, and an agent role if you want one, then choose **Add
 relay**. Adding does not start it: choose **Start** on its row. You can
 pause, resume and stop each relay on its own, and remove one that is not
 running. While one you added runs, [the Status page](#the-status-page) shows
-all of them too. While a relay has a task, choose **Finish the task, then stop** or
+all of them too. While a relay has a task or repairs one of your pull requests,
+which its row names, choose **Finish the task, then stop** or
 **Hand the task back and stop**. **Settings** changes its role, model, effort
 and limits: see [Settings for one relay](#settings-for-one-relay).
 
@@ -516,11 +517,14 @@ and **Status** in the sidebar leads back to it.
 The card at the top has one of these states, and a line that says why:
 
 - **Working**: the AI works on a task. The link goes to the issue or pull
-  request on GitHub, and below it is how long the task has run.
+  request on GitHub, and below it is how long the task has run. The relay also
+  repairs a pull request of yours that fails its checks or is sent back, and
+  looks at your open ones for comments, beside a task or without one. The card
+  says so, with a link to the pull request. An older hivectl (before 6.287.0)
+  does not tell Forager about this.
 - **Idle**: no task runs right now. The line says whether Forager waits for a
   task from the hive, waits for agy's first usage reading, or is not
-  contributing. While it waits, one of your pull
-  requests that needs it may still be repaired.
+  contributing.
 - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
   terminal. **Resume** goes on, and so does `hivectl relay resume` in a
   terminal.
@@ -544,13 +548,14 @@ What you can do here:
 - **Pause** holds the current task until you choose **Resume** or run
   `hivectl relay resume` in a terminal. The page shows a pause made or ended in
   a terminal within about 15 seconds. One of your pull requests that needs it
-  may still be repaired meanwhile.
+  may still be repaired meanwhile, and the card then says so.
 - **No new tasks** finishes the current task and then waits, with the relay
   still running, until you turn it off again. Here too, one of your pull
   requests that needs it may still be repaired.
-- **Stop contributing** stops the relay. With a task running, you choose
-  between finishing it first and handing it back to the hive now. **Keep
-  contributing** takes back a stop that waits for its task. If the relay could
+- **Stop contributing** stops the relay. With a task or a repair running, you
+  choose between finishing it first and handing it back to the hive now. While
+  a stop waits, the relay takes no new repairs either (with hivectl 6.285.0 or
+  later). **Keep contributing** takes back a stop that waits. If the relay could
   not be stopped, the page says so until it is.
 - **Open session** shows the AI at work: see
   [Watching the AI at work](#watching-the-ai-at-work).

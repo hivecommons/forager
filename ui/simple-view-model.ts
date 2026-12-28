@@ -3,9 +3,9 @@
 // sets the window title and the tray icon from the same state.
 
 import { toolInfo, toolOf } from "./ai-tool.ts";
-import { afterTaskText, newTasks, relayStopped, stoppedText } from "./relay-status.ts";
-import { reasonText } from "./relay-status.ts";
-import type { QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
+import { afterTaskText, besideWords, capital, newTasks, noNewTasksText } from "./relay-status.ts";
+import { reasonText, relayStopped, stoppedText, works } from "./relay-status.ts";
+import type { BesideView, QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
 
@@ -89,7 +89,8 @@ interface MaybeStarting {
   hive?: { hive_name: string } | null;
   starting?: SlowStart | null;
   task?: object | null;
-  relays?: { name: string; mode: Mode; task: object | null }[];
+  relay?: { beside?: BesideView[] } | null;
+  relays?: { name: string; mode: Mode; task: object | null; relay?: MaybeStarting["relay"] }[];
   ended?: { name: string; mode: Mode; task: object | null }[];
 }
 
@@ -103,7 +104,7 @@ function severalKinds(state: MaybeStarting & { mode: Mode }, taskRunning: boolea
   if (named.length === 0) return [];
   return [
     ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning),
-    ...named.map((row) => statusKind(row.mode, row.task !== null)),
+    ...named.map((row) => statusKind(row.mode, works(row))),
   ];
 }
 
@@ -114,7 +115,7 @@ export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
 /// The words at the foot of the sidebar: the mode's, or that the hive's own
 /// relay is still being started. With more than one relay, how many work.
 export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
-  const kinds = severalKinds(state, Boolean(state.task));
+  const kinds = severalKinds(state, works(state));
   if (kinds.length > 0) {
     const working = kinds.filter((kind) => kind === "working");
     return `${working.length} of ${kinds.length} working`;
@@ -301,7 +302,7 @@ export function whyLine(state: SimpleState): string {
       if (!state.relay) return `Not contributing. To contribute, choose ${start}.`;
       return "Waiting for a task from the hive.";
     case "Draining":
-      return "Taking no new tasks; the current one will finish.";
+      return noNewTasksText(state);
     case "NeedsAttention":
       return "Forager needs you to act before it can work.";
     default:
@@ -319,6 +320,39 @@ export function withToolName(state: SimpleState): SimpleState {
   return label === quota.tool ? state : { ...state, quota: { ...quota, tool: label } };
 }
 
+/// One line about what runs without the hive's task, or beside it.
+export interface BesideLine {
+  words: string;
+  /// The pull request, when it names one, and where it is on GitHub.
+  name: string;
+  link: GitHubTask | null;
+  time: string;
+}
+
+export function besideLines(state: SimpleState, sinceSnapshot = 0): BesideLine[] {
+  return (state.relay?.beside ?? []).map((work, index) => {
+    const what = besideWords(work);
+    const words =
+      state.mode !== "Working"
+        ? `Still ${what}`
+        : state.task || index > 0
+          ? `Also ${what}`
+          : capital(what);
+    return {
+      words,
+      name: work.kind === "Repair" ? `${work.repository} · ${taskText(work)}` : "",
+      link: work.kind === "Repair" ? taskOnGitHub(work) : null,
+      time: `Running for ${formatElapsed(work.elapsed_seconds + sinceSnapshot)}`,
+    };
+  });
+}
+
+/// The same for a screen reader, without the times.
+const besideText = (state: SimpleState): string =>
+  besideLines(state)
+    .map((line) => ` ${[line.words, line.name].filter(Boolean).join(" ")}.`)
+    .join("");
+
 /// What to say to a screen reader when the state changes: nothing for a
 /// snapshot that only moves the clock on.
 export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
@@ -326,18 +360,21 @@ export function announcement(previous: SimpleState | null, state: SimpleState): 
     previous?.task?.repository === state.task?.repository &&
     previous?.task?.issue_or_pr === state.task?.issue_or_pr;
   const why = whyLine(state);
-  if (previous && previous.mode === state.mode && sameTask && whyLine(previous) === why)
+  const beside = besideText(state);
+  const sameWork = sameTask && previous !== null && besideText(previous) === beside;
+  if (previous && previous.mode === state.mode && sameWork && whyLine(previous) === why)
     return null;
   let text = `Forager: ${modeLabel(state.mode)}.`;
-  if (state.task && statusKind(state.mode, state.task !== null) === "working") {
+  if (state.task && statusKind(state.mode, true) === "working") {
     text += ` ${state.task.repository} ${taskText(state.task)}.`;
   }
+  text += beside;
   return why ? `${text} ${why}` : text;
 }
 
-/// Whether any relay works on a task: the hive's own, or a named one beside it.
+/// Whether any relay does something: the hive's own, or a named one beside it.
 export function taskRunning(state: SimpleState): boolean {
-  return state.task !== null || (state.relays ?? []).some((row) => row.task !== null);
+  return [state, ...(state.relays ?? [])].some(works);
 }
 
 /// What the quit dialog says when Forager cannot quit as asked, for `problem`.

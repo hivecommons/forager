@@ -76,13 +76,13 @@ fn several(state: &ForagerState) -> Vec<Doing<'_>> {
     let own = hive.hive_name.as_str();
     let named = state.relays.iter().chain(&state.ended).filter(|row| row.name != own).map(|row| Doing {
         name: &row.name,
-        kind: StatusKind::of(row.mode, row.task.is_some()),
+        kind: StatusKind::of(row.mode, row.works()),
         reason: row.reason.as_ref(),
     });
     let starts = state.starting.as_ref().is_some_and(|starting| starting.relay == own);
     let kind = match starts {
         true => StatusKind::Working,
-        false => StatusKind::of(state.mode, state.task.is_some()),
+        false => StatusKind::of(state.mode, state.works()),
     };
     let own = Doing { name: own, kind, reason: state.reason.as_ref() };
     let all: Vec<_> = std::iter::once(own).chain(named).collect();
@@ -100,7 +100,7 @@ fn first_kind(relays: &[Doing<'_>]) -> Option<StatusKind> {
 /// The kind of `state`, of all its relays together.
 fn kind_of(state: &ForagerState) -> StatusKind {
     first_kind(&several(state))
-        .unwrap_or_else(|| StatusKind::of(state.mode, state.task.is_some()))
+        .unwrap_or_else(|| StatusKind::of(state.mode, state.works()))
 }
 
 /// What the surfaces say of several relays: the first that needs something, or
@@ -159,7 +159,7 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
     if !relays.is_empty() && (needs || !quits) {
         return several_surface(state, &relays);
     }
-    let kind = StatusKind::of(state.mode, state.task.is_some());
+    let kind = StatusKind::of(state.mode, state.works());
     let label = mode_label(state.mode);
     let relay_stopped = state
         .relay

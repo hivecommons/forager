@@ -6,6 +6,7 @@ import { blank, draftOf, kindOf, QUESTIONS, similar } from "./feedback-model.js"
 import type { OpenIssue, Written } from "./feedback-model.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { Mode } from "./simple-view-model.js";
+import { works } from "./relay-status.js";
 import type { SlowStart } from "./relay-status.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -54,7 +55,7 @@ let busy = false;
 const keep = (): void => void invoke("keep_feedback", { page: written }).catch(() => {});
 
 function renderSidebar(state: AppState | null): void {
-  const kind = state ? sidebarKind(state, Boolean(state.task)) : "disconnected";
+  const kind = state ? sidebarKind(state, works(state)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";

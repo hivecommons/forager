@@ -2,7 +2,7 @@
 
 import { quitProblem, taskRunning } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
-import { quitBlocked } from "./relay-status.ts";
+import { quitBlocked, works } from "./relay-status.ts";
 import { relayAddress } from "./all-relays.ts";
 import { knownNames } from "./relay-copies.ts";
 import { relayNames, stopQuestion } from "./several-relays.ts";
@@ -25,7 +25,7 @@ export function renderStop(): void {
   }
   const tasks = several()
     ? allRowsNow().filter((row) => row.busy && (stopping === null || row.name === stopping)).length
-    : Number(Boolean(page.state?.task));
+    : Number(page.state !== null && works(page.state));
   const running = tasks > 0;
   const words = stopQuestion(stopping, tasks, !several(), knownNames(page.all?.hive?.hive_name));
   byId("stop-heading").textContent = words.heading;

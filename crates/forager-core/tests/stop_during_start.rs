@@ -215,6 +215,8 @@ impl Hive for Hivectl {
             version: Some("6.450.0".into()),
             quota: Some(quota).filter(|_| one.runs),
             tasks: None,
+            beside: Vec::new(),
+            intake_stopped: false,
         })
     }
     fn relay_pause(&self, name: &str) -> Result<(), HiveError> {

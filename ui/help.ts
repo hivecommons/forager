@@ -3,6 +3,7 @@
 // separate window" and the foot of the sidebar.
 
 import type { CheckResult } from "./hive-choice.js";
+import { works } from "./relay-status.js";
 import type { SlowStart } from "./relay-status.js";
 import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
 import type { Mode } from "./simple-view-model.js";
@@ -41,7 +42,7 @@ function focusSection(): void {
 // What Forager is doing, at the foot of the sidebar, in the words and the shape
 // the Status page has for it.
 function renderSidebar(state: HelpState | null): void {
-  const kind = state ? sidebarKind(state, Boolean(state.task)) : "disconnected";
+  const kind = state ? sidebarKind(state, works(state)) : "disconnected";
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";

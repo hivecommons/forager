@@ -11,14 +11,31 @@ const relay = {
   version: "6.0.0",
 };
 
+// A relay added on the Your relays page, as the service lists it.
+const docs = {
+  name: "docs",
+  mode: "Working",
+  relay: { ...relay, hive_name: "docs" },
+  task: null,
+  reason: null,
+  quota: null,
+};
+
 // A scripted service and app. `get_state` answers with a state that has the
-// relay given (or the mode and reason given), or fails when `service` is
-// 'down'. The setup checks report GitHub as signed out, so Continue stays
-// disabled.
+// relay given (or the mode and reason, and the added relays given), or fails
+// when `service` is 'down'. The setup checks report GitHub as signed out, so
+// Continue stays disabled.
 const open = async (
   page: Page,
   service:
-    { relay: typeof relay | null; mode?: string; reason?: Record<string, unknown> | null } | "down",
+    | {
+        relay: typeof relay | null;
+        mode?: string;
+        reason?: Record<string, unknown> | null;
+        relays?: object[];
+        ended?: object[];
+      }
+    | "down",
 ) => {
   await page.addInitScript((service) => {
     const commands: string[] = [];
@@ -52,6 +69,8 @@ const open = async (
                   reason: service.reason ?? null,
                   hive: { hub_url: "https://hub.example", hive_name: "example-hive" },
                   relay: service.relay,
+                  relays: service.relays,
+                  ended: service.ended,
                   task: null,
                   quota: null,
                 };
@@ -108,6 +127,21 @@ test("a window opened while a relay runs links to what Forager is doing, even wi
   await expect(simpleViewLink(page)).toBeVisible();
   await expect(simpleViewLink(page)).toHaveAttribute("href", "simple-view.html");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+});
+
+test("the link is there while only an added relay runs", async ({ page }) => {
+  await open(page, { relay: null, relays: [docs] });
+
+  await expect(simpleViewLink(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+});
+
+test("the link is there for an added relay that ended by itself", async ({ page }) => {
+  const reason = { RelayStopped: { action: "Start it again." } };
+  const ended = [{ ...docs, mode: "NeedsAttention", relay: null, reason }];
+  await open(page, { relay: null, relays: [], ended });
+
+  await expect(simpleViewLink(page)).toBeVisible();
 });
 
 test("with no relay the link to what Forager is doing stays hidden", async ({ page }) => {

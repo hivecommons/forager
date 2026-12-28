@@ -70,6 +70,30 @@ fn each_relay_is_told_with_its_reason() {
     assert_eq!(told(json!({ "hive": null })), [] as [(String, String); 0]);
 }
 
+/// It is a likely reason for the report. It has no relay any more, so the list
+/// of those that run does not have it.
+#[test]
+fn a_relay_that_ended_by_itself_is_told_too() {
+    let relay = |name, mode, reason| json!({ "name": name, "mode": mode, "relay": null, "task": null, "reason": reason, "quota": null });
+    let stopped = json!({ "RelayStopped": { "action": "" } });
+    let with = |running: &[serde_json::Value]| {
+        let ended = relay("night-shift", "NeedsAttention", stopped.clone());
+        state(json!({ "relays": running, "ended": [ended] }))
+    };
+    let told = |state: &ForagerState| {
+        let relays = relays(state).into_iter();
+        relays
+            .map(|relay| format!("{}: {}", relay.name, relay.doing))
+            .collect::<Vec<_>>()
+    };
+    let ended = "night-shift: NeedsAttention (RELAY_STOPPED)";
+    let docs = relay("docs", "Working", json!(null));
+    assert_eq!(told(&with(&[docs])), ["docs: Working", ended]);
+    // Why the chosen hive has no relay stays in the report.
+    assert_eq!(told(&with(&[])), ["sunflower: Idle (NO_WORK)", ended]);
+    assert_eq!(from_state(Some(&with(&[]))).relays, ["night-shift"]);
+}
+
 #[test]
 fn the_report_names_the_commit_of_the_running_build() {
     let version = env!("CARGO_PKG_VERSION");

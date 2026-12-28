@@ -78,10 +78,19 @@ in the app, the step shows the command-line steps instead. **View Permissions** 
 what Forager can access and why (also in
 [Permissions](permissions.md)).
 
-**Continue** becomes available once every step has passed. The sign-in
+**Continue** becomes available once every step has passed. Step 4 does not hold
+it back when the hive you work for has another AI tool of its own. The line
+beside **Continue** then says who still needs it, for example "One step left for
+other hives: Claude Code sign-in." The sign-in
 of another tool than Claude Code never holds it back, and neither does a
-missing API key or address: the line beside **Continue** then says, for
-example, "One step left: OpenRouter API key. You can enter it in Preferences." No relay starts before that.
+missing API key or address: the line then says, for
+example, "One step left: OpenRouter API key. You can enter it in Preferences.", or
+"One step left for bees: OpenRouter API key. …" when the hive bees has that tool
+of its own. No relay starts before that.
+
+**See what Forager is doing**, at the top, leads to the **Status** page, also while
+a step holds **Continue** back. It is there when there is a relay to look at, also
+one that ended by itself.
 
 ## 2. Consent: what Forager will do
 
@@ -183,7 +192,8 @@ After you join, the **Before you start** section asks for these choices:
 
 **Default** in these lists follows the defaults in [Preferences](#preferences),
 also when you change them later. Another choice is this hive's own and is marked
-"own". **Use the defaults** gives up all that the hive has of its own.
+"own". **Use the defaults** gives up all that is marked so, and the model and
+effort the hive has for the default AI tool.
 
 Forager checks your choice against the hive's rules as soon as you make it
 and shows what the hive accepts, such as its models and its minimum effort.
@@ -645,7 +655,8 @@ title and text. You can change or remove any of it.
   a design request. A maintainer looks at the design before anyone builds it.
   When it is sent, open the issue and drag in a sketch or a screenshot.
 - **Include diagnostics** adds the versions of Forager, hivectl and the
-  container program, your system, what each relay is doing and why, and the
+  container program, your system, what each relay is doing and why, also one
+  that ended by itself, and the
   last 200 lines of Forager's log. Forager takes out sign-ins and tokens, your
   user, computer and account names, folders, e-mail addresses and the
   addresses of hives. It never adds settings files or anything from the AI's

@@ -82,21 +82,32 @@ async function save(change: RelayLimits): Promise<boolean> {
 async function useDefaults(): Promise<void> {
   const hive = page.state?.hive?.hive_name;
   if (!hive) return;
+  let failed = "";
+  const giveUpModel = async (): Promise<void> => {
+    try {
+      await saveChoice({ hive, model: "", effort: "" });
+    } catch (err) {
+      failed = `Could not save the model and effort: ${err}`;
+    }
+  };
+  // Start waits for the hive's answer about the default model.
+  const before = ownModel();
+  if (before) dropAnswer();
   // First, so that what the hive has of its own for the default tool goes too.
   // A running relay keeps its tool: the line about the list says so.
-  if (ownTool() && toolLock(page.state) === null) await saveTool("");
+  if (ownTool() && toolLock(page.state) === null) {
+    // A model is saved for the tool the hive has, so it goes before the tool.
+    if (before) await giveUpModel();
+    await saveTool("");
+  }
   const model = ownModel();
-  // Start waits for the hive's answer about the default model.
   if (model) dropAnswer();
   if (ownLimits()) page.limitsSaved = save({ memory_gb: undefined, cpus: undefined });
   const line = byId("limits-status");
   if ((await page.limitsSaved) && page.state?.default_model) line.textContent = "";
-  if (model) {
-    try {
-      await saveChoice({ hive, model: "", effort: "" });
-    } catch (err) {
-      line.textContent = `Could not save the model and effort: ${err}`;
-    }
+  if (model) await giveUpModel();
+  if (failed) line.textContent = failed;
+  if (before || model) {
     page.choiceEdited = false;
     showSavedChoice();
     void checkRules();

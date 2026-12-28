@@ -186,8 +186,9 @@ In short:
    release manifest, with the same exceptions as the render (the portal
    bus names dropped and `--share=ipc` added, see
    [Why a second manifest](#why-a-second-manifest)), so
-   [permissions.md](permissions.md) still describes them. Build and install
-   it locally once, from that directory, with
+   [permissions.md](permissions.md) still describes them. Leave out the
+   render's `appstream-compose: false`, for the reason given in that same
+   section. Build and install it locally once, from that directory, with
    [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), run
    `flatpak-builder-lint` on it, and run the app:
    `flatpak run io.github.hivecommons.Forager`.

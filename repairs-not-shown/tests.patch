@@ -1,15 +1,16 @@
 diff --git a/crates/forager-core/tests/repairs_beside_the_task.rs b/crates/forager-core/tests/repairs_beside_the_task.rs
 new file mode 100644
-index 00000000..7f694967
+index 00000000..83cf2b68
 --- /dev/null
 +++ b/crates/forager-core/tests/repairs_beside_the_task.rs
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,432 @@
 +//! What a relay does beside its hive's task, or when it has none: it repairs
 +//! the contributor's own pull requests, and looks at them for comments. The
 +//! service is given a hivectl that prints what the test wrote for each relay
 +//! and writes down what it was asked.
 +#![cfg(unix)]
 +
++use forager_core::hive::Hive;
 +use forager_core::hive::hivectl::HivectlClient;
 +use forager_core::join::CONSENT_STATEMENT_NUMBER;
 +use forager_core::protocol::{AuthToken, Command, Event};
@@ -46,7 +47,8 @@ index 00000000..7f694967
 +
 +/// hivectl, with the relays bees and docs of the hive bees. `asked` has what it
 +/// was asked. The file `intake` has the relays that take no repairs, one a
-+/// line, and the relay named in `refuses` does not take any again.
++/// line, the relay named in `refuses` does not take any again, and that in
++/// `stays_drained` cannot take new tasks again.
 +fn hivectl(dir: &Path, features: &[&str]) -> PathBuf {
 +    let path = dir.join("hivectl");
 +    let script = r#"#!/bin/sh
@@ -60,6 +62,7 @@ index 00000000..7f694967
 +    if grep -qsx "$3" intake; then all=true; else all=false; fi
 +    sed "s/INTAKE/$all/" "$3.json" ;;
 +"relay start") echo "start $3" >> asked ;;
++"relay resume") if grep -qsx "$3" stays_drained; then echo 'Error: no answer' >&2; exit 1; fi ;;
 +"relay stop") echo "stop $3" >> asked; rm -f "$3.json" ;;
 +"relay intake")
 +    echo "intake $3 $4" >> asked
@@ -388,12 +391,57 @@ index 00000000..7f694967
 +    let join = json!({"type": "JoinHive", "hub": "https://other.example", "hive": "wasps"});
 +    assert_eq!(send(&mut sm, join).await.as_deref(), Some("SWITCH_WHILE_WORKING"));
 +}
++
++/// A relay found after a crash refuses repairs, and could not be told at
++/// once to take them again. The contributor chooses "Finish the current task,
++/// then stop" once more.
++#[tokio::test]
++async fn a_second_stop_after_a_crash_takes_no_new_repairs_either() {
++    let hive = Setup::new(&FEATURES);
++    hive.write("intake", "bees\n");
++    hive.write("hub", &self::hive());
++    hive.write("refuses", "bees\n");
++    hive.says("bees", "draining", json!("drain_requested"), &[row("primary", 12)]);
++    let mut sm = ServiceStateMachine::new(AuthToken::new(), broadcast::channel(16).0)
++        .with_hive(hive.client.clone())
++        .with_settings_file(hive.dir.path().join("settings.json"));
++    sm.finish_restore(hive.client.joined_hives()).await;
++    let (client, reserve, tool) = sm.begin_adopt().unwrap();
++    let found = tokio::task::spawn_blocking(move || {
++        adopt_running(client.as_ref(), reserve, Some("bees"), &tool)
++    });
++    sm.finish_adopt(found.await).await;
++    assert_eq!(hive.asked(), ["intake bees --resume"], "the first try, which fails");
++
++    hive.write("refuses", "");
++    send(&mut sm, json!({"type": "Quit", "finish_first": true})).await;
++    assert_eq!(hive.asked(), ["intake bees --stop"]);
++    sm.poll_relay().await;
++    assert_eq!(shown(&sm)["after_task"], "Stop");
++    assert_eq!(hive.asked(), [""; 0], "asked while the stop waits");
++}
++
++/// "Keep contributing" cannot lift the drain of docs, so its stop goes on.
++#[tokio::test]
++async fn a_stop_that_could_not_be_taken_back_takes_no_new_repairs() {
++    let hive = Setup::new(&FEATURES);
++    let mut sm = hive.with_two_tasks().await;
++    send(&mut sm, json!({"type": "Quit", "relay": "docs", "finish_first": true})).await;
++    hive.write("stays_drained", "docs\n");
++    let refused = send(&mut sm, json!({"type": "KeepContributing"})).await;
++    assert_eq!(refused.as_deref(), Some("RELAY_RESUME_FAILED"));
++    assert_eq!(shown(&sm)["relays"][1]["after_task"], "Stop");
++    sm.poll_relay().await;
++    // The relays that take no repairs.
++    let refusing = std::fs::read_to_string(hive.dir.path().join("intake")).unwrap();
++    assert_eq!(refusing, "docs\n", "docs takes repairs while its stop waits; asked: {:?}", hive.asked());
++}
 diff --git a/tests/ui/repairs.spec.ts b/tests/ui/repairs.spec.ts
 new file mode 100644
-index 00000000..3aeb6b45
+index 00000000..fc55cd9d
 --- /dev/null
 +++ b/tests/ui/repairs.spec.ts
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,187 @@
 +import { expect, test } from "@playwright/test";
 +import type { Page } from "@playwright/test";
 +import AxeBuilder from "@axe-core/playwright";
@@ -424,7 +472,7 @@ index 00000000..3aeb6b45
 +  ...more,
 +});
 +
-+type Scripted = { calls: [string, unknown][]; push(state: unknown): void };
++type Scripted = { calls: [string, unknown][]; push(state: unknown): void; drop(): void };
 +
 +const open = async (page: Page, first: object) => {
 +  await page.addInitScript((first) => {
@@ -437,6 +485,7 @@ index 00000000..3aeb6b45
 +        current = next;
 +        handlers.get("forager://state")?.({ payload: next });
 +      },
++      drop: () => handlers.get("forager://disconnected")?.({ payload: null }),
 +      __TAURI__: {
 +        core: {
 +          async invoke(command: string, args?: unknown) {
@@ -489,6 +538,14 @@ index 00000000..3aeb6b45
 +  await expect(card(page)).toContainText("Also repairing your pull request");
 +  await expect(card(page)).toContainText("Also checking your open pull requests for comments");
 +  await push(page, own([], { task: task("#495", 18) }));
++  await expect(card(page)).not.toContainText("pull request");
++});
++
++test("a lost connection takes the repair away with the task", async ({ page }) => {
++  await open(page, own([fix], { task: task("#495", 18) }));
++  await expect(page.locator("#beside")).toContainText("#488");
++  await page.evaluate(() => (window as unknown as Scripted).drop());
++  await expect(page.locator("#state-label")).toHaveText("Not connected");
 +  await expect(card(page)).not.toContainText("pull request");
 +});
 +

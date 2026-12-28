@@ -157,7 +157,7 @@ index 353b2b25..5bd93a16 100644
      fn relay_hand_back(&self, name: &str) -> Result<(), HiveError>;
  
 diff --git a/crates/forager-core/src/service/client.rs b/crates/forager-core/src/service/client.rs
-index a90bea57..b0457887 100644
+index dee4a63e..a5a07864 100644
 --- a/crates/forager-core/src/service/client.rs
 +++ b/crates/forager-core/src/service/client.rs
 @@ -46,7 +46,8 @@ const RELAY_EDIT_REPLY_TIMEOUT: Duration = Duration::from_secs(120);
@@ -182,7 +182,7 @@ index a90bea57..b0457887 100644
      }
  }
 diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
-index dfd58ad8..a61b4d75 100644
+index dfd58ad8..bec5e7ab 100644
 --- a/crates/forager-core/src/service/relay.rs
 +++ b/crates/forager-core/src/service/relay.rs
 @@ -5,7 +5,7 @@ use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, TaskCount};
@@ -239,7 +239,7 @@ index dfd58ad8..a61b4d75 100644
          if policy::isolation(&status).is_none() {
              return Err(self.stop_reason(hive, Reason::runtime_missing(), status.quota.as_ref()));
          }
-@@ -631,13 +648,35 @@ impl Relay {
+@@ -631,13 +648,43 @@ impl Relay {
          Ok(())
      }
  
@@ -249,14 +249,20 @@ index dfd58ad8..a61b4d75 100644
 +    /// that is no error.
 +    pub fn finish(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
 +        self.hold(hive)?;
++        // The stop before is over, but this one refuses them as well.
++        self.left_refusing = false;
 +        if self.can_refuse_repairs && !self.refuses_repairs {
-+            // A request that hivectl gave up on may still reach the relay.
-+            self.refuses_repairs = true;
-+            if let Err(e) = hive.relay_intake(&self.profile, true) {
-+                log_warning(&format!("could not have the relay refuse repairs: {e}"));
-+            }
++            self.refuse_repairs(hive);
 +        }
 +        Ok(())
++    }
++
++    fn refuse_repairs(&mut self, hive: &dyn Hive) {
++        // A request that hivectl gave up on may still reach the relay.
++        self.refuses_repairs = true;
++        if let Err(e) = hive.relay_intake(&self.profile, true) {
++            log_warning(&format!("could not have the relay refuse repairs: {e}"));
++        }
 +    }
 +
      /// Take new work again, the way turning "no new tasks" off or going
@@ -267,16 +273,32 @@ index dfd58ad8..a61b4d75 100644
 -    /// Without a contributor's drain to undo, there is nothing to do.
 +    /// Without a contributor's drain to undo, there is nothing to do. Repairs
 +    /// that [`Relay::finish`] refused come first: a relay that still refuses
-+    /// them stays drained, and its stop goes on.
++    /// them stays drained, and its stop goes on. One that stays drained for
++    /// another reason refuses them again.
      pub fn release(&mut self, hive: &dyn Hive) -> Result<(), HiveError> {
-+        if self.refuses_repairs {
++        let refused = self.refuses_repairs;
++        if refused {
 +            hive.relay_intake(&self.profile, false)?;
 +            self.refuses_repairs = false;
 +        }
          if !self.contributor_held {
              return Ok(());
          }
-@@ -883,6 +922,12 @@ impl Relay {
+@@ -647,7 +694,12 @@ impl Relay {
+         }
+         // The hold is forgotten only once hivectl has lifted the drain, so
+         // a release that failed can be tried again.
+-        hive.relay_resume(&self.profile)?;
++        if let Err(e) = hive.relay_resume(&self.profile) {
++            if refused {
++                self.refuse_repairs(hive);
++            }
++            return Err(e);
++        }
+         self.contributor_held = false;
+         Ok(())
+     }
+@@ -883,6 +935,12 @@ impl Relay {
                  Err(e) => log_warning(&format!("could not hold the relay again: {e}")),
              }
          }
@@ -289,7 +311,7 @@ index dfd58ad8..a61b4d75 100644
          let verdict = self.verdict(&status);
          let held = self.held_for_quota && !undrained;
          if !verdict.allows_new_task() && !held && !self.contributor_paused {
-@@ -1463,6 +1508,14 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
+@@ -1463,6 +1521,14 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
              .map_or(0, |started| now.saturating_sub(started)),
          progress: None,
      });
@@ -304,7 +326,7 @@ index dfd58ad8..a61b4d75 100644
  
      // The quota decides before anything the relay says about being idle:
      // it is why no task starts. A paused relay or an expired login still
-@@ -1484,6 +1537,8 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
+@@ -1484,6 +1550,8 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
          (None | Some(Reason::NoWork { .. }), Some(tasks)) if tasks.done => {
              status.current_task.is_none().then(|| Reason::tasks_taken(tasks.limit, false))
          }
@@ -313,7 +335,7 @@ index dfd58ad8..a61b4d75 100644
          (reason, _) => reason,
      };
  
-@@ -1505,6 +1560,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
+@@ -1505,6 +1573,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
                      | Reason::HiveTooOld { .. }
                      | Reason::RuntimeMissing { .. },
                  ) => Mode::NeedsAttention,
@@ -321,7 +343,7 @@ index dfd58ad8..a61b4d75 100644
                  _ => Mode::Idle,
              },
          }
-@@ -1554,6 +1610,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
+@@ -1554,6 +1623,7 @@ pub fn observe(status: &RelayStatus, verdict: QuotaVerdict, now: u64) -> Observa
              role: None,
              model: None,
              tasks: status.tasks,
@@ -330,7 +352,7 @@ index dfd58ad8..a61b4d75 100644
          task,
          quota,
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index b0e1891c..83021d0a 100644
+index 555dc9d6..01c183e6 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
 @@ -244,9 +244,9 @@ impl NamedRelay {
@@ -359,7 +381,7 @@ index b0e1891c..83021d0a 100644
  }
  
  /// The relay a log line is about, as the `lending` lines name it: nothing for
-@@ -1420,7 +1420,7 @@ impl ServiceStateMachine {
+@@ -1442,7 +1442,7 @@ impl ServiceStateMachine {
          }
          self.before_no_new_tasks = None;
          self.quitting = false;
@@ -368,7 +390,7 @@ index b0e1891c..83021d0a 100644
          back_to_work(&mut self.state.mode, &mut self.state.reason, has_task);
          self.state.hold_deadline = None;
          // A resume that failed leaves the task frozen: keep the hand-back
-@@ -1520,7 +1520,7 @@ impl ServiceStateMachine {
+@@ -1542,7 +1542,7 @@ impl ServiceStateMachine {
              let entry = &mut self.named[position];
              entry.quitting = false;
              entry.before_no_new_tasks = None;
@@ -377,7 +399,7 @@ index b0e1891c..83021d0a 100644
              back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
              // A resume that failed leaves the task frozen: keep the
              // hand-back timer running, so the task still goes back before
-@@ -1647,6 +1647,7 @@ impl ServiceStateMachine {
+@@ -1669,6 +1669,7 @@ impl ServiceStateMachine {
              role: relay.role().map(str::to_string),
              model: None,
              tasks: None,
@@ -385,7 +407,7 @@ index b0e1891c..83021d0a 100644
          };
          if named {
              let name = relay.profile().to_string();
-@@ -2128,7 +2129,7 @@ impl ServiceStateMachine {
+@@ -2150,7 +2151,7 @@ impl ServiceStateMachine {
              Some(Ok((relay, Ok(Poll::Running(observation))))) => {
                  // A quit that finishes first is done once its task is: the
                  // relay is stopped and the service goes idle.
@@ -394,7 +416,7 @@ index b0e1891c..83021d0a 100644
                  self.poll_failures = 0;
                  if self.state.mode == Mode::Paused && !relay.is_paused() {
                      // The pause was ended in a terminal.
-@@ -2179,7 +2180,7 @@ impl ServiceStateMachine {
+@@ -2201,7 +2202,7 @@ impl ServiceStateMachine {
                  // poll holds or stops it again.
                  if relay_stopped {
                      if let Some(view) = &mut self.state.relay {
@@ -403,7 +425,7 @@ index b0e1891c..83021d0a 100644
                      }
                  } else {
                      self.relay = Some(relay);
-@@ -2254,7 +2255,7 @@ impl ServiceStateMachine {
+@@ -2276,7 +2277,7 @@ impl ServiceStateMachine {
                  self.named_status_unreadable(position);
              }
              Ok((relay, Ok(Poll::Running(observation)))) => {
@@ -412,7 +434,7 @@ index b0e1891c..83021d0a 100644
                  self.named[position].poll_failures = 0;
                  let entry = &mut self.named[position];
                  entry.relay = relay;
-@@ -2452,7 +2453,7 @@ impl ServiceStateMachine {
+@@ -2474,7 +2475,7 @@ impl ServiceStateMachine {
          if stopped {
              log_stopped_by_check(None, &Reason::handed_back());
              if let Some(view) = &mut self.state.relay {
@@ -421,7 +443,7 @@ index b0e1891c..83021d0a 100644
              }
          } else {
              // A relay whose stop failed may still run: it stays supervised.
-@@ -2764,7 +2765,7 @@ impl ServiceStateMachine {
+@@ -2786,7 +2787,7 @@ impl ServiceStateMachine {
              // Draining. Draining is idempotent, so a relay already held —
              // by the quota, or by a quit that finishes first — is simply
              // held by the contributor as well.
@@ -430,7 +452,7 @@ index b0e1891c..83021d0a 100644
          } else if !enabled {
              match self.before_no_new_tasks.take() {
                  // Go back to work only if Forager was working before; the
-@@ -2830,7 +2831,7 @@ impl ServiceStateMachine {
+@@ -2852,7 +2853,7 @@ impl ServiceStateMachine {
                      entry.view.mode = Mode::Draining;
                      entry.view.reason = Some(Reason::no_work());
                      self.resume_named(position).await;
@@ -439,7 +461,7 @@ index b0e1891c..83021d0a 100644
                  } else {
                      log_stop_asked(Some(&self.named[position].name), forager, HANDS_BACK);
                      self.finish_named_quit(position, &client).await;
-@@ -2848,7 +2849,7 @@ impl ServiceStateMachine {
+@@ -2870,7 +2871,7 @@ impl ServiceStateMachine {
          // showed for it: a ready relay with no task in flight rests in
          // Idle but still takes work until it is stopped, so a quit that
          // skips it leaves it running unsupervised.
@@ -448,7 +470,7 @@ index b0e1891c..83021d0a 100644
          if busy || self.relay.is_some() {
              self.before_no_new_tasks = None;
              if finish_first && busy && self.relay.is_some() {
-@@ -2863,7 +2864,7 @@ impl ServiceStateMachine {
+@@ -2885,7 +2886,7 @@ impl ServiceStateMachine {
                  self.state.mode = Mode::Draining;
                  self.state.reason = Some(Reason::no_work());
                  self.resume_relay().await;
@@ -457,7 +479,7 @@ index b0e1891c..83021d0a 100644
              } else {
                  // Stop at once. A quit that finishes first without a relay
                  // — or without a task that could finish — is done at once
-@@ -3004,16 +3005,16 @@ impl ServiceStateMachine {
+@@ -3028,16 +3029,16 @@ impl ServiceStateMachine {
      }
  
      /// Drain the supervised relay for a contributor's choice — "no new
@@ -478,7 +500,7 @@ index b0e1891c..83021d0a 100644
              (relay, held)
          })
          .await;
-@@ -3126,7 +3127,7 @@ impl ServiceStateMachine {
+@@ -3150,7 +3151,7 @@ impl ServiceStateMachine {
                  self.state.reason = Some(Reason::no_work());
                  self.state.task = None;
                  if let Some(view) = &mut self.state.relay {
@@ -487,7 +509,7 @@ index b0e1891c..83021d0a 100644
                  }
              }
              Ok((relay, false)) => {
-@@ -3255,7 +3256,7 @@ impl ServiceStateMachine {
+@@ -3279,7 +3280,7 @@ impl ServiceStateMachine {
          }
          self.resume_named(position).await;
          let entry = &mut self.named[position];
@@ -496,7 +518,7 @@ index b0e1891c..83021d0a 100644
          back_to_work(&mut entry.view.mode, &mut entry.view.reason, has_task);
          // A resume that failed leaves the task frozen: keep the hand-back
          // timer running, so the task still goes back before the hold limit.
-@@ -3296,7 +3297,7 @@ impl ServiceStateMachine {
+@@ -3320,7 +3321,7 @@ impl ServiceStateMachine {
                  entry.view.mode = Mode::Draining;
                  entry.view.reason = Some(Reason::no_work());
              }
@@ -505,7 +527,7 @@ index b0e1891c..83021d0a 100644
          } else {
              match self.named[position].before_no_new_tasks.take() {
                  Some((mode, reason)) => {
-@@ -3363,7 +3364,7 @@ impl ServiceStateMachine {
+@@ -3387,7 +3388,7 @@ impl ServiceStateMachine {
              entry.view.mode = Mode::Draining;
              entry.view.reason = Some(Reason::no_work());
              self.resume_named(position).await;
@@ -514,7 +536,7 @@ index b0e1891c..83021d0a 100644
          } else {
              // Stop at once. A quit that finishes first without a task that
              // could finish is done at once too: there is nothing to wait
-@@ -3404,14 +3405,15 @@ impl ServiceStateMachine {
+@@ -3428,14 +3429,15 @@ impl ServiceStateMachine {
      }
  
      /// Drain the relay at `position` for a contributor's choice — "no new
@@ -533,7 +555,7 @@ index b0e1891c..83021d0a 100644
              (relay, held)
          })
          .await;
-@@ -4451,20 +4453,20 @@ impl ServiceStateMachine {
+@@ -4538,20 +4540,20 @@ impl ServiceStateMachine {
          let idle_drain = matches!(
              &self.before_no_new_tasks,
              Some((mode @ (Mode::Idle | Mode::NeedsAttention), _))
@@ -738,10 +760,10 @@ index 754118cb..7e010198 100644
      assert_eq!(
          surface(&working).summary,
 diff --git a/crates/forager-core/tests/stop_during_start.rs b/crates/forager-core/tests/stop_during_start.rs
-index ae19c0d3..6f8ba7c1 100644
+index 65145f25..d162b8ad 100644
 --- a/crates/forager-core/tests/stop_during_start.rs
 +++ b/crates/forager-core/tests/stop_during_start.rs
-@@ -212,6 +212,8 @@ impl Hive for Hivectl {
+@@ -213,6 +213,8 @@ impl Hive for Hivectl {
              version: Some("6.450.0".into()),
              quota: Some(quota).filter(|_| one.runs),
              tasks: None,
@@ -751,7 +773,7 @@ index ae19c0d3..6f8ba7c1 100644
      }
      fn relay_pause(&self, name: &str) -> Result<(), HiveError> {
 diff --git a/docs/architecture.md b/docs/architecture.md
-index 0f027342..b82daf68 100644
+index f72df4af..207b4057 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -156,8 +156,9 @@ token files.
@@ -766,16 +788,16 @@ index 0f027342..b82daf68 100644
     This needs no window: the service ends by itself.
  2. A relay that cannot be stopped keeps the service, which is the only thing
     watching it. An immediate `Exit` is answered with `RELAY_STOP_FAILED`; one
-@@ -242,7 +243,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
- | `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
+@@ -243,7 +244,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
  | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
  | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
+ | `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
 -| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 +| `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
  | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
  | `JoinHive` | Join a hive on a hub, or at its own address. |
  | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
-@@ -301,8 +302,8 @@ run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
+@@ -305,8 +306,8 @@ run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
  (container launch, first status read, and up to 20 s for the relay's first
  quota reading — 20 one-second looks, each a hivectl call, with a pause
  asked for and given back at every sixth look; plus two hours for the
@@ -786,7 +808,7 @@ index 0f027342..b82daf68 100644
  task's agent within its ten-second limit), and 120 s for `AddRelay`,
  `EditRelay` and `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
  first when removing). `JoinHive` and `Start` run off the service's state
-@@ -554,6 +555,20 @@ seconds late, so "paused" within 5 s of Forager's own resume is not taken
+@@ -571,6 +572,20 @@ seconds late, so "paused" within 5 s of Forager's own resume is not taken
  for a new pause. Four consecutive unreadable polls (about a minute) move
  the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
  
@@ -807,7 +829,7 @@ index 0f027342..b82daf68 100644
  **Named relays.** Beside the joined hive's own relay — named after the
  hive's hivectl profile — the machine supervises any number of named
  relays (`hivectl hives add <hive> --relay <name>`, saved and started
-@@ -566,7 +581,7 @@ the start and the removal alike, covering relays saved with hivectl in a
+@@ -583,7 +598,7 @@ the start and the removal alike, covering relays saved with hivectl in a
  shell too. The 15 s poll checks every
  supervised relay, each in a blocking task of its own; a quit stops them
  all, and a hive switch is refused while any of them is working or paused,
@@ -817,7 +839,7 @@ index 0f027342..b82daf68 100644
  AI account, so each is held at the same threshold. The snapshot carries the
  saved one as `quota_reserve_percent`, with or without a relay, so the window
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index 5e649194..19ea6719 100644
+index 47656772..c08c47c3 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
 @@ -321,7 +321,8 @@ model and effort, and an agent role if you want one, then choose **Add
@@ -830,7 +852,7 @@ index 5e649194..19ea6719 100644
  **Hand the task back and stop**. **Settings** changes its role, model, effort
  and limits: see [Settings for one relay](#settings-for-one-relay).
  
-@@ -514,11 +515,14 @@ and **Status** in the sidebar leads back to it.
+@@ -516,11 +517,14 @@ and **Status** in the sidebar leads back to it.
  The card at the top has one of these states, and a line that says why:
  
  - **Working**: the AI works on a task. The link goes to the issue or pull
@@ -848,7 +870,7 @@ index 5e649194..19ea6719 100644
  - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
    terminal. **Resume** goes on, and so does `hivectl relay resume` in a
    terminal.
-@@ -542,13 +546,14 @@ What you can do here:
+@@ -544,13 +548,14 @@ What you can do here:
  - **Pause** holds the current task until you choose **Resume** or run
    `hivectl relay resume` in a terminal. The page shows a pause made or ended in
    a terminal within about 15 seconds. One of your pull requests that needs it
@@ -1242,6 +1264,84 @@ index 9985d228..ce181f66 100644
          role ? `Role: ${role}` : "",
          state.copies_short?.[name.toLowerCase()] ?? "",
        ]
+diff --git a/ui/simple-view-cards.ts b/ui/simple-view-cards.ts
+index 51c869ae..b5cbb7e1 100644
+--- a/ui/simple-view-cards.ts
++++ b/ui/simple-view-cards.ts
+@@ -5,6 +5,7 @@
+ import { signInCommand } from "./ai-tool.ts";
+ import {
+   KIND_ICON,
++  besideLines,
+   fields,
+   modelText,
+   taskOnGitHub,
+@@ -12,6 +13,7 @@ import {
+   tasksText,
+ } from "./simple-view-model.ts";
+ import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
++import { linkToGitHub } from "./all-relays.ts";
+ import type { JoinedHive } from "./hive-choice.ts";
+ import { relayNames } from "./several-relays.ts";
+ import type { AllState } from "./several-relays.ts";
+@@ -112,6 +114,35 @@ export function renderTask(): void {
+   );
+ }
+ 
++// What runs beside the task, or without one, below it in the banner. Only the
++// time changes while the same runs, so that a link keeps the keyboard focus.
++let besideShown = "";
++export function renderBeside(): void {
++  const since = Math.floor((Date.now() - page.receivedAt) / 1000);
++  const lines = page.state ? besideLines(page.state, since) : [];
++  const next = JSON.stringify(lines.map(({ words, name }) => [words, name]));
++  if (next !== besideShown) {
++    besideShown = next;
++    byId("beside").replaceChildren(
++      ...lines.map(({ words, name, link }) => {
++        const box = document.createElement("div");
++        const what = document.createElement("p");
++        what.className = "status-banner-detail";
++        what.append(words);
++        if (name) what.append(" ", linkToGitHub(name, link, openTask));
++        const time = document.createElement("p");
++        time.className = "status-banner-note";
++        box.append(what, time);
++        return box;
++      }),
++    );
++  }
++  const times = document.querySelectorAll("#beside .status-banner-note");
++  lines.forEach(({ time }, index) => {
++    if (times[index].textContent !== time) times[index].textContent = time;
++  });
++}
++
+ // Open the task in the browser. The app checks and builds the address itself.
+ export async function openTask(
+   event: Event,
+diff --git a/ui/simple-view-dialogs.ts b/ui/simple-view-dialogs.ts
+index fbe27fc0..8a03e32a 100644
+--- a/ui/simple-view-dialogs.ts
++++ b/ui/simple-view-dialogs.ts
+@@ -2,7 +2,7 @@
+ 
+ import { quitProblem, taskRunning } from "./simple-view-model.ts";
+ import type { SimpleState } from "./simple-view-model.ts";
+-import { quitBlocked } from "./relay-status.ts";
++import { quitBlocked, works } from "./relay-status.ts";
+ import { relayAddress } from "./all-relays.ts";
+ import { relayNames, stopQuestion } from "./several-relays.ts";
+ import { invoke } from "./tauri.ts";
+@@ -24,7 +24,7 @@ export function renderStop(): void {
+   }
+   const tasks = several()
+     ? allRowsNow().filter((row) => row.busy && (stopping === null || row.name === stopping)).length
+-    : Number(Boolean(page.state?.task));
++    : Number(page.state !== null && works(page.state));
+   const running = tasks > 0;
+   const words = stopQuestion(stopping, tasks, !several());
+   byId("stop-heading").textContent = words.heading;
 diff --git a/ui/simple-view-model.ts b/ui/simple-view-model.ts
 index 70586230..757dd32f 100644
 --- a/ui/simple-view-model.ts
@@ -1375,82 +1475,36 @@ index 5bc8a6f5..1b43c9e1 100644
            <div class="status-banner-actions">
              <a class="btn btn-medium btn-primary" id="attention-action" hidden></a>
 diff --git a/ui/simple-view.ts b/ui/simple-view.ts
-index 62134d3b..c2f48387 100644
+index d4561d7a..0dfd8202 100644
 --- a/ui/simple-view.ts
 +++ b/ui/simple-view.ts
-@@ -6,6 +6,7 @@ import { signInCommand } from "./ai-tool.ts";
- import {
-   KIND_ICON,
-   announcement,
-+  besideLines,
-   fields,
-   firstStep,
-   modelText,
-@@ -25,8 +26,8 @@ import {
-   tasksText,
+@@ -25,7 +25,7 @@ import {
+   withToolName,
  } from "./simple-view-model.ts";
- import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
--import { failureText, quitBlocked, startCancelled, startFailure } from "./relay-status.ts";
--import { relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
-+import { failureText, quitBlocked, startCancelled, startFailure, works } from "./relay-status.ts";
-+import { linkToGitHub, relayAddress, relayInAddress, relayList, relayMenu } from "./all-relays.ts";
- import type { RowAction } from "./all-relays.ts";
- import { copyOf, shownName } from "./relay-copies.ts";
- import { limitsCard } from "./relay-settings-model.ts";
-@@ -142,6 +143,34 @@ function renderTask(): void {
-   );
- }
+ import type { SimpleState } from "./simple-view-model.ts";
+-import { failureText, startCancelled, startFailure } from "./relay-status.ts";
++import { failureText, startCancelled, startFailure, works } from "./relay-status.ts";
+ import { whyRelay } from "./several-relays.ts";
+ import { shownName } from "./relay-copies.ts";
+ import { recentWork } from "./recent-work.ts";
+@@ -39,6 +39,7 @@ import {
+   showInBanner,
+   showInSidebar,
+   renderTask,
++  renderBeside,
+   openTask,
+   renderUsage,
+   renderAgySignIn,
+@@ -82,7 +83,7 @@ async function resumeLending(): Promise<void> {
  
-+// What runs beside the task, or without one, below it in the banner. Only the
-+// time changes while the same runs, so that a link keeps the keyboard focus.
-+let besideShown = "";
-+function renderBeside(): void {
-+  const lines = state ? besideLines(state, Math.floor((Date.now() - receivedAt) / 1000)) : [];
-+  const next = JSON.stringify(lines.map(({ words, name }) => [words, name]));
-+  if (next !== besideShown) {
-+    besideShown = next;
-+    byId("beside").replaceChildren(
-+      ...lines.map(({ words, name, link }) => {
-+        const box = document.createElement("div");
-+        const what = document.createElement("p");
-+        what.className = "status-banner-detail";
-+        what.append(words);
-+        if (name) what.append(" ", linkToGitHub(name, link, openTask));
-+        const time = document.createElement("p");
-+        time.className = "status-banner-note";
-+        box.append(what, time);
-+        return box;
-+      }),
-+    );
-+  }
-+  const times = document.querySelectorAll("#beside .status-banner-note");
-+  lines.forEach(({ time }, index) => {
-+    if (times[index].textContent !== time) times[index].textContent = time;
-+  });
-+}
-+
- // Open the task in the browser. The app checks and builds the address itself.
- async function openTask(event: Event, task = state?.task && taskOnGitHub(state.task)) {
-   const found = task;
-@@ -242,7 +271,7 @@ function renderStop(): void {
-   }
-   const tasks = several()
-     ? allRowsNow().filter((row) => row.busy && (stopping === null || row.name === stopping)).length
--    : Number(Boolean(state?.task));
-+    : Number(state !== null && works(state));
-   const running = tasks > 0;
-   const words = stopQuestion(stopping, tasks, !several());
-   byId("stop-heading").textContent = words.heading;
-@@ -449,7 +478,7 @@ function forRelay(name: string | null): { relay?: string } {
- 
- function render(): void {
-   if (!state || !all) return;
--  const running = state.task !== null;
-+  const running = works(state);
+ export function render(): void {
+   if (!page.state || !page.all) return;
+-  const running = page.state.task !== null;
++  const running = works(page.state);
    // A start pressed here is on its way before the service's state says so.
-   const begins = starting && !relayRunning(state) && (startOf ?? relay) === relay;
-   const kind = begins ? "working" : sidebarKind(state, running);
-@@ -470,6 +499,7 @@ function render(): void {
+   const begins =
+     page.starting && !relayRunning(page.state) && (page.startOf ?? page.relay) === page.relay;
+@@ -104,6 +105,7 @@ export function render(): void {
    renderDetails();
    byId("details-card").hidden = false;
    renderTask();
@@ -1458,11 +1512,19 @@ index 62134d3b..c2f48387 100644
    renderUsage();
    renderTool();
    renderAgySignIn();
-@@ -815,6 +845,7 @@ document.addEventListener("DOMContentLoaded", async () => {
+@@ -260,6 +262,7 @@ function disconnect(): void {
+   saidOf.clear();
+   followWork(null);
+   renderAll();
++  renderBeside();
+   byId("details").replaceChildren();
+   for (const value of document.querySelectorAll("dd[data-field]")) value.textContent = "—";
+   for (const id of ["details-card", "task", "usage", "tool-card", "agy-sign-in"])
+@@ -393,6 +396,7 @@ document.addEventListener("DOMContentLoaded", async () => {
    // Keep the running time current; the service sends a state only on change.
    setInterval(() => {
      renderDetails();
 +    renderBeside();
-     if (several() && relay === null) showRows(allRowsNow());
+     if (several() && page.relay === null) showRows(allRowsNow());
    }, 15_000);
  });

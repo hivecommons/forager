@@ -1,6 +1,8 @@
 //! Copies of one relay: each works on its own task, with the settings of the
 //! relay. The service starts and ends them when the number changes.
 
+mod captured_log;
+
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{Hive, HiveError, RelayModel, RelayStatus, RelayTask};
 use forager_core::join::CONSENT_STATEMENT_NUMBER;
@@ -184,6 +186,7 @@ async fn a_copy_that_does_not_fit_is_not_started_and_the_state_says_why() {
     let hive = hivectl();
     // The relay itself has just started, and may use 4 GB of them.
     hive.set_free_memory_gb(7);
+    captured_log::start();
     let service = service(&hive, dir.path()).await;
     send(&service, copies("docs", 3)).await.unwrap();
     send(&service, json!({"type": "Start", "relay": "docs"})).await.unwrap();
@@ -191,6 +194,10 @@ async fn a_copy_that_does_not_fit_is_not_started_and_the_state_says_why() {
     assert_eq!(
         now["copies_short"]["docs"],
         "docs 2 did not start: it may use 4 GB of memory, and this computer has room for 3 GB."
+    );
+    assert_eq!(
+        captured_log::take(&["not started"]),
+        ["INFO relay start of docs.2: not started, it may use 4 GB of memory and there is room for 3 GB"]
     );
     // With room, saving again starts them.
     hive.set_free_memory_gb(24);

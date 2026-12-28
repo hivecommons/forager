@@ -2,6 +2,8 @@
 //! stops every relay ends the start too. A relay that did not stop is not
 //! forgotten.
 
+mod captured_log;
+
 use forager_core::hive::fake::FakeHiveClient;
 use forager_core::hive::{
     Admission, Hive, HiveError, HiveListing, JoinedHive, RelayModel, RelayQuota, RelayStatus,
@@ -666,6 +668,7 @@ async fn no_new_tasks_holds_back_the_copies_that_have_not_started() {
         let service = service(&hive, dir.path(), json!({"relay_copies": {relay: 3}})).await;
         let start = format!("start {two}");
         hive.hold(&start);
+        captured_log::start();
         assert_eq!(send(&service, command("Start", relay)).await, "");
         hive.wait_until_asked(&start).await;
         assert_eq!(send(&service, command("NoNewTasks", relay)).await, "");
@@ -674,6 +677,8 @@ async fn no_new_tasks_holds_back_the_copies_that_have_not_started() {
         assert!(!hive.was_asked(&format!("start {three}")));
         let short = format!("{relay} 2 did not start: No new tasks.");
         assert_eq!(state(&service).await["copies_short"], json!({relay: short}));
+        let held = format!("INFO relay start of {two}: not started, No new tasks");
+        assert_eq!(captured_log::take(&["not started"]), [held]);
         // Nor does a higher number start one.
         let edit = json!({"type": "EditRelay", "name": relay, "copies": 4});
         assert_eq!(send(&service, edit).await, "");

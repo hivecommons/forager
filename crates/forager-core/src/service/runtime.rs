@@ -479,7 +479,10 @@ impl Shared {
                     let Some(NextCopy { name, number, memory, held }) = next else { break };
                     let before = std::mem::replace(&mut last, number);
                     let shown = shown_name(&name);
+                    // The window says why a copy is missing; a report from a
+                    // contributor carries only the log, so it says so too.
                     if held {
+                        info!("relay start of {name}: not started, No new tasks");
                         short = Some(format!("{shown} did not start: No new tasks."));
                         break;
                     }
@@ -490,6 +493,7 @@ impl Shared {
                     }
                     if let Some(Some(room)) = &mut room {
                         if *room < memory {
+                            info!("relay start of {name}: not started, it may use {memory} GB of memory and there is room for {room} GB");
                             short = Some(format!(
                                 "{shown} did not start: it may use {memory} GB of memory, and this computer has room for {room} GB."
                             ));

@@ -365,8 +365,10 @@ what is saved for that relay:
   the Status page, such as "docs 2", and works on its own task with the same
   settings. All of them share your AI usage. The number changes when you save:
   new copies start one after another, and a copy you take away finishes its task
-  first. The limits below are for each copy, and the page adds them up. A copy
-  that has no room in memory does not start, and the relay's page says so.
+  first. A copy you stopped comes back when you start its relay again, or choose
+  a higher number of copies. The limits below are for each copy, and the page adds
+  them up. A copy that has no room in memory does not start, and the relay's page
+  says so.
 - **Model** and **Effort**: what the AI tool runs with. For the hive's own relay
   the first entry of each list follows the default in **Preferences**. A tool that chooses
   its model itself has neither, and one that keeps the effort of its own setup,
@@ -577,8 +579,8 @@ What else is on the page:
 While a relay you added runs too, the page is about all of them:
 
 - **All relays** lists each relay with its task, or why it has none, and with
-  its own buttons. The usage on it is of the AI tool of the hive's own relay.
-  **Stop all** stops every relay. **Add a relay** opens
+  its own buttons. One that needs attention says why. The usage on it is of the
+  AI tool of the hive's own relay. **Stop all** stops every relay. **Add a relay** opens
   [Your relays](#running-more-than-one-relay), which also has the relays that
   do not run.
 - A relay's name leads to its own page, in the list and under **Status** in

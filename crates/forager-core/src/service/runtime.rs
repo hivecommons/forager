@@ -6,14 +6,14 @@ use super::{
     relay,
     socket::{self, ServiceSocket, SocketConfig},
     state_machine::{
-        ServiceStateMachine, StartPlan, log_start_refused, log_stop_asked, named_start_refusal, of_relay,
+        NextCopy, ServiceStateMachine, StartPlan, log_start_refused, log_stop_asked, named_start_refusal, of_relay,
         start_relay_watched, unix_now,
     },
 };
 use crate::{
     hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
-    settings::{hivectl_path, settings_path, shown_name},
+    settings::{copy_of, hivectl_path, settings_path, shown_name},
     reason::Reason,
     state::{ForagerState, KnownBadRelease, Mode, StartingRelay},
 };
@@ -21,21 +21,45 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Mutex, Notify, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 use tracing::{debug, error, info, warn};
 
-/// A relay start that takes longer than usual.
+/// A relay start under way.
 #[derive(Clone)]
-struct SlowStart {
+struct RunningStart {
     relay: String,
+    /// Whether it takes longer than usual.
+    slow: bool,
     /// Whether it is a named relay, not the joined hive's own.
     named: bool,
     watch: relay::StartWatch,
     /// Closed once the outcome of the start is recorded.
     done: watch::Receiver<()>,
+}
+
+impl RunningStart {
+    /// Whether `cmd` stops the relay that starts. A copy does not come up after
+    /// its relay was stopped.
+    fn is_stopped_by(&self, cmd: &ServiceCommand) -> bool {
+        match cmd {
+            ServiceCommand::QuitNamed { name, .. } => {
+                let of = copy_of(&self.relay);
+                *name == self.relay || of.is_some_and(|(of, _)| of.eq_ignore_ascii_case(name))
+            }
+            cmd => stops_all(cmd),
+        }
+    }
+}
+
+/// Whether `cmd` stops every relay.
+fn stops_all(cmd: &ServiceCommand) -> bool {
+    matches!(
+        cmd,
+        ServiceCommand::Quit { .. } | ServiceCommand::Exit { .. } | ServiceCommand::StopForShutdown
+    )
 }
 
 /// The mode and reason code of the joined hive's own relay, under `None`,
@@ -56,6 +80,14 @@ fn lending(state: &ForagerState) -> Logged {
 /// How long a command waits for the service's startup work: shorter than the
 /// 5 s a window waits for an ordinary reply.
 const STARTUP_WAIT: Duration = Duration::from_secs(3);
+
+/// The place of a command among the others.
+pub(super) struct Turn<'a> {
+    /// Its number, by the time it was asked for.
+    asked: u64,
+    /// Held by one that waited for the startup work, while it is handled.
+    _starts: Option<tokio::sync::MutexGuard<'a, ()>>,
+}
 
 /// What the service shares with the handlers of its client connections.
 pub struct Shared {
@@ -79,8 +111,15 @@ pub struct Shared {
     starting: Arc<Mutex<()>>,
     /// Closed once the startup work has ended, whichever way.
     startup: watch::Receiver<()>,
-    /// The start that holds `starting`, once it takes longer than usual.
-    slow_start: std::sync::Mutex<Option<SlowStart>>,
+    /// The start that holds `starting`. Set and cleared under the state lock.
+    running_start: std::sync::Mutex<Option<RunningStart>>,
+    /// How many commands were asked for so far: each has the next number.
+    asked: AtomicU64,
+    /// The number of the last command that stopped every relay. A start with a
+    /// lower one was asked for before it and is given up when its turn comes.
+    last_stop: AtomicU64,
+    /// Held while copies are started, so that one command at a time does that.
+    copies: Mutex<()>,
     /// Held while a relay poll has the relay out of the state machine, so
     /// every command (a join's recording step included) waits for it, and
     /// windows that only connect do not.
@@ -99,10 +138,15 @@ impl Shared {
     /// requester's terminal reply. Hold the lock through publication to keep
     /// observers in command order.
     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
-        match self.turn_after_startup(&cmd).await {
+        match self.turn_after_startup(&cmd, self.next_number()).await {
             Ok(turn) => self.handle_in_turn(cmd, turn).await,
             Err(refusal) => refusal,
         }
+    }
+
+    /// The number of a command that is asked for now.
+    pub(super) fn next_number(&self) -> u64 {
+        self.asked.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     /// Whether `cmd` has to wait for the startup work, because what it does
@@ -135,13 +179,15 @@ impl Shared {
     /// Wait for the startup work if `cmd` has to, in the order the commands
     /// came, starts included. Returns the turn, to be held while the command
     /// is handled, or the refusal when the work takes too long or the service
-    /// ends. Dropping this future gives the command up.
+    /// ends. `asked` is the command's number. Dropping this future gives the
+    /// command up.
     pub(super) async fn turn_after_startup(
         &self,
         cmd: &ServiceCommand,
-    ) -> Result<Option<tokio::sync::MutexGuard<'_, ()>>, Event> {
+        asked: u64,
+    ) -> Result<Turn<'_>, Event> {
         if !self.waits_for_startup(cmd) {
-            return Ok(None);
+            return Ok(Turn { asked, _starts: None });
         }
         let turn = tokio::select! {
             biased;
@@ -149,13 +195,15 @@ impl Shared {
             turn = tokio::time::timeout(STARTUP_WAIT, self.starting.lock()) => Some(turn),
         };
         match turn {
-            Some(Ok(turn)) if !self.leaving.load(Ordering::Relaxed) => Ok(Some(turn)),
+            Some(Ok(turn)) if !self.leaving.load(Ordering::Relaxed) => {
+                Ok(Turn { asked, _starts: Some(turn) })
+            }
             Some(Err(_)) if self.waits_for_startup(cmd) => {
                 Err(ServiceStateMachine::still_starting_up())
             }
             // The startup work is done and a command that came earlier holds
             // the lock: this one is handled as it is at any other time.
-            Some(Err(_)) => Ok(None),
+            Some(Err(_)) => Ok(Turn { asked, _starts: None }),
             _ => Err(Event::Error {
                 code: "QUITTING".into(),
                 text: "Forager is quitting".into(),
@@ -179,33 +227,45 @@ impl Shared {
     pub(super) async fn handle_in_turn(
         self: &Arc<Self>,
         cmd: ServiceCommand,
-        _turn: Option<tokio::sync::MutexGuard<'_, ()>>,
+        turn: Turn<'_>,
     ) -> Event {
+        let asked = turn.asked;
+        if stops_all(&cmd) {
+            self.last_stop.fetch_max(asked, Ordering::Relaxed);
+            self.state_machine.lock().await.give_up_all_copies();
+        }
         let cmd = match cmd {
             ServiceCommand::JoinHive { hub, address, hive } => {
                 return self.join(hub, address, hive).await;
             }
             ServiceCommand::Start => {
-                let reply = self.start(None).await;
+                let reply = self.start(None, asked).await;
                 let own = self.state_machine.lock().await.joined_hive_name();
-                self.start_copies(&reply, own.into_iter().collect(), true);
+                self.start_all_copies(&reply, own.into_iter().collect(), true, asked).await;
                 return reply;
             }
             ServiceCommand::StartNamed { name } => {
-                let reply = self.start(Some(name.clone())).await;
-                self.start_copies(&reply, vec![name], true);
+                let reply = self.start(Some(name.clone()), asked).await;
+                self.start_all_copies(&reply, vec![name], true, asked).await;
                 return reply;
             }
             ServiceCommand::EditRelay { ref name, .. } => {
                 let name = name.clone();
+                let before = self.state_machine.lock().await.copies(&name);
                 let reply = self.handle_now(cmd).await;
-                self.start_copies(&reply, vec![name], false);
+                // Only a higher number brings back a copy that was stopped or
+                // took its tasks. One that is missing by itself still waits.
+                if self.state_machine.lock().await.copies(&name) > before {
+                    self.start_all_copies(&reply, vec![name], false, asked).await;
+                } else {
+                    self.start_copies(&reply, vec![name], false, asked);
+                }
                 return reply;
             }
             ServiceCommand::SetToolKey { tool, name, key } => {
                 return self.change_tool_key(tool, name, Some(key)).await;
             }
-            ServiceCommand::ResumeLending => return self.resume_lending().await,
+            ServiceCommand::ResumeLending => return self.resume_lending(asked).await,
             ServiceCommand::RemoveToolKey { tool, name } => {
                 return self.change_tool_key(tool, name, None).await;
             }
@@ -214,18 +274,31 @@ impl Shared {
                 let changed = super::state_machine::change_tool_address(keys, tool, address).await;
                 return self.finish_tool_key(changed).await;
             }
+            ServiceCommand::QuitNamed { ref name, .. } => {
+                // Before its start is cancelled, so that it does not come back.
+                self.state_machine.lock().await.give_up_copies(name);
+                cmd
+            }
             other => other,
         };
-        self.handle_now(cmd).await
+        let reply = self.handle_now(cmd).await;
+        self.follow_no_new_tasks(&reply, asked).await;
+        reply
     }
 
     /// Handle a command that the state machine answers by itself.
     async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
-        if let Some(refusal) = self.cancel_slow_start(&cmd).await {
-            return refusal;
-        }
-        let _not_while_polling = self.polling.lock().await;
-        let mut sm = self.state_machine.lock().await;
+        let (_not_while_polling, mut sm) = loop {
+            if let Some(answer) = self.cancel_start(&cmd).await {
+                return answer;
+            }
+            let not_while_polling = self.polling.lock().await;
+            let sm = self.state_machine.lock().await;
+            // The next start may have had its turn meanwhile.
+            if !self.running_start().is_some_and(|start| start.is_stopped_by(&cmd)) {
+                break (not_while_polling, sm);
+            }
+        };
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
             Err(e) => {
@@ -263,59 +336,58 @@ impl Shared {
         self.publish(&sm, events)
     }
 
-    /// The start that takes longer than usual, if there is one.
-    fn slow_start(&self) -> Option<SlowStart> {
-        let slow = self.slow_start.lock();
-        slow.unwrap_or_else(|e| e.into_inner()).clone()
+    /// The start under way, if there is one.
+    fn running_start(&self) -> Option<RunningStart> {
+        self.running_start.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Before a command that stops the relay a slow start is for: cancel that
+    fn set_running_start(&self, start: Option<RunningStart>) {
+        *self.running_start.lock().unwrap_or_else(|e| e.into_inner()) = start;
+    }
+
+    /// The start that takes longer than usual, if there is one.
+    fn slow_start(&self) -> Option<RunningStart> {
+        self.running_start().filter(|start| start.slow)
+    }
+
+    /// Before a command that stops the relay a start is for: cancel that
     /// start, and wait until its relay is stopped and the outcome recorded, so
-    /// the command finds nothing left to stop. A relay that could not be
-    /// stopped is the answer to the command, unless the service has to end.
-    async fn cancel_slow_start(&self, cmd: &ServiceCommand) -> Option<Event> {
-        let mut slow = self.slow_start()?;
-        let (stops_it, must_end) = match cmd {
-            ServiceCommand::Quit { .. } => (true, false),
-            ServiceCommand::Exit { anyway, .. } => (true, *anyway),
-            ServiceCommand::StopForShutdown => (true, true),
-            ServiceCommand::QuitNamed { name, .. } => (*name == slow.relay, false),
-            _ => (false, false),
-        };
-        if !stops_it {
-            return None;
-        }
-        if !slow.watch.cancelled() {
+    /// the command finds nothing left to stop. A relay that did not stop is
+    /// supervised by then, and a command that stops more than that one goes on
+    /// with it as with any other. A stop of it alone is answered here.
+    async fn cancel_start(&self, cmd: &ServiceCommand) -> Option<Event> {
+        let mut start = self.running_start().filter(|start| start.is_stopped_by(cmd))?;
+        if !start.watch.cancelled() {
             let ending = matches!(cmd, ServiceCommand::StopForShutdown);
             log_stop_asked(
-                slow.named.then_some(slow.relay.as_str()),
+                start.named.then_some(start.relay.as_str()),
                 ending.then_some("its service is ending"),
                 "its start is cancelled",
             );
         }
-        slow.watch.cancel();
-        while slow.done.changed().await.is_ok() {}
-        if slow.watch.stop_failed() && !must_end {
-            return Some(Event::Error {
-                code: "RELAY_STOP_FAILED".into(),
-                text: format!("The relay {} could not be stopped.", shown_name(&slow.relay)),
-            });
-        }
+        start.watch.cancel();
+        while start.done.changed().await.is_ok() {}
         // A start that left no relay was all there was to stop. The hive's
         // own relay is named here too: `Quit` without a name would stop the
         // other relays as well.
-        if let ServiceCommand::QuitNamed { .. } = cmd {
+        if matches!(cmd, ServiceCommand::QuitNamed { name, .. } if *name == start.relay) {
+            if start.watch.unstopped().is_some() {
+                return Some(Event::Error {
+                    code: "RELAY_STOP_FAILED".into(),
+                    text: format!("The relay {} could not be stopped.", shown_name(&start.relay)),
+                });
+            }
             let mut sm = self.state_machine.lock().await;
             // The start finished before it saw the cancel: the quit stops
             // the relay as it does any other.
-            if sm.supervises_started(&slow.relay, slow.named) {
+            if sm.supervises_started(&start.relay, start.named) {
                 return None;
             }
             // A named quit of the hive's own relay cancelled the start, and
             // nothing else runs: the contributor is no longer lending, and a
             // later service must not ask to resume. A shutdown, which cancels
             // starts as well, keeps `lending_for`.
-            if !slow.named {
+            if !start.named {
                 sm.quit_cancelled_own_start();
             }
             return Some(Event::Reply(sm.current_state().clone()));
@@ -327,8 +399,9 @@ impl Shared {
     /// container launch, the relay's first status — which outlasts the 5 s a
     /// window waits for an ordinary reply, so it runs without the state
     /// lock, the way joins do: other windows keep their answers, and the
-    /// outcome is recorded when hivectl is done.
-    async fn start(self: &Arc<Self>, named: Option<String>) -> Event {
+    /// outcome is recorded when hivectl is done. `asked` is the number of the
+    /// command that asked for it.
+    async fn start(self: &Arc<Self>, named: Option<String>, asked: u64) -> Event {
         // Another start would wait for a download that can take hours.
         if let Some(slow) = self.slow_start() {
             log_start_refused(named.as_deref(), "START_IN_PROGRESS");
@@ -341,7 +414,7 @@ impl Shared {
         // still record the launch and clear the starting marker even if the caller
         // drops its request future.
         let shared = Arc::clone(self);
-        match tokio::spawn(async move { shared.start_and_publish(named).await }).await {
+        match tokio::spawn(async move { shared.start_and_publish(named, asked).await }).await {
             Ok(event) => event,
             Err(e) => Event::Error {
                 code: "RELAY_START_FAILED".into(),
@@ -350,32 +423,66 @@ impl Shared {
         }
     }
 
-    /// Start the copies of `relays` that should run and do not, one after
-    /// another, once the command answered with `reply` was done. Nobody waits
-    /// for them: a container can take minutes. The first one of a relay that does
-    /// not start ends it for that relay, and the state says why.
+    /// [`Self::start_copies`] for every copy that does not run.
+    async fn start_all_copies(
+        self: &Arc<Self>,
+        reply: &Event,
+        relays: Vec<String>,
+        just_started: bool,
+        asked: u64,
+    ) {
+        if matches!(reply, Event::Error { .. }) || self.is_given_up(asked) {
+            return;
+        }
+        let mut sm = self.state_machine.lock().await;
+        for relay in &relays {
+            sm.want_all_copies(relay);
+        }
+        drop(sm);
+        self.start_copies(reply, relays, just_started, asked);
+    }
+
+    /// Start the copies of `relays` that wait for it, one after another, once the
+    /// command answered with `reply` was done. Nobody waits for them: a container
+    /// can take minutes. The first one of a relay that does not start ends it for
+    /// that relay, and the state says why. One that was stopped while it started
+    /// does not end it: the others were asked for too.
     ///
     /// How much memory is free is read once, before the first copy: a container
     /// that has just started uses little of what it may use. Each copy takes its
     /// share of that, and so do the relays themselves when they were `just_started`.
-    fn start_copies(self: &Arc<Self>, reply: &Event, relays: Vec<String>, just_started: bool) {
+    /// `asked` is the number of the command.
+    fn start_copies(
+        self: &Arc<Self>,
+        reply: &Event,
+        relays: Vec<String>,
+        just_started: bool,
+        asked: u64,
+    ) {
         if matches!(reply, Event::Error { .. }) {
             return;
         }
         let shared = Arc::clone(self);
         tokio::spawn(async move {
+            // A second command starts what the first one has left.
+            let _one_at_a_time = shared.copies.lock().await;
             let mut room: Option<Option<u64>> = None;
             for relay in &relays {
                 let (mut last, mut short) = (1, None);
                 loop {
-                    let sm = shared.state_machine.lock().await;
-                    let Some((copy, number, memory)) = sm.missing_copy(relay, last) else { break };
+                    let mut sm = shared.state_machine.lock().await;
+                    let next = sm.next_copy(relay, last);
                     let client = sm.hive_client();
                     let fresh = relays.iter().filter(|_| just_started);
                     let taken: u64 = fresh.map(|relay| sm.memory_of(relay)).sum();
                     drop(sm);
-                    last = number;
-                    let shown = shown_name(&copy);
+                    let Some(NextCopy { name, number, memory, held }) = next else { break };
+                    let before = std::mem::replace(&mut last, number);
+                    let shown = shown_name(&name);
+                    if held {
+                        short = Some(format!("{shown} did not start: No new tasks."));
+                        break;
+                    }
                     if room.is_none() {
                         let free =
                             tokio::task::spawn_blocking(move || client?.free_memory_gb()).await;
@@ -390,9 +497,32 @@ impl Shared {
                         }
                         *room -= memory;
                     }
-                    if let Event::Error { text, .. } = shared.start(Some(copy)).await {
-                        short = Some(format!("{shown} did not start: {text}"));
-                        break;
+                    match shared.start(Some(name.clone()), asked).await {
+                        Event::Error { code, .. } if code == "START_CANCELLED" => {
+                            if shared.is_given_up(asked) {
+                                break;
+                            }
+                            // It alone was stopped and waits no more, or
+                            // "No new tasks" of its relay holds it back.
+                            last = before;
+                            if let Some(Some(room)) = &mut room {
+                                *room += memory;
+                            }
+                        }
+                        Event::Error { text, .. } => {
+                            short = Some(format!("{shown} did not start: {text}"));
+                            break;
+                        }
+                        _ => {
+                            // "No new tasks" can come when it is already up.
+                            let held = shared.state_machine.lock().await.takes_no_new_tasks(relay);
+                            if held {
+                                last = before;
+                                let stop = ServiceCommand::QuitNamed { name, finish_first: true };
+                                shared.handle_now(stop).await;
+                                shared.state_machine.lock().await.want_copy(relay, number);
+                            }
+                        }
                     }
                 }
                 // Without a copy to start there was nothing to be short of.
@@ -405,6 +535,32 @@ impl Shared {
         });
     }
 
+    /// "No new tasks" holds for the copies of a relay that have not started yet:
+    /// end the start of one, and start them once it is taken back. `asked` is
+    /// the number of the command that was answered with `reply`.
+    async fn follow_no_new_tasks(self: &Arc<Self>, reply: &Event, asked: u64) {
+        let sm = self.state_machine.lock().await;
+        if let Some(start) = self.running_start().filter(|start| !start.watch.cancelled()) {
+            let of = copy_of(&start.relay);
+            if of.is_some_and(|(relay, _)| sm.takes_no_new_tasks(relay)) {
+                let why = Some("its relay takes no new tasks");
+                log_stop_asked(Some(&start.relay), why, "its start is cancelled");
+                start.watch.cancel();
+            }
+        }
+        let freed = sm.freed_copies();
+        drop(sm);
+        if !freed.is_empty() {
+            self.start_copies(reply, freed, false, asked);
+        }
+    }
+
+    /// Whether every relay was stopped after the command with the number
+    /// `asked` was asked for.
+    fn is_given_up(&self, asked: u64) -> bool {
+        asked < self.last_stop.load(Ordering::Relaxed)
+    }
+
     /// Read the joined hive's address from hivectl, so that a start is held to
     /// the address the relay will use. Outside the state lock, as hivectl can
     /// take a while. A list that cannot be read is the start's to report.
@@ -415,18 +571,36 @@ impl Shared {
         }
     }
 
-    async fn start_and_publish(&self, named: Option<String>) -> Event {
+    /// [`Self::start`] for one whose turn may still have to come.
+    async fn start_and_publish(&self, named: Option<String>, asked: u64) -> Event {
         let _one_at_a_time = self.starting.lock().await;
         self.follow_address().await;
         // Closes when this start has ended, whichever way.
         let (_ended, done) = watch::channel(());
+        let (progress, mut slow) = mpsc::unbounded_channel();
+        let watch = relay::StartWatch::new(progress);
         let (plan, hive) = {
             let _not_while_polling = self.polling.lock().await;
             let mut sm = self.state_machine.lock().await;
+            if self.is_given_up(asked) {
+                return Event::Error {
+                    code: "START_CANCELLED".into(),
+                    text: "The start was cancelled.".into(),
+                };
+            }
             let plan = match named.as_deref() {
                 Some(name) => sm.begin_start_named(name).await,
                 None => sm.begin_start().await,
             };
+            if let StartPlan::Relay { profile, .. } = &plan {
+                self.set_running_start(Some(RunningStart {
+                    relay: profile.clone(),
+                    slow: false,
+                    named: named.is_some(),
+                    watch: watch.clone(),
+                    done,
+                }));
+            }
             (plan, sm.joined_hive_name())
         };
         let started = match plan {
@@ -460,10 +634,9 @@ impl Shared {
                     let _not_while_polling = self.polling.lock().await;
                     let mut sm = self.state_machine.lock().await;
                     let events = sm.abort_start("NOT_A_RELAY", text);
+                    self.set_running_start(None);
                     return self.publish(&sm, events);
                 }
-                let (progress, mut slow) = mpsc::unbounded_channel();
-                let watch = relay::StartWatch::new(progress);
                 let relay = profile.clone();
                 let since = unix_now();
                 let watched = Some(watch.clone());
@@ -475,13 +648,9 @@ impl Shared {
                     tokio::select! {
                         started = &mut start => break started,
                         Some((downloading, pull)) = slow.recv() => {
-                            *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = Some(SlowStart {
-                                relay: relay.clone(),
-                                named: named.is_some(),
-                                watch: watch.clone(),
-                                done: done.clone(),
-                            });
                             let mut sm = self.state_machine.lock().await;
+                            let start = self.running_start();
+                            self.set_running_start(start.map(|start| RunningStart { slow: true, ..start }));
                             let relay = relay.clone();
                             let events = sm
                                 .show_slow_start(StartingRelay { relay, downloading, since, pull })
@@ -492,10 +661,10 @@ impl Shared {
                         }
                     }
                 };
-                (started, watch, relay)
+                (started, relay)
             }
         };
-        let (started, watch, relay) = started;
+        let (started, relay) = started;
         let _not_while_polling = self.polling.lock().await;
         let mut sm = self.state_machine.lock().await;
         let failed = matches!(started, Ok(Err(_)));
@@ -503,21 +672,19 @@ impl Shared {
         if started.is_err() {
             info!("relay start{of}: failed, RELAY_START_FAILED");
         }
-        let events = if failed && watch.cancelled() && !watch.stop_failed() {
+        let unstopped = watch.unstopped();
+        let mut events = if failed && watch.cancelled() && unstopped.is_none() {
             info!("relay stop{of}: done");
             sm.finish_cancelled_start().await
         } else {
             sm.finish_start(started).await
         };
-        if watch.stop_failed() {
-            // The next service stops it.
-            let mut left = sm.left_running();
-            if !left.contains(&relay) {
-                left.push(relay);
-                sm.set_left_running(left);
-            }
+        if let Some(unstopped) = unstopped {
+            // The next service stops it, if this one does not.
+            sm.leave_running(vec![relay]);
+            events.extend(sm.keep_unstopped(unstopped, named.is_some()).await);
         }
-        *self.slow_start.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.set_running_start(None);
         self.publish(&sm, events)
     }
 
@@ -624,8 +791,9 @@ impl Shared {
     }
 
     /// Start the relays again that ran until a restart, one after another. The
-    /// answer is that of the first one that did not start, if any.
-    async fn resume_lending(self: &Arc<Self>) -> Event {
+    /// answer is that of the first one that did not start, if any. `asked` is the
+    /// number of the command.
+    async fn resume_lending(self: &Arc<Self>, asked: u64) -> Event {
         // The startup work finds out first which of them still run.
         drop(self.starting.lock().await);
         let shared = Arc::clone(self);
@@ -637,12 +805,12 @@ impl Shared {
             let (mut failed, mut started) = (None, Vec::new());
             // The copies of a relay follow it, as after any other start.
             for name in names {
-                // A stop meanwhile is one for the relays still to start too.
+                // One that was started or removed meanwhile is left alone.
                 if !shared.state_machine.lock().await.to_resume().contains(&name) {
                     continue;
                 }
                 let named = (own.as_ref() != Some(&name)).then(|| name.clone());
-                let answer = shared.start(named).await;
+                let answer = shared.start(named, asked).await;
                 if matches!(answer, Event::Error { .. }) {
                     failed.get_or_insert(answer);
                 } else {
@@ -650,7 +818,7 @@ impl Shared {
                 }
             }
             let reply = Event::Reply(shared.current_state().await);
-            shared.start_copies(&reply, started, true);
+            shared.start_all_copies(&reply, started, true, asked).await;
             failed.unwrap_or(reply)
         });
         resumed.await.unwrap_or_else(|e| Event::Error {
@@ -991,7 +1159,10 @@ impl ForagerService {
             joining: Mutex::new(()),
             starting: Default::default(),
             startup,
-            slow_start: std::sync::Mutex::new(None),
+            running_start: Default::default(),
+            asked: Default::default(),
+            last_stop: Default::default(),
+            copies: Default::default(),
             polling: Mutex::new(()),
             leaving: AtomicBool::new(false),
         });
@@ -2453,7 +2624,10 @@ pub(super) mod tests {
             joining: Mutex::new(()),
             starting: Default::default(),
             startup: watch::channel(()).1,
-            slow_start: std::sync::Mutex::new(None),
+            running_start: Default::default(),
+            asked: Default::default(),
+            last_stop: Default::default(),
+            copies: Default::default(),
             polling: Mutex::new(()),
             leaving: AtomicBool::new(false),
         });

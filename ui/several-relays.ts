@@ -108,6 +108,8 @@ export interface AllRow {
   /// It has a task, also one that is not on GitHub.
   busy: boolean;
   note: string;
+  /// Why it needs attention, when the task is already in the place of that.
+  why: string;
   /// The buttons it has.
   pause: "Pause" | "Resume" | null;
   stop: boolean;
@@ -160,6 +162,7 @@ export function allRows(
       ]
         .filter(Boolean)
         .join(" · "),
+      why: task && view.mode === "NeedsAttention" && !starts ? whyRelay(view) : "",
       pause: pause.disabled ? null : pause.label,
       stop: runs && state.after_task !== "Quit",
       start: starts

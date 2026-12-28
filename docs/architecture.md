@@ -335,10 +335,24 @@ does not know yet, leaves it `null`.
 
 - A start fails after 100 s in all that are not spent downloading, and a
   download after two hours. The relay is then stopped.
-- A `Quit`, for that relay or for all, and an `Exit` cancel the start: they
-  are answered once its relay is stopped, and the `Start` is answered with
-  `START_CANCELLED`. Other commands that need the relay are refused with
-  `START_IN_PROGRESS`, as in any start.
+
+From its first moment, not only when it takes long, a start is known to the
+service (`running_start` in `runtime.rs`):
+
+- A `Quit`, for that relay or for all, an `Exit` and the end of the service
+  cancel the start: they are answered once its relay is stopped, and the
+  `Start` is answered with `START_CANCELLED`. A `Quit` of the relay it is a copy
+  of does so too.
+- Every command gets a number when it is asked for. For the first command of a
+  connection that is when the window connects, which `send_command_after` does
+  before the setup checks of a `Start`. What stops every relay gives up each
+  `Start`, copy and `ResumeLending` with a lower number that did not have its turn.
+- A relay that already runs takes "no new tasks" and a `Quit` meanwhile, and
+  `KeepContributing` takes back a stop. Other commands that need a relay are refused
+  with `START_IN_PROGRESS`.
+- A relay whose start was given up and that did not stop is supervised like any
+  other, as `NeedsAttention` with the reason `RELAY_STOP_FAILED`, because hivectl
+  may still bring it up. Its name is in `left_running` until it is stopped.
 
 ## Protocol versioning and compatibility
 
@@ -495,13 +509,18 @@ list for the next service. A start takes its relay off the list.
 `docs.3` and so on from the saved relay `docs` (its `relay.copies` feature), and
 the hive's own relay has copies in the same way. The service starts, polls, pauses
 and stops each by its own name, and gives it the AI tool, role, model and limits
-of its relay. `relay_copies` in the settings has the numbers. After a start or an
-`EditRelay`, `start_copies` in `runtime.rs` starts the missing ones one after
-another, without holding up the answer; a copy only starts while its relay runs.
-It stops at the first one that does not start, or that has no room in memory, and
-`copies_short` in the snapshot says why. The free memory is read once, before the
-first one, and each takes off what it may use. A smaller number ends the last copies,
-each after its task. `relay stop` is given `--only`, because hivectl stops the
+of its relay. `relay_copies` in the settings has the numbers, and `waiting_copies`
+in `state_machine.rs` the copies that should run and do not. A start of the relay
+and a higher number add every missing copy. One that ended by itself is added too,
+but not one that the contributor stopped or that took its new tasks: another
+`EditRelay` does not bring that one back. `start_copies` in `runtime.rs` starts
+those that wait one after another, without holding up the answer; a copy only starts
+while its relay runs. It stops at the first one that does not start, or that has no
+room in memory, and `copies_short` in the snapshot says why. One that is stopped
+while it starts does not end it. "No new tasks" of the relay does: it cancels the
+start of a copy as well, and `AllowNewTasks` starts those that wait. The free memory
+is read once, before the first one, and each takes off what it may use. A smaller
+number ends the last copies, each after its task. `relay stop` is given `--only`, because hivectl stops the
 copies of a relay with it otherwise.
 What people read has the name `docs 2`, made by `shown_name` in `settings.rs` and
 `shownName` in `ui/relay-copies.ts`. hivectl's name stays in commands, addresses,
@@ -546,8 +565,8 @@ handing a paused task back before the hive's hold expires — 5 minutes
 before the hive's hold deadline when it reports one, otherwise after 25
 minutes of pause. A pause made or ended with hivectl in a terminal counts
 too, from the first poll that sees it. `hivectl relay resume` ends a drain
-with the pause, so that poll makes one again that the contributor's "no new
-tasks" or the reserve still needs. The relay reads a resume up to two
+too, with a pause or without one, so that poll makes one again that the
+contributor's "no new tasks" or the reserve still needs. The relay reads a resume up to two
 seconds late, so "paused" within 5 s of Forager's own resume is not taken
 for a new pause. Four consecutive unreadable polls (about a minute) move
 the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.

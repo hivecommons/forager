@@ -306,6 +306,9 @@ pub async fn handle_client(
         return Ok(());
     }
 
+    // The first command counts as asked for now: a window that has to look
+    // something up before it can send it connects first.
+    let mut first = Some(service.next_number());
     let (state, mut events) = service.observe().await;
     // Which build answers is for `client::other_build`, and not part of the
     // state a window shows.
@@ -325,12 +328,13 @@ pub async fn handle_client(
                     }
                     Ok(cmd) => {
                         let cmd = cmd.into();
+                        let asked = first.take().unwrap_or_else(|| service.next_number());
                         // A window that goes away while its command waits for
                         // the startup work takes the command with it.
                         let turn = tokio::select! {
                             biased;
                             () = gone(&mut lines), if service.waits_for_startup(&cmd) => break,
-                            turn = service.turn_after_startup(&cmd) => turn,
+                            turn = service.turn_after_startup(&cmd, asked) => turn,
                         };
                         match turn {
                             Ok(turn) => service.handle_in_turn(cmd, turn).await,

@@ -165,6 +165,23 @@ pub async fn send_command_in(dir: &Path, cmd: Command) -> Result<ForagerState> {
     ServiceClient::connect(dir).await?.send(cmd).await
 }
 
+/// [`send_command_in`] after `checks`, which may take a while and may start the
+/// service. The command counts as asked for before them, so a stop of every
+/// relay meanwhile ends a start.
+pub async fn send_command_after(
+    dir: &Path,
+    checks: impl Future<Output = Result<(), String>>,
+    cmd: Command,
+) -> Result<ForagerState, String> {
+    let service = ServiceClient::connect(dir).await;
+    checks.await?;
+    match service {
+        Ok(service) => service.send(cmd).await,
+        Err(_) => send_command_in(dir, cmd).await,
+    }
+    .map_err(|e| e.to_string())
+}
+
 /// What a window learned from saying Hello on the service socket.
 #[derive(Debug)]
 pub enum HelloOutcome {
@@ -369,6 +386,51 @@ mod tests {
             matches!(event, Some(Event::State(s)) if s.hive.as_ref().is_some_and(|h| h.hive_name == "bees"))
         );
         service.shutdown().await.unwrap();
+    }
+
+    async fn service_in(dir: &Path) -> ForagerService {
+        let hive = Some(std::sync::Arc::new(crate::hive::fake::FakeHiveClient::new()) as _);
+        let options = ServiceOptions { hive, ..ServiceOptions::default() };
+        let config = SocketConfig::in_dir(dir, AuthToken::new());
+        let service = ForagerService::start_with(config, options).await.unwrap();
+        settle_startup_adoption(&service).await;
+        service
+    }
+
+    const START: Command = Command::Start { relay: None };
+
+    #[tokio::test]
+    async fn a_stop_during_the_checks_ends_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = service_in(dir.path()).await;
+        let checks = async {
+            let stop = Command::Quit { finish_first: false, relay: None };
+            send_command_in(dir.path(), stop).await.unwrap();
+            Ok(())
+        };
+        let ended = send_command_after(dir.path(), checks, START).await.unwrap_err();
+        assert!(ended.contains("START_CANCELLED"), "{ended}");
+        // The next one is no longer held back by that stop.
+        let next = send_command_after(dir.path(), async { Ok(()) }, START).await.unwrap_err();
+        assert!(next.contains("SETUP_INCOMPLETE"), "{next}");
+        service.shutdown().await.unwrap();
+    }
+
+    /// The checks start the service when it does not run.
+    #[tokio::test]
+    async fn a_start_reaches_a_service_that_the_checks_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = None;
+        let checks = async {
+            service = Some(service_in(dir.path()).await);
+            Ok(())
+        };
+        let answer = send_command_after(dir.path(), checks, START).await.unwrap_err();
+        assert!(answer.contains("SETUP_INCOMPLETE"), "{answer}");
+        let failed = async { Err("no hivectl".to_string()) };
+        let answer = send_command_after(dir.path(), failed, START).await.unwrap_err();
+        assert_eq!(answer, "no hivectl");
+        service.unwrap().shutdown().await.unwrap();
     }
 
     #[tokio::test]

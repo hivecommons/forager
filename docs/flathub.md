@@ -56,12 +56,16 @@ ships no appstream-compose, and the metainfo is installed unchanged.
   modules, pinned to one
   [flathub/shared-modules](https://github.com/flathub/shared-modules)
   commit (see the README there).
-- `scripts/update-flathub-manifest.sh` — renders a complete submission into
-  `target/flathub/`: the manifest with the app source filled in, the
-  lockfiles turned into `cargo-sources.json` and `node-sources.json` by the
+- `scripts/update-flathub-manifest.sh` — renders the manifest and its
+  vendored sources into `target/flathub/`: the manifest with the app source
+  filled in, the lockfiles turned into `cargo-sources.json` and
+  `node-sources.json` by the
   pinned [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
-  generators, and the shared modules. `--from-checkout` uses the current
-  HEAD; `<tag>` uses a release tag and that tag's lockfiles.
+  generators, and the shared modules. The render is what CI builds and a
+  reference for the hand-written submission, not the submission (see
+  [Flathub's rules to settle before submitting](#flathubs-rules-to-settle-before-submitting)).
+  `--from-checkout` uses the current HEAD; `<tag>` uses a release tag and
+  that tag's lockfiles.
 - `scripts/check-flathub-manifest.sh` — builds the rendered manifest with
   flatpak-builder inside the pinned image and verifies the installed files
   and library dependencies. Run through `scripts/build-linux.sh --flathub`.
@@ -78,8 +82,8 @@ scripts, the lockfiles or the container image, and once a week on `main`
 the current checkout, lints it with Flathub's own `flatpak-builder-lint`,
 validates the metainfo with `appstreamcli` (offline, so it does not check
 that the links resolve), and builds the manifest from source in the pinned
-container. A green run means the manifest Flathub will be asked to build
-actually compiles Forager.
+container. A green run means this repository's manifest — the reference
+the hand-written submission follows — compiles Forager from source.
 
 ## Flathub's rules to settle before submitting
 
@@ -143,9 +147,15 @@ In short:
    path. Once the tag is pushed, confirm every `<url>` and the screenshot
    link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
-   resolve before going further.
-3. Render this repository's manifest from that tag, as a reference and to
-   confirm CI's build still holds for the tagged tree:
+   resolve before going further. The description must also say what the
+   host needs — Podman or Docker, installed outside the Flatpak — or link
+   a page that says so: the host-dependency rule above requires
+   post-install steps to be named there.
+3. Render this repository's manifest from that tag, as a reference for the
+   hand-written submission. The render fills in the tag's commit and
+   regenerates the vendored sources from that tag's lockfiles; it builds
+   nothing, and CI's build check runs on pull requests and `main`, never
+   against a tag:
 
    ```sh
    git fetch --tags
@@ -161,11 +171,17 @@ In short:
    tag's commit. Generate its `cargo-sources.json` and `node-sources.json`
    yourself with the
    [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
-   generators from the tag's lockfiles, and take the tray-icon modules
-   straight from [flathub/shared-modules](https://github.com/flathub/shared-modules).
+   generators, at the commit `scripts/update-flathub-manifest.sh` pins,
+   from the tag's lockfiles, and take the tray-icon modules from
+   [flathub/shared-modules](https://github.com/flathub/shared-modules) at
+   the commit the vendored copy pins, re-applying its local CMake change
+   (see [that copy's README](../flatpak/flathub/shared-modules/README.md)).
    Keep its `talk-name`, `own-name` and `filesystem` grants identical to the
-   release manifest, so [permissions.md](permissions.md) still describes
-   them. Build and install it locally once, from that directory, with
+   release manifest, with the same exceptions as the render (the portal
+   bus names dropped and `--share=ipc` added, see
+   [Why a second manifest](#why-a-second-manifest)), so
+   [permissions.md](permissions.md) still describes them. Build and install
+   it locally once, from that directory, with
    [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), run
    `flatpak-builder-lint` on it, and run the app:
    `flatpak run io.github.hivecommons.Forager`.
@@ -193,7 +209,7 @@ usually within a couple of hours of the merge.
 Updates are pull requests on the `flathub/io.github.hivecommons.Forager`
 repository, not the `new-pr` flow, and fall under the same AI policy: a
 person writes the change, its commit message and its text. Render this
-repository's manifest for the new tag first, to confirm it still builds:
+repository's manifest for the new tag first, as a reference:
 
 ```sh
 git fetch --tags

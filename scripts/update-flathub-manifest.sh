@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Render the Flathub submission manifest and its vendored dependency sources.
+# Render the Flathub manifest and its vendored dependency sources.
 #
 # Flathub builds applications from source with no network access during the
 # build, so every Cargo and npm dependency must be listed as a manifest
@@ -18,8 +18,10 @@
 #       builds to prove the manifest compiles the app from source.
 #   scripts/update-flathub-manifest.sh <tag>
 #       The app source is the tagged commit, and the lockfiles are read from
-#       that tag. This is what gets submitted to Flathub; the tag must exist
-#       locally (git fetch --tags).
+#       that tag. The render is a reference for the hand-written submission
+#       manifest and a build check, not the submission: Flathub's generative
+#       AI policy forbids submitting it (see docs/flathub.md). The tag must
+#       exist locally (git fetch --tags).
 #   scripts/update-flathub-manifest.sh --self-test
 #       Exercise the rendering against a scratch tree, without network.
 #
@@ -43,7 +45,7 @@ die() {
     exit 1
 }
 
-# Render the submittable manifest from the canonical one: fill in the app
+# Render the manifest from the canonical one: fill in the app
 # source and check that the Flathub manifest keeps every host-reaching grant
 # of the release manifest in docs/permissions.md.
 #   render <from-checkout|tag> <tag or -> <commit or -> <canonical> <yml> <out>
@@ -288,7 +290,7 @@ case ${1:-} in
         render tag "$tag" "$commit" "$canonical" "$packaged_manifest" \
             "$out/$app_id.json"
         echo "Rendered $out/$app_id.json for $tag at $commit."
-        echo "Copy $out/ (without forager-src.tar.gz) to the Flathub repository; see docs/flathub.md."
+        echo "$out/ is a reference for the hand-written submission manifest, not the submission; see docs/flathub.md."
         ;;
     *)
         echo "Usage: $0 --from-checkout | <tag> | --self-test" >&2

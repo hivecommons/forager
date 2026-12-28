@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Flathub submission manifest from source, inside the pinned image.
+# Build the Flathub manifest from source, inside the pinned image.
 # Invoked by scripts/build-linux.sh --flathub after update-flathub-manifest.sh
 # has rendered target/flathub/. Flathub compiles applications from source with
 # no network during the build; this check proves our manifest does the same,

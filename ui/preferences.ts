@@ -24,10 +24,13 @@ import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
 import { effortInName, showModelChoice, showTool, showToolNote } from "./ai-tool.js";
 import { defaultToolLock, toolInfo, toolOf, withDefaults } from "./ai-tool.js";
-import { accessRows } from "./tool-access.js";
+import { accessRows, addAccessRows } from "./tool-access.js";
+import type { AccessRows } from "./tool-access.js";
+import { otherAccess } from "./other-access.js";
+import type { OtherAccessState } from "./other-access.js";
 import { invoke, listen } from "./tauri.js";
 
-interface PreferencesState extends RelayState {
+interface PreferencesState extends RelayState, OtherAccessState {
   hive: { hub_url: string; hive_name: string } | null;
   // The running task, if there is one. This page only asks whether there is.
   task?: object | null;
@@ -38,8 +41,6 @@ interface PreferencesState extends RelayState {
   // every hive without its own.
   default_model?: ModelEffort;
   default_limits?: RelayLimits;
-  // The AI tool the chosen hive has of its own.
-  hive_tool?: string;
 }
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -48,10 +49,14 @@ const byId = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 
-// The rows for the address and the API key of the default AI tool, and of the
-// one the chosen hive has of its own.
+// The rows for the address and the API key of the default AI tool, of the one
+// the chosen hive has of its own, and of every other one that needs them.
 const defaultAccess = accessRows();
-const hiveAccess = accessRows("hive-");
+const hiveAccess = addAccessRows("hive-");
+const others = new Map<string, AccessRows>();
+// The AI tool a link to this page is for, and whether the page went to its rows.
+const asked = location.hash.slice(1);
+let led = asked === "";
 
 let state: PreferencesState | null = null;
 // Whether the background service answers: then `state` is what it is doing.
@@ -66,7 +71,7 @@ let modelsFor: string | null = null;
 let models: string[] = [];
 // The last answer of the setup checks.
 let checks: Pick<SetupChecks, CheckName> | null = null;
-// What hivectl says about each hive, asked for while Claude Code is signed out.
+// What hivectl says about each hive, such as the AI tools of its relays.
 let hives: JoinedHive[] | null = null;
 let checking = false;
 // The rows of the default limits, and what this computer has.
@@ -114,6 +119,7 @@ function renderTool(): void {
   byId("tool-sign-in-row").hidden = byId("tool-sign-in").hidden;
   defaultAccess.show(state);
   showHiveAccess();
+  showOtherAccess();
   const consent = state?.setup?.consent ?? "Ok";
   byId("tool-consent").hidden = state?.hive == null || consent === "Ok";
 }
@@ -123,12 +129,44 @@ function renderTool(): void {
 function showHiveAccess(): void {
   const own = state?.hive_tool;
   const other = own !== undefined && own !== toolOf(state);
-  hiveAccess.show(other ? { ...state, tool: own } : null);
-  if (!other) return;
-  for (const name of document.querySelectorAll("[data-hive-tool]"))
-    name.textContent = toolInfo(own).short;
-  for (const name of document.querySelectorAll("[data-hive-name]"))
-    name.textContent = state?.hive?.hive_name ?? "";
+  const uses = `For the AI tool of the hive ${state?.hive?.hive_name}.`;
+  hiveAccess.show(other ? { ...state, tool: own } : null, uses);
+}
+
+// What the other AI tools are given: those of the relays added on the Your
+// relays page. A set of rows stays while the page is open, also when its key is
+// removed, so that the page can say so.
+function showOtherAccess(): void {
+  if (state === null) return;
+  const now = otherAccess(state, hives, asked, [...others.keys()]);
+  for (const { tool } of now) {
+    if (others.has(tool)) continue;
+    const rows = addAccessRows(`${tool}-`);
+    rows.connect((next) => receive(next as PreferencesState));
+    others.set(tool, rows);
+  }
+  for (const [tool, rows] of others) {
+    const entry = now.find((each) => each.tool === tool);
+    rows.show(entry ? { ...state, tool } : null, entry?.uses);
+  }
+}
+
+// Go to the boxes the link to this page is for.
+function leadToAsked(): void {
+  if (led || state === null) return;
+  led = true;
+  const rows =
+    asked === toolOf(state)
+      ? defaultAccess
+      : asked === state.hive_tool
+        ? hiveAccess
+        : others.get(asked);
+  if (toolInfo(asked).access) rows?.lead();
+}
+
+async function askHives(): Promise<void> {
+  hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
+  showOtherAccess();
 }
 
 async function saveTool(): Promise<void> {
@@ -320,6 +358,7 @@ function receive(next: PreferencesState): void {
   connected = true;
   byId("error").textContent = "";
   render();
+  leadToAsked();
   if (toolOf(state) !== before && !checking) showChecks();
 }
 
@@ -331,8 +370,7 @@ async function runChecks(): Promise<void> {
   say("checks-desc", "Checking…");
   try {
     checks = await invoke<Pick<SetupChecks, CheckName>>("run_setup_checks_cmd");
-    if (checks.hivectl === "Ok" && checks.claude_signin !== "Ok")
-      hives = await invoke<JoinedHive[]>("joined_hives").catch(() => hives);
+    if (checks.hivectl === "Ok" && checks.claude_signin !== "Ok") await askHives();
     showChecks();
   } catch (err) {
     say("checks-desc", `Could not complete setup checks: ${err}`, true);
@@ -428,6 +466,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  void askHives();
   void runChecks();
   void showVersion();
   void showCommit();

@@ -333,7 +333,7 @@ impl Shared {
         &self,
         tool: String,
         name: String,
-        key: Option<crate::keys::Secret>,
+        key: Option<crate::keys::EnteredKey>,
     ) -> Event {
         let (client, keys) = {
             let sm = self.state_machine.lock().await;

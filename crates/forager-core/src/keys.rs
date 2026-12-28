@@ -181,9 +181,29 @@ impl ToolKeys {
     /// Save `key` for `tool`, as the variable `name`, in place of one saved
     /// before.
     pub fn save(&self, tool: &str, name: &str, key: &Secret) -> Result<(), KeyError> {
+        self.save_for(tool, name, key, None)
+    }
+
+    /// [`Self::save`] a key that was entered for the server at `address`, empty
+    /// for none. Refused when the address of another one is saved by now, as
+    /// after a change that waited for the password store.
+    pub fn save_for(
+        &self,
+        tool: &str,
+        name: &str,
+        key: &Secret,
+        address: Option<&str>,
+    ) -> Result<(), KeyError> {
         check_owner(tool, name)?;
         let key = checked_key(key)?;
         let _one_at_a_time = self.changing.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = self.addresses().remove(tool).unwrap_or_default();
+        if address.is_some_and(|address| address != saved && !same_server(&saved, address)) {
+            return Err(KeyError::Refused(
+                "The address changed before the key was saved. Enter the key for the new server."
+                    .into(),
+            ));
+        }
         self.store.set(tool, name, &key)?;
         self.forget_credit(tool);
         let mut names = self.names();
@@ -219,9 +239,12 @@ impl ToolKeys {
     }
 
     /// Every key saved for `tool`, with the variable each is for. Fails when
-    /// one that was saved is gone, so that a relay never starts without it.
+    /// one that was saved is gone, or the one the tool cannot work without, so
+    /// that a relay never starts without it: hivectl would then hand on the one
+    /// of the service's own environment, which is for another server.
     pub fn load(&self, tool: &str) -> Result<Vec<(String, Secret)>, KeyError> {
-        let names = self.names().remove(tool).unwrap_or_default();
+        let mut names = self.names().remove(tool).unwrap_or_default();
+        names.extend(crate::tools::required_key(tool).map(String::from));
         names
             .into_iter()
             .map(|name| {
@@ -385,6 +408,14 @@ pub(crate) fn hide(mut text: String, secrets: &[(String, Secret)]) -> String {
         }
     }
     text
+}
+
+/// A key as the window sends it, with the address of the server it was entered
+/// for, empty for none. A window from before this was asked says no address.
+#[derive(Debug, Clone)]
+pub struct EnteredKey {
+    pub key: Secret,
+    pub address: Option<String>,
 }
 
 /// The desktop's password store, through libsecret's `secret-tool`. A key goes

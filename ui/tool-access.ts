@@ -13,15 +13,32 @@ const UNLOCK = "Saving… Your desktop may ask you to unlock its password store.
 
 /// One set of the rows.
 export interface AccessRows {
-  /// Show what the tool of `state` is given.
-  show(state: AccessState | null): void;
+  /// Show what the tool of `state` is given, and in a set from the template
+  /// what it is for.
+  show(state: AccessState | null, uses?: string): void;
   /// Have the rows save what is changed in them. `receive` gets the state the
   /// service answers with.
   connect(receive: (state: AccessState) => void): void;
+  /// Put the keyboard focus where the tool is given what it still needs, or
+  /// where its key is taken away.
+  lead(): void;
 }
 
-/// The rows whose ids start with `prefix`. The page has a set for the default
-/// tool and one for the chosen hive's own.
+/// A set of the rows made from the page's template, after those made before.
+export function addAccessRows(prefix: string): AccessRows {
+  const template = document.getElementById("tool-rows") as HTMLTemplateElement;
+  const rows = template.content.cloneNode(true) as DocumentFragment;
+  for (const name of ["id", "for", "aria-describedby"])
+    for (const part of rows.querySelectorAll(`[${name}]`)) {
+      const ids = part.getAttribute(name)!.split(" ");
+      part.setAttribute(name, ids.map((id) => prefix + id).join(" "));
+    }
+  template.before(rows);
+  return accessRows(prefix);
+}
+
+/// The rows whose ids start with `prefix`: without one, those of the default
+/// tool.
 export function accessRows(prefix = ""): AccessRows {
   const byId = <T extends HTMLElement>(id: string): T => document.getElementById(prefix + id) as T;
 
@@ -39,9 +56,13 @@ export function accessRows(prefix = ""): AccessRows {
     byId(id).textContent = text;
   }
 
-  function show(state: AccessState | null): void {
+  function show(state: AccessState | null, uses = ""): void {
     const tool = toolOf(state);
-    const { access } = toolInfo(tool);
+    const { access, short } = toolInfo(tool);
+    for (const row of ["tool-address-row", "tool-key-row"]) {
+      for (const name of byId(row).querySelectorAll("[data-tool-name]")) name.textContent = short;
+      for (const text of byId(row).querySelectorAll("[data-uses]")) text.textContent = uses;
+    }
     const address = byId<HTMLInputElement>("tool-address");
     const key = byId<HTMLInputElement>("tool-key");
     const last = shownFor === tool ? { kept, keyed } : null;
@@ -130,6 +151,9 @@ export function accessRows(prefix = ""): AccessRows {
     });
     byId("tool-key-form").addEventListener("submit", async (event) => {
       event.preventDefault();
+      // The server the key is for: another address can be typed while this one
+      // is being saved. The service refuses a key for another server.
+      const server = address.value.trim();
       if (!(await addressIsSaved())) return;
       const name = toolInfo(shownFor).access?.key.name;
       if (name === undefined || saving) return;
@@ -138,7 +162,7 @@ export function accessRows(prefix = ""): AccessRows {
       // It is not left in the page, also when it could not be saved.
       key.value = "";
       say("tool-key-status", UNLOCK);
-      const args = { name, key: typed };
+      const args = { name, key: typed, address: server };
       await save(
         "tool-key-status",
         "set_tool_key",
@@ -157,5 +181,10 @@ export function accessRows(prefix = ""): AccessRows {
     });
   }
 
-  return { show, connect };
+  function lead(): void {
+    const needsAddress = !byId("tool-address-row").hidden && kept === "";
+    byId(needsAddress ? "tool-address" : keyed ? "btn-remove-key" : "tool-key").focus();
+  }
+
+  return { show, connect, lead };
 }

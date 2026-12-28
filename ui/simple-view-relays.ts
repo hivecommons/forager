@@ -25,6 +25,7 @@ export const allRowsNow = () =>
         page.all,
         Math.floor((Date.now() - page.receivedAt) / 1000),
         page.starting ? page.startOf : null,
+        page.joined ?? [],
       )
     : [];
 
@@ -112,7 +113,11 @@ export function choose(): void {
   const own = page.all.hive?.hive_name;
   page.state =
     names.length === 0 || !own ? page.all : viewOf(page.all, page.relay ?? own, page.joined ?? []);
-  if (page.relay !== null && page.relay !== own && page.joined === null) void askJoined();
+  // The list of all relays needs the tools only for the button of a refused key.
+  const rows = [...(page.all.relays ?? []), ...(page.all.ended ?? [])];
+  const needed =
+    page.relay === null ? rows.some((row) => row.reason?.ToolKeyRefused) : page.relay !== own;
+  if (needed && page.joined === null) void askJoined();
 }
 
 // Which AI tool a named relay has is hivectl's to say.

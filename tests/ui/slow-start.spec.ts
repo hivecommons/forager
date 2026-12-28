@@ -213,7 +213,10 @@ test("the Status page shows the download in place of the idle banner", async ({ 
   await sendState(page, named);
   await expect(card(page, "Downloading what the relay docs needs")).toBeVisible();
   await expect(page.locator("#state")).toBeVisible();
-  await expect(page.locator("#sidebar-state")).toHaveText("Idle");
+  await expect(page.locator("#state")).toHaveAttribute("data-kind", "idle");
+  // The foot of the sidebar is about all relays, and names the one that starts.
+  await expect(page.locator("#sidebar-state")).toHaveText("Downloading…");
+  await expect(page.locator("#sidebar-hive")).toHaveText("docs");
 });
 
 test("the card names a copy as the pages do", async ({ page }) => {

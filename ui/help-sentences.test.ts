@@ -24,6 +24,18 @@ test("the help says that a repair is finished too before the relay stops", () =>
   );
 });
 
+test("the help says what the first real test of an added relay asked for", () => {
+  const page = help("getting-started.md");
+  for (const said of [
+    "If hivectl has another AI tool saved for the hive, a red line under **Start** says so, and **Start** is unavailable for the tool you chose.",
+    "a red line under the choices says so",
+    "For a relay you added, choose **Sign in** in its row on **Your relays** or **All relays**: it leads to the relay's own page, with the command.",
+    "**Save** saves all of it and leads back to the page you came from, which says what was saved.",
+    "While an added relay starts and no other one you added runs, the foot of the sidebar says so, with its name.",
+  ])
+    assert.ok(page.includes(said), said);
+});
+
 test("the help says what the list of all relays has", () => {
   assert.ok(
     help("getting-started.md").includes(

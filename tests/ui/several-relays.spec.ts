@@ -324,6 +324,28 @@ test("the command for agy opens the relay that waits for the sign-in", async ({ 
   await expect(page.locator("#agy-command")).toContainText("hive-contributor-docs-review");
 });
 
+for (const [code, said] of [
+  ["AgyNotSignedIn", "agy is not signed in. Choose Sign in."],
+  ["AgySignInNeeded", "Waiting for agy: its sign-in, or its first usage reading. Choose Sign in."],
+])
+  for (const url of ["/simple-view", "/relays"])
+    test(`${url} leads from a relay to the steps of its sign-in, ${code}`, async ({ page }) => {
+      const reason = { [code]: { action: "Follow the steps on the Status page" } };
+      const waits = { mode: "NeedsAttention", reason, task: null };
+      const relays = [
+        { ...own, ...waits },
+        { ...review, ...waits },
+      ];
+      await open(page, { ...state, ...waits, relays }, url);
+      const row = page.locator('li[data-relay="docs-review"]');
+      await expect(row).toContainText(said);
+      await expect(page.locator("main")).not.toContainText("Follow the steps");
+      await expect(page.getByRole("link", { name: "Sign in: bees" })).toBeVisible();
+      await row.getByRole("link", { name: "Sign in: docs-review" }).click();
+      await expect(title(page)).toHaveText("docs-review");
+      await expect(page.locator("#agy-command")).toContainText("hive-contributor-docs-review");
+    });
+
 test("Back leads to all relays, and so does the end of the relay shown", async ({ page }) => {
   await open(page);
   await menu(page).getByRole("link", { name: "docs-scan" }).click();

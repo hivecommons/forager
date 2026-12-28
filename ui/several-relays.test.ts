@@ -9,7 +9,7 @@ import {
   whyRelay,
 } from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
-import { fields, sidebarKind, sidebarLabel } from "./simple-view-model.ts";
+import { fields, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.ts";
 
 const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6" };
 const task = { repository: "org/app", issue_or_pr: "#5", elapsed_seconds: 600, progress: null };
@@ -125,6 +125,32 @@ test("the foot of the sidebar counts the relays that work, and shows trouble fir
   assert.equal(sidebarLabel(alone), "Working");
   const trouble = { ...state, relays: [own, { ...docs, mode: "NeedsAttention" }] } as AllState;
   assert.equal(sidebarKind(trouble, true), "attention");
+});
+
+test("the foot of the sidebar names an added relay that starts", () => {
+  // The hive's own relay failed to start before.
+  const failed = { ...alone, mode: "NeedsAttention", relay: null, task: null, relays: [] };
+  const starting = { relay: "docs", downloading: false, since: 1 };
+  const starts = { ...failed, starting } as unknown as AllState;
+  assert.deepEqual(
+    [sidebarLabel(starts), sidebarKind(starts, false), sidebarName(starts)],
+    ["Starting…", "working", "docs"],
+  );
+  const downloads = { ...starts, starting: { ...starting, relay: "docs.2", downloading: true } };
+  assert.equal(sidebarLabel(downloads), "Downloading…");
+  assert.equal(sidebarName(downloads), "docs 2");
+  const done = { ...starts, starting: null };
+  assert.deepEqual(
+    [sidebarLabel(done), sidebarKind(done, false), sidebarName(done)],
+    ["Needs attention", "attention", "bees"],
+  );
+  // Beside others that run it counts as one that works.
+  const third = { ...state, starting: { ...starting, relay: "scan" } } as AllState;
+  assert.equal(sidebarLabel(third), "2 of 3 working");
+  assert.equal(sidebarName(third), "bees");
+  const again = { ...state, relays: [own], ended: [{ ...docs, mode: "NeedsAttention" }], starting };
+  assert.equal(sidebarLabel(again as never), "2 of 2 working");
+  assert.equal(sidebarKind(again as never, true), "working");
 });
 
 test("the words of a stop say which relays stop", () => {

@@ -50,7 +50,8 @@ const open = async (
 ) => {
   await page.addInitScript(
     ({ first, tools, refusal, away }) => {
-      const calls: [string, unknown][] = [];
+      // Kept while a Save leads to another page.
+      const calls: [string, unknown][] = JSON.parse(sessionStorage.getItem("calls") ?? "[]");
       let hear = (_: { payload: unknown }) => {};
       const models: Record<string, object> = {
         docs: { model: "claude-sonnet-5-5", effort: "low" },
@@ -96,6 +97,7 @@ const open = async (
                   };
                 case "edit_relay":
                   calls.push([command, args]);
+                  sessionStorage.setItem("calls", JSON.stringify(calls));
                   if (refusal !== null) throw refusal;
                   models[args!.name] = { model: args!.model, effort: args!.effort };
                   return first;
@@ -150,7 +152,7 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
   await page.getByText("Advanced: memory and CPU").click();
   await box(page, "Memory limit").selectOption("12");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.locator("#status")).toHaveText(
+  await expect(page.locator("#saved")).toHaveText(
     "Saved for docs. What runs now keeps its model, role and limits until it is stopped and started again.",
   );
   expect(await calls(page)).toEqual([
@@ -182,7 +184,7 @@ test("the hive's own relay can follow the defaults", async ({ page }) => {
   await expect(box(page, "Effort")).toHaveValue("high");
   await box(page, "Effort").selectOption({ label: "Default (high)" });
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.locator("#status")).toContainText("Saved for bees.");
+  await expect(page.locator("#saved")).toContainText("Saved for bees.");
   expect(await calls(page)).toEqual([
     ["edit_relay", { name: "bees", role: null, model: "", effort: "", limits: {}, copies: 1 }],
   ]);
@@ -208,7 +210,7 @@ for (const [what, more, shown, saved] of [
     await expect(box(page, "Effort")).toBeEnabled({ enabled: what !== "the default model of agy" });
     await box(page, "Role").fill("scanner");
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("#status")).toContainText("Saved for bees.");
+    await expect(page.locator("#saved")).toContainText("Saved for bees.");
     const [[, args]] = (await calls(page)) as [string, { model: string; effort: string }][];
     expect([args.model, args.effort]).toEqual(saved);
   });
@@ -250,6 +252,33 @@ test("a relay that does not run is reached from Your relays, and leads back ther
   await expect(page.locator("#applies")).toHaveText("Used when this relay starts.");
   await page.getByRole("link", { name: "Back to Your relays" }).click();
   await expect(title(page)).toHaveText("Your relays");
+});
+
+test("Save leads back to where the page was opened from, which says it once", async ({ page }) => {
+  await open(page, "/relays");
+  await page.getByRole("link", { name: "Settings: scan" }).click();
+  await box(page, "Role").fill("scanner");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(title(page)).toHaveText("Your relays");
+  await expect(page.locator("#status")).toHaveText("Saved for scan. Used when it starts.");
+  await expect(page.getByRole("button", { name: "Start: scan" })).toBeVisible();
+  expect((await calls(page)).length).toBe(1);
+  await page.reload();
+  await expect(title(page)).toHaveText("Your relays");
+  await expect(page.getByRole("button", { name: "Start: scan" })).toBeVisible();
+  await expect(page.locator("#status")).toHaveText("");
+});
+
+test("what was saved for a running relay is said on its own page, until another is shown", async ({
+  page,
+}) => {
+  await open(page, "/relay-settings#docs");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(title(page)).toHaveText("docs");
+  await expect(page.locator("#saved")).toContainText("Saved for docs.");
+  await page.locator(".nav-relays").getByRole("link", { name: "bees" }).click();
+  await expect(title(page)).toHaveText("bees");
+  await expect(page.locator("#saved")).toHaveText("");
 });
 
 test("news of the relay leaves what is typed, and an unknown name is said", async ({ page }) => {
@@ -314,7 +343,7 @@ test("Copies adds up the memory, says when it does not fit, and is saved", async
   expect(await calls(page)).toEqual([]);
   await box(page, "Copies").fill("2");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.locator("#status")).toContainText("Saved for docs.");
+  await expect(page.locator("#saved")).toContainText("Saved for docs.");
   expect((await calls(page)).map(([, args]) => (args as { copies: number }).copies)).toEqual([2]);
 });
 

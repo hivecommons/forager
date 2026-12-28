@@ -111,7 +111,7 @@ index 19242531..db6ee9c7 100644
  pub fn is_login_notice(notice: &str) -> bool {
      notice.starts_with(PREFIX)
 diff --git a/crates/forager-core/src/service/relay.rs b/crates/forager-core/src/service/relay.rs
-index 0c40fb36..f0cf58b2 100644
+index 4be944c0..edae77ed 100644
 --- a/crates/forager-core/src/service/relay.rs
 +++ b/crates/forager-core/src/service/relay.rs
 @@ -155,6 +155,9 @@ pub struct Relay {
@@ -153,10 +153,10 @@ index 0c40fb36..f0cf58b2 100644
  }
  
 diff --git a/crates/forager-core/src/service/runtime.rs b/crates/forager-core/src/service/runtime.rs
-index c67345bf..0f65a148 100644
+index 7e78572f..da141030 100644
 --- a/crates/forager-core/src/service/runtime.rs
 +++ b/crates/forager-core/src/service/runtime.rs
-@@ -246,7 +246,18 @@ impl Shared {
+@@ -247,7 +247,18 @@ impl Shared {
          }
          let cmd = match cmd {
              ServiceCommand::JoinHive { hub, address, hive } => {
@@ -176,7 +176,7 @@ index c67345bf..0f65a148 100644
              }
              ServiceCommand::Start => {
                  let reply = self.start(None, asked).await;
-@@ -755,7 +766,7 @@ impl Shared {
+@@ -756,7 +767,7 @@ impl Shared {
      /// `starting`, so a Start that arrives meanwhile sees the adopted relay
      /// instead of starting beside it.
      async fn adopt_orphaned_relay(self: &Arc<Self>) {
@@ -185,7 +185,7 @@ index c67345bf..0f65a148 100644
              let mut sm = self.state_machine.lock().await;
              let Some(taken) = sm.begin_adopt() else {
                  return;
-@@ -763,7 +774,7 @@ impl Shared {
+@@ -764,7 +775,7 @@ impl Shared {
              // The hive the window shows — the one the restore picked, or
              // one joined while hivectl was read — is the one whose relay
              // the adoption prefers over hivectl's list order.
@@ -194,7 +194,7 @@ index c67345bf..0f65a148 100644
          };
          // A relay the contributor quit is stopped, not adopted.
          if !left.is_empty() {
-@@ -778,10 +789,16 @@ impl Shared {
+@@ -779,10 +790,16 @@ impl Shared {
              }
              self.state_machine.lock().await.set_left_running(still);
          }
@@ -215,7 +215,7 @@ index c67345bf..0f65a148 100644
          let _not_while_polling = self.polling.lock().await;
          let mut sm = self.state_machine.lock().await;
          let events = sm.finish_adopt(found).await;
-@@ -854,14 +871,32 @@ impl Shared {
+@@ -855,14 +872,32 @@ impl Shared {
          })
      }
  
@@ -253,7 +253,7 @@ index c67345bf..0f65a148 100644
              match runs {
                  Ok(Some(true)) => self.adopt_orphaned_relay().await,
 diff --git a/crates/forager-core/src/service/state_machine.rs b/crates/forager-core/src/service/state_machine.rs
-index 04b8bc11..b94eff71 100644
+index 00646f26..194d093f 100644
 --- a/crates/forager-core/src/service/state_machine.rs
 +++ b/crates/forager-core/src/service/state_machine.rs
 @@ -49,6 +49,24 @@ pub(super) fn unix_now() -> u64 {
@@ -321,7 +321,7 @@ index 04b8bc11..b94eff71 100644
                          self.named_to_resume.clear();
                          if !self.supervises_own() && self.own_unanswered.is_none() {
                              self.record_lending(false);
-@@ -1284,15 +1309,16 @@ impl ServiceStateMachine {
+@@ -1287,15 +1312,16 @@ impl ServiceStateMachine {
  
      /// Save which named relays run or start, for a service started after this one
      /// is lost. A quit empties the list, because it stops them. It also has the
@@ -341,7 +341,7 @@ index 04b8bc11..b94eff71 100644
              running.extend(self.named_to_resume.clone());
          }
          running.extend(self.named_starting.clone());
-@@ -1379,6 +1405,8 @@ impl ServiceStateMachine {
+@@ -1383,6 +1409,8 @@ impl ServiceStateMachine {
  
          if let Some(text) = missing.filter(|_| !runs) {
              Some(("SETUP_INCOMPLETE", text))
@@ -349,8 +349,8 @@ index 04b8bc11..b94eff71 100644
 +            Some(("START_IN_PROGRESS", STILL_STARTING_UP.into()))
          } else if self.state.hive.is_none() {
              Some(("NO_HIVE", "No hive joined".into()))
-         } else if setup.consent != CheckResult::Ok {
-@@ -1843,6 +1871,9 @@ impl ServiceStateMachine {
+         } else if let Some(refusal) = self.no_agreement() {
+@@ -1854,6 +1882,9 @@ impl ServiceStateMachine {
              Ok(Ok((relay, observation))) => {
                  let of = of_relay((!is_own).then_some(relay.profile()));
                  info!("relay start{of}: done");
@@ -360,7 +360,7 @@ index 04b8bc11..b94eff71 100644
                  if is_own {
                      self.install_relay(relay, observation).await;
                  } else {
-@@ -2689,13 +2720,12 @@ impl ServiceStateMachine {
+@@ -2701,13 +2732,12 @@ impl ServiceStateMachine {
          self.state.ended.retain(|row| !row.name.eq_ignore_ascii_case(name));
      }
  
@@ -378,7 +378,7 @@ index 04b8bc11..b94eff71 100644
              self.outbox.push(Event::Notice { reason });
          }
      }
-@@ -4738,7 +4768,7 @@ impl ServiceStateMachine {
+@@ -4764,7 +4794,7 @@ impl ServiceStateMachine {
      pub(super) fn still_starting_up() -> Event {
          Event::Error {
              code: "START_IN_PROGRESS".to_string(),
@@ -387,7 +387,7 @@ index 04b8bc11..b94eff71 100644
          }
      }
  
-@@ -4833,6 +4863,7 @@ impl ServiceStateMachine {
+@@ -4859,6 +4889,7 @@ impl ServiceStateMachine {
          // And its own model and effort.
          self.state.relay_model = self.settings.model_for(&joined.hive_name);
          self.record_chosen_hive(&joined.hive_name);
@@ -395,7 +395,7 @@ index 04b8bc11..b94eff71 100644
          self.state.hive = Some(joined);
          self.broadcast_state().await;
          std::mem::take(&mut self.outbox)
-@@ -4856,6 +4887,9 @@ impl ServiceStateMachine {
+@@ -4882,6 +4913,9 @@ impl ServiceStateMachine {
          joined: Result<Vec<crate::hive::JoinedHive>, HiveError>,
      ) -> Vec<Event> {
          self.outbox.clear();
@@ -405,7 +405,7 @@ index 04b8bc11..b94eff71 100644
          // A join that landed first, or work already begun, must not be
          // replaced by the restored view.
          if self.state.hive.is_some()
-@@ -4870,11 +4904,23 @@ impl ServiceStateMachine {
+@@ -4896,11 +4930,23 @@ impl ServiceStateMachine {
              Err(e) => {
                  // The setup checklist reports a missing hivectl; a read
                  // that failed here says nothing about the profiles, so
@@ -431,7 +431,7 @@ index 04b8bc11..b94eff71 100644
          let chosen = self.settings.chosen_hive.as_deref();
          let Some(profile) = joined
              .iter()
-@@ -4893,28 +4939,38 @@ impl ServiceStateMachine {
+@@ -4919,28 +4965,38 @@ impl ServiceStateMachine {
              description: None,
              open_work_count: 0,
          });
@@ -479,7 +479,7 @@ index 04b8bc11..b94eff71 100644
          &mut self,
          hub: String,
 diff --git a/docs/architecture.md b/docs/architecture.md
-index b3f54636..3d8a68dc 100644
+index 759a2e47..e20149b4 100644
 --- a/docs/architecture.md
 +++ b/docs/architecture.md
 @@ -114,7 +114,15 @@ drained, since it may still wait for its sign-in); a relay running for any furth
@@ -499,23 +499,20 @@ index b3f54636..3d8a68dc 100644
  relay control verbs; an older hivectl that lacks them leaves the relay
  alone, neither adopted nor stopped. A relay found after the service was
  asked to stop is stopped too, not supervised: the quit a graceful
-@@ -553,10 +561,11 @@ start of their relay there too, so the number chosen last and the free memory
- count, and a copy whose relay was stopped before does not come back. The offer
- stands until each of them is started or removed. Stop contributing and the choice
- of another hive take it away; a start of one relay and another AI tool do not. A
--service that ends while "Resume lending" is at work leaves the rest to the next
--one. After any other start a later service offers only what ran last. After a
+@@ -559,9 +567,9 @@ so while it runs no offer is shown, and `named_running` is then saved without
+ the relays that do not run. A start of that relay, or a crash it survives while
+ a named relay ends, takes the offer away, and a logout or a crash while it runs
+ then forgets those relays: the next service does not offer them. A service that
+-ends while "Resume lending" is at work leaves the rest to the next one. After any
+-other start a later service offers only what ran last. After a
 -crash, a copy that no longer runs beside its relay is told in `copies_short`, and
--one that still runs above the chosen number finishes its task and stops.
-+service that ends while "Resume lending" is at work, or before hivectl has listed
-+the hives, leaves the rest to the next one. After any other start a later service
-+offers only what ran last. After a crash, a copy that no longer runs beside its
-+relay is told in `copies_short`, and one that still runs above the chosen
-+number finishes its task and stops.
++ends while "Resume lending" is at work, or before hivectl has listed the hives,
++leaves the rest to the next one. After any other start a later service offers
++only what ran last. After a crash, a copy that no longer runs beside its relay is told in `copies_short`, and
+ one that still runs above the chosen number finishes its task and stops.
  
  **Long-running commands do not block other windows.** Joining a hive and
- starting a relay run hivectl — a network registration or a container
-@@ -692,7 +701,8 @@ passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
+@@ -702,7 +710,8 @@ passes it to `hivectl relay start` as `HIVE_CONTAINER_MEMORY` and
  `HIVE_CONTAINER_CPUS`; a limit nobody chose is not passed, so hivectl's own
  applies. The hive's named relays get the same limits, except for what a relay has
  of its own in `relay_limits`, which `EditRelay` saves. `started_limits` in the
@@ -526,10 +523,10 @@ index b3f54636..3d8a68dc 100644
  computer has with the `computer` command, to offer only limits it can give.
  
 diff --git a/docs/getting-started.md b/docs/getting-started.md
-index 6d8ce84a..792601dc 100644
+index bff3bc18..7aee6855 100644
 --- a/docs/getting-started.md
 +++ b/docs/getting-started.md
-@@ -557,7 +557,8 @@ What you can do here:
+@@ -572,7 +572,8 @@ What you can do here:
    may still be repaired meanwhile, and the card then says so.
  - **No new tasks** finishes the current task and then waits, with the relay
    still running, until you turn it off again. Here too, one of your pull
@@ -539,7 +536,7 @@ index 6d8ce84a..792601dc 100644
  - **Stop contributing** stops the relay. With a task or a repair running, you
    choose between finishing it first and handing it back to the hive now. While
    a stop waits, the relay takes no new repairs either (with hivectl 6.285.0 or
-@@ -582,7 +583,8 @@ What else is on the page:
+@@ -597,7 +598,8 @@ What else is on the page:
  - **Limits**: how much memory and how many CPUs the relay may use, as it was
    started. "From the next start" is a choice you saved since then. **Settings**
    changes them, and the model, effort and role: see
@@ -550,10 +547,10 @@ index 6d8ce84a..792601dc 100644
    [Activity](#seeing-what-you-have-done).
  - **Details**: the role, the container and the quota in words.
 diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
-index 086cd886..192c4761 100644
+index 9c1b8d05..6590f8fa 100644
 --- a/docs/troubleshooting.md
 +++ b/docs/troubleshooting.md
-@@ -349,7 +349,8 @@ Forager polls the relay's status and could not read it four polls in a
+@@ -362,7 +362,8 @@ Forager polls the relay's status and could not read it four polls in a
  row — long enough that what the window shows can no longer be trusted,
  so it asks for attention instead of showing an unverified "working". A
  single failed poll is ignored and the first successful poll clears this

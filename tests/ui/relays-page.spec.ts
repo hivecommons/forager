@@ -221,7 +221,7 @@ test("each relay is a row of one list, with its buttons beside or under its text
 test("the note on the hive's own relay names the pages as the sidebar does", async ({ page }) => {
   await open(page, working, saved);
   await expect(relayRow(page, "example-hive")).toContainText(
-    "The hive's own relay. Start it on the Hives page; pause it, or stop it with Stop contributing, on the Status page.",
+    "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.",
   );
 });
 

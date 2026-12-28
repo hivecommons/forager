@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reasonText, relayLine, relayStatusLines, roleLine } from "./relay-status.ts";
-import type { Reason, RelayState, RelaySummary } from "./relay-status.ts";
+import {
+  afterTaskText,
+  reasonText,
+  relayLine,
+  relayStatusLines,
+  roleLine,
+} from "./relay-status.ts";
+import type { Reason, RelayState, RelaysState, RelaySummary } from "./relay-status.ts";
 
 // State as the service serializes it.
 const state = (json: string): RelayState => JSON.parse(json);
@@ -352,4 +358,35 @@ test("a stop that waits for its task is told apart from no new tasks", () => {
   assert.deepEqual(relayStatusLines({ ...state, after_task: "Stop" }), [
     "Forager stops contributing when the current task is done.",
   ]);
+});
+
+test("a stop of some relays is not said to be the end of contributing", () => {
+  const relay = { status: "working", isolation: "podman" };
+  const row = (name: string, after_task: string | null) => ({
+    name,
+    mode: "Working",
+    relay,
+    after_task,
+  });
+  const state = (...stops: (string | null)[]) =>
+    ({
+      mode: "Working",
+      reason: null,
+      relay,
+      after_task: stops.find(Boolean),
+      hive: { hive_name: "bees" },
+      relays: stops.map((stop, index) => row(["bees", "docs", "scan"][index], stop)),
+    }) as unknown as RelaysState;
+  const one = "One relay stops when its task is done. The others keep going.";
+  assert.equal(afterTaskText(state(null, "Stop", null)), one);
+  // The Hives page says it too.
+  assert.ok(relayStatusLines(state(null, "Stop", null)).includes(one));
+  assert.equal(
+    afterTaskText(state(null, "Stop", "Stop")),
+    "2 relays stop when their tasks are done. The others keep going.",
+  );
+  assert.equal(
+    afterTaskText(state("Stop", "Stop", "Stop")),
+    "Forager stops contributing when the current task is done.",
+  );
 });

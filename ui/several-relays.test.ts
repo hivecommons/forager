@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allRows, relayNames, stopAllText, stopQuestion, viewOf } from "./several-relays.ts";
+import {
+  allRows,
+  relayNames,
+  stopAllText,
+  stopQuestion,
+  viewOf,
+  whyRelay,
+} from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
-import { sidebarKind, sidebarLabel } from "./simple-view-model.ts";
+import { fields, sidebarKind, sidebarLabel } from "./simple-view-model.ts";
 
 const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6" };
 const task = { repository: "org/app", issue_or_pr: "#5", elapsed_seconds: 600, progress: null };
@@ -146,4 +153,69 @@ test("a hive whose name ends as a copy's does keeps its name", () => {
   );
   assert.deepEqual(viewOf(dotted, "hive-v1.2.2", []).relay_model, state.relay_model);
   assert.equal(stopQuestion("hive-v1.2", 1, false, ["hive-v1.2"]).heading, "Stop hive-v1.2?");
+});
+
+test("a relay's page has the role it runs with and the one saved since, the list the first", () => {
+  const roles = { ...state, relay_role: "reviewer", relay_roles: { docs: "reviewer" } } as AllState;
+  const running = { ...docs, relay: { ...relay, role: "scanner" } };
+  const view = viewOf({ ...roles, relays: [own, running] } as AllState, "docs", []);
+  const role = fields(view).find((field) => field.key === "role");
+  assert.equal(role?.value, "scanner (reviewer from the next start)");
+  const [first, second] = allRows({ ...roles, relays: [own, running] } as AllState);
+  assert.equal(second.note, "Role: scanner");
+  // The hive's own relay was started without a role.
+  assert.equal(first.note, "Running for 10 min");
+});
+
+test("a stop that waits does not hide that the relay's status cannot be read", () => {
+  const reason = { RelayStatusUnreadable: { action: "Wait a minute" } };
+  const waits = { ...docs, mode: "Draining", task, reason, after_task: "Stop" };
+  const why = (row: object) =>
+    whyRelay(viewOf({ ...state, relays: [own, row] } as unknown as AllState, "docs", []));
+  assert.match(
+    why(waits),
+    /^This relay stops when its task is done\. Cannot read the relay's status.*\. To go on instead, choose Keep contributing\.$/,
+  );
+  assert.equal(
+    why({ ...waits, reason: noWork }),
+    "This relay stops when its task is done. To go on instead, choose Keep contributing.",
+  );
+});
+
+test("a relay that counts no tasks says that it has no limit on them", () => {
+  const hive = (tool: string) => [{ name: "bees", relay_tools: { docs: tool } }] as never;
+  const quota = (tool: string, row: object = docs) => {
+    const view = viewOf(
+      { ...state, relays: [own, row] } as unknown as AllState,
+      "docs",
+      hive(tool),
+    );
+    return fields(view).find((field) => field.key === "quota")?.value;
+  };
+  assert.equal(quota("pi"), "No limit on new tasks");
+  assert.equal(quota("claude"), "Not measured yet");
+  const counted = { ...docs, relay: { ...relay, tasks: { taken: 1, limit: 3 } } };
+  assert.equal(quota("pi", counted), "Took 1 of 3 new tasks");
+});
+
+test("while Forager quits no row has Stop", () => {
+  const quits = { ...state, after_task: "Quit" } as AllState;
+  assert.deepEqual(
+    allRows(quits).map((row) => row.stop),
+    [false, false],
+  );
+});
+
+test("the time of a paused task stands still in the list", () => {
+  const paused = { ...own, name: "docs", mode: "Paused" };
+  const [first, second] = allRows({ ...state, relays: [own, paused] } as AllState, 300);
+  assert.equal(first.note, "Running for 15 min");
+  assert.equal(second.note, "Running for 10 min");
+});
+
+test("a copy of the hive's own relay has its AI tool and model", () => {
+  const copy = { ...docs, name: "bees.2" };
+  const view = viewOf({ ...state, relays: [own, copy] } as AllState, "bees.2", []);
+  assert.equal(view.tool, "claude");
+  assert.deepEqual(view.relay_model, state.relay_model);
 });

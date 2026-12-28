@@ -7,6 +7,7 @@ import {
   formatElapsed,
   modeLabel,
   pauseControl,
+  quitProblem,
   quotaText,
   statusKind,
   whyLine,
@@ -241,4 +242,26 @@ test("the usage reading names the AI tool as the list does, not as hivectl does"
   assert.equal(reading("codex").quota?.tool, "Codex (OpenAI)");
   // Without a reading there is nothing to name.
   assert.equal(withToolName({ ...working(), quota: null }).quota, null);
+});
+
+test("the command after a quit that failed is for the relays that still run", () => {
+  const relay = (name: string, status = "working") => ({
+    name,
+    relay: { status, isolation: "podman" },
+  });
+  const says = (...relays: object[]) =>
+    quitProblem("a relay did not stop", { ...working(), relays } as unknown as SimpleState).split(
+      "your AI quota. ",
+    )[1];
+  const bees = relay("example-hive", "stopped");
+  assert.equal(says(bees), '"hivectl relay stop example-hive" in a terminal stops it.');
+  assert.equal(says(bees, relay("docs.2")), '"hivectl relay stop docs.2" in a terminal stops it.');
+  assert.equal(
+    says(bees, relay("docs"), relay("scan")),
+    '"hivectl relay stop docs" and "hivectl relay stop scan" in a terminal stop them.',
+  );
+  assert.equal(
+    says(relay("example-hive"), relay("docs"), relay("scan")),
+    '"hivectl relay stop example-hive", "hivectl relay stop docs" and "hivectl relay stop scan" in a terminal stop them.',
+  );
 });

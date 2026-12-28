@@ -57,7 +57,23 @@ export function claudeFor(
   const hive = state?.hive?.hive_name;
   if (hive === undefined || toolOf(state) === "claude") return null;
   if (state?.hive_tool === "claude") return { kind: "hive", name: hive };
-  const relays = hives?.find(({ name }) => name === hive)?.relay_tools ?? {};
-  const relay = Object.keys(relays).find((name) => relays[name] === "claude");
+  const relay = claudeRelay(state, hives);
   return relay === undefined ? null : { kind: "relay", name: relay };
+}
+
+/// Who needs Claude Code's sign-in when it is the default AI tool, and the
+/// chosen hive has another one of its own and does not: a relay added beside
+/// it, or else the hives that follow the default. Null in every other case.
+export function claudeForOthers(
+  state: ToolState | null,
+  hives: JoinedHive[] | null,
+): string | null {
+  const own = state?.hive_tool ?? "claude";
+  if (toolOf(state) !== "claude" || own === "claude") return null;
+  return claudeRelay(state, hives) ?? "other hives";
+}
+
+function claudeRelay(state: ToolState | null, hives: JoinedHive[] | null): string | undefined {
+  const relays = hives?.find(({ name }) => name === state?.hive?.hive_name)?.relay_tools ?? {};
+  return Object.keys(relays).find((name) => relays[name] === "claude");
 }

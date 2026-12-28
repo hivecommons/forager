@@ -153,16 +153,12 @@ fn relays(state: &ForagerState) -> Vec<RelayFact> {
             None => format!("{mode:?}"),
         },
     };
-    if state.relays.is_empty() {
-        // Without a relay, why the chosen hive has none.
-        let hive = state.hive.iter();
-        return hive
-            .map(|hive| fact(&hive.hive_name, state.mode, state.reason.as_ref()))
-            .collect();
-    }
-    let relays = state.relays.iter();
-    relays
-        .map(|relay| fact(&relay.name, relay.mode, relay.reason.as_ref()))
+    // Without a relay, why the chosen hive has none.
+    let hive = state.hive.iter().filter(|_| state.relays.is_empty());
+    let hive = hive.map(|hive| fact(&hive.hive_name, state.mode, state.reason.as_ref()));
+    // One that ended by itself is told too: it may be what the report is about.
+    let relays = state.relays.iter().chain(&state.ended);
+    hive.chain(relays.map(|relay| fact(&relay.name, relay.mode, relay.reason.as_ref())))
         .collect()
 }
 
@@ -187,7 +183,7 @@ fn from_state(state: Option<&ForagerState>) -> Private {
         .extend(state.tool_addresses.values().map(|address| host_of(address)));
     private
         .relays
-        .extend(state.relays.iter().map(|relay| relay.name.clone()));
+        .extend(state.relays.iter().chain(&state.ended).map(|relay| relay.name.clone()));
     private
         .relays
         .extend(state.starting.iter().map(|starting| starting.relay.clone()));

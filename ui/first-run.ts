@@ -11,7 +11,7 @@ import {
 } from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
 import type { JoinedHive } from "./hive-choice.js";
-import { CHECK_ORDER, claudeFor, failingChecks, fixHint } from "./setup-checks.js";
+import { CHECK_ORDER, claudeFor, claudeForOthers, failingChecks, fixHint } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
 import type { Help, SetupHelp, Step } from "./setup-steps.js";
@@ -148,24 +148,29 @@ function showStep(name: CheckName, step: Step, checks: SetupView): void {
 // The rows, Continue and the line beside it, for the tool that is chosen.
 function showSteps(checks: SetupView): void {
   const tool = toolOf(toolState);
-  const missing = missingAccess(toolState) !== null;
-  const needed = claudeFor(toolState, hives);
-  const from = JSON.stringify([checks, tool, missing, needed]);
+  const own = toolState?.hive_tool ?? tool;
+  const missing = [own, tool].find((name) => missingAccess({ ...toolState, tool: name }) !== null);
+  // Continue does not wait for Claude Code's sign-in when the chosen hive does not need it.
+  const others = claudeForOthers(toolState, hives);
+  const lent = others === null ? tool : own;
+  const needed = claudeFor(toolState, hives)?.name ?? others;
+  const from = JSON.stringify([checks, tool, own, missing, needed]);
   if (from === drawn) return;
   drawn = from;
   for (const [name, step] of Object.entries(setupSteps(checks, tool))) {
     showStep(name as CheckName, step, checks);
   }
-  const claude = needed && claudeStep(checks, tool);
+  const claude = needed === null ? null : claudeStep(checks, lent);
   if (claude) showStep("claude_signin", claude, checks);
-  continueButton.disabled = failingChecks(checks, tool).length > 0;
+  continueButton.disabled = failingChecks(checks, lent).length > 0;
   continueButton.textContent = "Continue";
-  const { short, access } = toolInfo(tool);
+  const { short, access } = toolInfo(missing ?? tool);
+  const whose = missing === tool ? "" : ` for ${toolState?.hive?.hive_name}`;
   note(
     missing && !continueButton.disabled
-      ? `One step left: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
+      ? `One step left${whose}: ${short} ${access?.address ? "address" : "API key"}. You can enter it in Preferences.`
       : claude?.state === "failing"
-        ? `One step left for ${needed?.name}: Claude Code sign-in.`
+        ? `One step left for ${needed}: Claude Code sign-in.`
         : continueNote(checks, checks.help ?? {}, tool),
   );
 }
@@ -459,6 +464,8 @@ async function handleContinue(): Promise<void> {
 interface ServiceSnapshot extends ToolState {
   mode: string;
   reason: Record<string, unknown> | null;
+  // The added relays that ended by themselves: the Status page says why.
+  ended?: unknown[];
 }
 
 // A window opened again while a relay runs: the way to what Forager is
@@ -469,6 +476,7 @@ async function showSimpleViewLink(): Promise<void> {
   const link = document.getElementById("simple-view-link") as HTMLElement;
   const leadsToSimpleView = (state: ServiceSnapshot): boolean =>
     state.relay !== null ||
+    Boolean(state.relays?.length || state.ended?.length) ||
     (state.mode === "NeedsAttention" &&
       state.reason !== null &&
       "LendingPausedAfterRestart" in state.reason);

@@ -837,7 +837,7 @@ impl Shared {
             let (names, own) = {
                 let mut sm = shared.state_machine.lock().await;
                 sm.set_resuming(true);
-                (sm.to_resume(), sm.joined_hive_name())
+                (sm.offered(), sm.joined_hive_name())
             };
             let (mut failed, mut started) = (None, Vec::new());
             // The copies of a relay follow it, as after any other start.

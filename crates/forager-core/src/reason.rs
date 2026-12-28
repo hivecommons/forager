@@ -84,7 +84,12 @@ pub enum Reason {
     /// The service started again (reboot, logout, crash) and found the hive
     /// joined and the consent recorded, so lending stopped only because of
     /// the restart. One action resumes it; work is not auto-started.
-    LendingPausedAfterRestart { action: String },
+    LendingPausedAfterRestart {
+        action: String,
+        /// More than one relay ran until then.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        several: bool,
+    },
     /// Newer Forager version available.
     UpdateAvailable { action: String },
 }
@@ -207,7 +212,10 @@ impl Reason {
             }
             Reason::RelayStartFailed { .. } => "The relay could not be started",
             Reason::RoleRefused { .. } => "The hive refused this relay's agent role",
-            Reason::LendingPausedAfterRestart { .. } => "Lending is paused after a restart",
+            Reason::LendingPausedAfterRestart { several: true, .. } => {
+                "Your relays have not started again"
+            }
+            Reason::LendingPausedAfterRestart { .. } => "Your relay has not started again",
             Reason::UpdateAvailable { .. } => "A newer Forager version is available",
         };
         Cow::Borrowed(text)
@@ -244,7 +252,7 @@ impl Reason {
             Reason::RelaySupervisionCrashed { action } => Some(action),
             Reason::RelayStartFailed { action } => Some(action),
             Reason::RoleRefused { action, .. } => Some(action),
-            Reason::LendingPausedAfterRestart { action } => Some(action),
+            Reason::LendingPausedAfterRestart { action, .. } => Some(action),
             Reason::UpdateAvailable { action } => Some(action),
         }
     }
@@ -529,19 +537,22 @@ impl Reason {
     /// Create a LendingPausedAfterRestart reason with default action.
     pub fn lending_paused_after_restart() -> Self {
         Reason::LendingPausedAfterRestart {
-            action: "Choose Resume lending on the Status page".to_string(),
+            action: "Choose Start again on the Status page".to_string(),
+            several: false,
         }
     }
 
     /// [`Self::lending_paused_after_restart`] naming the relays that will be
     /// started again.
     pub fn lending_paused_for(relays: &[String]) -> Self {
+        let several = relays.len() > 1;
         let relays = match relays {
             [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
             _ => relays.concat(),
         };
         Reason::LendingPausedAfterRestart {
-            action: format!("Resume lending on the Status page starts {relays} again"),
+            action: format!("Start again on the Status page starts {relays}"),
+            several,
         }
     }
 

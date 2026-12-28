@@ -48,9 +48,17 @@
   overflow-wrap: anywhere;
 }
 
+/* A card above another one in here keeps the distance the cards of a page have. */
+.now:has(> #state:not([hidden])) > div > .card,
+.now:has(> #not-started > .card) > #slow-start > .card {
+  margin-block-end: 0.75rem;
+}
+
 /* With the list of all relays nothing may be left in here: then it takes no
    place of its own between the cards. */
-.now:has(> #state[hidden]):not(:has(#slow-start > .card, > .page-alert:not(:empty))) {
+.now:has(> #state[hidden]):not(
+    :has(#slow-start > .card, #not-started > .card, > .page-alert:not(:empty))
+  ) {
   position: absolute;
 }
 

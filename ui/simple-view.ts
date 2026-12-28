@@ -29,6 +29,7 @@ import { failureText, startCancelled, startFailure, works } from "./relay-status
 import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
 import { knownNames, shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
+import { notStartedCard } from "./not-started-again.ts";
 import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
 import {
@@ -68,12 +69,20 @@ const nextControl = (): HTMLElement =>
 
 const showSlowStart = slowStartCard(nextControl);
 
-// Start the relays again that ran until a restart.
-export async function resumeLending(): Promise<void> {
+const showNotStarted = notStartedCard(
+  byId("not-started"),
+  // It starts those relays, not the one the banner is about.
+  () => void resumeLending(page.all?.not_started_again?.[0]),
+  () => void send("dismiss_not_started_again", {}, "Could not dismiss that"),
+  () => byId("page-title"),
+);
+
+// Start the relays again that ran until a restart, `first` before the others.
+export async function resumeLending(first?: string): Promise<void> {
   if (page.starting) return;
   page.starting = true;
   // In the list it is the row of the hive's own relay that has the button.
-  page.startOf = page.relay ?? (several() ? (page.all?.hive?.hive_name ?? null) : null);
+  page.startOf = first ?? page.relay ?? (several() ? (page.all?.hive?.hive_name ?? null) : null);
   // So that the outcome is said also when it is the same as before.
   page.shown = null;
   render();
@@ -186,7 +195,7 @@ export function render(): void {
     // The one action that resumes a lending a restart paused: a Start of
     // every relay that ran until then, with the setup checks it runs.
     action.href = "#";
-    action.textContent = "Resume lending";
+    action.textContent = "Start again";
     action.setAttribute("aria-disabled", mustWait);
     action.onclick = (event) => {
       event.preventDefault();
@@ -201,6 +210,9 @@ export function render(): void {
   const banner = byId("state");
   banner.hidden = ownRelayStarts(page.state);
   showSlowStart(page.all);
+  // It is about no single relay, so not on the page of one.
+  const nowStarting = page.starting || Boolean(page.all.starting);
+  showNotStarted(page.relay === null ? page.all : null, nowStarting);
   renderAll();
   if (banner.hidden && !byId("all-relays").checkVisibility() && banner.contains(focused)) {
     const title = byId("slow-start-title");

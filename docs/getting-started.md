@@ -562,14 +562,15 @@ If the card says that Forager is not connected, choose **Restart service**.
 
 What you can do here:
 
-- **Resume lending**, after you logged out or restarted the computer, starts the
-  relays again that ran until then, with their copies. Forager does not do that
-  by itself. The line above the button names them when it is not only the hive's
-  own relay. The offer stays until you start or remove them, choose
-  **Stop all**, or choose another hive. It is not shown while the hive's own
-  relay runs. If you log out or restart the computer while that relay runs, the
-  relays that did not run are not offered again. You can start them yourself in
-  **Your relays**.
+- **Start again**, after you logged out or restarted the computer, starts the
+  relays that ran until then, with their copies. Forager does not do that by
+  itself. While no relay runs, the line above the button names them when it is not
+  only the hive's own relay. When one runs already, a card above it names the
+  others: **Start again** starts those and leaves the ones that run alone, and
+  **Dismiss** takes the card away. You can still start them later in
+  **Your relays**. Forager remembers them, also after another restart, until you
+  start or remove them, choose **Dismiss**, **Stop contributing** or **Stop all**,
+  or choose another hive.
 - **Start contributing** starts the relay with the choices you saved. Without
   a hive the button is **Choose a hive**. **Review consent** means that you
   have to agree to what Forager will do first.

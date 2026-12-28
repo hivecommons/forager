@@ -44,6 +44,8 @@ pub enum ServiceCommand {
     Dismiss {
         name: String,
     },
+    /// Forget the relays that ran until a restart.
+    DismissNotStartedAgain,
     /// Take back a quit that waits for its task.
     KeepContributing,
     /// Stop every relay, then end the service.
@@ -202,6 +204,7 @@ impl From<Command> for ServiceCommand {
                 relay: None,
             } => ServiceCommand::Quit { finish_first },
             Command::Dismiss { relay } => ServiceCommand::Dismiss { name: relay },
+            Command::DismissNotStartedAgain => ServiceCommand::DismissNotStartedAgain,
             Command::KeepContributing { relay: Some(name) } => {
                 ServiceCommand::KeepContributingNamed { name }
             }

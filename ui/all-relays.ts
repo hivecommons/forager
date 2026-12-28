@@ -5,7 +5,7 @@ import type { AllRow } from "./several-relays.ts";
 import { KIND_ICON } from "./simple-view-model.ts";
 import type { GitHubTask, StatusKind } from "./simple-view-model.ts";
 
-export type RowAction = "pause" | "resume" | "stop" | "start" | "resume-lending" | "dismiss";
+export type RowAction = "pause" | "resume" | "stop" | "start" | "start-again" | "dismiss";
 
 /// Where a relay has its own page.
 export const relayAddress = (name: string): string => `#relay=${encodeURIComponent(name)}`;
@@ -129,8 +129,7 @@ export function relayList(
           link.dataset.control = "step";
           actions.append(link);
         }
-        if (row.start)
-          button(row.start, row.start === "Start" ? "start" : "resume-lending", row.wait);
+        if (row.start) button(row.start, row.start === "Start" ? "start" : "start-again", row.wait);
         if (row.pause) button(row.pause, row.pause === "Pause" ? "pause" : "resume");
         if (row.stop) button("Stop", "stop");
         if (row.dismiss) button("Dismiss", "dismiss");

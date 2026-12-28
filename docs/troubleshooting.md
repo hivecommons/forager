@@ -430,14 +430,16 @@ grant the role or change a setting; the
 table in Using Forager lists each message and its fix. To work without a role, clear the
 Agent role box and Start again.
 
-### `LENDING_PAUSED_AFTER_RESTART` — "Lending is paused after a restart"
+### `LENDING_PAUSED_AFTER_RESTART` — "Your relay has not started again"
 
-Forager was lending when its background service last ended, and you had not
+A relay ran when Forager's background service last ended, and you had not
 stopped it: you logged out or restarted the computer, the service crashed,
 or a newer Forager window replaced it. Work does not start again by itself.
 
-*What to do:* choose **Resume lending** on the Status page. It starts the relays
-again that ran until then, with their copies. The page names them when it is not
+With several relays the message is "Your relays have not started again".
+
+*What to do:* choose **Start again** on the Status page. It starts the relays
+that ran until then, with their copies. The page names them when it is not
 only the hive's own relay. If you do not want to contribute now, leave it: no new task starts
 until you do.
 

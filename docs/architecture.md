@@ -252,6 +252,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
+| `DismissNotStartedAgain` | Offer the relays in `not_started_again` no more. hivectl keeps them saved. |
 | `KeepContributing` | Take back a `Quit` or `Exit` that waits for its task: every relay it drained takes tasks again, and repairs, or with `relay` that relay alone. A relay that cannot take work again stays drained and keeps its quit, so the stop stays in sight to be taken back again; while a poll holds the hive's own relay the take-back is refused with `POLL_IN_PROGRESS`. Once any relay takes tasks again the service no longer ends. |
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub, or at its own address. |
@@ -556,21 +557,21 @@ hive's own relay, so that the quota reserve and the pause limits hold for them
 again. It asks only for those names: a relay that was started in a terminal is
 left alone. A quit stops the named relays, which empties the list. A logout stops
 them too and keeps it: the names in it that do not run are the ones that
-"Resume lending" starts again, and the reason `LENDING_PAUSED_AFTER_RESTART`
+"Start again" starts, and the reason `LENDING_PAUSED_AFTER_RESTART`
 names them. Copies are not started from that list: `start_copies` follows the
 start of their relay there too, so the number chosen last and the free memory
 count, and a copy whose relay was stopped before does not come back. The offer
-stands until each of them is started or removed. Stop contributing and the choice
-of another hive take it away; a start of one named relay and another AI tool do
-not. The hive's own relay is the limit: the window has one reason, that relay's,
-so while it runs no offer is shown, and `named_running` is then saved without
-the relays that do not run. A start of that relay, or a crash it survives while
-a named relay ends, takes the offer away, and a logout or a crash while it runs
-then forgets those relays: the next service does not offer them. A service that
-ends while "Resume lending" is at work, or before hivectl has listed the hives,
-leaves the rest to the next one. After any other start a later service offers
-only what ran last. After a crash, a copy that no longer runs beside its relay is told in `copies_short`, and
-one that still runs above the chosen number finishes its task and stops.
+stands until each of them is started or removed, also over another logout or
+crash: `named_running` and `lending_for` keep them until then. Stop contributing,
+`DismissNotStartedAgain` and the choice of another hive take it away; a start of
+one relay and another AI tool do not. The reason says it while nothing runs.
+Beside a relay that runs, `not_started_again` in the snapshot has them, with their
+copies, for the card of the Status page, because the one reason is then that of
+the hive's own relay. A service that ends while "Start again" is at work, or
+before hivectl has listed the hives, leaves the rest to the next one.
+After a crash, a copy that no longer runs beside its relay is
+told in `copies_short`, and one that still runs above the chosen number finishes
+its task and stops.
 
 **Long-running commands do not block other windows.** Joining a hive and
 starting a relay run hivectl — a network registration or a container

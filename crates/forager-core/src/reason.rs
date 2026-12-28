@@ -24,6 +24,8 @@ pub enum Reason {
     ModelUsageUnreadable { action: String },
     /// Quota reserve reached; waiting for reset.
     QuotaReserveReached { action: String },
+    /// The relay spent as much money as the monthly cap set for it in hivectl.
+    SpendingCapReached { action: String },
     /// Quota cannot be measured; not starting work.
     QuotaUnmeasurable { action: String },
     /// agy is not signed in, or its usage has not been read yet. hivectl
@@ -122,6 +124,7 @@ impl Reason {
             Reason::FirstReadingAwaited { .. } => "FIRST_READING_AWAITED",
             Reason::ModelUsageUnreadable { .. } => "MODEL_USAGE_UNREADABLE",
             Reason::QuotaReserveReached { .. } => "QUOTA_RESERVE_REACHED",
+            Reason::SpendingCapReached { .. } => "SPENDING_CAP_REACHED",
             Reason::QuotaUnmeasurable { .. } => "QUOTA_UNMEASURABLE",
             Reason::AgySignInNeeded { .. } => "AGY_SIGN_IN_NEEDED",
             Reason::ToolSignInNeeded { .. } => "TOOL_SIGN_IN_NEEDED",
@@ -166,6 +169,7 @@ impl Reason {
                 "Forager cannot read how much of this model's usage is left, so the relay takes no tasks"
             }
             Reason::QuotaReserveReached { .. } => "Quota reserve reached; waiting for reset",
+            Reason::SpendingCapReached { .. } => "The relay reached its monthly spending cap",
             Reason::QuotaUnmeasurable { .. } => "Cannot measure quota; not starting work",
             Reason::AgySignInNeeded { .. } => "Waiting for agy: its sign-in, or its first usage reading",
             Reason::ToolSignInNeeded { .. } => "The AI tool is not signed in",
@@ -219,6 +223,7 @@ impl Reason {
             Reason::FirstReadingAwaited { action } => Some(action),
             Reason::ModelUsageUnreadable { action } => Some(action),
             Reason::QuotaReserveReached { action } => Some(action),
+            Reason::SpendingCapReached { action } => Some(action),
             Reason::QuotaUnmeasurable { action } => Some(action),
             Reason::AgySignInNeeded { action } => Some(action),
             Reason::ToolSignInNeeded { action } => Some(action),
@@ -290,6 +295,14 @@ impl Reason {
     pub fn quota_reserve_reached() -> Self {
         Reason::QuotaReserveReached {
             action: "Work will resume after your quota resets".to_string(),
+        }
+    }
+
+    /// Create a SpendingCapReached reason with default action. A relay keeps
+    /// the cap it was started with.
+    pub fn spending_cap_reached() -> Self {
+        Reason::SpendingCapReached {
+            action: "It takes new tasks again next month. To go on now, raise the cap with hivectl, then stop the relay and start it again".to_string(),
         }
     }
 

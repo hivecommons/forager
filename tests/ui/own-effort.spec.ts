@@ -80,6 +80,13 @@ for (const url of ["/preferences", "/choose-hive", "/relays"])
     await expect(lists(page).effort).toBeVisible();
   });
 
+for (const url of ["/preferences", "/choose-hive", "/relays"])
+  test(`${url} has an Effort list for Oh My Pi`, async ({ page }) => {
+    await open(page, url, { ...state, tool: "omp" });
+    await expect(lists(page).model).toBeVisible();
+    await expect(lists(page).effort).toBeVisible();
+  });
+
 test("the AI tool card names the model and no effort", async ({ page }) => {
   await open(page, "/simple-view", state);
   await expect(page.getByText(`Chosen: ${model}`, { exact: true })).toBeVisible();

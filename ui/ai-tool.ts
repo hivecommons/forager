@@ -148,7 +148,6 @@ export const TOOLS: readonly AiTool[] = [
     note: "Oh My Pi uses the plan or account you signed in to in it on this computer, with /login. Each task uses that plan's allowance or costs money.",
     signIn: "omp",
     modelName: /^[a-z0-9][a-z0-9.-]*\/\S+$/i,
-    ownEffort: true,
     countsTasks: true,
   },
   {

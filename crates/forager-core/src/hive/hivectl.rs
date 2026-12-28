@@ -126,6 +126,10 @@ const AGY_PERSIST_AUTH_ENV: &str = "HIVE_AGY_PERSIST_AUTH";
 const QUOTA_GUARD_ENV: &str = "HIVE_CONTRIBUTOR_QUOTA_GUARD";
 const MAX_NEW_TASKS_ENV: &str = "HIVE_MAX_NEW_TASKS";
 
+/// The first hivectl whose `relay start` tells the relay its monthly spending
+/// cap.
+const CAP_HIVECTL: &str = "6.432.0";
+
 /// How long each of the two runtime questions asked before a relay start
 /// may take. A runtime that has not answered by then counts as one that
 /// cannot run containers. Both questions and `RELAY_START_TIMEOUT`
@@ -572,13 +576,7 @@ impl HivectlClient {
         if tool == crate::join::AGY_TOOL {
             env.push((AGY_PERSIST_AUTH_ENV, "1"));
         }
-        // Without a reading to judge, the relay would hold every task, or
-        // work with no bound at all.
         let max_new_tasks = max_new_tasks.map(|tasks| tasks.to_string());
-        if !crate::tools::usage_is_readable(tool) {
-            env.push((QUOTA_GUARD_ENV, "off"));
-            env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
-        }
         let model = model.filter(|_| !crate::tools::chooses_model(tool));
         if let Some(RelayModel { model, effort }) = model {
             check_relay_env_value("model", model)?;
@@ -594,8 +592,21 @@ impl HivectlClient {
         let cpus = self.limits.cpus.map(|cpus| cpus.to_string());
         env.extend(memory.as_deref().map(|memory| (CONTAINER_MEMORY_ENV, memory)));
         env.extend(cpus.as_deref().map(|cpus| (CONTAINER_CPUS_ENV, cpus)));
-        self.refuse_an_older_hivectl(tool)?;
-        self.refuse_another_saved_tool(profile, tool)?;
+        if let Some(minimum) = crate::tools::min_hivectl(tool) {
+            self.refuse_an_older_hivectl("this AI tool", minimum)?;
+        }
+        let listed = self.refuse_another_saved_tool(profile, tool)?;
+        // Without a reading to judge, the relay would hold every task, or
+        // work with no bound at all. `off` switches a spending cap off too,
+        // and a relay with one works without a reading by itself.
+        if !crate::tools::usage_is_readable(tool) {
+            if has_spending_cap(&listed, profile) {
+                self.refuse_an_older_hivectl("this relay has a monthly spending cap, which", CAP_HIVECTL)?;
+            } else {
+                env.push((QUOTA_GUARD_ENV, "off"));
+            }
+            env.extend(max_new_tasks.as_deref().map(|tasks| (MAX_NEW_TASKS_ENV, tasks)));
+        }
         // hivectl hands these on to the relay's container by name. They are
         // read for each start, so a key changed since is the one used.
         let (secrets, saved_address) = match &self.tool_keys {
@@ -649,12 +660,9 @@ impl HivectlClient {
 }
 
 impl HivectlClient {
-    /// Refuse to start `tool` with a hivectl from before it could. One that
+    /// Refuse to start `what` with a hivectl from before `minimum`. One that
     /// does not say its release, such as one built from source, is asked.
-    fn refuse_an_older_hivectl(&self, tool: &str) -> Result<(), HiveError> {
-        let Some(minimum) = crate::tools::min_hivectl(tool) else {
-            return Ok(());
-        };
+    fn refuse_an_older_hivectl(&self, what: &str, minimum: &str) -> Result<(), HiveError> {
         let version: Value = self.run_json(&["version"]).unwrap_or_default();
         let found = version.get("hivectl_version").and_then(Value::as_str).unwrap_or_default();
         let released = compare_versions(found, "0.0.0").is_some_and(Ordering::is_gt);
@@ -665,7 +673,7 @@ impl HivectlClient {
             command: "hivectl relay start".to_string(),
             code: 1,
             stderr: format!(
-                "Error: this AI tool needs hivectl {minimum} or newer, and this computer has {found}. Update hivectl, then start again"
+                "Error: {what} needs hivectl {minimum} or newer, and this computer has {found}. Update hivectl, then start again"
             ),
         })
     }
@@ -674,14 +682,14 @@ impl HivectlClient {
     /// tool saved for it. The saved one would win over the one Forager gives,
     /// and the relay would run a tool the contributor did not agree to.
     /// Claude Code is hivectl's default, so it still starts when the list
-    /// cannot be read.
-    fn refuse_another_saved_tool(&self, profile: &str, tool: &str) -> Result<(), HiveError> {
+    /// cannot be read. Gives the list.
+    fn refuse_another_saved_tool(&self, profile: &str, tool: &str) -> Result<Value, HiveError> {
         let args = ["hives", "list"];
         let listed: Value = match self.run_json(&args) {
             Ok(listed) => listed,
             Err(e) if tool == crate::join::DEFAULT_TOOL => {
                 tracing::warn!("could not read which AI tool hivectl has saved: {e}");
-                return Ok(());
+                return Ok(Value::Null);
             }
             Err(e) => return Err(e),
         };
@@ -700,7 +708,7 @@ impl HivectlClient {
             .and_then(|row| row.get("backend")?.as_str())
             .unwrap_or_default();
         if saved.is_empty() || saved == crate::tools::backend_of(tool) {
-            return Ok(());
+            return Ok(listed);
         }
         let fix = if crate::tools::find(saved).is_some() {
             format!("Choose {saved} in Forager, or add the hive again without a tool")
@@ -1411,6 +1419,19 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
         .collect()
 }
 
+/// Whether the relay `name`, or the one it is a copy of, has a monthly spending
+/// cap in `listed`, which `hives list` printed. Only a relay added beside the
+/// hive's own can have one.
+fn has_spending_cap(listed: &Value, name: &str) -> bool {
+    let name = crate::settings::copy_of(name).map_or(name, |(relay, _)| relay);
+    let rows = listed.get("hives").unwrap_or(listed).as_array().into_iter().flatten();
+    rows.filter_map(|row| row.get("relays")?.as_array())
+        .flatten()
+        .filter(|relay| relay["name"].as_str().is_some_and(|saved| saved.eq_ignore_ascii_case(name)))
+        .filter_map(|relay| relay.get("budget")?.get("monthly_cap_usd")?.as_f64())
+        .any(|cap| cap > 0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1999,7 +2020,7 @@ mod tests {
         client_for(path.clone()).hive_edit_relay("bees-docs", "openrouter", model).unwrap();
         assert_eq!(
             std::fs::read_to_string(format!("{path}.args")).unwrap().trim(),
-            "hives relay edit bees-docs --model anthropic/claude --effort high -o json"
+            "hives relay edit bees-docs --model anthropic/claude --effort  -o json"
         );
         let old = fake_hivectl(
             "edit-relay-old",

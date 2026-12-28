@@ -430,6 +430,7 @@ suggested action:
 | `FIRST_READING_AWAITED` | agy's usage has not been read yet; nobody has to act. |
 | `MODEL_USAGE_UNREADABLE` | agy's usage was read, but nothing in it is about the relay's model. |
 | `QUOTA_RESERVE_REACHED` | Quota reserve reached; waiting for reset. |
+| `SPENDING_CAP_REACHED` | The relay spent as much as the monthly cap set for it in hivectl. |
 | `QUOTA_UNMEASURABLE` | Quota cannot be measured; not starting work. |
 | `AGY_SIGN_IN_NEEDED` | agy is not signed in, or its usage has not been read yet. |
 | `TOOL_SIGN_IN_NEEDED` | The AI tool has to be signed in to on this computer first. |
@@ -632,7 +633,9 @@ that cannot be saved changes nothing.
 **A tool without a usage reading.** For an AI tool that is
 `Usage::NotReadable` in `tools.rs` there is no reserve. A missing reading does
 not hold or stop its relay, and the window shows no usage. `Start` sets
-`HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, and
+`HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, but
+not for a relay with a monthly spending cap in hivectl: hive's check is what
+holds that cap, and such a relay works without a reading anyway. It also sets
 `HIVE_MAX_NEW_TASKS` to the number saved for the tool with `SetTaskLimit` (3
 when none is, not set for no limit), which the snapshot carries as
 `task_limit`. The relay counts, not Forager: hivectl reports the count as
@@ -691,7 +694,9 @@ hive without its own; `SetDefaultModel` saves the default tool's. An empty value
 in `relay_models` is not chosen: the hive's own relay then takes the default
 (`Settings::model_for`), and effort `high` when there is none. The effort in
 the name of an agy model wins over both. A tool the effort does not reach
-(`tools::takes_effort`) always has `high`, and the window shows no effort for it. The snapshot carries the two as
+(`tools::takes_effort`) is given none, and the window shows no effort for it. Its
+relay tells the hive `default`, not known, so the hive's rules are asked for
+without one too. The snapshot carries the two as
 `default_model` and `hive_model`, for the window to show which value is the
 hive's own. A named relay does not follow the defaults: hivectl keeps the model
 it was added with, or was last given with `EditRelay`. Whether the hive accepts the default is for the window to

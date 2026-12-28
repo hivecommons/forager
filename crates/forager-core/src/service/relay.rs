@@ -1660,8 +1660,8 @@ pub fn status_reason(status: &RelayStatus) -> Option<Reason> {
         | "provider_quota"
         | "quota_reserve"
         | "quota-held"
-        | "quota_held"
-        | "budget_hold" => Some(Reason::quota_reserve_reached()),
+        | "quota_held" => Some(Reason::quota_reserve_reached()),
+        "budget_hold" => Some(Reason::spending_cap_reached()),
         "quota_unmeasurable" | "unprovisioned" => Some(Reason::quota_unmeasurable()),
         "login_expired" => Some(Reason::login_expired(expired_login(status))),
         "model_not_accepted" => Some(Reason::model_not_accepted()),

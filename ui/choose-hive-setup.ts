@@ -80,7 +80,8 @@ function shownChoice(): ModelEffort {
 function refusedDefault(): string | null {
   const model = page.state?.default_model?.model ?? "";
   if (chosenModel() !== "" || nameMissing()) return null;
-  return defaultRefusedText(model, page.checked?.effort ?? "", page.rules, offer);
+  const effort = page.checked?.effort ?? "";
+  return defaultRefusedText(model, effort, page.rules, offer, toolOf(page.state));
 }
 
 // Fill the Model list and show the Model name box when it is asked for. What

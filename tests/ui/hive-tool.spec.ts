@@ -8,6 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 const SMALLEST = { width: 600, height: 500 };
 const NONE = { model: "", effort: "" };
 const opus = { model: "claude-opus-5-5", effort: "high" };
+const gpt = { model: "gpt-6.2-sol", effort: "high" };
 
 /// The state with the defaults Claude Code and opus, and `own` as the AI tool
 /// of the chosen hive.
@@ -36,14 +37,14 @@ const running = {
 };
 
 // A page with a scripted service. `answers` has the state each call of
-// `set_tool` answers with, in order. With `hives`, what hivectl has saved,
-// Claude Code is signed out until its button is used. Every call is kept in
-// `window.calls`.
+// `set_tool` answers with, in order; a text is why it failed. With `hives`,
+// what hivectl has saved, Claude Code is signed out until its button is used.
+// Every call is kept in `window.calls`.
 const open = async (
   page: Page,
   url: string,
   now: object,
-  answers: object[] = [],
+  answers: (object | string)[] = [],
   hives: object[] | null = null,
 ) => {
   await page.addInitScript(
@@ -55,9 +56,12 @@ const open = async (
         switch (command) {
           case "get_state":
             return state;
-          case "set_tool":
-            state = answers.shift() as typeof state;
+          case "set_tool": {
+            const next = answers.shift();
+            if (typeof next === "string") throw next;
+            state = next as typeof state;
             return state;
+          }
           case "set_relay_model":
             state = { ...state, hive_model: { model: args.model, effort: args.effort } };
             return state;
@@ -120,6 +124,16 @@ const asked = (page: Page, command: string) =>
     command,
   );
 
+// What the page saved, in order.
+const saves = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { calls: [string, unknown][] }).calls.filter(([name]) =>
+      name.startsWith("set_"),
+    ),
+  );
+const noModel = ["set_relay_model", { hive: "bees", model: "", effort: "" }];
+const noTool = ["set_tool", { hive: "bees", tool: "" }];
+
 const tool = (page: Page) => page.getByLabel(/^AI tool/);
 const picked = (page: Page) => tool(page).locator("option:checked");
 const useDefaults = (page: Page) => page.getByRole("button", { name: "Use the defaults" });
@@ -157,11 +171,41 @@ test("the defaults come back with the model the hive has of its own", async ({ p
   await open(page, "/choose-hive", state("codex", own), [state(null, left)]);
   await expect(page.getByLabel("Model · own")).toHaveValue("gpt-6.2-sol");
   await useDefaults(page).click();
-  // Also what it had of its own for the default tool.
-  await expect
-    .poll(() => asked(page, "set_relay_model"))
-    .toEqual([{ hive: "bees", model: "", effort: "" }]);
+  // The one for its own tool, and also what it had for the default tool.
+  await expect.poll(() => saves(page)).toEqual([noModel, noTool, noModel]);
   await expect(page.getByText("This hive uses your defaults.")).toBeVisible();
+});
+
+test("the model of the hive's own tool goes with the tool", async ({ page }) => {
+  const own = { hive_model: { model: "gpt-6.2-sol", effort: "" } };
+  await open(page, "/choose-hive", state("codex", own), [state(null)]);
+  await expect(page.getByLabel("Model · own")).toHaveValue("gpt-6.2-sol");
+  await useDefaults(page).click();
+  await expect(picked(page)).toHaveText("Default (Claude Code)");
+  await expect(page.getByText("This hive uses your defaults.")).toBeVisible();
+  // A model is saved for the tool the hive has, so it goes first.
+  expect(await saves(page)).toEqual([noModel, noTool]);
+});
+
+test("the Default of the AI tool list keeps the model of the tool it leaves", async ({ page }) => {
+  const own = { hive_model: { model: "gpt-6.2-sol", effort: "" } };
+  await open(page, "/choose-hive", state("codex", own), [state(null)]);
+  await tool(page).selectOption("");
+  await expect(picked(page)).toHaveText("Default (Claude Code)");
+  expect(await saves(page)).toEqual([noTool]);
+});
+
+test("a tool that could not be given up leaves the hive able to start", async ({ page }) => {
+  const own = { hive_model: { model: "gpt-6.2-sol", effort: "" }, default_model: gpt };
+  await open(page, "/choose-hive", state("codex", own), ["The disk is full"]);
+  await expect(page.getByLabel("Model · own")).toHaveValue("gpt-6.2-sol");
+  await useDefaults(page).click();
+  await expect(page.locator("#tool-note")).toHaveText(
+    "Could not change the AI tool: The disk is full",
+  );
+  expect(await saves(page)).toEqual([noModel, noTool]);
+  // The hive is asked about the model that is left, and Start waits for that.
+  await expect(page.locator("#btn-start")).toBeEnabled();
 });
 
 test("while a relay runs the hive keeps its tool, and the button says so", async ({ page }) => {
@@ -250,6 +294,50 @@ test("Welcome has it for a relay with Claude Code too", async ({ page }) => {
     "One step left for docs: Claude Code sign-in.",
   );
 });
+
+test("Welcome goes on without the default's sign-in when the hive has another tool", async ({
+  page,
+}) => {
+  await open(page, "/first-run", state("codex"), [], [bees]);
+  await expect(claudeRow(page)).toContainText("4. Claude Code sign-in");
+  await expect(claudeRow(page).locator(".check-status")).toHaveText("Not signed in");
+  await expect(onward(page)).toBeEnabled();
+  await expect(page.locator("#continue-hint")).toHaveText(
+    "One step left for other hives: Claude Code sign-in.",
+  );
+
+  await claudeRow(page).getByRole("button", { name: "Sign in to Claude Code" }).click();
+  await expect(page.locator("#continue-hint")).toContainText("All checks passed.");
+});
+
+test("Welcome names the relay that needs that sign-in beside such a hive", async ({ page }) => {
+  const relays = { relays: ["docs"], relay_tools: { docs: "claude" } };
+  await open(page, "/first-run", state("codex"), [], [{ ...bees, ...relays }]);
+  await expect(page.locator("#continue-hint")).toHaveText(
+    "One step left for docs: Claude Code sign-in.",
+  );
+  await expect(onward(page)).toBeEnabled();
+});
+
+for (const own of [null, "claude"])
+  test(`Welcome waits for the sign-in of a hive with ${own ?? "the default"}`, async ({ page }) => {
+    await open(page, "/first-run", state(own), [], [bees]);
+    await expect(page.locator("#continue-hint")).toHaveText("Step 4 of 4: Claude Code sign-in.");
+    await expect(claudeRow(page).locator(".check-status")).toHaveText("Do this now");
+    await expect(onward(page)).toBeDisabled();
+  });
+
+for (const [own, step] of [
+  ["openrouter", "OpenRouter API key"],
+  ["vllm", "vLLM address"],
+])
+  test(`Welcome names what the hive's own tool still needs: ${step}`, async ({ page }) => {
+    await open(page, "/first-run", state(own));
+    await expect(page.locator("#continue-hint")).toHaveText(
+      `One step left for bees: ${step}. You can enter it in Preferences.`,
+    );
+    await expect(onward(page)).toBeEnabled();
+  });
 
 test("Preferences names the hive whose Claude Code is signed out", async ({ page }) => {
   await open(page, "/preferences", state("claude", codex), [], [bees]);

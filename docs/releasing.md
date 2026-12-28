@@ -71,6 +71,39 @@ machines. The GNOME runtime supplies WebKitGTK 4.1; the tray libraries come
 from the pinned Debian image. The script writes the bundle and checksum to
 `target/flatpak-release/`.
 
+### The reference desktop check
+
+The [Reference desktop check](../.github/workflows/desktop-check.yml)
+workflow does the part of that test that needs nobody at the screen. Start it
+by hand from Actions, with a release tag, or with no tag for the newest
+bundle of `main`. It starts three virtual machines on the runner, each with
+its own kernel and a GNOME session of a logged-in user: Fedora with the
+Workstation package set, the current Ubuntu LTS desktop with Flatpak set up
+as [Flathub's page for Ubuntu](https://flathub.org/setup/Ubuntu) says, and
+the published Bluefin image. On each one it:
+
+- checks the bundle against its `.sha256`;
+- opens the bundle file as a double click does, and presses the software
+  center's buttons through the accessibility interface, typing the user's
+  password when the desktop asks for it;
+- starts Forager from its desktop entry and waits for the window and the
+  background service;
+- looks for the tray icon, where the desktop shows tray icons;
+- runs a command on the host from inside the sandbox, the way Forager runs
+  `hivectl`;
+- starts Forager a second time, stops it and starts it again.
+
+Each job's summary lists what was seen, and its artifact holds screenshots of
+the machine's screen at every step, the app's log and what the accessibility
+interface read. Look at the screenshots: a check that passed says a process
+runs, the picture says what the window shows.
+
+The check does not sign in to GitHub or to an AI tool, join a hive, run a
+task, or use Pause, Resume, No new tasks and Quit Forager: those need an
+account and a person. The machines are not installed from the desktops'
+own installers, have no graphics card, and log the user in automatically.
+So a person still does those steps on a desktop, once for each release.
+
 ## Cut a release
 
 After the release changes are merged to `main` and manual checks pass, choose

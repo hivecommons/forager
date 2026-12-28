@@ -6,6 +6,14 @@
   <description>
     <p>Forager lets you contribute your AI subscription quota to shared development hives. It runs a background relay that takes tasks from a hive, executes them in containers, and opens pull requests under your GitHub identity.</p>
     <p>Forager works alongside hive's command-line tools and respects your limits: quota reserve, pause, and safe quitting are built in.</p>
+    <p>Forager needs a few things that are not part of this package:</p>
+    <ul>
+      <li>Podman (recommended) or Docker, installed on your computer</li>
+      <li>hivectl, the hive command-line tool, which Forager can usually download and install for you</li>
+      <li>A GitHub account, to open pull requests</li>
+      <li>An AI tool such as Claude Code, with a subscription, API key or server for it</li>
+    </ul>
+    <p>The first time you start it, Forager shows these as setup steps and says what to do for each one.</p>
   </description>
   <launchable type="desktop-id">io.github.hivecommons.Forager.desktop</launchable>
   <url type="homepage">https://github.com/hivecommons/forager</url>

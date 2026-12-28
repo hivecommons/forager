@@ -43,8 +43,14 @@ Flathub-shaped manifest that:
   added for X11 shared memory, which Flathub's linter requires alongside
   `--socket=fallback-x11`.
 
-`appstream-compose` stays off, as in the release manifest: the GNOME SDK
-ships no appstream-compose, and the metainfo is installed unchanged.
+`appstream-compose` is off here only because the pinned image's
+flatpak-builder (1.2.3) runs a tool of that name from the SDK, and the GNOME
+SDK ships none. The manifest that is submitted must leave the key out. Newer
+flatpak-builder versions, such as 1.4.4, use the build host's
+`appstreamcli compose`, and Flathub needs the result: it is the name, icon and
+description on the app's page, and Flathub's linter rejects a build without it
+(`appstream-missing-appinfo-file`). The release bundle gets the same data from
+`scripts/package-flatpak.sh`.
 
 ## The pieces
 
@@ -147,10 +153,11 @@ In short:
    path. Once the tag is pushed, confirm every `<url>` and the screenshot
    link in
    [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
-   resolve before going further. The description must also say what the
-   host needs — Podman or Docker, installed outside the Flatpak — or link
-   a page that says so: the host-dependency rule above requires
-   post-install steps to be named there.
+   resolve before going further. The metainfo's description also lists
+   what the host needs — a container runtime, `hivectl`, a GitHub account
+   and an AI tool — because the host-dependency rule above requires
+   post-install steps to be named there. Check that the list still matches
+   [What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host).
 3. Render this repository's manifest from that tag, as a reference for the
    hand-written submission. The render fills in the tag's commit and
    regenerates the vendored sources from that tag's lockfiles; it builds
@@ -180,8 +187,9 @@ In short:
    release manifest, with the same exceptions as the render (the portal
    bus names dropped and `--share=ipc` added, see
    [Why a second manifest](#why-a-second-manifest)), so
-   [permissions.md](permissions.md) still describes them. Build and install
-   it locally once, from that directory, with
+   [permissions.md](permissions.md) still describes them. Leave out the
+   render's `appstream-compose: false`, for the reason given in that same
+   section. Build and install it locally once, from that directory, with
    [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), run
    `flatpak-builder-lint` on it, and run the app:
    `flatpak run io.github.hivecommons.Forager`.

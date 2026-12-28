@@ -31,11 +31,38 @@ cp /usr/share/common-licenses/{GPL-2,GPL-3,LGPL-2.1,LGPL-3} target/flatpak-tray/
 
 flatpak --user remote-add --if-not-exists flathub "$flathub"
 flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+    --state-dir="$work/state" --default-branch=stable \
+    "$work/build" "$manifest"
+
+# Compose the data a software center shows for the bundle: name, icon, summary
+# and description. The image's flatpak-builder can only do this with a tool the
+# GNOME SDK lacks, so use the image's appstreamcli between build and export.
+# Compose from a staging tree: flatpak-builder has moved the metainfo to
+# share/appdata, where appstreamcli finds nothing and still succeeds. Offline,
+# because the screenshot link names a release tag that may not be pushed yet.
+stage=$work/appstream
+mkdir -p "$stage/usr/share/metainfo"
+cp -R "$work/build/files/share/applications" "$work/build/files/share/icons" "$stage/usr/share/"
+cp "flatpak/$app.metainfo.xml" "$stage/usr/share/metainfo/"
+appstreamcli compose --no-net --print-report=short --origin="$app" --components="$app" \
+    --data-dir="$work/build/files/share/app-info/xmls" \
+    --icons-dir="$work/build/files/share/app-info/icons/flatpak" "$stage"
+
+flatpak-builder --user --export-only --disable-rofiles-fuse \
     --state-dir="$work/state" --repo="$work/repo" --default-branch=stable \
     "$work/build" "$manifest"
 bundle="Forager-$arch.flatpak"
 flatpak build-bundle --arch="$arch" --runtime-repo="$flathub" \
     "$work/repo" "$out/$bundle" "$app" stable
+
+# The bundle's uncompressed header names each icon it carries for software
+# centers. build-bundle leaves them out silently when it finds no composed data.
+for icon in icon-64 icon-128; do
+    LC_ALL=C grep -aqF "$icon" "$out/$bundle" || {
+        echo "$bundle has no $icon: software centers would show no name, icon or description." >&2
+        exit 1
+    }
+done
 
 # Verify that the app's executable and tray library resolve their dependencies
 # against the runtime (without the SDK). Run in the build directory with

@@ -604,8 +604,8 @@ What else is on the page:
 
 While a relay you added runs too, the page is about all of them:
 
-- **All relays** lists each relay with its task, or why it has none, and with
-  its own buttons. One that needs attention says why. The usage on it is of the
+- **All relays** lists each relay with its task and any pull request it is
+  repairing, or why it does nothing, and with its own buttons. One that needs attention says why. The usage on it is of the
   AI tool of the hive's own relay. **Stop all** stops every relay. **Add a relay** opens
   [Your relays](#running-more-than-one-relay), which also has the relays that
   do not run.

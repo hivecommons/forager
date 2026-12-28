@@ -89,8 +89,11 @@ pub enum Command {
     /// that need the contributor. hivectl keeps it saved.
     Dismiss { relay: String },
     /// Take back a `Quit` or an `Exit` that waits for its task: every relay
-    /// it drained takes tasks again.
-    KeepContributing,
+    /// it drained takes tasks again, or with `relay` that relay alone.
+    KeepContributing {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay: Option<String>,
+    },
     /// End Forager: stop every relay, then end the service, which tells its
     /// windows with [`Event::Exiting`]. With `finish_first` a running task is
     /// finished before. A relay that cannot be stopped refuses the exit,

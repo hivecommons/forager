@@ -328,6 +328,43 @@ test("the sum counts the copies that run now, also when some end meanwhile", asy
   await expect(box(page, "Copies")).toHaveValue("9");
 });
 
+type Tauri = { __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } } };
+
+test("the free memory is read again when copies started or ended", async ({ page }) => {
+  await open(page, "/relay-settings#docs");
+  await box(page, "Copies").fill("3");
+  const sum = page.locator("#copies-sum");
+  await expect(sum).toContainText("24 GB");
+  await page.evaluate((next) => {
+    const { core } = (window as unknown as Tauri).__TAURI__;
+    const answer = core.invoke;
+    core.invoke = async (command, args) =>
+      command === "computer"
+        ? { memory_gb: 32, free_memory_gb: 11, cpus: 8 }
+        : answer(command, args);
+    (window as unknown as Scripted).push(next);
+  }, three);
+  await expect(sum).toContainText("11 GB");
+});
+
+test("what is typed while a Save is on its way stays", async ({ page }) => {
+  await open(page, "/relay-settings#docs");
+  await page.evaluate(() => {
+    const { core } = (window as unknown as Tauri).__TAURI__;
+    const answer = core.invoke;
+    core.invoke = async (command, args) => {
+      if (command === "edit_relay")
+        await new Promise((go) => Object.assign(window, { answerSave: go }));
+      return answer(command, args);
+    };
+  });
+  await page.getByRole("button", { name: "Save" }).click();
+  await box(page, "Role").fill("ci");
+  await page.evaluate(() => (window as unknown as { answerSave(): void }).answerSave());
+  await expect(page.locator("#status")).toContainText("Saved");
+  await expect(box(page, "Role")).toHaveValue("ci");
+});
+
 test("Your relays has a running copy with its relay's settings", async ({ page }) => {
   await open(page, "/relays", { first: three });
   await expect(page.locator(".relay-name, .row-label").filter({ hasText: "docs 2" })).toHaveCount(

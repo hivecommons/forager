@@ -182,11 +182,16 @@ async function fill(): Promise<void> {
   renderSum();
 }
 
+// All that the form holds, to see whether it was changed.
+const typed = (): string =>
+  JSON.stringify([model, modelName, effort, role, copies, memory, cpus].map((box) => box.value));
+
 async function save(): Promise<void> {
   if (!settings || saving) return;
   saving = true;
   byId("error").textContent = "";
   byId("status").textContent = "";
+  const sent = typed();
   const limit = (list: HTMLSelectElement) => (list.value === "" ? undefined : Number(list.value));
   // For a tool that chooses its model itself the list is not shown.
   const none = model.closest<HTMLElement>("[data-model-choice]")!.hidden;
@@ -204,7 +209,12 @@ async function save(): Promise<void> {
       copies: copies.valueAsNumber,
     });
     joined = await invoke<JoinedHive[]>("joined_hives").catch(() => joined);
-    await fill();
+    // What was typed meanwhile stays, for the next Save.
+    if (typed() === sent) await fill();
+    else {
+      settings = settingsOf(state, joined, settings.name) ?? settings;
+      renderSum();
+    }
     byId("status").textContent = settingsSavedText(settings);
   } catch (err) {
     byId("error").textContent = `Could not save the settings: ${err}`;
@@ -225,7 +235,11 @@ function receive(next: SettingsState): void {
   byId("applies").textContent = appliesText(now.running);
   if (settings.copiesNow === now.copiesNow) return;
   settings.copiesNow = now.copiesNow;
-  renderSum();
+  // Copies that started or ended changed how much memory is free.
+  void readComputer().then((read) => {
+    computer = read;
+    renderSum();
+  });
 }
 
 async function init(): Promise<void> {

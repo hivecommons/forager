@@ -51,6 +51,16 @@ test("a relay the chosen hive has saved can be started or removed, and shows its
   ]);
 });
 
+test("a relay whose copy still runs cannot be removed, which would end the copy's task", () => {
+  const rows = relayPageRows(
+    state(`"relays": [${named("docs.2", "Working", true)}]`),
+    joined(["Docs", "scan"]),
+  );
+  const offered = Object.fromEntries(rows.map((row) => [row.name, row.actions]));
+  assert.deepEqual(offered.Docs, ["start"]);
+  assert.deepEqual(offered.scan, ["start", "remove"]);
+});
+
 test("two AI tools with one name in hivectl are told apart", () => {
   const [bees] = joined(["Scan", "docs"]).slice(1);
   const hives = [{ ...bees, relay_tools: { Scan: "litellm", docs: "litellm" } }];

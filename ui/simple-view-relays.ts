@@ -6,11 +6,11 @@ import type { RowAction } from "./all-relays.ts";
 import { copyOf, knownNames, shownName } from "./relay-copies.ts";
 import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
-import { allRows, relayNames, stopAllText, viewOf } from "./several-relays.ts";
+import { allRows, canKeep, relayNames, stopAllText, viewOf } from "./several-relays.ts";
 import { invoke } from "./tauri.ts";
 import { byId, openTask, page } from "./simple-view-cards.ts";
 import { askStop } from "./simple-view-dialogs.ts";
-import { render, send, startContributing } from "./simple-view.ts";
+import { render, resumeLending, send, startContributing } from "./simple-view.ts";
 
 export const showRows = relayList(
   byId("relay-rows"),
@@ -43,10 +43,11 @@ export function renderAll(): void {
       : page.relay === null
         ? "All relays"
         : shownName(page.relay, knownNames(page.all?.hive?.hive_name));
+  const kept = overview && canKeep(page.all!);
   const add = byId("add-relay");
   add.hidden = !overview;
   // To take a stop back is the one thing to do while it waits.
-  add.classList.toggle("btn-primary", !page.all?.after_task);
+  add.classList.toggle("btn-primary", !kept);
   byId("btn-session").hidden = overview;
   byId("all-relays").hidden = !overview;
   if (overview) byId("state").hidden = true;
@@ -59,7 +60,7 @@ export function renderAll(): void {
   if (page.relay !== null) byId("usage").hidden = true;
 
   const keep = byId("btn-keep-all");
-  keep.hidden = !overview || !page.all?.after_task;
+  keep.hidden = !kept;
   keep.classList.add("btn-primary");
   const stop = byId<HTMLButtonElement>("btn-stop");
   byId("stop-label").textContent = page.relay === null ? "Stop contributing" : "Stop this relay";
@@ -132,8 +133,12 @@ async function askJoined(): Promise<void> {
 function actOn(action: RowAction, name: string): void {
   if (action === "stop") askStop(name);
   else if (action === "start") void startContributing(name);
+  else if (action === "resume-lending") void resumeLending();
   else if (action === "dismiss") void send("dismiss_relay", { relay: name });
-  else void send(action, forRelay(name));
+  else {
+    const shown = shownName(name, knownNames(page.all?.hive?.hive_name));
+    void send(action, forRelay(name), `Could not ${action} ${shown}`);
+  }
 }
 
 // The relay a command of this page is for. The hive's own relay has no name to

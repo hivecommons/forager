@@ -6,6 +6,7 @@ import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
 import { afterTaskText, endedText, reasonText, relayStopped, works } from "./relay-status.ts";
 import type { Reason, RelaySummary } from "./relay-status.ts";
 import { savedTool } from "./relays-model.ts";
+import { toolInfo } from "./ai-tool.ts";
 import {
   besideLines,
   firstStep,
@@ -31,6 +32,8 @@ export interface AllState extends SimpleState {
   /// Why fewer copies of a relay run than were asked for, by its name in lower
   /// case.
   copies_short?: Record<string, string>;
+  /// How many copies of a relay run, by its name in lower case, when not one.
+  relay_copies?: Record<string, number>;
 }
 
 const ownName = (state: SimpleState): string | null => state.hive?.hive_name ?? null;
@@ -63,6 +66,9 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
   // A copy has the AI tool and the model of its relay.
   const saved = copyOf(name, knownNames(ownName(state), joined)).relay;
   const own = saved === ownName(state);
+  const tool = own ? state.tool : (savedTool(saved, profile, state.relay_tools) ?? row.quota?.tool);
+  // One that runs without a count has no limit.
+  const uncounted = row.relay !== null && tool !== undefined && toolInfo(tool).countsTasks;
   return withToolName({
     ...state,
     mode: row.mode,
@@ -71,22 +77,41 @@ export function viewOf(state: AllState, name: string, joined: JoinedHive[]): Sim
     reason: row.reason,
     quota: row.quota,
     after_task: row.after_task ?? null,
+    taken_away: takenAway(state, name),
     starting: null,
     relays: [],
     ended: [],
-    relay_role: row.role ?? null,
+    relay_role: own ? state.relay_role : (state.relay_roles?.[saved.toLowerCase()] ?? null),
     // What hivectl has saved for it. An older hivectl does not say.
     relay_model: own ? state.relay_model : (profile?.relay_models?.[saved] ?? null),
-    tool: own ? state.tool : (savedTool(saved, profile, state.relay_tools) ?? row.quota?.tool),
-    task_limit: tasks?.limit,
+    tool,
+    task_limit: tasks?.limit ?? (uncounted ? 0 : undefined),
   });
+}
+
+/// Whether `name` is a copy above the number that was chosen for its relay. It
+/// goes after its task, and the service does not take that back.
+function takenAway(state: AllState, name: string): boolean {
+  const { relay, number } = copyOf(name, knownNames(ownName(state)));
+  return number > (state.relay_copies?.[relay.toLowerCase()] ?? 1);
+}
+
+/// Whether "Keep contributing" does something for the relays together.
+export function canKeep(state: AllState): boolean {
+  const waits = (state.relays ?? []).filter((row) => row.after_task);
+  const goes = waits.length > 0 && waits.every((row) => takenAway(state, row.name));
+  return Boolean(state.after_task) && !goes;
 }
 
 /// Why the relay shown does what it does, when others run beside it.
 export function whyRelay(view: SimpleState): string {
-  return view.after_task === "Stop"
-    ? "This relay stops when its task is done. To go on instead, choose Keep contributing."
-    : whyLine(view);
+  const { after_task, reason, taken_away } = view;
+  if (after_task === "Quit" && taken_away) return afterTaskText(view)!;
+  if (after_task !== "Stop") return whyLine(view);
+  const other = reason !== null && !reason.NoWork ? ` ${reasonText(reason)}` : "";
+  return taken_away
+    ? `This relay stops when its task is done, because you chose fewer copies.${other}`
+    : `This relay stops when its task is done.${other} To go on instead, choose Keep contributing.`;
 }
 
 /// Why a relay that does not run ended: nothing for one that was stopped. What
@@ -140,7 +165,10 @@ export function allRows(
     const { task } = view;
     const runs = relayRunning(view);
     const pause = pauseControl(view);
-    const role = view.relay?.role ?? view.relay_role;
+    // One that runs keeps the role it was started with.
+    const role = runs
+      ? (view.relay?.role ?? state.relays?.find((row) => row.name === name)?.role)
+      : view.relay_role;
     const time = view.mode === "Paused" ? 0 : sinceSnapshot;
     // The button Start is beside it: no line has to name it.
     const idle = !runs && view.mode === "Idle";
@@ -193,14 +221,7 @@ const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "e
 /// What "Stop all" does, or that a stop waits already.
 export function stopAllText(state: SimpleState): string {
   const waits = afterTaskText(state);
-  if (waits !== null) {
-    const running = (state.relays ?? []).filter((row) => row.relay?.status !== "stopped");
-    const some = running.filter((row) => row.after_task).length;
-    if (state.after_task === "Quit" || some === 0 || some === running.length) return waits;
-    return some === 1
-      ? "One relay stops when its task is done. The others keep going."
-      : `${some} relays stop when their tasks are done. The others keep going.`;
-  }
+  if (waits !== null) return waits;
   const own = state.relay !== null && !relayStopped(state) ? 1 : 0;
   const named = (state.relays ?? []).filter((row) => row.name !== ownName(state));
   const count = named.length + own;

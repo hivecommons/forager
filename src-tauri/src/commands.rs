@@ -798,10 +798,11 @@ pub async fn dismiss_relay(relay: String) -> Result<ForagerState, String> {
     send_command(Command::Dismiss { relay }).await
 }
 
-/// Take back a quit that waits for its task, so Forager takes tasks again.
+/// Take back a quit that waits for its task, so that every relay takes tasks
+/// again, or only `relay`.
 #[tauri::command]
-pub async fn keep_contributing() -> Result<ForagerState, String> {
-    send_command(Command::KeepContributing).await
+pub async fn keep_contributing(relay: Option<String>) -> Result<ForagerState, String> {
+    send_command(Command::KeepContributing { relay }).await
 }
 
 /// Save a second, named relay for the joined hive, with its own role, model,

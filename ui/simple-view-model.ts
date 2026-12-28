@@ -24,6 +24,9 @@ export interface SimpleState extends RelaysState {
   quota: QuotaView | null;
   /// Consent is given once, for every hive and AI tool.
   setup?: { consent: "Ok" | { Missing: { fix: string } } };
+  /// The relay shown is a copy that goes because fewer were chosen. The page
+  /// finds this out itself.
+  taken_away?: boolean;
 }
 
 export interface Field {
@@ -379,8 +382,15 @@ export function taskRunning(state: SimpleState): boolean {
 
 /// What the quit dialog says when Forager cannot quit as asked, for `problem`.
 export function quitProblem(problem: string, state: SimpleState | null): string {
-  const hive = state?.hive?.hive_name ?? "<hive>";
-  return `Forager has not quit: ${problem.replace(/\.$/, "")}. If you quit anyway, a relay may keep running without Forager and use your AI quota. "hivectl relay stop ${hive}" in a terminal stops it.`;
+  // The names are hivectl's, "docs.2" for a copy: they are typed in a terminal.
+  const left = (state?.relays ?? []).filter((row) => row.relay && row.relay.status !== "stopped");
+  const names =
+    left.length > 0 ? left.map((row) => row.name) : [state?.hive?.hive_name ?? "<hive>"];
+  const stops = names
+    .map((name) => `"hivectl relay stop ${name}"`)
+    .join(", ")
+    .replace(/, (?=[^,]*$)/, " and ");
+  return `Forager has not quit: ${problem.replace(/\.$/, "")}. If you quit anyway, a relay may keep running without Forager and use your AI quota. ${stops} in a terminal ${names.length > 1 ? "stop them" : "stops it"}.`;
 }
 
 /// Whether a relay is there to act on. Without one, or with one that has

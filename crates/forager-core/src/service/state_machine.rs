@@ -924,7 +924,7 @@ impl ServiceStateMachine {
                 self.broadcast_state().await;
             }
             ServiceCommand::KeepContributing => {
-                self.handle_keep_contributing().await;
+                self.handle_keep_contributing(None).await;
             }
             ServiceCommand::Exit {
                 finish_first,
@@ -999,6 +999,9 @@ impl ServiceStateMachine {
             }
             ServiceCommand::QuitNamed { name, finish_first } => {
                 self.handle_quit_named(&name, finish_first).await?;
+            }
+            ServiceCommand::KeepContributingNamed { name } => {
+                self.handle_keep_contributing(Some(&name)).await;
             }
             ServiceCommand::SetRoleNamed { name, role } => {
                 self.handle_set_role_named(&name, role).await?;
@@ -3025,18 +3028,26 @@ impl ServiceStateMachine {
             && self.named.iter().all(|entry| entry.quitting)
     }
 
-    /// Take back a quit that waits for its task: every relay it drained
-    /// takes tasks again. A relay the quit already stopped stays stopped.
-    /// One that cannot take work again stays drained and keeps waiting for
-    /// its quit, and the error says so.
-    async fn handle_keep_contributing(&mut self) {
+    /// Take back a quit that waits for its task: every relay it drained, or
+    /// only the relay `only`, takes tasks again. A relay the quit already
+    /// stopped stays stopped. One that cannot take work again stays drained
+    /// and keeps waiting for its quit, and the error says so.
+    async fn handle_keep_contributing(&mut self, only: Option<&str>) {
         // A start under way is for a relay that no stop waits for.
         let looks = self.starting == Some(StartKind::Adoption);
         if let Some(error) = self.start_in_progress().filter(|_| looks) {
             self.outbox.push(error);
             return;
         }
-        if self.quitting {
+        let own = self.relay.is_some() || self.relay_backup.is_some();
+        if let Some(name) = only {
+            let named = self.named.iter().any(|entry| entry.name == name);
+            if !named && !(own && self.is_own(name)) {
+                self.outbox.push(Self::no_relay_error(name));
+                return;
+            }
+        }
+        if self.quitting && only.is_none_or(|name| self.is_own(name)) {
             // A poll has the hive's own relay out of the machine and leaves
             // a copy behind (see `begin_poll`): `release_relay` would
             // release nothing, so the quit would be cleared without lifting
@@ -3056,8 +3067,9 @@ impl ServiceStateMachine {
         }
         for position in 0..self.named.len() {
             // A copy above the number that was chosen still goes.
-            let stays = !self.is_taken_away(&self.named[position].name);
-            if self.named[position].quitting && stays && self.release_named(position).await {
+            let name = &self.named[position].name;
+            let asked = only.is_none_or(|only| only == name) && !self.is_taken_away(name);
+            if self.named[position].quitting && asked && self.release_named(position).await {
                 let entry = &mut self.named[position];
                 entry.quitting = false;
                 entry.view.mode = Mode::Working;

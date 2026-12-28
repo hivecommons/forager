@@ -63,6 +63,19 @@ const state = {
   },
 };
 
+// The hive the page says it has joined, as `joined_hives` answers.
+const joined = [{ name: "example-hive", hub: "https://hub.example", active: true, disabled: false }];
+
+// "Recent work" asks for the finished tasks by itself (`finished_tasks`).
+// Three example tasks of the last day, each ended so many minutes before the
+// capture, so the card shows what it shows after a working day and never its
+// "did not answer" text.
+const finished = [
+  { minutes_ago: 35, number: 118, opened: 121 },
+  { minutes_ago: 140, number: 112, opened: 117 },
+  { minutes_ago: 265, number: 109, opened: 114 },
+];
+
 const MIME = {
   ".css": "text/css",
   ".html": "text/html",
@@ -116,14 +129,35 @@ try {
     colorScheme: COLOUR_SCHEME,
   });
   // The scripted service of the test suite: get_state answers with the
-  // state above, and the subscriptions the page opens on load register.
+  // state above, joined_hives and finished_tasks with the examples, and the
+  // subscriptions the page opens on load register.
   await page.addInitScript(
-    (state) => {
+    ({ state, joined, finished }) => {
+      const MINUTE = 60_000;
+      const repository = "example-org/example-repo";
+      const tasks = finished.map(({ minutes_ago, number, opened }) => ({
+        ended_at: new Date(Date.now() - minutes_ago * MINUTE).toISOString(),
+        repository,
+        number,
+        result: "finished",
+        rework: false,
+        pushed: null,
+        opened_pull_request: true,
+        pull_requests: [{ repository, number: opened }],
+        why: null,
+        seconds: 1380,
+        model: null,
+        effort: null,
+      }));
       Object.assign(window, {
         __TAURI__: {
           core: {
             async invoke(command) {
               if (command === "get_state") return state;
+              if (command === "joined_hives") return joined;
+              if (command === "finished_tasks") {
+                return { state: "tasks", hive: "example-hive", tasks, more: false };
+              }
               throw new Error(`The capture does not answer ${command}`);
             },
           },
@@ -135,7 +169,7 @@ try {
         },
       });
     },
-    state,
+    { state, joined, finished },
   );
   await page.goto(`http://127.0.0.1:${port}/simple-view.html`);
 
@@ -150,6 +184,14 @@ try {
     .locator("dd[data-field='repository']")
     .filter({ hasText: "example-org/example-repo" })
     .waitFor();
+
+  // "Recent work" must show the example tasks, not "Loading…" and not a
+  // message that something did not answer.
+  await page.locator(".work-summary").filter({ hasText: "In the last 24 hours" }).waitFor();
+  const text = await page.locator("body").innerText();
+  if (/did not answer|cannot be shown/.test(text)) {
+    die("the Simple View shows a failure message");
+  }
 
   // Let the state card's colour transition and the fonts finish, so the
   // capture is not taken mid-change (the contrast tests wait the same way).

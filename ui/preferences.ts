@@ -18,7 +18,7 @@ import { relayStopped, works } from "./relay-status.js";
 import type { RelayState } from "./relay-status.js";
 import { CHECK_LABELS, checksFor, claudeFor, failingChecks } from "./setup-checks.js";
 import type { CheckName, SetupChecks } from "./setup-checks.js";
-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import { HIVECTL_LIMITS, limitsSavedText, memoryRoomText, readComputer } from "./limits.js";
 import { saveLimits, savingLimits, showLimit } from "./limits.js";
 import type { Computer, Limit, RelayLimits } from "./limits.js";
@@ -105,7 +105,7 @@ function renderSidebar(): void {
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
-  byId("sidebar-hive").textContent = now?.hive?.hive_name ?? "";
+  byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
 }
 
 // The chosen AI tool. A running relay keeps its tool.

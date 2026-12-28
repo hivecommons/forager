@@ -3,7 +3,15 @@
 
 import type { JoinedHive } from "./hive-choice.ts";
 import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
-import { afterTaskText, endedText, reasonText, relayStopped, works } from "./relay-status.ts";
+import {
+  afterTaskText,
+  endedText,
+  reasonText,
+  relayStopped,
+  rowReasonText,
+  waitsForAgy,
+  works,
+} from "./relay-status.ts";
 import type { Reason, RelaySummary } from "./relay-status.ts";
 import { savedTool } from "./relays-model.ts";
 import { toolInfo } from "./ai-tool.ts";
@@ -151,7 +159,7 @@ export interface AllRow {
   /// Another relay starts now, and the service starts one at a time.
   wait: boolean;
   /// What comes before a start: where it is done.
-  step: { href: string; words: string } | null;
+  step: { href: string; words: string; primary?: boolean } | null;
 }
 
 /// `sinceSnapshot` is how many seconds have passed since the state arrived,
@@ -192,7 +200,9 @@ export function allRows(
             ? whyIdle(view.reason)
             : view.reason?.RelayStopped && name !== ownName(state)
               ? endedText(view.reason)
-              : whyRelay(view),
+              : waitsForAgy(view.reason) && !view.after_task
+                ? rowReasonText(view.reason!)
+                : whyRelay(view),
       task: task && taskOnGitHub(task),
       beside: besideLines(view, sinceSnapshot),
       busy: works(view),
@@ -217,7 +227,11 @@ export function allRows(
             : null,
       dismiss: !starts && Boolean(state.ended?.some((row) => row.name === name)),
       wait: pressed !== null || Boolean(state.starting),
-      step: starts ? null : firstStep(view),
+      step: starts
+        ? null
+        : waitsForAgy(view.reason)
+          ? { href: `#relay=${encodeURIComponent(name)}`, words: "Sign in", primary: true }
+          : firstStep(view),
     };
   });
 }

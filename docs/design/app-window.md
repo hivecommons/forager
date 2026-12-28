@@ -72,7 +72,7 @@ scrolls itself:
 
 - **Sidebar** (`<header class="sidebar">`), 188px wide, on the left, with
   its own background and a line on its right edge. From top to bottom:
-  1. The name (`.sidebar-brand`): a small hexagon (`.sidebar-brand-mark`)
+  1. The name (`.sidebar-brand`): the app's icon, the bee on the hexagon (`.sidebar-brand-mark`),
      and "Forager".
   2. The sections, a `<nav aria-label="Sections">` holding a list of
      `.nav-item` links in this order: Status, Activity, Hives,
@@ -169,7 +169,7 @@ need 4.5; pairs marked "shape" are borders, icons and fills, and need 3.
 | `--on-primary`              | `#ffffff` | `#ffffff` | Text on the primary button                                                                    | on primary 5.17 / 4.81, on primary-hover 6.70 / 4.94                                                                                  |
 | `--accent-fill`             | `#2563eb` | `#3b82f6` | The switch when on; the filled part of the usage bar                                          | shape, on surface 5.17 / 4.13, on meter-track 3.65 / 3.10                                                                             |
 | `--switch-thumb`            | `#ffffff` | `#ffffff` | The switch thumb when on                                                                      | shape, on accent-fill 5.17 / 3.68                                                                                                     |
-| `--brand`                   | `#b45309` | `#f59e0b` | The hexagon beside "Forager"                                                                  | shape, on sidebar 4.21 / 8.33                                                                                                         |
+| `--brand`                   | `#b45309` | `#f59e0b` | The hexagon in the prototypes                                                                 | shape, on sidebar 4.21 / 8.33                                                                                                         |
 | `--success`                 | `#166534` | `#4ade80` | "Ready", "Signed in", "Chosen", "Your choice is accepted"; the tick; the waiting mark         | text on surface 7.13 / 8.71, on page 6.54 / 9.76; shape on success-surface 6.49 / 8.00, on sidebar 5.97 / 10.27                       |
 | `--success-surface`         | `#dcfce7` | `#14321f` | The circle behind the banner icon while waiting                                               | background                                                                                                                            |
 | `--success-border`          | `#16a34a` | `#2f6b45` | The edge of the "Chosen" chip                                                                 | decoration, no minimum                                                                                                                |

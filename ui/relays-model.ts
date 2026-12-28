@@ -10,6 +10,7 @@ import {
   relayStopped,
   roleLine,
   stoppedText,
+  waitsForAgy,
   works,
 } from "./relay-status.ts";
 import type { RelaysState } from "./relay-status.ts";
@@ -24,6 +25,8 @@ export interface RelayRow {
   /// What the relay is doing, in one line.
   text: string;
   actions: RelayAction[];
+  /// It waits for a sign-in to agy, whose steps are on the relay's own page.
+  signIn?: boolean;
 }
 
 export interface RelaysPageState extends RelaysState {
@@ -97,7 +100,16 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
       : ownRow
         ? relayLine(ownRow)
         : "Running";
-  const rows: RelayRow[] = [{ name: hive, own: true, text: ownText, actions: [] }];
+  const ownWaits = ownRow !== undefined && ownText === relayLine(ownRow);
+  const rows: RelayRow[] = [
+    {
+      name: hive,
+      own: true,
+      text: ownText,
+      actions: [],
+      ...(ownWaits && waitsForAgy(ownRow.reason) ? { signIn: true } : {}),
+    },
+  ];
 
   const profile = joined.find((candidate) => sameName(candidate.name, hive));
   const known = knownNames(hive, joined);
@@ -117,6 +129,7 @@ export function relayPageRows(state: RelaysPageState, joined: JoinedHive[]): Rel
       own: false,
       text: toolPrefix(copyOf(row.name, known).relay, profile, state.relay_tools) + relayLine(row),
       actions,
+      ...(waitsForAgy(row.reason) ? { signIn: true } : {}),
     });
   }
 

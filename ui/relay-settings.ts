@@ -11,6 +11,7 @@ import {
   modelOptions,
   modelsNote,
   rulesSummary,
+  unreadModelText,
 } from "./hive-choice.js";
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
@@ -21,7 +22,8 @@ import { works } from "./relay-status.js";
 import { appliesText, noModelText, settingsOf, settingsSavedText } from "./relay-settings-model.js";
 import type { RelaySettings, SettingsState } from "./relay-settings-model.js";
 import { allRows, relayNames } from "./several-relays.js";
-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { keepSaved } from "./saved-news.js";
+import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import { invoke, listen } from "./tauri.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
@@ -67,7 +69,7 @@ function renderSidebar(connected: boolean): void {
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
-  byId("sidebar-hive").textContent = now?.hive?.hive_name ?? "";
+  byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
   const rows = now ? allRows(now) : [];
   showMenu(rows, settings?.name ?? "");
 }
@@ -116,6 +118,8 @@ function renderModels(): void {
   else if (effort.disabled) effort.value = settings.model.effort || (settings.own ? "" : "high");
   effort.disabled = said !== null || (!settings.own && model.value === "");
   byId("model-note").textContent = modelsNote(offer, [accepts], tool);
+  const used = chosenModel() || (typed ? "" : (fallback?.model ?? ""));
+  byId("unread-model").textContent = unreadModelText(used, tool);
   const withPatterns = offer !== null && offer.models.length === 0;
   byId("rules").textContent = accepts ? rulesSummary(accepts, withPatterns, tool) : "";
 }
@@ -209,13 +213,18 @@ async function save(): Promise<void> {
       copies: copies.valueAsNumber,
     });
     joined = await invoke<JoinedHive[]>("joined_hives").catch(() => joined);
-    // What was typed meanwhile stays, for the next Save.
-    if (typed() === sent) await fill();
-    else {
-      settings = settingsOf(state, joined, settings.name) ?? settings;
-      renderSum();
+    settings = settingsOf(state, joined, settings.name) ?? settings;
+    const said = settingsSavedText(settings);
+    if (typed() === sent) {
+      // Back to where the page was opened from, which says it.
+      renderBack();
+      keepSaved(said);
+      window.location.href = byId<HTMLAnchorElement>("back").href;
+      return;
     }
-    byId("status").textContent = settingsSavedText(settings);
+    // What was typed meanwhile stays, for the next Save.
+    renderSum();
+    byId("status").textContent = said;
   } catch (err) {
     byId("error").textContent = `Could not save the settings: ${err}`;
   }

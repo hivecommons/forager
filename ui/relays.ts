@@ -1,6 +1,7 @@
 // Your relays: the relays of the chosen hive, each with its role, state and
 // task, and adding, starting, pausing, stopping and removing the named ones.
 
+import { relayAddress } from "./all-relays.js";
 import { copyOf, knownNames, shownName } from "./relay-copies.js";
 import {
   ANOTHER_MODEL,
@@ -9,13 +10,15 @@ import {
   modelOptions,
   modelsNote,
   rulesSummary,
+  unreadModelText,
   tasksHint,
 } from "./hive-choice.js";
 import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { takeSaved } from "./saved-news.js";
+import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import { startCancelled, startFailure } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
 import {
@@ -87,7 +90,7 @@ function renderSidebar(): void {
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
-  byId("sidebar-hive").textContent = hive;
+  byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
 }
 
 function renderList(): void {
@@ -125,16 +128,27 @@ function renderList(): void {
       about.append(name, text);
       item.append(about);
       if (row.name === focusedRow) target = name;
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      if (row.signIn) {
+        const link = document.createElement("a");
+        link.className = "btn btn-primary";
+        link.dataset.action = "sign-in";
+        link.textContent = "Sign in";
+        link.href = `simple-view.html${relayAddress(row.name)}`;
+        link.setAttribute("aria-label", `Sign in: ${shownName(row.name, known())}`);
+        if (row.name === focusedRow && focusedAction === "sign-in") target = link;
+        actions.append(link);
+      }
       if (row.own) {
         const note = document.createElement("p");
         note.className = "row-desc";
         note.textContent =
           "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.";
         about.append(note);
+        if (row.signIn) item.append(actions);
         return item;
       }
-      const actions = document.createElement("div");
-      actions.className = "actions";
       row.actions.forEach((action, i) => {
         const button = document.createElement("button");
         button.type = "button";
@@ -223,6 +237,7 @@ function renderEffort(): void {
   const named = effortInName(chosenTool(), chosenModel());
   if (named !== null) effort.value = named;
   effort.disabled = named !== null;
+  byId("unread-model").textContent = unreadModelText(chosenModel(), chosenTool());
 }
 
 // Fill the Model list, show the Model name box when it is asked for, and say
@@ -470,4 +485,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     fail(`Forager's background service is not answering: ${err}`);
   }
   render();
+  // Said last, so that a screen reader hears it.
+  const saved = takeSaved();
+  if (saved !== "") say(saved);
 });

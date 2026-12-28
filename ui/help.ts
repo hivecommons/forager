@@ -5,7 +5,7 @@
 import type { CheckResult } from "./hive-choice.js";
 import { works } from "./relay-status.js";
 import type { SlowStart } from "./relay-status.js";
-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import type { Mode } from "./simple-view-model.js";
 import { invoke, listen } from "./tauri.js";
 
@@ -46,7 +46,7 @@ function renderSidebar(state: HelpState | null): void {
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
-  byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
+  byId("sidebar-hive").textContent = state ? sidebarName(state) : "";
 }
 
 // The topic "What you agreed to" starts with when that was. The document itself

@@ -123,9 +123,11 @@ export function relayList(
         };
         if (row.step) {
           const link = document.createElement("a");
-          link.className = "btn";
+          link.className = row.step.primary ? "btn btn-primary" : "btn";
           link.href = row.step.href;
           link.textContent = row.step.words;
+          // More than one row can have it.
+          if (row.step.primary) link.setAttribute("aria-label", `${row.step.words}: ${row.shown}`);
           link.dataset.control = "step";
           actions.append(link);
         }

@@ -385,6 +385,14 @@ pub fn name_of_backend(backend: &str) -> &str {
     }
 }
 
+/// Forager's names for the tools hivectl calls `backend`, or hivectl's name when
+/// Forager cannot lend it. None for an empty name.
+pub fn names_of_backend(backend: &str) -> Vec<String> {
+    let known: Vec<String> =
+        TOOLS.iter().filter(|tool| tool.backend == backend).map(|tool| tool.name.to_string()).collect();
+    if known.is_empty() && !backend.is_empty() { vec![backend.to_string()] } else { known }
+}
+
 /// Whether hivectl has the same name for the tool called `name` and for
 /// another one.
 pub fn shares_backend(name: &str) -> bool {

@@ -33,6 +33,9 @@ export interface JoinedHive {
   hub: string;
   active: boolean;
   disabled: boolean;
+  // The AI tools the hive's own relay can run, when hivectl has one saved for
+  // the hive. Missing when it has none: then it runs any.
+  own_tools?: string[];
   // The named relays saved beside the hive's own. Missing when there are
   // none, or when hivectl is too old to list them.
   relays?: string[];
@@ -244,6 +247,26 @@ export function modelsNote(
   if (offer.models.length === 0 && listedModels(checks, tool).length === 0)
     return `This hive accepts none of the ${kind} models Forager offers. To use another ${kind} model, choose "Another model…" and type its name.`;
   return "";
+}
+
+// Why the hive's own relay cannot run `tool`, or null when it can: hivectl has
+// another tool saved for the hive, and that one wins.
+export function savedToolText(hive: JoinedHive | undefined, tool: string): string | null {
+  const saved = hive?.own_tools ?? [];
+  if (saved.length === 0 || saved.includes(tool)) return null;
+  const { short } = toolInfo(tool);
+  const known = TOOLS.filter(({ name }) => saved.includes(name));
+  const names = known.map((each) => each.short).join(" or ") || saved[0];
+  const instead = known.length === 0 ? "" : ` Or choose ${names} here.`;
+  return `hivectl has ${names} saved for this hive, so the hive's own relay cannot run ${short}. To use ${short}, add a relay for it under "Run more than one relay".${instead}`;
+}
+
+// What to say about a model whose usage Forager cannot read, so that its relay
+// takes no tasks, or "".
+export function unreadModelText(model: string, tool: string): string {
+  return tool === "agy" && model.startsWith("claude-")
+    ? "With a Claude model, agy takes no tasks: Forager can read agy's usage only for Gemini models. Choose a Gemini model."
+    : "";
 }
 
 // The models the hive accepts, without the ones only another tool takes.

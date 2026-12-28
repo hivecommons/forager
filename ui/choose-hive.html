@@ -10,15 +10,7 @@
   <body class="app">
     <header class="sidebar">
       <p class="sidebar-brand">
-        <svg
-          class="sidebar-brand-mark"
-          width="18"
-          height="18"
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-        >
-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
-        </svg>
+        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
         <span class="sidebar-text">Forager</span>
       </p>
       <nav aria-label="Sections">
@@ -191,7 +183,7 @@
               <div class="labelled" data-model-choice>
                 <label for="model">Model<span id="model-own" class="own"></span></label>
                 <span class="select">
-                  <select id="model" aria-describedby="model-note"></select>
+                  <select id="model" aria-describedby="model-note unread-model"></select>
                 </span>
               </div>
               <div class="labelled" id="model-name-field" hidden>
@@ -277,6 +269,7 @@
                 Try again
               </button>
             </div>
+            <p id="unread-model" class="hint card-hint text-danger" aria-live="polite"></p>
             <p id="model-status" class="hint card-hint" aria-live="polite"></p>
             <p id="role-status" class="hint card-hint" aria-live="polite"></p>
             <p id="limits-status" class="hint card-hint" aria-live="polite"></p>

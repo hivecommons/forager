@@ -8,7 +8,9 @@ import {
   modelOptions,
   modelsNote,
   rulesSummary,
+  savedToolText,
   startBlockedReason,
+  unreadModelText,
 } from "./hive-choice.js";
 import type { ModelOffer } from "./hive-choice.js";
 import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
@@ -18,6 +20,7 @@ import type { ModelEffort } from "./default-model.js";
 import { fillList, limitsSavedText } from "./limits.js";
 import {
   byId,
+  joinedHives,
   page,
   renderChosen,
   renderChosenAddress,
@@ -119,6 +122,7 @@ function renderEffort(): void {
   if (named !== null) effort.value = named;
   else if (effort.disabled && defaults) effort.value = savedChoice().effort;
   effort.disabled = named !== null;
+  byId("unread-model").textContent = unreadModelText(model, toolOf(page.state));
 }
 
 // "Try again" stands beside the reason that the hive could not be asked, and
@@ -165,7 +169,11 @@ export function renderSetup(): void {
   const shown = page.rules ?? page.accepts;
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
-  byId("rules").textContent = shown ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
+  const saved = joinedHives().find(({ name }) => name === hive);
+  const another = consent === "Ok" ? savedToolText(saved, toolOf(page.state)) : null;
+  // What the hive accepts is of no use for a tool that cannot run here.
+  byId("rules").textContent =
+    shown && another === null ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
 
   // While a start is on its way, Start is unavailable and needs no reason.
   const busy = page.starting || Boolean(page.state?.starting);
@@ -179,7 +187,7 @@ export function renderSetup(): void {
   const refused = consent === "Ok" ? refusedDefault() : null;
   const asking = page.rules === null && page.rulesAsked === page.rulesRequest;
   const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;
-  const why = busy ? "" : (refused ?? waits);
+  const why = busy ? "" : (another ?? refused ?? waits);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   renderModelKept();

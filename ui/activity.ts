@@ -4,7 +4,13 @@
 import { fill, finishedTasks, messageCard, workList } from "./activity-list.ts";
 import { byDay, kindOf, noList, totals } from "./activity-model.ts";
 import type { Activity } from "./activity-model.ts";
-import { KIND_ICON, sidebarKind, sidebarLabel, taskRunning } from "./simple-view-model.ts";
+import {
+  KIND_ICON,
+  sidebarKind,
+  sidebarLabel,
+  sidebarName,
+  taskRunning,
+} from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
 import { invoke, listen } from "./tauri.ts";
 
@@ -92,7 +98,7 @@ function renderSidebar(state: SimpleState | null): void {
   byId("sidebar-status").dataset.kind = kind;
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = state ? sidebarLabel(state) : "Not connected";
-  byId("sidebar-hive").textContent = state?.hive?.hive_name ?? "";
+  byId("sidebar-hive").textContent = state ? sidebarName(state) : "";
 }
 
 function receive(state: SimpleState | null): void {

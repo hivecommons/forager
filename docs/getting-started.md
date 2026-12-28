@@ -203,6 +203,10 @@ stays unavailable until you pick a model and effort it accepts. A hive that
 does not accept your default model says so, and needs one of its own: Forager
 never picks another for you. While the hive is being asked, the line under
 **Start** says that.
+If hivectl has another AI tool saved for the hive, a red line under **Start**
+says so, and **Start** is unavailable for the tool you chose. The saved tool
+would run in its place. Choose the saved one here, or add a relay for the other
+with **Run more than one relay**.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,
@@ -239,6 +243,8 @@ each relay that uses agy. Forager cannot do it for you yet.
 
 1. Choose **Start**. After a moment the **Status** page says that agy is
    not signed in, and shows a command. It takes no task while it waits.
+   For a relay you added, choose **Sign in** in its row on **Your relays** or
+   **All relays**: it leads to the relay's own page, with the command.
 2. Run that command in a terminal, for example
    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
    hive named `bees`. It opens agy in the relay's container. A sign-in
@@ -256,7 +262,8 @@ nothing to do. Until then it looks the same as before the sign-in, and with a
 hivectl older than 6.434.0 it looks that way until the first reading comes.
 
 Forager reads agy's usage for the Gemini models only. With a Claude model in agy
-the relay takes no tasks, and the Status page says so.
+the relay takes no tasks, and the Status page says so. Where you choose the
+model, a red line under the choices says so before you start.
 
 hivectl saves the sign-in on this
 computer, in its folder for that hive, each time the relay stops normally, and
@@ -393,7 +400,8 @@ what is saved for that relay:
   "Default" is what is in **Preferences**. For a relay you added it is what the hive
   has on the **Hives** page, or else what is in **Preferences**.
 
-**Save** saves all of it. Except for the number of copies, a relay that runs keeps
+**Save** saves all of it and leads back to the page you came from, which says
+what was saved. If it could not be saved, the page stays and says why. Except for the number of copies, a relay that runs keeps
 what it was started with until you stop it and start it again. The limits of the hive's own relay are the
 hive's: its other relays have them too, unless you give them their own.
 
@@ -635,7 +643,8 @@ While a relay you added runs too, the page is about all of them:
   such as "docs 2". When fewer copies run than you asked for, the relay's row and
   its page say why.
 - The foot of the sidebar counts them, such as "2 of 3 working". It is red when
-  one of them needs you.
+  one of them needs you. While an added relay starts and no other one you added
+  runs, the foot of the sidebar says so, with its name.
 
 ## Seeing what you have done
 

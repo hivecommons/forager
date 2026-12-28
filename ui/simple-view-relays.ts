@@ -109,7 +109,8 @@ export function choose(): void {
   const before = page.relay;
   page.relay = asked !== null && names.includes(asked) ? asked : null;
   if (before !== page.relay) page.shown = null;
-  // An error is about the relay that was shown.
+  // An error, and what was saved, is about the relay that was shown.
+  if (before !== page.relay) byId("saved").textContent = "";
   if (before !== page.relay) byId("error").textContent = "";
   const own = page.all.hive?.hive_name;
   page.state =

@@ -59,6 +59,12 @@ pub struct JoinedHive {
     /// Kept, but taking no new work.
     #[serde(default)]
     pub disabled: bool,
+    /// The AI tools the hive's own relay can run, by Forager's names, when
+    /// hivectl has one saved for the hive: several when they share a name in
+    /// hivectl. hivectl's name for one Forager cannot lend. Empty when none is
+    /// saved, and then the relay runs the one Forager gives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_tools: Vec<String>,
     /// The named relays saved beside the hive's own (a hivectl `hives add
     /// <hive> --relay <name>` for each), when hivectl's `hives list`
     /// reports them. Empty with an older hivectl.

@@ -10,7 +10,7 @@ import {
   works,
 } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
-import { KIND_ICON, sidebarKind, sidebarLabel } from "./simple-view-model.js";
+import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
 import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
@@ -31,7 +31,7 @@ export function showInSidebar(kind: StatusKind, label: string, hive: string): vo
 export function renderSidebar(): void {
   if (page.state === null) return showInSidebar("disconnected", "Not connected", "");
   const kind = sidebarKind(page.state, works(page.state));
-  showInSidebar(kind, sidebarLabel(page.state), page.state.hive?.hive_name ?? "");
+  showInSidebar(kind, sidebarLabel(page.state), sidebarName(page.state));
 }
 
 // Why no task is running, where tasks run, and whether a newer Forager is

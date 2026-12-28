@@ -1432,6 +1432,7 @@ pub fn parse_joined_hives(stdout: &str) -> Result<Vec<JoinedHive>, HiveError> {
                 hub: text("hub"),
                 active: flag("active"),
                 disabled: flag("disabled"),
+                own_tools: crate::tools::names_of_backend(&text("backend")),
                 relays,
                 relay_tools,
                 relay_models,
@@ -1513,6 +1514,19 @@ mod tests {
         // A row without relays reads the same as before the field existed.
         let before = r#"[{"scope":"all","disabled":false,"name":"bees","hub":"wss://bees.example/contribute","active":true}]"#;
         assert!(parse_joined_hives(before).unwrap()[0].relays.is_empty());
+    }
+
+    /// The tool a hive itself has saved wins over the one Forager gives, so the
+    /// pages say so before a start. Tools that share a name in hivectl all run.
+    #[test]
+    fn joined_hives_parse_the_tool_the_hive_itself_has_saved() {
+        let rows = r#"[{"name":"bees","backend":"omp"},{"name":"wasps","backend":"litellm"},
+          {"name":"ants","backend":"no-such-tool"},{"name":"moths"}]"#;
+        let tools: Vec<_> =
+            parse_joined_hives(rows).unwrap().into_iter().map(|hive| hive.own_tools.join(" ")).collect();
+        assert_eq!(tools[0], "omp");
+        assert!(tools[1].contains("litellm") && tools[1].contains("openrouter"), "{}", tools[1]);
+        assert_eq!(tools[2..], ["no-such-tool", ""]);
     }
 
     #[test]

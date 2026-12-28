@@ -543,6 +543,7 @@ mod tests {
             hub: hub.into(),
             active: false,
             disabled: false,
+            own_tools: Vec::new(),
             relays: vec!["home-2".into()],
             relay_tools: Default::default(),
             relay_models: Default::default(),

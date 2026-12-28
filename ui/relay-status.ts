@@ -190,6 +190,18 @@ export function reasonText(reason: Reason): string {
   return detail?.action ? `${text}. ${detail.action}.` : `${text}.`;
 }
 
+/// Whether a relay waits for a sign-in to agy, whose steps are on its own page.
+export const waitsForAgy = (reason: Reason | null | undefined): boolean =>
+  Boolean(reason?.AgyNotSignedIn || reason?.AgySignInNeeded);
+
+/// `reasonText` for a relay's row in a list. The steps to sign in to agy are not
+/// on the page with the list: its button Sign in leads to them.
+export function rowReasonText(reason: Reason): string {
+  if (!waitsForAgy(reason)) return reasonText(reason);
+  const [code] = Object.keys(reason);
+  return reasonText({ [code]: { action: "Choose Sign in" } } as Reason);
+}
+
 /// What a page says about a command that failed with `error`: the error's
 /// words, which `invoke` passes on without the service's code. Null when the
 /// reason in `state` already says them, so the failure is not told twice.
@@ -326,7 +338,7 @@ export function relayLine(row: RelaySummary): string {
     line += ` — ${beside}`;
   } else if (row.reason && !(row.mode === "Draining" && row.reason.NoWork)) {
     // That there is no work is not why a relay that finishes takes nothing new.
-    line += ` — ${reasonText(row.reason)}`;
+    line += ` — ${rowReasonText(row.reason)}`;
   }
   return line;
 }

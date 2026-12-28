@@ -13,12 +13,15 @@
 import { signInCommand } from "./ai-tool.ts";
 import {
   announcement,
+  bannerKind,
+  bannerLabel,
   firstStep,
   ownRelayStarts,
   pauseControl,
   relayRunning,
   sidebarKind,
   sidebarLabel,
+  sidebarName,
   startOffer,
   whyLine,
   windowTitle,
@@ -30,6 +33,7 @@ import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
 import { knownNames, shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
 import { notStartedCard } from "./not-started-again.ts";
+import { takeSaved } from "./saved-news.ts";
 import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
 import {
@@ -99,12 +103,12 @@ export function render(): void {
   const elsewhere =
     page.relay !== null && page.all.starting?.relay === page.relay && !ownRelayStarts(page.state);
   const begins = !relayRunning(page.state) && (pressed || elsewhere);
-  const kind = begins ? "working" : sidebarKind(page.state, running);
-  const label = begins && !ownRelayStarts(page.state) ? "Starting…" : sidebarLabel(page.state);
+  const kind = begins ? "working" : bannerKind(page.state, running);
+  const label = begins && !ownRelayStarts(page.state) ? "Starting…" : bannerLabel(page.state);
   showInBanner(kind, label, begins);
   if (several()) {
     const foot = sidebarLabel(page.all);
-    showInSidebar(sidebarKind(page.all, running), foot, page.all.hive?.hive_name ?? "");
+    showInSidebar(sidebarKind(page.all, running), foot, sidebarName(page.all));
     document.title = windowTitle(
       page.state.mode,
       page.relay === null
@@ -112,8 +116,10 @@ export function render(): void {
         : `${shownName(page.relay, knownNames(page.all.hive?.hive_name))}: ${label}`,
     );
   } else {
-    showInSidebar(kind, label, page.state.hive?.hive_name ?? "");
-    document.title = windowTitle(page.state.mode, label);
+    // An added relay that starts is not what the banner is about.
+    const foot = begins ? label : sidebarLabel(page.all);
+    showInSidebar(begins ? kind : sidebarKind(page.all, running), foot, sidebarName(page.all));
+    document.title = windowTitle(page.state.mode, foot);
   }
 
   renderDetails();
@@ -330,6 +336,7 @@ export async function send(
   failed = "Forager could not do that",
 ): Promise<void> {
   byId("error").textContent = "";
+  byId("saved").textContent = "";
   try {
     const next = await invoke<SimpleState>(command, args);
     if (command === "start_contributing") page.starting = false;
@@ -426,6 +433,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (err) {
     if (!page.state) showDisconnected(`Forager's background service is not answering: ${err}`);
   }
+  // Said last, so that a screen reader hears it, and no other relay's page clears it.
+  byId("saved").textContent = takeSaved();
   // Keep the running time current; the service sends a state only on change.
   setInterval(() => {
     renderDetails();

@@ -13,15 +13,7 @@
          this page belongs under Status and is not it. -->
     <header class="sidebar">
       <p class="sidebar-brand">
-        <svg
-          class="sidebar-brand-mark"
-          width="18"
-          height="18"
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-        >
-          <path d="M8 1l6 3.5v7L8 15l-6-3.5v-7z" />
-        </svg>
+        <img class="sidebar-brand-mark" src="icon.svg" width="24" height="24" alt="" />
         <span class="sidebar-text">Forager</span>
       </p>
       <nav aria-label="Sections">
@@ -155,10 +147,11 @@
             <div class="row-text">
               <label class="row-label" for="model">Model</label>
               <p class="row-desc" id="model-note" aria-live="polite"></p>
+              <p id="unread-model" class="row-desc text-danger" aria-live="polite"></p>
               <p class="row-desc" id="rules"></p>
             </div>
             <span class="select">
-              <select id="model" aria-describedby="model-note rules"></select>
+              <select id="model" aria-describedby="model-note unread-model rules"></select>
             </span>
           </div>
           <div class="row" id="model-name-row" hidden>

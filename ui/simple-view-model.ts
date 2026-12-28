@@ -4,6 +4,7 @@
 
 import { toolInfo, toolOf } from "./ai-tool.ts";
 import { afterTaskText, besideWords, capital, newTasks, noNewTasksText } from "./relay-status.ts";
+import { knownNames, shownName } from "./relay-copies.ts";
 import { reasonText, relayStopped, stoppedText, works } from "./relay-status.ts";
 import type { BesideView, QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
 
@@ -105,9 +106,13 @@ function severalKinds(state: MaybeStarting & { mode: Mode }, taskRunning: boolea
     (row) => row.name !== state.hive?.hive_name,
   );
   if (named.length === 0) return [];
+  const starts = state.starting?.relay;
+  // One that starts is in neither list yet, unless it ended before.
+  const first = starts && !ownRelayStarts(state) && !named.some((row) => row.name === starts);
   return [
     ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning),
-    ...named.map((row) => statusKind(row.mode, works(row))),
+    ...named.map((row) => (row.name === starts ? "working" : statusKind(row.mode, works(row)))),
+    ...(first ? (["working"] as const) : []),
   ];
 }
 
@@ -115,16 +120,40 @@ export function ownRelayStarts({ hive, starting }: MaybeStarting): boolean {
   return Boolean(starting) && starting?.relay === hive?.hive_name;
 }
 
-/// The words at the foot of the sidebar: the mode's, or that the hive's own
-/// relay is still being started. With more than one relay, how many work.
+const startLabel = (starting: SlowStart): string =>
+  starting.downloading ? "Downloading…" : "Starting…";
+
+/// The words in the banner of one relay: the mode's, or that it is the hive's
+/// own relay and is still being started.
+export function bannerLabel(state: MaybeStarting & { mode: Mode }): string {
+  return ownRelayStarts(state) ? startLabel(state.starting!) : modeLabel(state.mode);
+}
+
+/// The kind those words go with.
+export function bannerKind(
+  state: MaybeStarting & { mode: Mode },
+  taskRunning: boolean,
+): StatusKind {
+  return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
+}
+
+/// The name at the foot of the sidebar: the relay that starts while no added
+/// one runs, or the hive.
+export function sidebarName(state: MaybeStarting & { mode: Mode }): string {
+  const hive = state.hive?.hive_name;
+  const starts = severalKinds(state, false).length === 0 ? state.starting?.relay : undefined;
+  return starts === undefined ? (hive ?? "") : shownName(starts, knownNames(hive));
+}
+
+/// The words at the foot of the sidebar: the mode's, or that a relay is still
+/// being started. With more than one relay, how many work.
 export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
   const kinds = severalKinds(state, works(state));
   if (kinds.length > 0) {
     const working = kinds.filter((kind) => kind === "working");
     return `${working.length} of ${kinds.length} working`;
   }
-  if (!ownRelayStarts(state)) return modeLabel(state.mode);
-  return state.starting?.downloading ? "Downloading…" : "Starting…";
+  return state.starting ? startLabel(state.starting) : modeLabel(state.mode);
 }
 
 /// The kind those words go with. The mode is Idle during a start, and the
@@ -139,7 +168,7 @@ export function sidebarKind(
     kinds.includes(kind),
   );
   if (first) return first;
-  return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
+  return state.starting ? "working" : statusKind(state.mode, taskRunning);
 }
 
 export function windowTitle(mode: Mode, label = modeLabel(mode)): string {

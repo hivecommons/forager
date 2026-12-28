@@ -12,8 +12,9 @@ tap.
 
 This page covers what lives in the repository, how CI keeps it honest, and
 the exact steps for the first submission and for every later release. The
-submission itself is maintainer work: it needs write access to the
-`flathub` GitHub organisation, which contributors do not have.
+submission itself is a maintainer's work, done by hand: Flathub does not
+let AI tools or agents open or write a submission (see
+[Flathub's rules to settle before submitting](#flathubs-rules-to-settle-before-submitting)).
 
 ## Why a second manifest
 
@@ -79,6 +80,42 @@ validates the metainfo with `appstreamcli` (offline, so it does not check
 that the links resolve), and builds the manifest from source in the pinned
 container. A green run means the manifest Flathub will be asked to build
 actually compiles Forager.
+
+## Flathub's rules to settle before submitting
+
+Flathub's [requirements](https://docs.flathub.org/docs/for-app-authors/requirements)
+change. Read them again before a submission. As read on 2026-12-28, four of
+them bear on Forager, and reviewers decide each case by case:
+
+- **Generative AI policy.** "Flathub manifests must not contain AI-generated
+  or AI-assisted content. Disclosure does not exempt manifests from this
+  restriction." "AI tools or agents must not open or automate Flathub
+  submission pull requests, or generate their commit messages, descriptions,
+  review comments, or replies." Submitters must also disclose AI-generated
+  code, documentation and packaging in the application, with the affected
+  parts and the approximate extent, and reviewers may reject on that extent
+  alone. Most of Forager, and
+  `flatpak/flathub/io.github.hivecommons.Forager.json` with its scripts, was
+  written with AI tools. So the manifest in this repository cannot be
+  submitted as it is: a person writes the manifest that is submitted, opens
+  the pull request, writes its text and answers the reviewers, and discloses
+  how Forager is written. The manifest here remains what CI builds, to show
+  that Forager compiles from source the way Flathub builds.
+- **Development history.** "Applications that have only existed for a very
+  short period of time will generally not be accepted", and submissions must
+  show "a sustained commit history and standard release practices such as
+  tagged versions". This repository started on 2026-12-16.
+- **Host-dependent applications.** "Applications that rely on host components
+  or complicated post installation setups for core functionality will not be
+  accepted", with exceptions case by case. Forager runs `hivectl` and Podman
+  or Docker on the host. If the user has steps to do after installing, the
+  metainfo description must say so or link them.
+- **Runtime.** The runtime "must be the latest version at that time of
+  submission". Both manifests name one GNOME runtime version; raise it when
+  Flathub has a newer one.
+
+If Flathub does not accept Forager, the spike's fallback applies, as said at
+the top of this page.
 
 ## First submission (maintainer)
 

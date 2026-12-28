@@ -114,6 +114,18 @@ const AGENT_EFFORT_ENV: &str = "AGENT_REASONING_EFFORT";
 /// same model this way.
 const GOOSE_MODEL_ENV: &str = "GOOSE_MODEL";
 
+/// The variable OpenHands reads its model from. hive sets it to the value of
+/// `AGENT_MODEL`, unless hivectl's own environment has one already.
+const OPENHANDS_MODEL_ENV: &str = "LLM_MODEL";
+
+/// OpenHands takes these two over what its own setup has, each by itself: with an
+/// address alone it sends that server the key of its own setup.
+const OPENHANDS_OTHER_ENV: [&str; 2] = ["LLM_API_KEY", "LLM_BASE_URL"];
+
+/// The name Bob 1 read its key from. hivectl hands it on too, and Bob 2 refuses to
+/// run when it has another key than `BOB_API_KEY`.
+const OLD_BOB_KEY_ENV: &str = "BOBSHELL_API_KEY";
+
 /// The environment variable that has hivectl keep the Google sign-in made in
 /// an agy relay's container, in that relay's own folder on this computer, and
 /// give it to the relay's next container. hivectl does not save this setting
@@ -584,10 +596,19 @@ impl HivectlClient {
             check_relay_env_value("model", model)?;
             check_relay_env_value("effort", effort)?;
             env.push((AGENT_MODEL_ENV, model));
-            if crate::tools::backend_of(tool) == "goose" {
-                env.push((GOOSE_MODEL_ENV, model));
+            match crate::tools::backend_of(tool) {
+                "goose" => env.push((GOOSE_MODEL_ENV, model)),
+                "openhands" => env.push((OPENHANDS_MODEL_ENV, model)),
+                _ => {}
             }
             env.push((AGENT_EFFORT_ENV, crate::tools::effort_for(tool, effort)));
+        }
+        // hivectl hands on what the service's own environment has for these two:
+        // it is not what the contributor set up for the relay, so it is emptied.
+        match crate::tools::backend_of(tool) {
+            "bob" => env.push((OLD_BOB_KEY_ENV, "")),
+            "openhands" => env.extend(OPENHANDS_OTHER_ENV.map(|name| (name, ""))),
+            _ => {}
         }
         // Without a chosen limit none is added, so hivectl's own applies.
         let memory = self.limits.memory_gb.map(|gb| format!("{gb}g"));

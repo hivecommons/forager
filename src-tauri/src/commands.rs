@@ -934,14 +934,17 @@ pub async fn set_task_limit(tool: String, limit: u32) -> Result<ForagerState, St
 }
 
 /// Keep an API key for an AI tool in the desktop's password store. `name` is
-/// the variable the tool reads it from.
+/// the variable the tool reads it from, and `address` the one of the server the
+/// key was entered for, empty for none.
 #[tauri::command]
 pub async fn set_tool_key(
     tool: String,
     name: String,
     key: forager_core::keys::Secret,
+    address: String,
 ) -> Result<ForagerState, String> {
-    send_command(Command::SetToolKey { tool, name, key }).await
+    let address = Some(address);
+    send_command(Command::SetToolKey { tool, name, key, address }).await
 }
 
 /// Forget the API key kept for an AI tool.

@@ -86,7 +86,7 @@ pub enum ServiceCommand {
     SetToolKey {
         tool: String,
         name: String,
-        key: crate::keys::Secret,
+        key: crate::keys::EnteredKey,
     },
     RemoveToolKey {
         tool: String,
@@ -258,7 +258,8 @@ impl From<Command> for ServiceCommand {
             Command::AcceptHttp { hive, address } => ServiceCommand::AcceptHttp { hive, address },
             Command::SetLimits { hive, limits } => ServiceCommand::SetLimits { hive, limits },
             Command::SetTaskLimit { tool, limit } => ServiceCommand::SetTaskLimit { tool, limit },
-            Command::SetToolKey { tool, name, key } => {
+            Command::SetToolKey { tool, name, key, address } => {
+                let key = crate::keys::EnteredKey { key, address };
                 ServiceCommand::SetToolKey { tool, name, key }
             }
             Command::RemoveToolKey { tool, name } => ServiceCommand::RemoveToolKey { tool, name },

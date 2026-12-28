@@ -200,11 +200,15 @@ pub enum Command {
     SetTaskLimit { tool: String, limit: u32 },
     /// Keep an API key for an AI tool in the desktop's password store, as the
     /// variable `name`, one of [`crate::keys::KEY_NAMES`]. A relay started
-    /// afterwards is given it.
+    /// afterwards is given it. `address` is the one of the server the key was
+    /// entered for, empty for none: when another server's is saved by then, the
+    /// key is refused. A window from before this was asked does not say it.
     SetToolKey {
         tool: String,
         name: String,
         key: crate::keys::Secret,
+        #[serde(default)]
+        address: Option<String>,
     },
     /// Forget the API key kept for an AI tool as the variable `name`.
     RemoveToolKey { tool: String, name: String },
@@ -343,6 +347,7 @@ mod tests {
             hive_limits: Default::default(),
             hold_deadline: None,
             hive_tool: None,
+            hive_tools: Default::default(),
             defaults: None,
             setup: SetupChecks {
                 prerequisites: SetupPrerequisites {

@@ -348,7 +348,7 @@ save a relay without a model refuses to add one for Bob, and Forager says so: le
 Bob with the hive's own relay then. The hive's own relay does
 not need them. A relay uses the API key and the address saved for its tool in **Preferences**: while one is
 missing, a red line in **Add a relay** says so, with the link **Enter it in
-Preferences**, and **Start** is refused. It is also refused when
+Preferences** to the boxes for that tool, and **Start** is refused. It is also refused when
 your hivectl is too old for the tool: see
 [An AI tool needs a newer hivectl](troubleshooting.md#an-ai-tool-needs-a-newer-hivectl). Relays with the same AI tool share one account, and each
 stops taking tasks at your quota reserve. A tool that does not say how much is
@@ -469,10 +469,9 @@ value again.
   place of `http` counts as another server; a change of what follows them does
   not. If the password store cannot remove the key, the old address stays. If
   you choose **Save** right after an address that is refused, the key is not
-  saved and stays in the box: correct the address first.
-  When the chosen hive has another AI tool of its own that needs an address or a key,
-  the same boxes for it are under **Contributing**, with the name of the tool, such as
-  **vLLM address** and **vLLM API key**.
+  saved and stays in the box: correct the address first. If the address became
+  that of another server while the key was being saved, the key is not saved
+  either: enter the one for the new server.
 - **Model** and **Effort**, also defaults: what a hive uses
   unless you give it its own on the **Choose a hive** screen. They are for the
   AI tool chosen now: each tool has its own. The effort is `high` until you
@@ -486,6 +485,14 @@ value again.
   a relay gets 4 GB and 2 CPUs.
 - **Role**: the agent role the relay of the hive you work for asks for. Leave it empty to
   take general work.
+- **Address and API key of another AI tool**: under **Contributing**, with the name of
+  the tool, such as **vLLM address** and **vLLM API key**. The boxes are there for an
+  AI tool that a hive has of its own, and for that of a relay you added on the
+  **Your relays** screen, when it needs them and is not the default tool. The line
+  below the name says which hive or relay they are for. The link **Enter it in
+  Preferences** opens the boxes of its tool, also for a relay you have not added yet.
+  A saved key that nothing uses is there too, with the line "No relay uses this
+  now." Keep it for later, or choose **Remove**.
 - **Keep for myself**: the share of your usage Forager leaves for you. It
   stops taking tasks when this much is left. It starts at 20% and is the same
   for all hives together. With 0%, Forager takes tasks until none of your usage
@@ -536,8 +543,8 @@ The card at the top has one of these states, and a line that says why:
 - **Finishing the current task**: no new task is taken after this one.
 - **Needs attention**: Forager needs you. The line says what for, and often
   there is a button for it, such as **Open Preferences** when the AI server
-  refused your API key. [Troubleshooting](troubleshooting.md) has each
-  message and what to do.
+  refused your API key: it goes to the key of that relay's AI tool.
+  [Troubleshooting](troubleshooting.md) has each message and what to do.
 
 If the card says that Forager is not connected, choose **Restart service**.
 

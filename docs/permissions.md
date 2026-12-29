@@ -3,9 +3,10 @@
 Forager requests the following permissions beyond the standard app sandbox. Each is required for a specific reason.
 
 This list is checked against the Flatpak manifest
-(`flatpak/io.github.hivecommons.Forager.yml`) on every pull request: a grant
-in the manifest's `finish-args` that this document does not name fails the
-build. See [Script checks on pull requests](building.md#script-checks-on-pull-requests).
+(`flatpak/io.github.hivecommons.Forager.yml`) on every pull request: a D-Bus
+name or filesystem grant in the manifest's `finish-args` that this document
+does not name fails the build. The display, network and GPU grants need no
+entry. See [Script checks on pull requests](building.md#script-checks-on-pull-requests).
 
 ---
 

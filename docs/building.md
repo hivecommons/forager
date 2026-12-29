@@ -40,20 +40,12 @@ report on x86_64 and uploads it to Codecov.
 
 Besides the suites above, Linux CI runs a Playwright suite against the
 built UI: the `a11y` job in `.github/workflows/ci.yml` serves `dist/` on
-port 5173 and drives the pages in `tests/ui/` — `a11y.spec.ts`,
-`activity.spec.ts`,
-`app-prototype.spec.ts`,
-`choose-hive.spec.ts`, `dark-contrast.spec.ts`, `first-run.spec.ts`,
-`help-page.spec.ts`,
-`hives-page.spec.ts`,
-`light-contrast.spec.ts`,
-`preferences.spec.ts`,
-`permissions-page.spec.ts`,
-`consent-page.spec.ts`,
-`status-page.spec.ts` and
-`simple-view.spec.ts` — in
-WebKit. `./scripts/build-linux.sh --test` does not run this suite, so a
-change can pass locally and still fail the CI gate.
+port 5173 and runs every `*.spec.ts` file in [`tests/ui/`](../tests/ui/)
+in WebKit. These are not only accessibility and contrast checks: most of
+the files are functional tests of what the app's pages do, such as relay
+settings, sign-in and feedback. A new `*.spec.ts` file added there runs
+with the rest. `./scripts/build-linux.sh --test` does not run this suite,
+so a change can pass locally and still fail the CI gate.
 
 To run it locally, with Node.js installed (CI uses Node.js 22):
 
@@ -65,8 +57,7 @@ npm run test:a11y
 ```
 
 `--with-deps` installs WebKit's system libraries and needs sudo. Despite
-the name, `npm run test:a11y` runs all of `tests/ui/`, functional specs
-included, not only the accessibility checks. Playwright starts
+its name, `npm run test:a11y` runs that whole suite. Playwright starts
 `npx serve dist -l 5173` itself and reuses a server already listening on
 port 5173. `npm run test:a11y:headed` opens the browser window to watch a
 run, and the HTML report lands in `playwright-report/`. As with the other

@@ -34,5 +34,16 @@ privately and let us decide.
 
 ## Supported versions
 
-Forager has not published tagged releases yet. Security fixes land on
-`main` and reach users with the next Flatpak release.
+The newest tagged release is
+[`v0.1.0-rc1`](https://github.com/hivecommons/forager/releases/tag/v0.1.0-rc1),
+published 2026-12-28. It is a pre-release that reports version 0.1.0 and is
+installable through the [Homebrew tap](https://github.com/hivecommons/homebrew-hive),
+whose cask pins it, so people can be running it.
+
+Only the newest tagged release is supported. Security fixes land on `main`
+and reach installed users — including everyone on a pre-release, who move
+with `brew upgrade` — with the next release cut after the fix; no older tag
+gets its own fix. Keep this section current in the same pull request that
+publishes a new tag, as [docs/releasing.md](docs/releasing.md) keeps
+[`known-bad-releases.json`](known-bad-releases.json) and the metainfo
+`<releases>` list.

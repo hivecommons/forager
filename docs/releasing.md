@@ -192,6 +192,17 @@ If the job fails, run it again: it changes nothing that is already there. The
 steps by hand are in the tap's
 [Formula/README.md](https://github.com/hivecommons/homebrew-hive/blob/main/Formula/README.md#bumping-the-forager-cask).
 
+The tap's pull request, its CI and its merge all happen outside this
+repository, so a failed tap job or a pull request that is never merged would
+leave `brew upgrade` serving the previous version with nothing here showing
+it. The daily [Homebrew tap check](../.github/workflows/tap-check.yml) closes
+that gap: it reads the version the cask pins and the published releases, and
+fails when the tap has been serving an older version than the newest release
+it should carry for more than 48 hours, the time the tap's pull request needs
+for its CI and its merge. A failing run of that workflow is the signal that
+the tap job or the tap's pull request is stuck; its failure message names
+both the version the tap pins and the one it should carry.
+
 ## Handle a failed release
 
 Never delete, move or reuse a release tag, and never overwrite an existing

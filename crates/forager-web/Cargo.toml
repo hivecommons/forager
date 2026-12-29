@@ -1,0 +1,33 @@
+[package]
+name = "forager-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Forager in the browser: a local web server over forager-core"
+
+[[bin]]
+name = "forager-web"
+path = "src/main.rs"
+
+[dependencies]
+forager-core = { path = "../forager-core" }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "process", "sync", "time", "signal", "io-util"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rand = "0.10"
+hex = "0.4"
+libc = "0.2"
+# Asks a Forager that already runs for a tab, on this computer.
+reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+# The desktop's notification service, which the window reached through Tauri.
+zbus = "6"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

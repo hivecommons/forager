@@ -769,6 +769,50 @@ refusal. The answer runs `quit_forager` in `commands.rs`:
 back, running version withdrawn); everything else the window shows comes
 from the state snapshot.
 
+## Forager in the browser
+
+Forager is becoming browser-first (#798). `crates/forager-web` is a third
+way into the same background service: the program `forager-web` serves the
+pages of `ui/` on `127.0.0.1` and answers the commands they call, so they
+run in the person's own browser. Its `--service` mode is the background
+service, `forager-core`'s `ForagerService`, run as the window runs it. It
+turns the service's `Notice` events into desktop notifications through
+`org.freedesktop.Notifications` on the session bus, not through Tauri.
+
+```
+browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──▶ background service
+   ui/ + ui/browser.ts               (guard, commands,              (forager-web --service,
+                                      events)                         or the window's)
+```
+
+- `ui/tauri.ts` uses the window's API when the page is in the window, and
+  `ui/browser.ts` when it isn't: a command is a `POST` to
+  `/api/invoke/<command>`, with the arguments the window takes. Events and
+  the messages of channels come over one stream of server-sent events,
+  `/api/events`. The server sends the last state first.
+- `crates/forager-web/src/commands.rs` answers each command as
+  `src-tauri/src/commands.rs` does. A command that opens a window, opens the
+  browser or moves the main window answers instead with what the tab does
+  (open a tab, move this one, close it). A test checks the commands against
+  the window's list in `src-tauri/src/main.rs`, and against what the pages
+  call. The ones the browser version doesn't answer yet are listed there.
+- `watch.rs` follows the service as `watch_state()` does. It passes each
+  state to every tab, sends `forager://disconnected` while the service
+  doesn't answer, and starts the service again a few times. When the service
+  sends `Exiting`, it sends `forager://exited` to every tab, and the program
+  ends. The quit the service refused ends it by a signal, which carries no
+  `Exiting`: `leave` is set before that signal, so nothing starts the
+  service again and the tabs hear `forager://exited` all the same.
+- One Forager runs at a time. The port (47837, or a free one when that is
+  taken) and the secret are in `$XDG_RUNTIME_DIR/forager/browser.json`, mode
+  0600, trusted only while the process it names runs. Another start reads
+  them, asks the running server for a one-time ticket on `/launch/ticket`,
+  opens a tab with it — only at that server's own `127.0.0.1` address — and
+  ends.
+
+Every request passes `guard.rs` first, and every connection passes `peer.rs`.
+[Forager in the browser](browser.md#how-it-is-kept-safe) lists the rules.
+
 ## Where the code lives
 
 | Path | Contents |
@@ -790,7 +834,8 @@ from the state snapshot.
 | `src-tauri/src/service/mod.rs` | Window side: `watch_state`, `run_service`. |
 | `src-tauri/src/tray.rs` | Tray as a state surface. |
 | `src-tauri/src/session.rs` | The windows that show a session, and the only command they may call. |
-| `ui/` | Frontend; listens for `forager://state`. |
+| `crates/forager-web/` | Forager in the browser: the local web server, its checks, and `--service` with notifications. |
+| `ui/` | Frontend; listens for `forager://state`. `ui/browser.ts` makes its calls in a browser tab. |
 
 ## Design history
 

@@ -120,6 +120,22 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 
 ---
 
+## Local web server for Forager in the browser (127.0.0.1)
+
+**Type:** network
+
+**Reason:** In the browser version (`forager-web`, see [Forager in the browser](browser.md)), Forager's pages are served to your own browser by a server on this computer.
+
+**Details:**
+- Listens on 127.0.0.1 only, on port 47837, or on a free port when that one is taken
+- Closes every connection from another user of this computer. It reads /proc/net/tcp to find the owner of each one
+- Answers only requests that name it as 127.0.0.1, come from its own pages and carry the secret of this start. A browser gets the secret as an HttpOnly cookie, in exchange for a one-time ticket
+- Writes the port and the secret to $XDG_RUNTIME_DIR/forager/browser.json, mode 0600, so that starting Forager again opens a tab on the running one. Removes the file when it ends
+- Opens the first tab with xdg-open. On a computer without a desktop it prints the address instead
+- Sends desktop notifications itself, to org.freedesktop.Notifications on the session bus (see "Desktop notifications")
+
+---
+
 ## Desktop notifications
 
 **Type:** ipc

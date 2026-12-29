@@ -1,0 +1,149 @@
+//! Starting Forager: one Forager runs at a time, and every start opens a tab
+//! on it.
+
+use crate::peer::OwnUser;
+use crate::secret::{
+    Running, random_hex, read_running, remove_running, running_file, write_running,
+};
+use crate::server::{self, App};
+use forager_core::service::{ensure_service_running, socket};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::time::Duration;
+use tracing::{info, warn};
+
+/// The port Forager listens on unless another program has it: a tab left
+/// open finds the next Forager there, and says that it must be opened again.
+pub const PORT: u16 = 47837;
+
+/// Start Forager, or open a tab on the one that runs.
+pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
+    let file = running_file(&socket::default_dir());
+    if let Some(running) = read_running(&file) {
+        match ask_for_tab(&running).await {
+            Ok(address) => {
+                info!("Forager already runs; opening a tab on it");
+                show(&address, browser);
+                return Ok(());
+            }
+            Err(e) => info!("The Forager that ran last does not answer ({e}); starting"),
+        }
+    }
+
+    ensure_service_running().await?;
+    let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).await {
+        Ok(listener) => listener,
+        Err(_) => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+    };
+    let port = listener.local_addr()?.port();
+    let app = App::new(port, random_hex(), ui);
+    write_running(
+        &file,
+        &Running {
+            port,
+            secret: app.secret.clone(),
+            pid: std::process::id(),
+        },
+    )?;
+    info!("Forager listens on http://127.0.0.1:{port}/");
+
+    let watcher = tokio::spawn(crate::watch::watch(app.clone()));
+    show(&app.tab_address("/"), browser);
+
+    let ending = app.clone();
+    let shutdown = async move {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        let term = async {
+            match sigterm.as_mut() {
+                Some(s) => {
+                    s.recv().await;
+                }
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = watcher => info!("Forager was quit"),
+            _ = tokio::signal::ctrl_c() => info!("Shutdown signal received"),
+            _ = term => info!("Shutdown signal received"),
+        }
+        // Let the tabs hear the last event before their streams end.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        ending.end();
+    };
+    let served = axum::serve(OwnUser(listener), server::router(app.clone()))
+        .with_graceful_shutdown(shutdown);
+    let result = served.await;
+    remove_running(&file);
+    result.map_err(Into::into)
+}
+
+/// Ask the Forager that `running` describes for the address of a new tab.
+/// Only that Forager's own tab address is taken for an answer: the port is
+/// public once the Forager that wrote `running` is gone, and whatever else
+/// may be listening on it must not have the browser opened where it chose.
+async fn ask_for_tab(running: &Running) -> anyhow::Result<String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    let url = format!(
+        "http://{}/launch/ticket",
+        SocketAddr::from((Ipv4Addr::LOCALHOST, running.port))
+    );
+    let answer: serde_json::Value = client
+        .post(url)
+        .header(crate::guard::SECRET_HEADER, &running.secret)
+        .json(&serde_json::json!({}))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let address = answer["address"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| anyhow::anyhow!("no address in the answer"))?;
+    if !is_own_tab_address(&address, running.port) {
+        anyhow::bail!("what answers on port {} is not the Forager that runs", running.port);
+    }
+    Ok(address)
+}
+
+/// Whether `address` is a tab address of the Forager listening on `port`:
+/// `http://127.0.0.1:<port>/open?ticket=…` with a ticket of hexadecimal
+/// digits, as `crate::server::App::tab_address` makes them, and nothing
+/// else — no other site, scheme, host or port.
+pub fn is_own_tab_address(address: &str, port: u16) -> bool {
+    let Some(ticket) = address.strip_prefix(&format!("http://127.0.0.1:{port}/open?ticket="))
+    else {
+        return false;
+    };
+    !ticket.is_empty() && ticket.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Open `address` in the browser, or say which address to open when there is
+/// no desktop to open it on.
+fn show(address: &str, browser: bool) {
+    let desktop =
+        std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    if browser && desktop {
+        let opened = std::process::Command::new("xdg-open")
+            .arg(address)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match opened {
+            Ok(_) => return,
+            Err(e) => warn!("Cannot open the browser: {e}"),
+        }
+    }
+    // For the person at the terminal, not the log: the address holds a ticket.
+    println!("Forager runs. Open this address in your browser within a minute:\n\n  {address}\n");
+    println!("Start Forager again for a new address.");
+}
+
+#[cfg(test)]
+#[path = "launch_tests.rs"]
+mod tests;

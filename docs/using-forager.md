@@ -403,8 +403,9 @@ adding a second icon. Without a tray, the window title carries the state
 need attention. When the maintainers withdraw the version you are running,
 the tray line and the window title say so too, naming the version to
 install instead, and a desktop notification says it once, when the daily
-check first hears of the withdrawal — so you learn of it with the window
-closed. Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
+check first hears of the withdrawal, and again if the version to install
+changes — so you learn of it with the window closed.
+Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
 desktop that has one. Forager checks for a tray once, when the window
 process starts.
 

@@ -53,7 +53,9 @@ test("the permissions name only the notifications that Forager sends", () => {
   for (const file of files) {
     const text = readFileSync(new URL(file, ui), "utf8").replace(/\s+/g, " ");
     assert.ok(
-      text.includes("when a sign-in has ended and when a paused task is handed back to the hive"),
+      text.includes(
+        "when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn",
+      ),
       `${file} does not say when Forager shows a notification`,
     );
     assert.doesNotMatch(

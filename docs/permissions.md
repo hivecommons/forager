@@ -118,13 +118,14 @@ Forager requests the following permissions beyond the standard app sandbox. Each
 
 **Type:** ipc
 
-**Reason:** Forager shows a notification when a sign-in has ended and when a paused task is handed back to the hive. Uses the platform notification portal (Freedesktop/DBus).
+**Reason:** Forager shows a notification when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn. Uses the platform notification portal (Freedesktop/DBus).
 
 **Details:**
 - GitHub login expired
 - Claude Code login expired
 - API key refused by the server of the AI tool
 - Paused task handed back
+- Running version withdrawn because of a known problem
 - Forager needs attention, when the desktop has no tray to show it
 - Talks to org.freedesktop.Notifications on the session bus
 

@@ -297,7 +297,7 @@ An unparseable line on an authenticated connection gets `Error` code
 | `Reply` | Only the requester | Terminal success for `Hello` or a command: the state after it. |
 | `Error` | Only the requester | Terminal failure: a stable `code` plus human-readable `text`. |
 | `State` | Every connected window | Unsolicited state update. |
-| `Notice` | Every connected window | Human-readable one-off notice (login expired, task handed back). |
+| `Notice` | Every connected window | Human-readable one-off notice (login expired, task handed back, running version withdrawn). |
 | `Exiting` | Every connected window | The service is ending because of an `Exit`. The last event on the connection. |
 | `VersionMismatch` | The connecting client | The service's supported protocol range, on handshake failure. |
 
@@ -766,7 +766,8 @@ refusal. The answer runs `quit_forager` in `commands.rs`:
    process leaves in any case.
 
 `Notice` events become desktop notifications (login expired, task handed
-back); everything else the window shows comes from the state snapshot.
+back, running version withdrawn); everything else the window shows comes
+from the state snapshot.
 
 ## Where the code lives
 
@@ -781,7 +782,7 @@ back); everything else the window shows comes from the state snapshot.
 | `crates/forager-core/src/service/state_machine.rs` | Command handling and state transitions. |
 | `crates/forager-core/src/service/relay.rs` | Relay start and supervision, hand-back timing. |
 | `crates/forager-core/src/service/policy.rs` | Version floor, quota verdict, isolation. |
-| `crates/forager-core/src/service/notify.rs` | Login-expiry, AI-tool sign-in and hand-back notices. |
+| `crates/forager-core/src/service/notify.rs` | Login-expiry, AI-tool sign-in, hand-back and withdrawn-release notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
 | `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session, and typing in it. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |

@@ -91,11 +91,12 @@ const PERMISSIONS: Permission[] = [
     name: "Desktop notifications",
     type: "ipc",
     reason:
-      "Forager shows a notification when a sign-in has ended and when a paused task is handed back to the hive. Uses the platform notification portal (Freedesktop/DBus).",
+      "Forager shows a notification when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn. Uses the platform notification portal (Freedesktop/DBus).",
     details: [
       "GitHub login expired",
       "Claude Code login expired",
       "Paused task handed back",
+      "Running version withdrawn because of a known problem",
       "Forager needs attention, when the desktop has no tray to show it",
       "Talks to org.freedesktop.Notifications on the session bus",
     ],

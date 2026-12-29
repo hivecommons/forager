@@ -231,7 +231,9 @@ when a check first hears of the withdrawal, so contributors with the window
 closed learn of it too. A running app drops the warning at its next check
 once its version is no longer listed, so an entry added by mistake can be
 taken back. Once the fix-forward release is out, point the
-entry's `install` at it. Keep `schema` at `1`: a build that meets a schema
+entry's `install` at it; running apps on the withdrawn version raise the
+notification again, because it names a different version to install.
+Keep `schema` at `1`: a build that meets a schema
 it does not know ignores the list rather than guessing, so a newer schema
 would silently reach no one, and would also clear a warning a running app
 already shows. A missing file clears it too; a check that fails leaves it as

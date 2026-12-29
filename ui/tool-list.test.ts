@@ -66,3 +66,39 @@ test("Claude Code is first, and the other tools are in the order of their labels
     [...labels].sort((a, b) => a.localeCompare(b, "en")),
   );
 });
+
+// How each tool is spelled in the testers' guide's "What you need" list. A
+// tool added to the code needs a spelling here and a sentence there, or the
+// test below fails.
+const spellings: Record<string, string> = {
+  claude: "Claude Code",
+  agy: "agy",
+  bob: "Bob",
+  cline: "Cline",
+  codex: "Codex",
+  copilot: "GitHub Copilot",
+  goose: "Goose",
+  litellm: "LiteLLM",
+  "llm-d": "llm-d",
+  omp: "Oh My Pi",
+  openhands: "OpenHands",
+  openrouter: "OpenRouter",
+  pi: "Pi",
+  vllm: "vLLM",
+};
+
+test("the testers' guide lists every AI tool a tester can lend, and no other", () => {
+  const guide = readFileSync(new URL("../docs/testing.md", import.meta.url), "utf8").replace(
+    /\s+/g,
+    " ",
+  );
+  const list = guide.slice(guide.indexOf("An AI tool:"), guide.indexOf("About 5 GB"));
+  assert.ok(list, "docs/testing.md has no 'An AI tool' entry");
+  const named = [...list.matchAll(/\*\*(.+?)\*\*/g)].map((match) => match[1]);
+  const expected = TOOLS.map(({ name }) => {
+    const spelling = spellings[name];
+    assert.ok(spelling, `docs/testing.md has no spelling for the tool ${name}`);
+    return spelling;
+  });
+  assert.deepEqual([...named].sort(), [...expected].sort());
+});

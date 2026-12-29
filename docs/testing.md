@@ -37,8 +37,9 @@ starts it, and collects what a bug report needs.
   with a ChatGPT plan. Or **Oh My Pi**, installed on your computer and signed in
   with a Claude, ChatGPT or GitHub Copilot plan.
   Or **Cline** or **OpenHands**, installed on your computer and set up with an API key.
-  Or an API key of **OpenRouter**, which charges you for each task, or of IBM's
-  **Bob**, with a Bob plan or trial. Or your own
+  Or **Pi**, installed on your computer and signed in to the provider of the
+  model you choose. Or an API key of **OpenRouter**, which charges you for
+  each task, or of IBM's **Bob**, with a Bob plan or trial. Or your own
   **LiteLLM**, **llm-d** or **vLLM** server.
 - About 5 GB of free disk space. The first start downloads about 2 GB.
 

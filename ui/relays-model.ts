@@ -1,7 +1,7 @@
 // What the "Your relays" page shows and offers for each relay of the chosen
 // hive. Kept free of the DOM for tests.
 
-import type { JoinedHive } from "./hive-choice.ts";
+import type { JoinedHive, ToolRelay } from "./hive-choice.ts";
 import { TOOLS } from "./ai-tool.ts";
 import { copyOf, knownNames, withCopies } from "./relay-copies.ts";
 import {
@@ -81,6 +81,24 @@ export function savedTool(
 ): string | undefined {
   const saved = Object.entries(profile?.relay_tools ?? {}).find(([relay]) => sameName(relay, name));
   return saved && (added[name.toLowerCase()] ?? saved[1]);
+}
+
+/// The added relays of the chosen hive that run `tool`, and whether Forager
+/// runs each or a copy of it.
+export function relaysWith(
+  state: Pick<RelaysPageState, "hive" | "relays" | "starting" | "relay_tools">,
+  joined: JoinedHive[],
+  tool: string,
+): ToolRelay[] {
+  const hive = state.hive?.hive_name;
+  if (hive === undefined) return [];
+  const profile = joined.find((candidate) => sameName(candidate.name, hive));
+  const known = knownNames(hive, joined);
+  const running = (state.relays ?? []).map((row) => copyOf(row.name, known).relay);
+  if (state.starting) running.push(copyOf(state.starting.relay, known).relay);
+  return (profile?.relays ?? [])
+    .filter((name) => savedTool(name, profile, state.relay_tools) === tool)
+    .map((name) => ({ name, running: running.some((each) => sameName(each, name)) }));
 }
 
 /// One row per relay of the chosen hive: its own relay first, then the named

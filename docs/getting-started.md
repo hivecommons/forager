@@ -205,8 +205,12 @@ never picks another for you. While the hive is being asked, the line under
 **Start** says that.
 If hivectl has another AI tool saved for the hive, a red line under **Start**
 says so, and **Start** is unavailable for the tool you chose. The saved tool
-would run in its place. Choose the saved one here, or add a relay for the other
-with **Run more than one relay**.
+would run in its place. Choose the saved one here, or add a relay for the other:
+the button beside the line, such as **Add a Claude Code relay**, takes you to
+**Your relays** with **Add a relay** filled in from your choices here. It adds
+and starts nothing by itself. Check the form, choose **Add relay**, then
+**Start** on the new relay's row. If you have a relay for that tool already, the
+line names it, and the button says **Go to Your relays**.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,

@@ -17,6 +17,8 @@ import type { JoinedHive, ModelOffer, RulesCheck } from "./hive-choice.js";
 import { FIRST_EFFORT } from "./default-model.js";
 import { actionLabel, hasTask, relayPageRows } from "./relays-model.js";
 import type { RelayAction, RelaysPageState } from "./relays-model.js";
+import { takePrefill } from "./relay-prefill.js";
+import type { RelayPrefill } from "./relay-prefill.js";
 import { takeSaved } from "./saved-news.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import { startCancelled, startFailure } from "./relay-status.js";
@@ -59,6 +61,8 @@ let accepts: RulesCheck | null = null;
 // Which of the tool's models Forager offers it accepts; null while it is being
 // asked.
 let offer: ModelOffer | null = null;
+// What the Hives page chose for the form, until the form has it.
+let prefill: RelayPrefill | null = null;
 
 const say = (text: string): void => {
   byId("status").textContent = text;
@@ -199,7 +203,9 @@ function render(): void {
   if (state?.starting && byId("status").textContent?.startsWith("Starting ")) say("");
   renderList();
   if (hive === null) return;
-  tool ??= toolOf(state);
+  const filled = prefill?.hive === hive ? prefill : null;
+  prefill = null;
+  tool = filled?.tool ?? tool ?? toolOf(state);
   showTool(byId<HTMLSelectElement>("tool"), { tool }, false);
   showToolNote(byId("tool-sign-in"), { ...state, tool });
   const tasks = tasksHint(tool);
@@ -207,7 +213,19 @@ function render(): void {
   byId("tasks-hint").textContent = tasks;
   // A hidden list that must be filled in would stop the form without a word.
   byId<HTMLSelectElement>("model").required = showModelChoice(tool);
-  if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool);
+  if (rulesFor !== `${hive}/${tool}`) void showRules(hive, tool, filled);
+  if (filled) showFilled(filled);
+}
+
+// Say that the form is filled in, and put the focus on the name, the one thing
+// the contributor has not chosen.
+function showFilled({ name, role }: RelayPrefill): void {
+  const box = byId<HTMLInputElement>("name");
+  box.value = name;
+  byId<HTMLInputElement>("role").value = role;
+  byId("filled-note").hidden = false;
+  box.setAttribute("aria-describedby", "filled-note name-hint");
+  box.focus();
 }
 
 async function refreshJoined(): Promise<void> {
@@ -276,9 +294,10 @@ function renderModels(): void {
 }
 
 // Begin the form with the model and effort saved for the own relay of `hive`,
-// and ask the hive what it accepts and which of Forager's models. What was
-// picked or answered for another hive goes.
-async function showRules(hive: string, tool: string): Promise<void> {
+// or with the ones `filled` in from the Hives page, and ask the hive what it
+// accepts and which of Forager's models. What was picked or answered for another
+// hive goes.
+async function showRules(hive: string, tool: string, filled: RelayPrefill | null): Promise<void> {
   const wanted = `${hive}/${tool}`;
   rulesFor = wanted;
   accepts = null;
@@ -288,10 +307,18 @@ async function showRules(hive: string, tool: string): Promise<void> {
   byId<HTMLInputElement>("model-name").value = "";
   // Puts the saved model in the list, whether or not the hive accepts it.
   renderModels();
-  const saved = savedChoice();
-  select.value = saved?.model ?? "";
-  byId<HTMLSelectElement>("effort").value = saved?.effort ?? "high";
-  renderEffort();
+  const begin = filled ?? savedChoice();
+  const model = begin?.model ?? "";
+  if (filled?.typed) {
+    select.value = ANOTHER_MODEL;
+    byId<HTMLInputElement>("model-name").value = model;
+  } else {
+    select.value = model;
+    // The Hives page had it in its list; this one may not have it yet.
+    if (select.value !== model) select.append(new Option(model, model, false, true));
+  }
+  byId<HTMLSelectElement>("effort").value = begin?.effort || "high";
+  renderModels();
 
   const asked = invoke<ModelOffer>("offered_models", { hive, tool })
     // The note under the form says that a model can still be typed.
@@ -433,10 +460,13 @@ async function add(): Promise<void> {
   if (added) {
     box.value = "";
     byId<HTMLInputElement>("role").value = "";
+    byId("filled-note").hidden = true;
+    box.setAttribute("aria-describedby", "name-hint");
   }
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  prefill = takePrefill();
   const effort = byId<HTMLSelectElement>("effort");
   for (const level of EFFORT_LEVELS)
     effort.append(Object.assign(document.createElement("option"), { value: level, text: level }));

@@ -8,12 +8,17 @@ import {
   modelOptions,
   modelsNote,
   rulesSummary,
+  savedToolAction,
   savedToolText,
   startBlockedReason,
   unreadModelText,
+  cleanRole,
 } from "./hive-choice.js";
-import type { ModelOffer } from "./hive-choice.js";
+import type { ModelOffer, ToolRelay } from "./hive-choice.js";
 import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
+import { knownNames } from "./relay-copies.js";
+import { keepPrefill, suggestedName } from "./relay-prefill.js";
+import { relaysWith } from "./relays-model.js";
 import { invoke } from "./tauri.js";
 import { defaultRefusedText, FIRST_EFFORT, startsWith } from "./default-model.js";
 import type { ModelEffort } from "./default-model.js";
@@ -145,6 +150,36 @@ function renderTryAgain(): void {
   (start.disabled ? list : start).focus();
 }
 
+// The added relays of the chosen hive that run the chosen AI tool.
+export function ableRelays(): ToolRelay[] {
+  return page.state ? relaysWith(page.state, joinedHives(), toolOf(page.state)) : [];
+}
+
+// Go to Your relays. Without a relay there for the chosen AI tool, its Add a
+// relay form is filled in with what is chosen here.
+export function goToRelays(): void {
+  const hive = page.state?.hive?.hive_name;
+  if (hive === undefined) return;
+  if (ableRelays().length === 0) {
+    const tool = toolOf(page.state);
+    const defaults = nameMissing() ? NONE : (page.state?.default_model ?? NONE);
+    const starts = startsWith(tool, shownChoice(), defaults);
+    const typed = byId<HTMLSelectElement>("model").value === ANOTHER_MODEL;
+    // A default the hive refuses is not carried over.
+    const model = refusedDefault() === null ? starts.model : "";
+    keepPrefill({
+      hive,
+      name: suggestedName(hive, tool, knownNames(hive, joinedHives())),
+      role: cleanRole(byId<HTMLInputElement>("role").value) ?? "",
+      tool,
+      model,
+      effort: starts.effort,
+      typed,
+    });
+  }
+  window.location.href = "relays.html";
+}
+
 export function renderSetup(): void {
   const section = byId("setup");
   const hive = page.state?.hive?.hive_name ?? null;
@@ -170,7 +205,8 @@ export function renderSetup(): void {
   // Patterns are of use only when Forager has no model of its own to offer.
   const withPatterns = offer !== null && offer.models.length === 0;
   const saved = joinedHives().find(({ name }) => name === hive);
-  const another = consent === "Ok" ? savedToolText(saved, toolOf(page.state)) : null;
+  const able = ableRelays();
+  const another = consent === "Ok" ? savedToolText(saved, toolOf(page.state), able) : null;
   // What the hive accepts is of no use for a tool that cannot run here.
   byId("rules").textContent =
     shown && another === null ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
@@ -190,6 +226,9 @@ export function renderSetup(): void {
   const why = busy ? "" : (another ?? refused ?? waits);
   byId("start-why").textContent = why ?? "";
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
+  const onward = byId("btn-add-relay");
+  onward.hidden = busy || another === null;
+  onward.textContent = savedToolAction(toolOf(page.state), able);
   renderModelKept();
   renderTryAgain();
   renderLimits();

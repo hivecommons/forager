@@ -249,16 +249,55 @@ export function modelsNote(
   return "";
 }
 
-// Why the hive's own relay cannot run `tool`, or null when it can: hivectl has
-// another tool saved for the hive, and that one wins.
-export function savedToolText(hive: JoinedHive | undefined, tool: string): string | null {
+// A relay added beside the hive's own, and whether Forager runs it.
+export interface ToolRelay {
+  name: string;
+  running: boolean;
+}
+
+// The name of `tool` as a kind of relay: "Codex", not "Codex (OpenAI)".
+const relayKind = (tool: string): string => toolInfo(tool).label.replace(/ \(.*\)$/, "");
+
+const listed = (names: string[]): string =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+// Why the hive's own relay cannot run `tool`, and the way on, or null when it
+// can: hivectl has another tool saved for the hive, and that one wins. `relays`
+// are the added relays of the hive that run `tool`.
+export function savedToolText(
+  hive: JoinedHive | undefined,
+  tool: string,
+  relays: ToolRelay[] = [],
+): string | null {
   const saved = hive?.own_tools ?? [];
   if (saved.length === 0 || saved.includes(tool)) return null;
-  const { short } = toolInfo(tool);
+  const kind = relayKind(tool);
   const known = TOOLS.filter(({ name }) => saved.includes(name));
-  const names = known.map((each) => each.short).join(" or ") || saved[0];
-  const instead = known.length === 0 ? "" : ` Or choose ${names} here.`;
-  return `hivectl has ${names} saved for this hive, so the hive's own relay cannot run ${short}. To use ${short}, add a relay for it under "Run more than one relay".${instead}`;
+  const names = known.map(({ name }) => relayKind(name)).join(" or ") || saved[0];
+  const why = `This hive is saved in hivectl with ${names}, so its own relay cannot run ${kind}.`;
+  if (relays.length === 0) {
+    const instead = known.length === 0 ? "" : `, or choose ${names} above`;
+    return `${why} Add a relay for ${kind}${instead}.`;
+  }
+  const one = relays.length === 1;
+  const which = `Your relay${one ? "" : "s"} ${listed(relays.map(({ name }) => name))} can`;
+  const running = relays.filter((relay) => relay.running).map(({ name }) => name);
+  let next = `: start ${one ? "it" : "one"} on Your relays.`;
+  if (running.length > 0) {
+    const who = one ? "it" : running.length === relays.length ? "they" : listed(running);
+    next = `, and ${who} ${who === "they" || (!one && running.length > 1) ? "are" : "is"} running.`;
+  }
+  const instead = known.length === 0 ? "" : ` Or choose ${names} above.`;
+  return `${why} ${which}${next}${instead}`;
+}
+
+// The words on the button beside that text, with `relays` as there.
+export function savedToolAction(tool: string, relays: ToolRelay[]): string {
+  if (relays.length > 0) return "Go to Your relays";
+  const kind = relayKind(tool);
+  // By how the name is said: "an agy relay", "an llm-d relay".
+  const article = /^(agy|llm-d|o)/i.test(kind) ? "an" : "a";
+  return `Add ${article} ${kind} relay`;
 }
 
 // What to say about a model whose usage Forager cannot read, so that its relay

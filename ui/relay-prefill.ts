@@ -23,10 +23,17 @@ export function keepPrefill(prefill: RelayPrefill): void {
   sessionStorage.setItem(KEY, JSON.stringify(prefill));
 }
 
+// The only writer is `keepPrefill`, but a malformed value would stop the page
+// from starting at all, so a value that does not parse is no prefill.
 export function takePrefill(): RelayPrefill | null {
   const text = sessionStorage.getItem(KEY);
   sessionStorage.removeItem(KEY);
-  return text === null ? null : (JSON.parse(text) as RelayPrefill);
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as RelayPrefill;
+  } catch {
+    return null;
+  }
 }
 
 // A name for a relay of `hive` that runs `tool`, in the characters a relay name

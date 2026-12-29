@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { JoinedHive } from "./hive-choice.ts";
 import { actionLabel, hasTask, relayPageRows, relaysWith } from "./relays-model.ts";
 import type { RelaysPageState } from "./relays-model.ts";
-import { suggestedName } from "./relay-prefill.ts";
+import { keepPrefill, suggestedName, takePrefill } from "./relay-prefill.ts";
 
 // State as the service serializes it.
 const state = (rest: string): RelaysPageState =>
@@ -131,4 +131,36 @@ test("the name suggested for a relay is one a relay may have, and not taken", ()
   assert.equal(suggestedName("bees", "claude", ["Bees-Claude", "bees-claude-2"]), "bees-claude-3");
   const long = suggestedName("b".repeat(80), "claude", []);
   assert.equal(long, `${"b".repeat(57)}-claude`);
+});
+
+test("the carried choices are taken once, and one that does not parse is none", () => {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, {
+    sessionStorage: {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    },
+  });
+  keepPrefill({
+    hive: "bees",
+    name: "bees-claude",
+    role: "",
+    tool: "claude",
+    model: "",
+    effort: "",
+    typed: false,
+  });
+  assert.deepEqual(takePrefill(), {
+    hive: "bees",
+    name: "bees-claude",
+    role: "",
+    tool: "claude",
+    model: "",
+    effort: "",
+    typed: false,
+  });
+  assert.equal(takePrefill(), null, "the choices are not carried a second time");
+  sessionStorage.setItem("forager-relay-prefill", "{ not the prefill");
+  assert.equal(takePrefill(), null, "a value that does not parse is no prefill");
 });

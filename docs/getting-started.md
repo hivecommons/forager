@@ -340,7 +340,11 @@ hive screen.
 The **Your relays** screen lists the hive's own relay and the ones you
 added, each with its role, state and task. To add one, give it a name, a
 model and effort, and an agent role if you want one, then choose **Add
-relay**. Adding does not start it: choose **Start** on its row. You can
+relay**. The form can open filled in: coming from the Hives page's button
+for a tool hivectl has saved, it carries the choices you made there, and a
+note in the form says where they came from. They are carried only that
+once, so the form is empty the next time it opens. Adding does not start
+it: choose **Start** on its row. You can
 pause, resume and stop each relay on its own, and remove one that is not
 running and has no running copy. While one you added runs,
 [the Status page](#the-status-page) shows all of them too. While a relay has a

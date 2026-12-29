@@ -121,22 +121,26 @@ three in one pull request before tagging; the workflow refuses to publish
 otherwise.
 
 Each new metainfo `<release>` entry must also carry a short, user-facing
-description of what changed in that version, written in the same pull
-request. Flathub and GNOME Software render that description as the app's
+description of what changed in that version, written in the same pull request.
+Software centers such as GNOME Software render that description as the app's
 "What's New", and it is the only channel through which release notes reach
-people installing or updating Forager. Write it in plain words for the
-person applying the update — name the visible changes such as new features,
-fixes and behaviour differences — and leave out internal milestone terms
-(spike, gate, CI details) and commit-level detail. A sentence or two is
-enough; an entry without a description ships an empty "What's New". Put the
-text in `<p>` (or `<ul>`/`<ol>`) elements inside `<description>`: AppStream
-does not allow bare text there.
+people installing or updating Forager. Write it in plain words for the person
+applying the update — name the visible changes such as new features, fixes and
+behaviour differences — and leave out internal milestone terms (spike, gate, CI
+details) and commit-level detail. A sentence or two is enough; an entry without
+a description ships an empty "What's New". Put the text in `<p>` (or
+`<ul>`/`<ol>`) elements inside `<description>`: AppStream does not allow bare
+text there.
 
 For the metainfo's screenshot link to resolve, the tagged tree must also
 contain `flatpak/screenshots/simple-view.png`: the metainfo links it from
 the release tag. The file is in the repository; if the Simple View has
-changed since it was captured, refresh it before tagging, as described in
-[flathub.md](flathub.md).
+changed since it was captured, refresh it before tagging. Run the
+[Screenshot capture](../.github/workflows/screenshot.yml) workflow and take
+`simple-view.png` from its artifact, or run
+`npm run build && node scripts/capture-screenshot.mjs`. Commit the file at that
+path, and point the metainfo's screenshot link at the release tag that first
+carries it: the link must always name a tag whose tree contains the image.
 
 ```sh
 git switch main
@@ -164,10 +168,9 @@ says. With the first release that is meant for everybody, take out the lines
 there and at the start of [Testing Forager](testing.md) that say Forager is not
 ready.
 
-The bundle refers to Flathub for its runtime. Flathub submission and the
-first production release are separate maintainer tasks; see
-[flathub.md](flathub.md) for the manifest, the CI check that keeps it
-buildable from source, and the submission steps.
+People get Forager's Flatpak from this repository's releases, directly or
+through the Homebrew tap. Only its GNOME runtime comes from Flathub: Forager
+itself will not be submitted to Flathub.
 
 ### The Homebrew tap
 
@@ -248,20 +251,3 @@ never told about a final release with the same number.
 Withdraw the version from the Homebrew tap in the same change: revert the
 cask's bump there in a pull request, so that new installs get the previous good
 version.
-
-None of the steps above changes what Flathub serves: once Forager is
-published there, a withdrawn build keeps reaching new installs and
-`flatpak update` until a newer build is published on
-`flathub/io.github.hivecommons.Forager`. Withdraw it there in the same
-change: a maintainer points the hand-written Flathub manifest back at the
-previous good tag, by hand, and opens that pull request on the Flathub
-repository, as described under
-[Updating an existing app](flathub.md#updating-an-existing-app-per-release).
-The files `scripts/update-flathub-manifest.sh` renders are only a reference
-for that change: Flathub's
-[generative AI policy](flathub.md#flathubs-rules-to-settle-before-submitting)
-does not let them be submitted or copied into the pull request.
-Once that pull request is merged and built, an ordinary `flatpak update`
-moves Flathub installs off the faulty version, which is why
-[the downgrade steps](troubleshooting.md#forager--has-a-known-problem) tell
-Flathub users to try an ordinary update before pinning an old commit.

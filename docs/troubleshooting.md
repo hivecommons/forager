@@ -595,28 +595,6 @@ a `system` installation, use `--system` in place of `--user`.
 Uninstalling this way keeps your settings and logs. Do not add
 `--delete-data`, which removes them.
 
-For an install from Flathub, if Y is newer than your version, update as
-usual. If Y is older, try an ordinary update before pinning an old commit:
-a withdrawn release is pulled back on Flathub too, by republishing the
-previous good version as a newer build, so a plain update usually arrives
-at Y. If it does not — the republished build is not out yet — go back by
-hand. List the earlier builds, and find the commit of the one you want by
-its date and subject:
-
-`flatpak remote-info --log flathub io.github.hivecommons.Forager`
-
-Then go to that build, putting its commit in place of `COMMIT`, and stop
-updates from bringing the faulty version back:
-
-`sudo flatpak update --commit=COMMIT io.github.hivecommons.Forager`
-
-`sudo flatpak mask io.github.hivecommons.Forager`
-
-Once a fixed release is out, allow updates again with
-`sudo flatpak mask --remove io.github.hivecommons.Forager`, then update. For
-a `user` installation, run these commands without `sudo`, and add `--user`
-to each.
-
 ## Diagnostics
 
 Forager writes a daily-rotated log under your XDG state dir:

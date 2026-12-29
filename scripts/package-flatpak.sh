@@ -29,6 +29,10 @@ done
 # The Debian copyright files refer to the texts in common-licenses.
 cp /usr/share/common-licenses/{GPL-2,GPL-3,LGPL-2.1,LGPL-3} target/flatpak-tray/licenses/
 
+# Offline, because the screenshot link names a release tag that may not be
+# pushed yet.
+appstreamcli validate --no-net --explain "flatpak/$app.metainfo.xml"
+
 flatpak --user remote-add --if-not-exists flathub "$flathub"
 flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
     --state-dir="$work/state" --default-branch=stable \

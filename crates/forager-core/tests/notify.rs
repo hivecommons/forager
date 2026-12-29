@@ -74,7 +74,7 @@ fn a_withdrawn_release_notifies_naming_both_versions() {
     let body = notification_body(&notice);
     assert!(body.contains("Forager 0.2.1"), "{body}");
     assert!(body.contains("install 0.2.0"), "{body}");
-    assert!(body.contains("package source"), "{body}");
+    assert!(body.contains("Forager's releases page"), "{body}");
 }
 
 /// A tool signed in to on this computer: its sign-in ending arrives as

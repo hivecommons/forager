@@ -30,6 +30,11 @@
   gap: 0.5rem;
 }
 
+/* What the form was filled in from, above its boxes. */
+.filled-note {
+  margin: 0 0 0.75rem;
+}
+
 /* The boxes of the form, two side by side. */
 .add-fields {
   display: grid;

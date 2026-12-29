@@ -7,8 +7,10 @@ import {
   relayStatusLines,
   relayStopped,
   startFailure,
+  withReleasesLink,
   works,
 } from "./relay-status.js";
+import type { ReleasesLink } from "./relay-status.js";
 import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
@@ -34,6 +36,15 @@ export function renderSidebar(): void {
   showInSidebar(kind, sidebarLabel(page.state), sidebarName(page.state));
 }
 
+// The words "releases page" of a relay line, as the link that opens
+// Forager's releases in the browser.
+function releasesAnchor({ text, href }: ReleasesLink): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.href = href;
+  link.textContent = text;
+  return link;
+}
+
 // Why no task is running, where tasks run, and whether a newer Forager is
 // out, as the service reports it.
 export function renderRelay(): void {
@@ -43,10 +54,21 @@ export function renderRelay(): void {
   if (page.state?.starting && byId("status").textContent === "Starting…")
     byId("status").textContent = "";
   // While a start is on its way, the reason the last one failed is not news.
-  const text = page.state && !page.starting ? relayStatusLines(page.state).join(" ") : "";
+  const lines = page.state && !page.starting ? relayStatusLines(page.state) : [];
   // The same text put in again would be read out again.
   const line = byId("relay-status");
-  if (line.textContent !== text) line.textContent = text;
+  const text = lines.join(" ");
+  if (line.textContent !== text) {
+    // The releases page the update lines name is a link; the rest is words.
+    line.replaceChildren(
+      ...lines.flatMap((words, at) => {
+        const parts = withReleasesLink(words).map((part) =>
+          typeof part === "string" ? part : releasesAnchor(part),
+        );
+        return at > 0 ? [" ", ...parts] : parts;
+      }),
+    );
+  }
   byId("simple-view-link").hidden = !page.state?.relay;
   renderModelKept();
 }

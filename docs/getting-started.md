@@ -205,8 +205,12 @@ never picks another for you. While the hive is being asked, the line under
 **Start** says that.
 If hivectl has another AI tool saved for the hive, a red line under **Start**
 says so, and **Start** is unavailable for the tool you chose. The saved tool
-would run in its place. Choose the saved one here, or add a relay for the other
-with **Run more than one relay**.
+would run in its place. Choose the saved one here, or add a relay for the other:
+the button beside the line, such as **Add a Claude Code relay**, takes you to
+**Your relays** with **Add a relay** filled in from your choices here. It adds
+and starts nothing by itself. Check the form, choose **Add relay**, then
+**Start** on the new relay's row. If you have a relay for that tool already, the
+line names it, and the button says **Go to Your relays**.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
 the **Model** list if it is incomplete. If only the list is incomplete,
@@ -336,7 +340,11 @@ hive screen.
 The **Your relays** screen lists the hive's own relay and the ones you
 added, each with its role, state and task. To add one, give it a name, a
 model and effort, and an agent role if you want one, then choose **Add
-relay**. Adding does not start it: choose **Start** on its row. You can
+relay**. The form can open filled in: coming from the Hives page's button
+for a tool hivectl has saved, it carries the choices you made there, and a
+note in the form says where they came from. They are carried only that
+once, so the form is empty the next time it opens. Adding does not start
+it: choose **Start** on its row. You can
 pause, resume and stop each relay on its own, and remove one that is not
 running and has no running copy. While one you added runs,
 [the Status page](#the-status-page) shows all of them too. While a relay has a

@@ -17,6 +17,8 @@ import {
   openWorkText,
   roleSavedText,
   rulesSummary,
+  savedToolAction,
+  savedToolText,
   startBlockedReason,
   STALE,
 } from "./hive-choice.ts";
@@ -346,4 +348,26 @@ test("the rules line can leave out a hive's patterns and keeps its minimum effor
     rulesSummary(nameAnswer, false),
     "This hive accepts: Claude Opus 5, claude-opus-7. Minimum effort: low.",
   );
+});
+
+test("several relays for the tool are all named, with the ones that run", () => {
+  const saved = { name: "bees", hub: "", active: true, disabled: false, own_tools: ["omp"] };
+  const says = (...running: boolean[]) => {
+    const relays = running.map((each, index) => ({ name: "abc"[index], running: each }));
+    return savedToolText(saved, "claude", relays)!.split("cannot run Claude Code. ")[1];
+  };
+  const onward = " Or choose Oh My Pi above.";
+  assert.equal(says(false, false), `Your relays a and b can: start one on Your relays.${onward}`);
+  assert.equal(says(false, true), `Your relays a and b can, and b is running.${onward}`);
+  assert.equal(says(true, true), `Your relays a and b can, and they are running.${onward}`);
+  assert.equal(
+    says(true, true, false),
+    `Your relays a, b and c can, and a and b are running.${onward}`,
+  );
+});
+
+test("the button names the tool as a kind of relay", () => {
+  assert.equal(savedToolAction("codex", []), "Add a Codex relay");
+  assert.equal(savedToolAction("openrouter", []), "Add an OpenRouter relay");
+  assert.equal(savedToolAction("llm-d", []), "Add an llm-d relay");
 });

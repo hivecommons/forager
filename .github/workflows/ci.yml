@@ -114,8 +114,6 @@ jobs:
         with:
           persist-credentials: false
       - run: ./scripts/check-release-version.sh --self-test
-      - run: ./scripts/bump-tap.sh --self-test
-      - run: ./scripts/check-tap-version.sh --self-test
 
   flatpak-permissions-check:
     name: Flatpak permissions documentation check

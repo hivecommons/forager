@@ -26,9 +26,16 @@ const onClaude = {
   hive_model: { model: claude, effort: "" },
 };
 
-const open = async (page: Page, url: string, more: object = {}, own_tools?: string[]) => {
+// `docs` is the AI tool of the one relay added to the hive, "docs".
+const open = async (
+  page: Page,
+  url: string,
+  more: object = {},
+  own_tools?: string[],
+  docs = "agy",
+) => {
   await page.addInitScript(
-    ({ state, own_tools, models }) => {
+    ({ state, own_tools, models, docs }) => {
       const answers: Record<string, unknown> = {
         get_state: state,
         default_hub: "https://hub.example",
@@ -41,7 +48,7 @@ const open = async (page: Page, url: string, more: object = {}, own_tools?: stri
             disabled: false,
             own_tools,
             relays: ["docs"],
-            relay_tools: { docs: "agy" },
+            relay_tools: { docs },
             relay_models: { docs: { model: models[1], effort: "high" } },
           },
         ],
@@ -67,21 +74,73 @@ const open = async (page: Page, url: string, more: object = {}, own_tools?: stri
         },
       });
     },
-    { state: { ...state, ...more }, own_tools, models: [model, claude] },
+    { state: { ...state, ...more }, own_tools, models: [model, claude], docs },
   );
   await page.goto(url);
 };
 const why = (page: Page) => page.locator("#start-why");
 const start = (page: Page) => page.getByRole("button", { name: "Start", exact: true });
 
+const onward = (page: Page) => page.locator("#btn-add-relay");
+const filledNote = (page: Page) => page.locator("#filled-note");
+const nameBox = (page: Page) => page.locator("#name");
+
 test("another tool saved in hivectl is said before Start, with the ways on", async ({ page }) => {
-  await open(page, "/choose-hive", {}, ["omp"]);
+  await open(page, "/choose-hive", {}, ["omp"], "claude");
   await expect(why(page)).toHaveText(
-    'hivectl has Oh My Pi saved for this hive, so the hive\'s own relay cannot run agy. To use agy, add a relay for it under "Run more than one relay". Or choose Oh My Pi here.',
+    "This hive is saved in hivectl with Oh My Pi, so its own relay cannot run agy. Add a relay for agy, or choose Oh My Pi above.",
   );
   await expect(start(page)).toBeDisabled();
   await expect(page.locator("#rules")).toHaveText("");
+  await expect(onward(page)).toHaveText("Add an agy relay");
 });
+
+test("the button fills in Add a relay, once", async ({ page }) => {
+  await open(page, "/choose-hive", { relay_role: "review" }, ["omp"], "claude");
+  await onward(page).click();
+  await expect(filledNote(page)).toHaveText(
+    "Filled in from your choices on the Hives page. Choose Add relay, then Start in the list above.",
+  );
+  await expect(nameBox(page)).toHaveValue("bees-agy");
+  await expect(nameBox(page)).toBeFocused();
+  await expect(nameBox(page)).toHaveAccessibleDescription(/Filled in from your choices/);
+  await expect(page.locator("#tool")).toHaveValue("agy");
+  await expect(page.locator("#model")).toHaveValue(model);
+  await expect(page.locator("#role")).toHaveValue("review");
+
+  await page.goto("/relays");
+  await expect(page.locator("#rules")).toHaveText("This hive accepts any model.");
+  await expect(filledNote(page)).toBeHidden();
+  await expect(nameBox(page)).toHaveValue("");
+});
+
+test("a typed model and its effort are filled in too", async ({ page }) => {
+  await open(page, "/choose-hive", { ...onClaude, tool: "claude" }, ["omp"]);
+  await expect(onward(page)).toHaveText("Add a Claude Code relay");
+  await page.locator("#model").selectOption({ label: "Another model…" });
+  await page.locator("#model-name").fill("claude-next");
+  await page.locator("#effort").selectOption("low");
+  await onward(page).click();
+  await expect(nameBox(page)).toHaveValue("bees-claude");
+  await expect(page.locator("#tool")).toHaveValue("claude");
+  await expect(page.locator("#model-name")).toHaveValue("claude-next");
+  await expect(page.locator("#effort")).toHaveValue("low");
+});
+
+const relay = { name: "docs", mode: "Idle", relay: null, task: null, reason: null, quota: null };
+for (const [what, relays, says] of [
+  ["a relay", [], "Your relay docs can: start it on Your relays."],
+  ["a running relay", [relay], "Your relay docs can, and it is running."],
+] as [string, object[], string][])
+  test(`with ${what} for the tool, the button only goes to Your relays`, async ({ page }) => {
+    await open(page, "/choose-hive", { relays }, ["omp"]);
+    await expect(why(page)).toContainText(`${says} Or choose Oh My Pi above.`);
+    await expect(onward(page)).toHaveText("Go to Your relays");
+    await onward(page).click();
+    await expect(page.locator("#rules")).toHaveText("This hive accepts any model.");
+    await expect(filledNote(page)).toBeHidden();
+    await expect(nameBox(page)).toHaveValue("");
+  });
 
 for (const [what, saved] of [
   ["the same tool", ["agy"]],
@@ -93,17 +152,18 @@ for (const [what, saved] of [
     await expect(page.locator("#rules")).toHaveText("This hive accepts any model.");
     await expect(start(page)).toBeEnabled();
     await expect(why(page)).toHaveText("");
+    await expect(onward(page)).toBeHidden();
   });
 
 test("tools that share a name are both named, and an unknown one is not offered", async ({
   page,
 }) => {
-  await open(page, "/choose-hive", {}, ["litellm", "openrouter"]);
-  await expect(why(page)).toContainText("hivectl has LiteLLM or OpenRouter saved");
-  await expect(why(page)).toContainText("Or choose LiteLLM or OpenRouter here.");
-  await open(page, "/choose-hive", {}, ["no-such-tool"]);
-  await expect(why(page)).toContainText("hivectl has no-such-tool saved");
-  await expect(why(page)).not.toContainText("Or choose");
+  await open(page, "/choose-hive", {}, ["litellm", "openrouter"], "claude");
+  await expect(why(page)).toContainText("in hivectl with LiteLLM or OpenRouter,");
+  await expect(why(page)).toContainText("or choose LiteLLM or OpenRouter above.");
+  await open(page, "/choose-hive", {}, ["no-such-tool"], "claude");
+  await expect(why(page)).toContainText("in hivectl with no-such-tool,");
+  await expect(why(page)).not.toContainText("or choose");
 });
 
 const unread =

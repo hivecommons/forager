@@ -14,7 +14,7 @@
 
 import { EFFORT_LEVELS } from "./hive-choice.js";
 import type { CheckResult, RulesCheck } from "./hive-choice.js";
-import type { RelayState } from "./relay-status.js";
+import type { RelayState, RelaySummary } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
@@ -23,10 +23,12 @@ import { wireAddress } from "./choose-hive-address.js";
 import { refreshJoined, renderJoined } from "./choose-hive-joined.js";
 import { loadHives, renderHives } from "./choose-hive-list.js";
 import {
+  ableRelays,
   askModelsAgain,
   checkAgain,
   checkRules,
   dropAnswer,
+  goToRelays,
   loadOffer,
   nameMissing,
   newTool,
@@ -87,6 +89,10 @@ export interface ForagerState extends RelayState {
   // The AI tool the chosen hive has of its own, and the one of every other hive.
   hive_tool?: string;
   defaults?: ToolState["defaults"];
+  // The added relays Forager runs, and the AI tool of one where hivectl's own
+  // record does not say it.
+  relays?: RelaySummary[];
+  relay_tools?: Record<string, string>;
   // The limits of a relay for every hive, and the chosen hive's own.
   default_limits?: RelayLimits;
   hive_limits?: RelayLimits;
@@ -181,6 +187,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-start").addEventListener("click", start);
   byId("btn-check-again").addEventListener("click", checkAgain);
   byId("btn-models-again").addEventListener("click", askModelsAgain);
+  byId("btn-add-relay").addEventListener("click", goToRelays);
   const tool = byId<HTMLSelectElement>("tool");
   tool.addEventListener("change", () => void saveTool(tool.value));
   byId("model").addEventListener("change", () => {
@@ -226,9 +233,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const before = toolOf(page.state);
     const wasStarting = Boolean(page.state?.starting);
     const defaults = JSON.stringify(page.state?.default_model);
+    const relays = JSON.stringify(ableRelays());
     page.state = next;
     // Before the card goes, so that Start can take the focus Cancel had.
-    if (wasStarting !== Boolean(page.state.starting)) renderSetup();
+    if (wasStarting !== Boolean(page.state.starting) || relays !== JSON.stringify(ableRelays()))
+      renderSetup();
     renderRelay();
     renderLimits();
     renderRole();

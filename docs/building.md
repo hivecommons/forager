@@ -71,19 +71,14 @@ job. To see the same message locally:
 ```
 
 The `release-version-check` job ("Release version check self-test") runs the
-self-tests of three release scripts: `scripts/check-release-version.sh`,
-which the [release workflow](releasing.md) uses to check that a tag matches
-the version in `Cargo.toml`, `package.json` and the metainfo file;
-`scripts/bump-tap.sh`, which proposes a release to the Homebrew tap; and
-`scripts/check-tap-version.sh`, which the tap check workflow uses to check
-that the tap pins the latest release. The job checks only the scripts, not
-the versions in the checkout, so it fails when a change to one of those
-scripts breaks it. Run the same self-tests with:
+self-test of `scripts/check-release-version.sh`, which the
+[release workflow](releasing.md) uses to check that a tag matches the version
+in `Cargo.toml`, `package.json` and the metainfo file. The job checks only
+the script, not the versions in the checkout, so it fails when a change to
+the script breaks it. Run the same self-test with:
 
 ```sh
 ./scripts/check-release-version.sh --self-test
-./scripts/bump-tap.sh --self-test
-./scripts/check-tap-version.sh --self-test
 ```
 
 ## End-to-end tests

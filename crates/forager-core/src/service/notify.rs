@@ -108,7 +108,7 @@ const WITHDRAWN_PREFIX: &str = "Version withdrawn: ";
 /// version.
 pub fn known_bad_notice(known_bad: &KnownBadRelease) -> String {
     format!(
-        "{WITHDRAWN_PREFIX}Forager {} has a known problem; install {} from your package source instead.",
+        "{WITHDRAWN_PREFIX}Forager {} has a known problem; install {} from Forager's releases page instead.",
         known_bad.version, known_bad.install
     )
 }

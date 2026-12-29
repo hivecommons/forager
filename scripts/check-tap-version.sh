@@ -148,6 +148,10 @@ check() {
     echo "The tap still pins $pinned, but $best_tag was published ${age} h ago, within the ${grace} h grace period for the tap's pull request."
     return 0
   fi
+  # Give the workflow the versions it needs for the issue without parsing stderr.
+  if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+    printf 'pinned=%s\nexpected=%s\n' "$pinned" "$best_tag" >> "$GITHUB_OUTPUT"
+  fi
   {
     echo "The tap pins $pinned, but $best_tag was published ${age} h ago, past the ${grace} h grace period."
     echo "brew upgrade keeps serving $pinned. Re-run the tap job of the release workflow, or bump the cask by hand as docs/releasing.md, 'The Homebrew tap', describes."
@@ -158,6 +162,7 @@ check() {
 self_test() (
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
+  GITHUB_OUTPUT=$work/outputs
   fail() { echo "self-test: $1" >&2; exit 1; }
   cask=$work/forager.rb
   pin() { # pin <version>: what the tap's main has
@@ -188,6 +193,7 @@ self_test() (
   check "$cask" "$releases" "$list" > /dev/null || fail 'the newest final release should pass'
   pin 0.1.0
   check "$cask" "$releases" "$list" > /dev/null 2>&1 && fail 'a tap older than the newest final release should fail'
+  [[ $(<"$GITHUB_OUTPUT") == $'pinned=0.1.0\nexpected=v0.2.0' ]] || fail 'the failure should report both versions'
   printf 'v0.2.0\tn\t%s\n' "$fresh" > "$releases"
   check "$cask" "$releases" "$list" > /dev/null || fail 'a release within the grace period should pass'
   check "$cask" "$releases" "$list" 5 > /dev/null 2>&1 && fail 'a custom grace period of 5 h should fail'

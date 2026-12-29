@@ -205,9 +205,10 @@ it. The daily [Homebrew tap check](../.github/workflows/tap-check.yml) closes
 that gap: it reads the version the cask pins and the published releases, and
 fails when the tap has been serving an older version than the newest release
 it should carry for more than 48 hours, the time the tap's pull request needs
-for its CI and its merge. A failing run of that workflow is the signal that
-the tap job or the tap's pull request is stuck; its failure message names
-both the version the tap pins and the one it should carry.
+for its CI and its merge. If the tap is still behind, check whether the tap
+job failed or the tap's pull request is stuck. When the check fails, it opens
+a **Homebrew tap check failed** issue in this repository or updates the open
+one with a link to the failed run and, if the tap is behind, both versions.
 
 ## Handle a failed release
 

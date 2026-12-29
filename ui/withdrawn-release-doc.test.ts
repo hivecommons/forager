@@ -19,8 +19,7 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
     "sha256sum --check Forager-x86_64.flatpak.sha256",
     "flatpak uninstall --user io.github.hivecommons.Forager",
     "flatpak install --user ./Forager-x86_64.flatpak",
-    "flatpak update --commit=COMMIT io.github.hivecommons.Forager",
-    "flatpak mask --remove io.github.hivecommons.Forager",
+    "brew reinstall --cask hivecommons/hive/forager",
   ]) {
     assert.ok(section.includes(step), `the section does not say "${step}"`);
   }
@@ -34,37 +33,13 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
   );
 });
 
-// A withdrawal that only touches GitHub leaves Flathub serving the faulty
-// build: the procedure in releasing.md has to pull the release back there,
-// and the Flathub path in the troubleshooting section has to send people
-// through an ordinary update before the commit-pinning escape hatch.
-test("the withdrawal procedure also pulls the release back on Flathub", () => {
+// A withdrawal that only touches GitHub leaves the Homebrew tap serving the
+// faulty build: the procedure has to take it back there too.
+test("the withdrawal procedure also takes the release back from the Homebrew tap", () => {
   const releasing = read("docs/releasing.md");
   const fail = releasing.indexOf("\n## Handle a failed release\n");
   assert.ok(fail >= 0, "docs/releasing.md has no failed-release section");
-  const end = releasing.indexOf("\n## ", fail + 4);
-  const failed = releasing.slice(fail, end < 0 ? undefined : end);
-  for (const step of [
-    "scripts/update-flathub-manifest.sh",
-    "flathub/io.github.hivecommons.Forager",
-  ]) {
-    assert.ok(failed.includes(step), `the section does not say "${step}"`);
-  }
-
-  const page = read("docs/troubleshooting.md");
-  const known = page.indexOf('\n## "Forager … has a known problem"\n');
-  assert.ok(known >= 0, "docs/troubleshooting.md has no section for a withdrawn release");
-  const section = page.slice(known, page.indexOf("\n## ", known + 4));
-  const flathub = section.indexOf("For an install from Flathub");
-  assert.ok(flathub >= 0, "the section has no Flathub install path");
-  const ordinary = section.indexOf("an ordinary update", flathub);
-  assert.ok(ordinary >= 0, "the Flathub path does not tell users to try an ordinary update");
-  const pin = section.indexOf("flatpak update --commit=COMMIT", flathub);
-  assert.ok(pin >= 0, "the Flathub path does not pin an old commit");
-  assert.ok(
-    ordinary < pin,
-    "the Flathub path must offer an ordinary update before pinning a commit",
-  );
+  assert.ok(releasing.slice(fail).includes("Withdraw the version from the Homebrew tap"));
 });
 
 // A test build reports the final release's version, so the procedure has to

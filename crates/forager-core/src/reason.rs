@@ -559,7 +559,8 @@ impl Reason {
     /// Create an UpdateAvailable reason with default action.
     pub fn update_available() -> Self {
         Reason::UpdateAvailable {
-            action: "Update Forager from your package source".to_string(),
+            action: "Download it from Forager's releases page and install it over this one"
+                .to_string(),
         }
     }
 }

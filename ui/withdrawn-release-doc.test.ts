@@ -14,12 +14,17 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
   const start = page.indexOf('\n## "Forager … has a known problem"\n');
   assert.ok(start >= 0, "docs/troubleshooting.md has no section for a withdrawn release");
   const section = page.slice(start, page.indexOf("\n## ", start + 4));
+  // The page quotes the window's words, which name where Y comes from.
+  assert.ok(
+    section.includes("install Y from Forager's releases page"),
+    "the section does not quote the window's words",
+  );
   for (const step of [
     "Quit Forager",
+    "github.com/hivecommons/forager/releases",
     "sha256sum --check Forager-x86_64.flatpak.sha256",
     "flatpak uninstall --user io.github.hivecommons.Forager",
     "flatpak install --user ./Forager-x86_64.flatpak",
-    "brew reinstall --cask hivecommons/hive/forager",
   ]) {
     assert.ok(section.includes(step), `the section does not say "${step}"`);
   }
@@ -31,15 +36,6 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
     releasing.includes("(troubleshooting.md#forager--has-a-known-problem)"),
     "docs/releasing.md does not point affected users to the downgrade steps",
   );
-});
-
-// A withdrawal that only touches GitHub leaves the Homebrew tap serving the
-// faulty build: the procedure has to take it back there too.
-test("the withdrawal procedure also takes the release back from the Homebrew tap", () => {
-  const releasing = read("docs/releasing.md");
-  const fail = releasing.indexOf("\n## Handle a failed release\n");
-  assert.ok(fail >= 0, "docs/releasing.md has no failed-release section");
-  assert.ok(releasing.slice(fail).includes("Withdraw the version from the Homebrew tap"));
 });
 
 // A test build reports the final release's version, so the procedure has to

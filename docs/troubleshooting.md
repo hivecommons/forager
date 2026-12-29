@@ -452,10 +452,12 @@ until you do.
 
 A newer Forager release exists. This is a notice, not a failure.
 
-*What to do:* update Forager from where you installed it. With Homebrew, choose
-**Quit Forager**, then run
-`brew update && brew upgrade --cask hivecommons/hive/forager`. If you hit another reason on this page, update
-first — it may already be fixed.
+*What to do:* choose **Quit Forager**, then download the newer release from
+Forager's releases page
+(`github.com/hivecommons/forager/releases`) and install it over this one,
+as the window's message says; the commands are under
+["Forager … has a known problem"](#forager--has-a-known-problem). If you
+hit another reason on this page, update first — it may already be fixed.
 
 ## "Cannot check for Forager updates"
 
@@ -467,9 +469,9 @@ This is a notice, not a reason code, and contributing is unaffected.
 *What to do:* usually nothing. The service tries again every hour, and the line
 clears by itself once a check gets an answer. If it stays, check that this
 computer can reach `api.github.com` and `raw.githubusercontent.com` over HTTPS,
-the two hosts the check uses, and look for a newer version at your package
-source meanwhile. If the network is fine, capture the log as described under
-[Diagnostics](#diagnostics).
+the two hosts the check uses, and look for a newer version on Forager's
+releases page meanwhile. If the network is fine, capture the log as described
+under [Diagnostics](#diagnostics).
 
 ## Relay verb failures
 
@@ -581,8 +583,8 @@ contain are under
 ## "Forager … has a known problem"
 
 The maintainers withdrew the version you are running. The window says
-"Forager X has a known problem; install Y from your package source instead."
-The tray line and the window title carry the warning as well, in
+"Forager X has a known problem; install Y from Forager's releases page
+instead." The tray line and the window title carry the warning as well, in
 parentheses after the state, and a desktop notification raises it once when
 the daily check first hears of the withdrawal, and again if the version
 to install changes — so you learn of it even with the window closed.
@@ -591,11 +593,6 @@ to install changes — so you learn of it even with the window closed.
 nothing of the faulty version keeps running. Then run
 `flatpak info io.github.hivecommons.Forager`. It shows the version you have,
 and whether the installation is `user` or `system`.
-
-If you installed Forager with Homebrew, run `brew update`, then
-`brew info --cask hivecommons/hive/forager`. When it names Y, run
-`brew reinstall --cask hivecommons/hive/forager`, which keeps your settings and
-logs. Until then, wait: the maintainers put the tap back to a good version.
 
 For a bundle from the releases page
 (`github.com/hivecommons/forager/releases`), whether Y is older or newer than

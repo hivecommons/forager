@@ -215,6 +215,16 @@ fn lending_paused_after_restart_names_the_button_that_resumes_it() {
 }
 
 #[test]
+fn an_available_update_names_where_to_download_it() {
+    // The same words the window shows, as a notification has no link: where
+    // a newer Forager comes from is this repository's releases page.
+    assert_eq!(
+        Reason::update_available().action(),
+        Some("Download it from Forager's releases page and install it over this one"),
+    );
+}
+
+#[test]
 fn a_restart_says_whether_one_relay_or_several_have_not_started_again() {
     let several = ["bees".to_string(), "docs".to_string()];
     for (reason, text, action) in [

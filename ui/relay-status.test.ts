@@ -6,6 +6,8 @@ import {
   relayLine,
   relayStatusLines,
   roleLine,
+  withReleasesLink,
+  RELEASES_PAGE,
 } from "./relay-status.ts";
 import type { Reason, RelayState, RelaysState, RelaySummary } from "./relay-status.ts";
 
@@ -94,8 +96,27 @@ test("a newer release is announced", () => {
   );
   assert.deepEqual(lines, [
     "Working on a task.",
-    "Forager 0.2.0 is available. Update it from your package source.",
+    "Forager 0.2.0 is available. Download it from Forager's releases page and install it over this one.",
   ]);
+});
+
+test("the releases page an update line names is a link to this repository's releases", () => {
+  const lines = relayStatusLines(
+    state('{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0"}'),
+  );
+  // The words stay plain, for the surfaces that show them without a link.
+  assert.equal(
+    lines[1],
+    "Forager 0.2.0 is available. Download it from Forager's releases page and install it over this one.",
+  );
+  // The window makes the "releases page" the line names a link.
+  assert.deepEqual(withReleasesLink(lines[1]), [
+    "Forager 0.2.0 is available. Download it from Forager's ",
+    { text: "releases page", href: RELEASES_PAGE },
+    " and install it over this one.",
+  ]);
+  // A line that names no releases page stays words alone.
+  assert.deepEqual(withReleasesLink(lines[0]), ["Working on a task."]);
 });
 
 test("a relay that stopped by itself says so and how to run it again", () => {
@@ -113,7 +134,7 @@ test("a withdrawn release is announced with the version to install instead", () 
   );
   assert.deepEqual(lines, [
     "Working on a task.",
-    "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
+    "Forager 0.2.1 has a known problem; install 0.2.0 from Forager's releases page instead.",
   ]);
 });
 
@@ -125,8 +146,8 @@ test("a withdrawn release is said before the newer-release line", () => {
   );
   assert.deepEqual(lines, [
     "Working on a task.",
-    "Forager 0.2.1 has a known problem; install 0.2.0 from your package source instead.",
-    "Forager 0.2.2 is available. Update it from your package source.",
+    "Forager 0.2.1 has a known problem; install 0.2.0 from Forager's releases page instead.",
+    "Forager 0.2.2 is available. Download it from Forager's releases page and install it over this one.",
   ]);
 });
 
@@ -289,11 +310,11 @@ test("update checks that keep failing are said in one line", () => {
   );
   assert.deepEqual(lines, [
     "Working on a task.",
-    "Cannot check for Forager updates. Look for a newer version at your package source.",
+    "Cannot check for Forager updates. Look for a newer version on Forager's releases page.",
   ]);
 });
 
-test("failing update checks beside a release already shown name the package source once", () => {
+test("failing update checks beside a release already shown name the releases page once", () => {
   const lines = relayStatusLines(
     state(
       '{"mode":"Working","reason":null,"relay":null,"update_available":"0.2.0","update_check_failing":true}',
@@ -301,7 +322,7 @@ test("failing update checks beside a release already shown name the package sour
   );
   assert.deepEqual(lines, [
     "Working on a task.",
-    "Forager 0.2.0 is available. Update it from your package source.",
+    "Forager 0.2.0 is available. Download it from Forager's releases page and install it over this one.",
     "Cannot check for Forager updates.",
   ]);
 });
@@ -326,7 +347,7 @@ test("failing update checks say since when the last one got an answer", () => {
   );
   assert.deepEqual(relayStatusLines(failing), [
     "Working on a task.",
-    "Cannot check for Forager updates since 2026-12-21. Look for a newer version at your package source.",
+    "Cannot check for Forager updates since 2026-12-21. Look for a newer version on Forager's releases page.",
   ]);
   // With a release already shown, the line stays short.
   const beside = state(
@@ -334,7 +355,7 @@ test("failing update checks say since when the last one got an answer", () => {
   );
   assert.deepEqual(relayStatusLines(beside), [
     "Working on a task.",
-    "Forager 0.2.0 is available. Update it from your package source.",
+    "Forager 0.2.0 is available. Download it from Forager's releases page and install it over this one.",
     "Cannot check for Forager updates since 2026-12-21.",
   ]);
 });

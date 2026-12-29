@@ -349,6 +349,30 @@ export const noNewTasksText = (state: RelayState): string =>
     ? "Taking no new tasks; the current one will finish."
     : "Taking no new tasks.";
 
+/// Forager's releases on GitHub, where every release is published. The
+/// update lines name it as "Forager's releases page".
+export const RELEASES_PAGE = "https://github.com/hivecommons/forager/releases";
+
+/// The words of a line that open Forager's releases page in the browser.
+export interface ReleasesLink {
+  text: string;
+  href: string;
+}
+
+/// `line` with the releases page it names as a link, for the window: the
+/// words stay as `relayStatusLines` writes them, so the tests and every
+/// surface that shows plain words read them alone.
+export function withReleasesLink(line: string): (string | ReleasesLink)[] {
+  const words = "Forager's releases page";
+  const at = line.indexOf(words);
+  if (at < 0) return [line];
+  return [
+    `${line.slice(0, at)}Forager's `,
+    { text: "releases page", href: RELEASES_PAGE },
+    line.slice(at + words.length),
+  ];
+}
+
 /// The lines the window shows for the relay, most important first.
 export function relayStatusLines(state: RelaysState): string[] {
   const lines: string[] = [];
@@ -370,17 +394,17 @@ export function relayStatusLines(state: RelaysState): string[] {
   if (role !== null) lines.push(role);
   if (state.known_bad) {
     lines.push(
-      `Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from your package source instead.`,
+      `Forager ${state.known_bad.version} has a known problem; install ${state.known_bad.install} from Forager's releases page instead.`,
     );
   }
   if (state.update_available) {
     lines.push(
-      `Forager ${state.update_available} is available. Update it from your package source.`,
+      `Forager ${state.update_available} is available. Download it from Forager's releases page and install it over this one.`,
     );
   }
   if (state.update_check_failing) {
-    // With a release already shown, the line above already names the package
-    // source, so this line does not say it again. When a check ever got an
+    // With a release already shown, the line above already names the releases
+    // page, so this line does not say it again. When a check ever got an
     // answer, the line says since when none did, so a contributor can tell
     // a channel dead for weeks from one quiet for an afternoon; without one
     // there is no date to name.
@@ -390,7 +414,7 @@ export function relayStatusLines(state: RelaysState): string[] {
     lines.push(
       state.update_available
         ? `Cannot check for Forager updates${since}.`
-        : `Cannot check for Forager updates${since}. Look for a newer version at your package source.`,
+        : `Cannot check for Forager updates${since}. Look for a newer version on Forager's releases page.`,
     );
   }
   return lines;

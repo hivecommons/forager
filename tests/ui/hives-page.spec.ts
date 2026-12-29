@@ -310,6 +310,18 @@ test("Start stays under the pointer when a line above it appears while it is pre
   await expect(page.locator("#btn-start + #status")).toContainText("Could not");
 });
 
+test("an available update names Forager's releases page as a link", async ({ page }) => {
+  await open(page, idle);
+  await send(page, "forager://state", { ...idle, update_available: "9.9.9" });
+  await expect(page.locator("#relay-status")).toContainText(
+    "Forager 9.9.9 is available. Download it from Forager's releases page and install it over this one.",
+  );
+  await expect(page.locator("#relay-status a")).toHaveAttribute(
+    "href",
+    "https://github.com/hivecommons/forager/releases",
+  );
+});
+
 test("the look works under the app's content security policy", async ({ page }) => {
   // The policy of src-tauri/tauri.conf.json, for a page served over HTTP.
   await page.route("**/choose-hive", async (route) => {

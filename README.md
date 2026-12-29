@@ -13,22 +13,10 @@ not work, follow [Testing Forager](docs/testing.md).
 
 ## Install
 
-The supported way to install Forager and get updates is the hivecommons
-[Homebrew tap](https://github.com/hivecommons/homebrew-hive). It has a
-pre-release so far. You need a Linux desktop with
-[Homebrew](https://brew.sh) and Flatpak. Bluefin has both. Fedora Workstation
-has Flatpak; on Ubuntu, install the `flatpak` package too.
-
-```sh
-brew install --cask hivecommons/hive/forager
-```
-
-Forager is then in your app list. If it is not there yet, log out and in once,
-or start it with `flatpak run io.github.hivecommons.Forager`.
-
-To update, choose **Quit Forager**, then run
-`brew update && brew upgrade --cask hivecommons/hive/forager`. To remove it, choose
-**Quit Forager**, then run `brew uninstall --cask hivecommons/hive/forager`.
+Forager is being changed to run in the browser, as one downloadable program.
+There is no release for general use yet; until the new way to install it
+lands, testers can follow [Testing Forager](docs/testing.md) to run the
+newest build.
 
 ## More
 

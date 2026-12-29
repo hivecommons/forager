@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-// Forager is installed through the Homebrew tap and is never submitted to
-// Flathub. Its Flatpak still gets the GNOME runtime from there, so the name
+// Forager is installed from this repository's releases and is never submitted
+// to Flathub. Its Flatpak still gets the GNOME runtime from there, so the name
 // stays in the packaging scripts.
 const at = (path: string) => new URL(`../${path}`, import.meta.url);
 const read = (path: string) => readFileSync(at(path), "utf8");

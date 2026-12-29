@@ -91,11 +91,7 @@ the published Bluefin image. On each one it:
 - looks for the tray icon, where the desktop shows tray icons;
 - runs a command on the host from inside the sandbox, the way Forager runs
   `hivectl`;
-- starts Forager a second time, stops it and starts it again;
-- where the desktop ships Homebrew, installs Forager from the
-  [Homebrew tap](#the-homebrew-tap), starts it and uninstalls it. Of the three
-  that is Bluefin only; Fedora and Ubuntu report this step as skipped. It
-  installs the release the tap pins, not the bundle under test.
+- starts Forager a second time, stops it and starts it again.
 
 Each job's summary lists what was seen, and its artifact holds screenshots of
 the machine's screen at every step, the app's log and what the accessibility
@@ -169,45 +165,12 @@ flatpak install --user ./Forager-aarch64.flatpak
 flatpak run io.github.hivecommons.Forager
 ```
 
-Most people install through the Homebrew tap, as the [README](../README.md)
-says. With the first release that is meant for everybody, take out the lines
-there and at the start of [Testing Forager](testing.md) that say Forager is not
-ready.
-
-People get Forager's Flatpak from this repository's releases, directly or
-through the Homebrew tap. Only its GNOME runtime comes from Flathub: Forager
-itself will not be submitted to Flathub.
-
-### The Homebrew tap
-
-The supported way to install Forager is the `forager` cask of the
-[hivecommons tap](https://github.com/hivecommons/homebrew-hive), which hands
-the released bundle to Flatpak. After publishing, the release workflow runs
-[`scripts/bump-tap.sh`](../scripts/bump-tap.sh). It pins the cask to the new
-tag and its checksums and pushes that as the branch `forager-<tag>` to the tap,
-with the deploy key in the secret `HOMEBREW_TAP_DEPLOY_KEY`. The tap then opens
-the pull request, and its CI installs and starts the new version on x86_64 and
-ARM64. People get the version with `brew upgrade` once that pull request is
-merged.
-
-Pre-release tags are proposed too, until the cask pins a final release. After
-that they are not, so that `brew upgrade` never moves anyone from a final
-release to a test release.
-
-If the job fails, run it again: it changes nothing that is already there. The
-steps by hand are in the tap's
-[Formula/README.md](https://github.com/hivecommons/homebrew-hive/blob/main/Formula/README.md#bumping-the-forager-cask).
-
-The tap's pull request, its CI and its merge all happen outside this
-repository, so a failed tap job or a pull request that is never merged would
-leave `brew upgrade` serving the previous version with nothing here showing
-it. The daily [Homebrew tap check](../.github/workflows/tap-check.yml) closes
-that gap: it reads the version the cask pins and the published releases, and
-fails when the tap has been serving an older version than the newest release
-it should carry for more than 48 hours, the time the tap's pull request needs
-for its CI and its merge. A failing run of that workflow is the signal that
-the tap job or the tap's pull request is stuck; its failure message names
-both the version the tap pins and the one it should carry.
+People get Forager's Flatpak from this repository's
+[releases](https://github.com/hivecommons/forager/releases). Until the new
+way to install Forager lands, the [README](../README.md) says there is no
+release for general use yet and leads testers to
+[Testing Forager](testing.md). Only its GNOME runtime comes from Flathub:
+Forager itself will not be submitted to Flathub.
 
 ## Handle a failed release
 
@@ -270,9 +233,6 @@ Leave it off the list, say on the release and to its testers that it is faulty,
 and release the fix under a higher version: an app running the test build is
 never told about a final release with the same number.
 
-Withdraw the version from the Homebrew tap in the same change: revert the
-cask's bump there in a pull request, so that new installs get the previous good
-version. The daily [Homebrew tap check](../.github/workflows/tap-check.yml)
-watches this direction too: it fails while the cask pins a version on the list,
-once the list has named it for more than 48 hours. It reads only the list, so
-marking the release a pre-release does not by itself set it off.
+There is no install channel outside this repository to take the release back
+from: people install from the releases page, so the marked release with its
+warning, and the list above, are the whole of a withdrawal.

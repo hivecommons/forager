@@ -41,9 +41,6 @@ Forager will execute `hivectl` on the host using `flatpak-spawn --host hivectl .
 **Decision**: This repository's GitHub releases. Forager is not submitted to
 Flathub (decided on 2026-12-28; this spike had proposed it on 2026-12-16).
 
-The hivecommons Homebrew tap installs the Flatpak bundle of a release. See
-[The Homebrew tap](../releasing.md#the-homebrew-tap).
-
 ## Acceptance Criteria Verification
 
 - [x] From inside the installed Flatpak, the app reads hivectl's version via `flatpak-spawn --host hivectl version`

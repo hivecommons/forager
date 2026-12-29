@@ -457,6 +457,20 @@ A newer Forager release exists. This is a notice, not a failure.
 `brew update && brew upgrade --cask hivecommons/hive/forager`. If you hit another reason on this page, update
 first — it may already be fixed.
 
+## "Cannot check for Forager updates"
+
+The Status page shows "Cannot check for Forager updates since \<date\>." when
+the daily update check could not reach GitHub three times in a row. The date
+is the day a check last got an answer; with no date, no check has got one yet.
+This is a notice, not a reason code, and contributing is unaffected.
+
+*What to do:* usually nothing. The service tries again every hour, and the line
+clears by itself once a check gets an answer. If it stays, check that this
+computer can reach `api.github.com` and `raw.githubusercontent.com` over HTTPS,
+the two hosts the check uses, and look for a newer version at your package
+source meanwhile. If the network is fine, capture the log as described under
+[Diagnostics](#diagnostics).
+
 ## Relay verb failures
 
 Besides the reason states above, relay operations can fail outright.

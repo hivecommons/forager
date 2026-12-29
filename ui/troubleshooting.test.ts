@@ -58,3 +58,15 @@ test("the troubleshooting page lists each failed relay action by the words the w
     );
   }
 });
+
+// The update-check failure line is not a reason code, so the reason-code
+// tests do not cover it; the page has to quote it as the window shows it.
+test("the troubleshooting page has a section for the update-check failure line", () => {
+  const window = read("ui/relay-status.ts");
+  const page = read("docs/troubleshooting.md");
+  assert.ok(window.includes("Cannot check for Forager updates"), "the window's words changed");
+  assert.ok(
+    page.includes('\n## "Cannot check for Forager updates"\n'),
+    'docs/troubleshooting.md has no section for "Cannot check for Forager updates"',
+  );
+});

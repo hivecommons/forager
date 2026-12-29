@@ -202,7 +202,7 @@ prototype (axe in both schemes, no sideways overflow at 800 x 600 and
 | 6    | Preferences, with the rows that exist today | new `ui/preferences.html` and `ui/preferences.ts`; the sidebar of every converted page                                  | Done (#401, for #393). Each row marked "New" under "Later" is its own later change.                                                                                                                                                                      |
 | 7    | Help                                        | new `ui/help.html` and `ui/help.ts`; `scripts/build-help.mjs`; the sidebar of every converted page                      | Done (#404, for #395). See "Later" for what is missing.                                                                                                                                                                                                  |
 | 8    | Clean up                                    | remove `ui/styles.css`, the old stylesheets, `ui/index.html`'s link to them, the prototypes                             | Nothing, now that steps 1 to 7 are done. The dark-scheme and light-scheme blocks in `ui/styles.css` (#316, #322) go with the file.   |
-| 9    | "Waiting for work" in place of "Idle"       | `crates/forager-core/src/status.rs`, `ui/simple-view-model.ts`, `ui/relay-status.ts`, and the tests that quote the word | The open pull request #388, which edits these three files.                                                                                                                                                                                               |
+| 9    | "Waiting for work" in place of "Idle"       | `crates/forager-core/src/status.rs`, `ui/simple-view-model.ts`, `ui/relay-status.ts`, and the tests that quote the word | Nothing. The rename is still to do: `mode_label` in forager-core's `status` module, `MODE_LABEL` in `ui/simple-view-model.ts` and `MODE_LABEL` in `ui/relay-status.ts` all still say "Idle" (#388 edited these files but was a different change). |
 | 10   | The page a new window opens on              | `src-tauri/tauri.conf.json`, `src-tauri/src/main.rs`, `src-tauri/src/tray.rs`                                           | Nothing, now that steps 1 and 2 are done.                                                                                                                                                                                                                |
 
 Notes on the steps:
@@ -235,8 +235,10 @@ Notes on the steps:
 - `tests/ui/dark-contrast.spec.ts` and `tests/ui/light-contrast.spec.ts`
   open the Welcome, Permissions, Choose a hive and Status pages. Steps 3
   and 4 must keep those tests passing.
-- The README has a sentence that names files in `tests/ui/`. Any step that
-  adds a spec file adds its name to that sentence.
+- No document names the spec files of `tests/ui/` one by one. The
+  End-to-end tests section of [building.md](../building.md) says the CI
+  suite runs every `*.spec.ts` file there, so a step that adds a spec file
+  needs no change to any document.
 
 ## Decisions
 

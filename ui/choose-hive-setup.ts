@@ -228,7 +228,11 @@ export function renderSetup(): void {
   byId<HTMLButtonElement>("btn-start").disabled = why !== null;
   const onward = byId("btn-add-relay");
   onward.hidden = busy || another === null;
-  onward.textContent = savedToolAction(toolOf(page.state), able);
+  // Written only when it changes: a press on the button can redraw this, as it
+  // does after typing a model name, and new text under the pointer loses the
+  // click in WebKit.
+  const action = savedToolAction(toolOf(page.state), able);
+  if (onward.textContent !== action) onward.textContent = action;
   renderModelKept();
   renderTryAgain();
   renderLimits();

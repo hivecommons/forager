@@ -34,7 +34,9 @@ contains it, it will fail the build.
 
 Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
-report on x86_64 and uploads it to Codecov.
+report on x86_64 and saves it as the `rust-lcov` artifact of the
+Linux CI run, for pull requests and for `main`. Download it from the run's
+summary page under Artifacts.
 
 ## Script checks on pull requests
 

@@ -261,8 +261,8 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. `copies` changes how many of it run, at once. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
-| `SetToolKey` | Keep an API key for an AI tool in the desktop's password store. Relays started afterwards are given it. It is refused when another server's address was saved after the key was entered. |
-| `RemoveToolKey` | Forget the API key kept for an AI tool. |
+| `SetToolKey` | Keep an API key for an AI tool in the desktop's password store, as the variable `name`, one of the ones hivectl hands to a relay's container; any other is refused, since the variable goes to a program on the host. Tools that share the Claude Code backend name it differently: `ANTHROPIC_API_KEY` for OpenRouter and LiteLLM, `ANTHROPIC_AUTH_TOKEN` for llm-d and vLLM. `address` is the one of the server the key was entered for, empty for none. Relays started afterwards are given it. It is refused when another server's address was saved after the key was entered. |
+| `RemoveToolKey` | Forget the API key kept for an AI tool, as the variable `name` it was saved under. |
 | `SetToolAddress` | Save the address of the contributor's own server for an AI tool, or forget it when it is empty. Relays started afterwards use it. Another server's address, or an empty one, also removes the keys saved for the tool. |
 | `SetRole` | Set the agent role the joined hive's relay asks for at its next start; no role goes back to general work. |
 | `SetModel` | Save the model and effort the joined hive's relay is given at its next start; an empty model or effort is not chosen, and follows the default. |
@@ -271,7 +271,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
 | `UpdateSetup` | Report the window's latest host and sign-in checks. |
-| `StartSignIn` | Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
+| `StartSignIn` | Start a sign-in flow, `which` one: GitHub or an AI tool. Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
 
 The relay commands — `Start`, `Pause`, `Resume`, `NoNewTasks`,
 `AllowNewTasks`, `Quit` and `SetRole` — carry an optional `relay` field

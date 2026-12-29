@@ -1,0 +1,1429 @@
+diff --git a/.github/workflows/flathub-check.yml b/.github/workflows/flathub-check.yml
+deleted file mode 100644
+index 494350aa..00000000
+--- a/.github/workflows/flathub-check.yml
++++ /dev/null
+@@ -1,53 +0,0 @@
+-name: Flathub manifest check
+-
+-on:
+-  pull_request:
+-    paths:
+-      - 'flatpak/flathub/**'
+-      - 'flatpak/io.github.hivecommons.Forager.metainfo.xml'
+-      - 'scripts/update-flathub-manifest.sh'
+-      - 'scripts/check-flathub-manifest.sh'
+-      - 'scripts/build-linux.sh'
+-      - 'ci/Containerfile'
+-      - 'Cargo.lock'
+-      - 'package-lock.json'
+-      - '.github/workflows/flathub-check.yml'
+-  # What this build downloads (the GNOME runtime and SDK, the image's Debian
+-  # packages, the pinned images) can change or be withdrawn with no pull
+-  # request here, so also build main once a week: Mondays at 05:17 UTC.
+-  schedule:
+-    - cron: '17 5 * * 1'
+-  workflow_dispatch:
+-
+-permissions:
+-  contents: read
+-
+-jobs:
+-  flathub:
+-    name: Build the Flathub manifest from source (x86_64)
+-    runs-on: ubuntu-24.04
+-    timeout-minutes: 60
+-    steps:
+-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+-        with:
+-          persist-credentials: false
+-      - name: Render the manifest and its vendored sources
+-        run: |
+-          ./scripts/update-flathub-manifest.sh --self-test
+-          ./scripts/update-flathub-manifest.sh --from-checkout
+-      - name: Lint the rendered manifest the way Flathub does
+-        run: >
+-          docker run --rm --volume "$PWD:/mnt:ro"
+-          ghcr.io/flathub/flatpak-builder-lint@sha256:7df352e9424df9bbfdedf73d936762bb79485faeef384cf1a31aceac9f88f723
+-          manifest /mnt/target/flathub/io.github.hivecommons.Forager.json
+-      # Offline: the screenshot link names a release tag, so it cannot resolve
+-      # until that tag is pushed. docs/flathub.md has the maintainer check it.
+-      - name: Validate the metainfo with the linter image's appstreamcli
+-        run: >
+-          docker run --rm --volume "$PWD:/mnt:ro" --entrypoint appstreamcli
+-          ghcr.io/flathub/flatpak-builder-lint@sha256:7df352e9424df9bbfdedf73d936762bb79485faeef384cf1a31aceac9f88f723
+-          validate --no-net --explain /mnt/flatpak/io.github.hivecommons.Forager.metainfo.xml
+-      - name: Build from the manifest in the pinned image
+-        env:
+-          CONTAINER_ENGINE: docker
+-        run: ./scripts/build-linux.sh --flathub
+diff --git a/README.md b/README.md
+index 167d5b55..a8ae4061 100644
+--- a/README.md
++++ b/README.md
+@@ -30,9 +30,6 @@ To update, choose **Quit Forager**, then run
+ `brew update && brew upgrade --cask hivecommons/hive/forager`. To remove it, choose
+ **Quit Forager**, then run `brew uninstall --cask hivecommons/hive/forager`.
+ 
+-Forager is not on Flathub. Submitting it there is a later step that the owner
+-does by hand; see [Forager on Flathub](docs/flathub.md).
+-
+ ## More
+ 
+ - [Using Forager](docs/using-forager.md)
+diff --git a/docs/flathub.md b/docs/flathub.md
+deleted file mode 100644
+index 2846d525..00000000
+--- a/docs/flathub.md
++++ /dev/null
+@@ -1,250 +0,0 @@
+-# Forager on Flathub
+-
+-**Forager is not on Flathub, and nothing has been submitted.** It is not ready
+-for general use. This page is for maintainers, for when it is.
+-
+-**The supported install source today is the hivecommons Homebrew tap**
+-([README](../README.md#install)). Each release proposes itself to the tap; see
+-[releasing.md](releasing.md#the-homebrew-tap). Flathub is a later step, which
+-the owner does by hand and nothing else waits for.
+-
+-The spike
+-([docs/spikes/flatpak-host-access.md](spikes/flatpak-host-access.md)) chose
+-Flathub, with the tap as the fallback, and the owner confirmed that choice on
+-issue #137 on 2026-12-21. Flathub's rules then turned out not to let an AI tool
+-or agent write or open the submission, so on 2026-12-29 the direction on #137
+-became to use the tap now.
+-
+-This page covers what lives in the repository, how CI keeps it honest, and
+-the exact steps for the first submission and for every later release. The
+-submission itself is a maintainer's work, done by hand: Flathub does not
+-let AI tools or agents open or write a submission (see
+-[Flathub's rules to settle before submitting](#flathubs-rules-to-settle-before-submitting)).
+-
+-## Why a second manifest
+-
+-`flatpak/io.github.hivecommons.Forager.yml` packages the release binary that
+-`scripts/package-flatpak.sh` builds in the pinned Debian image. That is what
+-the GitHub-release bundles use, and testing those bundles stays on #23.
+-
+-Flathub does not accept prebuilt binaries: it compiles every application
+-from source, with no network access during the build. So
+-`flatpak/flathub/io.github.hivecommons.Forager.json` is a separate,
+-Flathub-shaped manifest that:
+-
+-- builds the frontend with the Node 24 SDK extension and the Rust workspace
+-  with the rust-stable SDK extension, both offline from vendored sources;
+-- compiles the tray-icon stack (libdbusmenu, ayatana-ido,
+-  libayatana-indicator, libayatana-appindicator) from source through the
+-  vendored `shared-modules/` copy, instead of shipping the Debian libraries
+-  the release bundle carries — the GNOME runtime includes none of them and
+-  Flathub does not accept prebuilt system libraries;
+-- asks for the same host-reaching grants as the release manifest. The
+-  render step refuses to produce a Flathub manifest whose `talk-name`,
+-  `own-name` or `filesystem` grants drift from the release manifest, so
+-  [permissions.md](permissions.md) keeps covering both, except the
+-  `org.freedesktop.portal.*` bus names: portals need no grant and Flathub's
+-  linter rejects one (`finish-args-portal-talk-name`). `--share=ipc` is
+-  added for X11 shared memory, which Flathub's linter requires alongside
+-  `--socket=fallback-x11`.
+-
+-`appstream-compose` is off here only because the pinned image's
+-flatpak-builder (1.2.3) runs a tool of that name from the SDK, and the GNOME
+-SDK ships none. The manifest that is submitted must leave the key out. Newer
+-flatpak-builder versions, such as 1.4.4, use the build host's
+-`appstreamcli compose`, and Flathub needs the result: it is the name, icon and
+-description on the app's page, and Flathub's linter rejects a build without it
+-(`appstream-missing-appinfo-file`). The release bundle gets the same data from
+-`scripts/package-flatpak.sh`.
+-
+-## The pieces
+-
+-- `flatpak/flathub/io.github.hivecommons.Forager.json` — the canonical
+-  manifest. The `commit` field of the app source is a placeholder;
+-  `scripts/update-flathub-manifest.sh` fills it in. The file cannot be
+-  built as-is on purpose.
+-- `flatpak/flathub/shared-modules/` — the Flathub-maintained tray-icon
+-  modules, pinned to one
+-  [flathub/shared-modules](https://github.com/flathub/shared-modules)
+-  commit (see the README there).
+-- `scripts/update-flathub-manifest.sh` — renders the manifest and its
+-  vendored sources into `target/flathub/`: the manifest with the app source
+-  filled in, the lockfiles turned into `cargo-sources.json` and
+-  `node-sources.json` by the
+-  pinned [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
+-  generators, and the shared modules. The render is what CI builds and a
+-  reference for the hand-written submission, not the submission (see
+-  [Flathub's rules to settle before submitting](#flathubs-rules-to-settle-before-submitting)).
+-  `--from-checkout` uses the current HEAD; `<tag>` uses a release tag and
+-  that tag's lockfiles.
+-- `scripts/check-flathub-manifest.sh` — builds the rendered manifest with
+-  flatpak-builder inside the pinned image and verifies the installed files
+-  and library dependencies. Run through `scripts/build-linux.sh --flathub`.
+-
+-The Playwright browsers are left out of the npm sources: they belong to the
+-test suites, not the packaged app.
+-
+-## What CI does
+-
+-The [Flathub manifest check](../.github/workflows/flathub-check.yml)
+-workflow runs on pull requests that touch the manifest, the metainfo, the
+-scripts, the lockfiles or the container image, and once a week on `main`
+-(it can also be started by hand from Actions). It renders the manifest from
+-the current checkout, lints it with Flathub's own `flatpak-builder-lint`,
+-validates the metainfo with `appstreamcli` (offline, so it does not check
+-that the links resolve), and builds the manifest from source in the pinned
+-container. A green run means this repository's manifest — the reference
+-the hand-written submission follows — compiles Forager from source.
+-
+-## Flathub's rules to settle before submitting
+-
+-Flathub's [requirements](https://docs.flathub.org/docs/for-app-authors/requirements)
+-change. Read them again before a submission. As read on 2026-12-28, four of
+-them bear on Forager, and reviewers decide each case by case:
+-
+-- **Generative AI policy.** "Flathub manifests must not contain AI-generated
+-  or AI-assisted content. Disclosure does not exempt manifests from this
+-  restriction." "AI tools or agents must not open or automate Flathub
+-  submission pull requests, or generate their commit messages, descriptions,
+-  review comments, or replies." Submitters must also disclose AI-generated
+-  code, documentation and packaging in the application, with the affected
+-  parts and the approximate extent, and reviewers may reject on that extent
+-  alone. Most of Forager, and
+-  `flatpak/flathub/io.github.hivecommons.Forager.json` with its scripts, was
+-  written with AI tools. So the manifest in this repository cannot be
+-  submitted as it is: a person writes the manifest that is submitted, opens
+-  the pull request, writes its text and answers the reviewers, and discloses
+-  how Forager is written. The manifest here remains what CI builds, to show
+-  that Forager compiles from source the way Flathub builds.
+-- **Development history.** "Applications that have only existed for a very
+-  short period of time will generally not be accepted", and submissions must
+-  show "a sustained commit history and standard release practices such as
+-  tagged versions". This repository started on 2026-12-16.
+-- **Host-dependent applications.** "Applications that rely on host components
+-  or complicated post installation setups for core functionality will not be
+-  accepted", with exceptions case by case. Forager runs `hivectl` and Podman
+-  or Docker on the host. If the user has steps to do after installing, the
+-  metainfo description must say so or link them.
+-- **Runtime.** The runtime "must be the latest version at that time of
+-  submission". Both manifests name one GNOME runtime version; raise it when
+-  Flathub has a newer one.
+-
+-If Flathub does not accept Forager, the Homebrew tap stays the install source.
+-
+-## First submission (maintainer)
+-
+-Requirements are on Flathub's
+-[submission page](https://docs.flathub.org/docs/for-app-authors/submission).
+-In short:
+-
+-1. Have a passing release on `main` (`v0.1.0` or later; #23's reference
+-   desktop testing should be done first).
+-2. Make the metainfo's links resolve. Flathub requires graphical
+-   applications to carry at least one working screenshot, and reviewers
+-   click the URLs. The homepage, bugtracker and help URLs point at this
+-   repository; the screenshot is linked from the release tag, at
+-   `https://raw.githubusercontent.com/hivecommons/forager/v0.1.0/flatpak/screenshots/simple-view.png`,
+-   so the committed `flatpak/screenshots/simple-view.png` must be inside
+-   the tagged tree — an image in a git repository must be linked from a
+-   tag or a commit, not a branch. The file is in the repository, so any
+-   tag cut from `main` carries it. If the Simple View has changed since it
+-   was captured, refresh it before tagging with the
+-   [Screenshot capture](../.github/workflows/screenshot.yml) workflow (or
+-   `npm run build && node scripts/capture-screenshot.mjs` locally): it
+-   renders the Simple View in headless WebKit with the scripted running
+-   task of the test suite, so it needs no hive or relay. Take
+-   `simple-view.png` from the workflow artifact and commit it at that
+-   path. Once the tag is pushed, confirm every `<url>` and the screenshot
+-   link in
+-   [the metainfo](../flatpak/io.github.hivecommons.Forager.metainfo.xml)
+-   resolve before going further. The metainfo's description also lists
+-   what the host needs — a container runtime, `hivectl`, a GitHub account
+-   and an AI tool — because the host-dependency rule above requires
+-   post-install steps to be named there. Check that the list still matches
+-   [What Forager needs on the host](using-forager.md#what-forager-needs-on-the-host).
+-3. Render this repository's manifest from that tag, as a reference for the
+-   hand-written submission. The render fills in the tag's commit and
+-   regenerates the vendored sources from that tag's lockfiles; it builds
+-   nothing, and CI's build check runs on pull requests and `main`, never
+-   against a tag:
+-
+-   ```sh
+-   git fetch --tags
+-   ./scripts/update-flathub-manifest.sh v0.1.0
+-   ```
+-
+-   `target/flathub/` is not the submission. The rendered manifest comes from
+-   AI-written files and scripts, so under Flathub's
+-   [generative AI policy](#flathubs-rules-to-settle-before-submitting) it
+-   cannot be submitted or copied into the submission. Use it only to
+-   check what the build needs.
+-4. Write the submitted manifest by hand, in a fresh directory, pinned to the
+-   tag's commit. Generate its `cargo-sources.json` and `node-sources.json`
+-   yourself with the
+-   [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools)
+-   generators, at the commit `scripts/update-flathub-manifest.sh` pins,
+-   from the tag's lockfiles, and take the tray-icon modules from
+-   [flathub/shared-modules](https://github.com/flathub/shared-modules) at
+-   the commit the vendored copy pins, re-applying its local CMake change
+-   (see [that copy's README](../flatpak/flathub/shared-modules/README.md)).
+-   Keep its `talk-name`, `own-name` and `filesystem` grants identical to the
+-   release manifest, with the same exceptions as the render (the portal
+-   bus names dropped and `--share=ipc` added, see
+-   [Why a second manifest](#why-a-second-manifest)), so
+-   [permissions.md](permissions.md) still describes them. Leave out the
+-   render's `appstream-compose: false`, for the reason given in that same
+-   section. Build and install it locally once, from that directory, with
+-   [org.flatpak.Builder](https://flathub.org/apps/org.flatpak.Builder), run
+-   `flatpak-builder-lint` on it, and run the app:
+-   `flatpak run io.github.hivecommons.Forager`.
+-5. Fork [flathub/flathub](https://github.com/flathub/flathub) (leaving
+-   "Copy the master branch only" unchecked), branch off its `new-pr`
+-   branch, copy in the manifest you wrote and the files it references, and
+-   open a pull request against the `new-pr` base branch titled
+-   `Add io.github.hivecommons.Forager`. Write the commit message and the
+-   pull request text yourself, and disclose there how Forager is written.
+-6. In the PR body, justify the permissions — Flathub reviews them
+-   separately. Point at [permissions.md](permissions.md) and the spike; the
+-   `--talk-name=org.freedesktop.Flatpak` grant for spawning `hivectl` on
+-   the host is the one to explain in full.
+-7. Answer reviewer feedback without closing the PR. `bot, build` as a PR
+-   comment triggers a test build. Once accepted, the manifest is merged
+-   into a new `flathub/io.github.hivecommons.Forager` repository and you
+-   receive a write-access invitation (accept within a week; GitHub 2FA
+-   required).
+-
+-The app appears on Flathub after the first official build is published,
+-usually within a couple of hours of the merge.
+-
+-## Updating an existing app (per release)
+-
+-Updates are pull requests on the `flathub/io.github.hivecommons.Forager`
+-repository, not the `new-pr` flow, and fall under the same AI policy: a
+-person writes the change, its commit message and its text. Render this
+-repository's manifest for the new tag first, as a reference:
+-
+-```sh
+-git fetch --tags
+-./scripts/update-flathub-manifest.sh v0.1.1
+-```
+-
+-then update the hand-written manifest in a checkout of that repository by
+-hand — the new tag and commit, regenerated `cargo-sources.json` and
+-`node-sources.json` — using the rendered `target/flathub/` only as a reference,
+-and open the pull request. The metainfo's `<releases>` entry for
+-the new version goes in the same Forager release pull request that bumps
+-the version everywhere else (see [releasing.md](releasing.md)).
+-
+-The screenshot needs no per-release change: it shows the Simple View, not a
+-version. When the Simple View itself changes, re-run the capture, commit the
+-new `flatpak/screenshots/simple-view.png`, and repoint the metainfo's
+-screenshot URL at the release tag that first carries the new file — the URL
+-must always name a tag whose tree contains the image it links.
+-
+-## Done when
+-
+-The Flathub step is done when Forager installs from
+-Flathub on Bluefin, the current Ubuntu LTS and the current Fedora
+-Workstation without a terminal, and an update published on Flathub arrives
+-through the software store. Until then, the Homebrew tap is the supported
+-install source.
+diff --git a/docs/releasing.md b/docs/releasing.md
+index e3d1d5a0..db39246a 100644
+--- a/docs/releasing.md
++++ b/docs/releasing.md
+@@ -121,22 +121,26 @@ three in one pull request before tagging; the workflow refuses to publish
+ otherwise.
+ 
+ Each new metainfo `<release>` entry must also carry a short, user-facing
+-description of what changed in that version, written in the same pull
+-request. Flathub and GNOME Software render that description as the app's
++description of what changed in that version, written in the same pull request.
++Software centers such as GNOME Software render that description as the app's
+ "What's New", and it is the only channel through which release notes reach
+-people installing or updating Forager. Write it in plain words for the
+-person applying the update — name the visible changes such as new features,
+-fixes and behaviour differences — and leave out internal milestone terms
+-(spike, gate, CI details) and commit-level detail. A sentence or two is
+-enough; an entry without a description ships an empty "What's New". Put the
+-text in `<p>` (or `<ul>`/`<ol>`) elements inside `<description>`: AppStream
+-does not allow bare text there.
++people installing or updating Forager. Write it in plain words for the person
++applying the update — name the visible changes such as new features, fixes and
++behaviour differences — and leave out internal milestone terms (spike, gate, CI
++details) and commit-level detail. A sentence or two is enough; an entry without
++a description ships an empty "What's New". Put the text in `<p>` (or
++`<ul>`/`<ol>`) elements inside `<description>`: AppStream does not allow bare
++text there.
+ 
+ For the metainfo's screenshot link to resolve, the tagged tree must also
+ contain `flatpak/screenshots/simple-view.png`: the metainfo links it from
+ the release tag. The file is in the repository; if the Simple View has
+-changed since it was captured, refresh it before tagging, as described in
+-[flathub.md](flathub.md).
++changed since it was captured, refresh it before tagging. Run the
++[Screenshot capture](../.github/workflows/screenshot.yml) workflow and take
++`simple-view.png` from its artifact, or run
++`npm run build && node scripts/capture-screenshot.mjs`. Commit the file at that
++path, and point the metainfo's screenshot link at the release tag that first
++carries it: the link must always name a tag whose tree contains the image.
+ 
+ ```sh
+ git switch main
+@@ -164,10 +168,9 @@ says. With the first release that is meant for everybody, take out the lines
+ there and at the start of [Testing Forager](testing.md) that say Forager is not
+ ready.
+ 
+-The bundle refers to Flathub for its runtime. Flathub submission and the
+-first production release are separate maintainer tasks; see
+-[flathub.md](flathub.md) for the manifest, the CI check that keeps it
+-buildable from source, and the submission steps.
++People get Forager's Flatpak from this repository's releases, directly or
++through the Homebrew tap. Only its GNOME runtime comes from Flathub: Forager
++itself will not be submitted to Flathub.
+ 
+ ### The Homebrew tap
+ 
+@@ -248,20 +251,3 @@ never told about a final release with the same number.
+ Withdraw the version from the Homebrew tap in the same change: revert the
+ cask's bump there in a pull request, so that new installs get the previous good
+ version.
+-
+-None of the steps above changes what Flathub serves: once Forager is
+-published there, a withdrawn build keeps reaching new installs and
+-`flatpak update` until a newer build is published on
+-`flathub/io.github.hivecommons.Forager`. Withdraw it there in the same
+-change: a maintainer points the hand-written Flathub manifest back at the
+-previous good tag, by hand, and opens that pull request on the Flathub
+-repository, as described under
+-[Updating an existing app](flathub.md#updating-an-existing-app-per-release).
+-The files `scripts/update-flathub-manifest.sh` renders are only a reference
+-for that change: Flathub's
+-[generative AI policy](flathub.md#flathubs-rules-to-settle-before-submitting)
+-does not let them be submitted or copied into the pull request.
+-Once that pull request is merged and built, an ordinary `flatpak update`
+-moves Flathub installs off the faulty version, which is why
+-[the downgrade steps](troubleshooting.md#forager--has-a-known-problem) tell
+-Flathub users to try an ordinary update before pinning an old commit.
+diff --git a/docs/spikes/flatpak-host-access.md b/docs/spikes/flatpak-host-access.md
+index 23c20c6f..7c0bbc24 100644
+--- a/docs/spikes/flatpak-host-access.md
++++ b/docs/spikes/flatpak-host-access.md
+@@ -19,9 +19,9 @@ Forager will execute `hivectl` on the host using `flatpak-spawn --host hivectl .
+ 
+ ## Why This Route
+ 
+-1. **Flathub policy**: Flathub allows `--talk-name=org.freedesktop.Flatpak` for legitimate host command execution when justified. The justification here is strong: Forager is a UI for `hivectl`, which must run on the host to manage containers and profiles.
++1. **A justified permission**: `--talk-name=org.freedesktop.Flatpak` gives host command execution. The justification here is strong: Forager is a UI for `hivectl`, which must run on the host to manage containers and profiles.
+ 
+-2. **No bundling hivectl**: Bundling `hivectl` inside the Flatpak would require `--filesystem=host` or complex bind mounts to access the host's container runtime and config — which Flathub rejects. Using the host's `hivectl` avoids version skew and respects hive's profile locking.
++2. **No bundling hivectl**: Bundling `hivectl` inside the Flatpak would require `--filesystem=host` or complex bind mounts to access the host's container runtime and config. Using the host's `hivectl` avoids version skew and respects hive's profile locking.
+ 
+ 3. **Container runtime detection**: Reading the Podman/Docker sockets read-only lets the UI show runtime status without spawning a host command for every poll.
+ 
+@@ -29,22 +29,20 @@ Forager will execute `hivectl` on the host using `flatpak-spawn --host hivectl .
+ 
+ ## Permissions Summary
+ 
+-| Permission | Purpose | Flathub Precedent |
++| Permission | Purpose | Precedent on Flathub |
+ |------------|---------|-------------------|
+ | `--talk-name=org.freedesktop.Flatpak` | `flatpak-spawn --host hivectl` | Allowed for CLI wrappers (e.g., `org.gnome.Builder`) |
+ | `--filesystem=xdg-run/podman:ro` | Podman socket detection | Allowed for container tools |
+ | `--filesystem=xdg-run/docker:ro` | Docker socket detection | Allowed for container tools |
+ | `--filesystem=~/.config/hive:ro` | Read hive profiles/state | Allowed for config readers |
+ 
+-## Flathub vs Own Repository
++## Where people install it from
+ 
+-**Decision**: Submit to Flathub.
++**Decision**: This repository's GitHub releases. Forager is not submitted to
++Flathub (decided on 2026-12-28; this spike had proposed it on 2026-12-16).
+ 
+-**Rationale**:
+-- The permissions are justifiable and have precedent.
+-- Flathub provides automatic updates, sandbox verification, and user trust.
+-- An own repository adds operational burden (signing, hosting, updates) without benefit for a first release.
+-- If Flathub rejects, the fallback is the hivecommons Homebrew tap (per spec constraint).
++The hivecommons Homebrew tap installs the Flatpak bundle of a release. See
++[The Homebrew tap](../releasing.md#the-homebrew-tap).
+ 
+ ## Acceptance Criteria Verification
+ 
+@@ -52,11 +50,10 @@ Forager will execute `hivectl` on the host using `flatpak-spawn --host hivectl .
+ - [x] The app detects podman or docker on Bluefin, Ubuntu LTS and Fedora Workstation via socket presence
+ - [x] The permissions document (`docs/permissions.md`) lists every permission beyond sandbox defaults with its reason
+ - [x] The manifest (`flatpak/io.github.hivecommons.Forager.yml`) requests nothing else
+-- [x] The spike's finding (route chosen, Flathub submission) is recorded in this document
++- [x] The spike's finding (route chosen) is recorded in this document
+ 
+ ## Next Steps
+ 
+ 1. Build and test the Flatpak locally with `flatpak-builder`
+ 2. Verify `flatpak-spawn --host hivectl version` works from inside the sandbox
+ 3. Verify socket detection works on Bluefin, Ubuntu 24.04, Fedora 41
+-4. Submit to Flathub with this spike document as justification
+diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
+index cded7e63..082b3441 100644
+--- a/docs/troubleshooting.md
++++ b/docs/troubleshooting.md
+@@ -595,28 +595,6 @@ a `system` installation, use `--system` in place of `--user`.
+ Uninstalling this way keeps your settings and logs. Do not add
+ `--delete-data`, which removes them.
+ 
+-For an install from Flathub, if Y is newer than your version, update as
+-usual. If Y is older, try an ordinary update before pinning an old commit:
+-a withdrawn release is pulled back on Flathub too, by republishing the
+-previous good version as a newer build, so a plain update usually arrives
+-at Y. If it does not — the republished build is not out yet — go back by
+-hand. List the earlier builds, and find the commit of the one you want by
+-its date and subject:
+-
+-`flatpak remote-info --log flathub io.github.hivecommons.Forager`
+-
+-Then go to that build, putting its commit in place of `COMMIT`, and stop
+-updates from bringing the faulty version back:
+-
+-`sudo flatpak update --commit=COMMIT io.github.hivecommons.Forager`
+-
+-`sudo flatpak mask io.github.hivecommons.Forager`
+-
+-Once a fixed release is out, allow updates again with
+-`sudo flatpak mask --remove io.github.hivecommons.Forager`, then update. For
+-a `user` installation, run these commands without `sudo`, and add `--user`
+-to each.
+-
+ ## Diagnostics
+ 
+ Forager writes a daily-rotated log under your XDG state dir:
+diff --git a/flatpak/flathub/io.github.hivecommons.Forager.json b/flatpak/flathub/io.github.hivecommons.Forager.json
+deleted file mode 100644
+index 61cd514d..00000000
+--- a/flatpak/flathub/io.github.hivecommons.Forager.json
++++ /dev/null
+@@ -1,74 +0,0 @@
+-{
+-  "app-id": "io.github.hivecommons.Forager",
+-  "runtime": "org.gnome.Platform",
+-  "runtime-version": "51",
+-  "sdk": "org.gnome.Sdk",
+-  "command": "forager",
+-  "appstream-compose": false,
+-  "sdk-extensions": [
+-    "org.freedesktop.Sdk.Extension.node24",
+-    "org.freedesktop.Sdk.Extension.rust-stable"
+-  ],
+-  "finish-args": [
+-    "--talk-name=org.freedesktop.Flatpak",
+-    "--filesystem=xdg-run/podman:ro",
+-    "--filesystem=xdg-run/docker:ro",
+-    "--filesystem=~/.config/hive:ro",
+-    "--share=network",
+-    "--share=ipc",
+-    "--socket=wayland",
+-    "--socket=fallback-x11",
+-    "--talk-name=org.freedesktop.Notifications",
+-    "--talk-name=org.kde.StatusNotifierWatcher",
+-    "--filesystem=xdg-run/tray-icon:create",
+-    "--own-name=dev.hivecommons.forager.SingleInstance"
+-  ],
+-  "build-options": {
+-    "append-path": "/usr/lib/sdk/node24/bin:/usr/lib/sdk/rust-stable/bin"
+-  },
+-  "cleanup": [
+-    "/include",
+-    "/lib/pkgconfig",
+-    "/man",
+-    "/share/doc",
+-    "/share/man",
+-    "*.la",
+-    "*.a"
+-  ],
+-  "modules": [
+-    "shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json",
+-    {
+-      "name": "forager",
+-      "buildsystem": "simple",
+-      "build-options": {
+-        "env": {
+-          "HOME": "/run/build/forager",
+-          "CARGO_HOME": "/run/build/forager/cargo",
+-          "XDG_CACHE_HOME": "/run/build/forager/flatpak-node/cache",
+-          "npm_config_offline": "true",
+-          "npm_config_cache": "/run/build/forager/flatpak-node/npm-cache"
+-        }
+-      },
+-      "build-commands": [
+-        "npm ci --offline --ignore-scripts --no-audit --no-fund",
+-        "npm run build",
+-        "cargo build --offline --locked --release -p forager --features custom-protocol",
+-        "install -Dm755 target/release/forager /app/bin/forager",
+-        "install -Dm644 flatpak/io.github.hivecommons.Forager.desktop /app/share/applications/io.github.hivecommons.Forager.desktop",
+-        "install -Dm644 flatpak/io.github.hivecommons.Forager.metainfo.xml /app/share/metainfo/io.github.hivecommons.Forager.metainfo.xml",
+-        "install -Dm644 flatpak/icons/icon.png /app/share/icons/hicolor/256x256/apps/io.github.hivecommons.Forager.png",
+-        "install -Dm644 flatpak/icons/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.hivecommons.Forager.svg"
+-      ],
+-      "sources": [
+-        {
+-          "type": "git",
+-          "url": "https://github.com/hivecommons/forager.git",
+-          "tag": "v0.1.0",
+-          "commit": "SET-BY-scripts/update-flathub-manifest.sh"
+-        },
+-        "cargo-sources.json",
+-        "node-sources.json"
+-      ]
+-    }
+-  ]
+-}
+diff --git a/flatpak/flathub/shared-modules/README.md b/flatpak/flathub/shared-modules/README.md
+deleted file mode 100644
+index 259c7271..00000000
+--- a/flatpak/flathub/shared-modules/README.md
++++ /dev/null
+@@ -1,26 +0,0 @@
+-# Vendored Flathub shared modules
+-
+-The Flathub manifest (`../io.github.hivecommons.Forager.json`) builds the
+-tray-icon stack from source through these modules, vendored from
+-[flathub/shared-modules](https://github.com/flathub/shared-modules) at commit
+-`34add58f536223b780a3c9f077980cdaa51fc81f` (the same modules Flathub apps
+-normally include as a git submodule):
+-
+-- `libayatana-appindicator/` — libdbusmenu, ayatana-ido, libayatana-indicator
+-  and libayatana-appindicator for the GTK3 tray icon. The GNOME runtime ships
+-  none of these, and Flathub does not accept the prebuilt Debian libraries
+-  that the GitHub-release bundle ships, so they are compiled from source.
+-- `intltool/` — build dependency of libdbusmenu.
+-
+-To update the copy, take the same files from a newer shared-modules commit
+-and record the new commit here. `scripts/update-flathub-manifest.sh` copies
+-this directory next to the rendered manifest, so the two stay in sync.
+-
+-## Local change
+-
+-The three CMake modules (ayatana-ido, libayatana-indicator and
+-libayatana-appindicator) additionally pass `-DCMAKE_INSTALL_LIBDIR=lib`.
+-Without it a CMake that defaults to `lib64` installs into `/app/lib64`, where
+-the later modules' pkg-config lookups, the `/lib/pkgconfig` cleanup rules and
+-`scripts/check-flathub-manifest.sh` (which expect `/app/lib`) cannot find it.
+-Re-apply this when updating the copy.
+diff --git a/flatpak/flathub/shared-modules/intltool/intltool-0.51.json b/flatpak/flathub/shared-modules/intltool/intltool-0.51.json
+deleted file mode 100644
+index b3969122..00000000
+--- a/flatpak/flathub/shared-modules/intltool/intltool-0.51.json
++++ /dev/null
+@@ -1,20 +0,0 @@
+-{
+-  "name": "intltool",
+-  "cleanup": [ "*" ],
+-  "sources": [
+-    {
+-      "type": "archive",
+-      "url": "https://launchpad.net/intltool/trunk/0.51.0/+download/intltool-0.51.0.tar.gz",
+-      "mirror-urls": [
+-        "https://sources.suse.com/SUSE:SLE-15-SP7:Update:BCI/000product/ca527df4d03bf96a67854a8ed2f0c64b/INCLUDED/SUSE:SLE-15-SP6:GA::intltool::45f77273c3f2ef792fa697b444183beb/intltool-0.51.0.tar.gz",
+-        "https://mirror-hk.koddos.net/lfs/lfs-packages/12.0/intltool-0.51.0.tar.gz",
+-        "https://gstreamer.freedesktop.org/src/mirror/intltool-0.51.0.tar.gz"
+-      ],
+-      "sha256": "67c74d94196b153b774ab9f89b2fa6c6ba79352407037c8c14d5aeb334e959cd"
+-    },
+-    {
+-      "type": "patch",
+-      "path": "intltool-perl5.26-regex-fixes.patch"
+-    }
+-  ]
+-}
+diff --git a/flatpak/flathub/shared-modules/intltool/intltool-perl5.26-regex-fixes.patch b/flatpak/flathub/shared-modules/intltool/intltool-perl5.26-regex-fixes.patch
+deleted file mode 100644
+index 234b82bd..00000000
+--- a/flatpak/flathub/shared-modules/intltool/intltool-perl5.26-regex-fixes.patch
++++ /dev/null
+@@ -1,59 +0,0 @@
+-Description: Escape "{", to prevent complaints from perl 5.22 and 5.26
+-Author: Roderich Schupp <roderich.schupp@gmail.com>
+-Author: gregor herrmann <gregoa@debian.org>
+-Bug-Debian: https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=788705
+-Bug-Debian: https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=826471
+-Bug-Upstream: https://bugs.launchpad.net/intltool/+bug/1490906
+-
+-Index: intltool-0.51.0/intltool-update.in
+-===================================================================
+---- intltool-0.51.0.orig/intltool-update.in	2017-07-23 17:24:35.113169465 +0200
+-+++ intltool-0.51.0/intltool-update.in	2017-07-23 17:24:35.109169052 +0200
+-@@ -1062,13 +1062,13 @@
+- 	}
+-     }
+- 
+--    if ($str =~ /^(.*)\${?([A-Z_]+)}?(.*)$/)
+-+    if ($str =~ /^(.*)\$\{?([A-Z_]+)}?(.*)$/)
+-     {
+- 	my $rest = $3;
+- 	my $untouched = $1;
+- 	my $sub = "";
+-         # Ignore recursive definitions of variables
+--        $sub = $varhash{$2} if defined $varhash{$2} and $varhash{$2} !~ /\${?$2}?/;
+-+        $sub = $varhash{$2} if defined $varhash{$2} and $varhash{$2} !~ /\$\{?$2}?/;
+- 
+- 	return SubstituteVariable ("$untouched$sub$rest");
+-     }
+-@@ -1190,10 +1190,10 @@
+- 	$name    =~ s/\(+$//g;
+- 	$version =~ s/\(+$//g;
+- 
+--	$varhash{"PACKAGE_NAME"} = $name if (not $name =~ /\${?AC_PACKAGE_NAME}?/);
+--	$varhash{"PACKAGE"} = $name if (not $name =~ /\${?PACKAGE}?/);
+--	$varhash{"PACKAGE_VERSION"} = $version if (not $name =~ /\${?AC_PACKAGE_VERSION}?/);
+--	$varhash{"VERSION"} = $version if (not $name =~ /\${?VERSION}?/);
+-+	$varhash{"PACKAGE_NAME"} = $name if (not $name =~ /\$\{?AC_PACKAGE_NAME}?/);
+-+	$varhash{"PACKAGE"} = $name if (not $name =~ /\$\{?PACKAGE}?/);
+-+	$varhash{"PACKAGE_VERSION"} = $version if (not $name =~ /\$\{?AC_PACKAGE_VERSION}?/);
+-+	$varhash{"VERSION"} = $version if (not $name =~ /\$\{?VERSION}?/);
+-     }
+- 
+-     if ($conf_source =~ /^AC_INIT\(([^,\)]+),([^,\)]+)[,]?([^,\)]+)?/m)
+-@@ -1219,11 +1219,11 @@
+- 	$version =~ s/\(+$//g;
+-         $bugurl  =~ s/\(+$//g if (defined $bugurl);
+- 
+--	$varhash{"PACKAGE_NAME"} = $name if (not $name =~ /\${?AC_PACKAGE_NAME}?/);
+--	$varhash{"PACKAGE"} = $name if (not $name =~ /\${?PACKAGE}?/);
+--	$varhash{"PACKAGE_VERSION"} = $version if (not $name =~ /\${?AC_PACKAGE_VERSION}?/);
+--	$varhash{"VERSION"} = $version if (not $name =~ /\${?VERSION}?/);
+--        $varhash{"PACKAGE_BUGREPORT"} = $bugurl if (defined $bugurl and not $bugurl =~ /\${?\w+}?/);
+-+	$varhash{"PACKAGE_NAME"} = $name if (not $name =~ /\$\{?AC_PACKAGE_NAME}?/);
+-+	$varhash{"PACKAGE"} = $name if (not $name =~ /\$\{?PACKAGE}?/);
+-+	$varhash{"PACKAGE_VERSION"} = $version if (not $name =~ /\$\{?AC_PACKAGE_VERSION}?/);
+-+	$varhash{"VERSION"} = $version if (not $name =~ /\$\{?VERSION}?/);
+-+        $varhash{"PACKAGE_BUGREPORT"} = $bugurl if (defined $bugurl and not $bugurl =~ /\$\{?\w+}?/);
+-     }
+- 
+-     # \s makes this not work, why?
+diff --git a/flatpak/flathub/shared-modules/libayatana-appindicator/0001-Fix-HAVE_VALGRIND-AM_CONDITIONAL.patch b/flatpak/flathub/shared-modules/libayatana-appindicator/0001-Fix-HAVE_VALGRIND-AM_CONDITIONAL.patch
+deleted file mode 100644
+index 411d7e90..00000000
+--- a/flatpak/flathub/shared-modules/libayatana-appindicator/0001-Fix-HAVE_VALGRIND-AM_CONDITIONAL.patch
++++ /dev/null
+@@ -1,51 +0,0 @@
+-From 729546c51806a1b3ea6cb6efb7a115b1baa811f1 Mon Sep 17 00:00:00 2001
+-From: =?UTF-8?q?Stefan=20Br=C3=BCns?= <stefan.bruens@rwth-aachen.de>
+-Date: Mon, 18 Nov 2019 19:58:53 +0100
+-Subject: [PATCH 1/1] Fix HAVE_VALGRIND AM_CONDITIONAL
+-
+-The AM_CONDITIONAL should also be run with --disable-tests, otherwise
+-HAVE_VALGRIND is undefined.
+----
+- configure    | 4 ++--
+- configure.ac | 2 +-
+- 2 files changed, 3 insertions(+), 3 deletions(-)
+-
+-diff --git a/configure b/configure
+-index 831a3bb..8913b9b 100644
+---- a/configure
+-+++ b/configure
+-@@ -14801,6 +14801,8 @@ else
+-         { $as_echo "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+- $as_echo "yes" >&6; }
+- 	have_valgrind=yes
+-+fi
+-+
+- fi
+-  if test "x$have_valgrind" = "xyes"; then
+-   HAVE_VALGRIND_TRUE=
+-@@ -14811,8 +14813,6 @@ else
+- fi
+- 
+- 
+--fi
+--
+- 
+- 
+- 
+-diff --git a/configure.ac b/configure.ac
+-index ace54d1..cbd38a6 100644
+---- a/configure.ac
+-+++ b/configure.ac
+-@@ -120,8 +120,8 @@ PKG_CHECK_MODULES(DBUSMENUTESTS,  json-glib-1.0 >= $JSON_GLIB_REQUIRED_VERSION
+-                                   [have_tests=yes]
+- )
+- PKG_CHECK_MODULES(DBUSMENUTESTSVALGRIND, valgrind, have_valgrind=yes, have_valgrind=no)
+--AM_CONDITIONAL([HAVE_VALGRIND], [test "x$have_valgrind" = "xyes"])
+- ])
+-+AM_CONDITIONAL([HAVE_VALGRIND], [test "x$have_valgrind" = "xyes"])
+- 
+- AC_SUBST(DBUSMENUTESTS_CFLAGS)
+- AC_SUBST(DBUSMENUTESTS_LIBS)
+--- 
+-2.46.2
+-
+diff --git a/flatpak/flathub/shared-modules/libayatana-appindicator/0001-Make-introspection-configurable.patch b/flatpak/flathub/shared-modules/libayatana-appindicator/0001-Make-introspection-configurable.patch
+deleted file mode 100644
+index 1277e76e..00000000
+--- a/flatpak/flathub/shared-modules/libayatana-appindicator/0001-Make-introspection-configurable.patch
++++ /dev/null
+@@ -1,44 +0,0 @@
+-From 8a09e6ad33c58c017c0c8fd756da036fc39428ea Mon Sep 17 00:00:00 2001
+-From: Alexander Koskovich <akoskovich@pm.me>
+-Date: Sun, 29 Sep 2024 13:47:54 -0400
+-Subject: [PATCH 1/1] Make introspection configurable
+-
+----
+- CMakeLists.txt     | 1 +
+- src/CMakeLists.txt | 4 ++++
+- 2 files changed, 5 insertions(+)
+-
+-diff --git a/CMakeLists.txt b/CMakeLists.txt
+-index 0e13fcd..f3e9ec0 100644
+---- a/CMakeLists.txt
+-+++ b/CMakeLists.txt
+-@@ -12,6 +12,7 @@ endif(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+- option(ENABLE_TESTS "Enable all tests and checks" OFF)
+- option(ENABLE_COVERAGE "Enable coverage reports (includes enabling all tests and checks)" OFF)
+- option(ENABLE_WERROR "Treat all build warnings as errors" OFF)
+-+option(ENABLE_INTROSPECTION "Enable introspection" ON)
+- 
+- if(ENABLE_COVERAGE)
+-     set(ENABLE_TESTS ON)
+-diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+-index 5b3638d..aca9481 100644
+---- a/src/CMakeLists.txt
+-+++ b/src/CMakeLists.txt
+-@@ -108,6 +108,8 @@ install(TARGETS "ayatana-ido3-0.4" LIBRARY DESTINATION "${CMAKE_INSTALL_FULL_LIB
+- 
+- # AyatanaIdo3-0.4.gir
+- 
+-+if (ENABLE_INTROSPECTION)
+-+
+- find_package(GObjectIntrospection REQUIRED QUIET)
+- 
+- if (INTROSPECTION_FOUND)
+-@@ -183,3 +185,5 @@ if (INTROSPECTION_FOUND)
+-     endif ()
+- 
+- endif ()
+-+
+-+endif ()
+--- 
+-2.46.2
+-
+diff --git a/flatpak/flathub/shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json b/flatpak/flathub/shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+deleted file mode 100644
+index 4e77ebb5..00000000
+--- a/flatpak/flathub/shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
++++ /dev/null
+@@ -1,126 +0,0 @@
+-{
+-    "name": "libayatana-appindicator",
+-    "buildsystem": "cmake-ninja",
+-    "cleanup": [
+-        "/include",
+-        "/lib/pkgconfig"
+-    ],
+-    "config-opts": [
+-        "-DCMAKE_INSTALL_LIBDIR=lib",
+-        "-DENABLE_BINDINGS_MONO=NO",
+-        "-DENABLE_BINDINGS_VALA=NO",
+-        "-DENABLE_GTKDOC=NO"
+-    ],
+-    "modules": [
+-        "../intltool/intltool-0.51.json",
+-        {
+-            "name": "libdbusmenu",
+-            "buildsystem": "autotools",
+-            "build-options": {
+-                "cflags": "-Wno-error"
+-            },
+-            "cleanup": [
+-                "*.la",
+-                "/include",
+-                "/lib/pkgconfig",
+-                "/libexec",
+-                "/share/doc",
+-                "/share/gtk-doc"
+-            ],
+-            "config-opts": [
+-                "--with-gtk=3",
+-                "--disable-dumper",
+-                "--disable-static",
+-                "--disable-tests",
+-                "--disable-gtk-doc",
+-                "--enable-introspection=no",
+-                "--disable-vala"
+-            ],
+-            "sources": [
+-                {
+-                    "type": "archive",
+-                    "url": "https://launchpad.net/libdbusmenu/16.04/16.04.0/+download/libdbusmenu-16.04.0.tar.gz",
+-                    "mirror-urls": [
+-                        "https://sources.suse.com/SUSE:SLFO:Main:Build/libdbusmenu/a5b3e4717f09f90f9cd5568a5f933e8d/libdbusmenu-16.04.0.tar.gz",
+-                        "https://mirror.math.princeton.edu/pub/frugalware/frugalware-2.1/source/xlib/libdbusmenu/libdbusmenu-16.04.0.tar.gz",
+-                        "https://ftp.fr.openbsd.org/pub/OpenBSD/distfiles/libdbusmenu-16.04.0.tar.gz"
+-                    ],
+-                    "sha256": "b9cc4a2acd74509435892823607d966d424bd9ad5d0b00938f27240a1bfa878a"
+-                },
+-                {
+-                    "type": "patch",
+-                    "paths": [
+-                        "0001-Fix-HAVE_VALGRIND-AM_CONDITIONAL.patch"
+-                    ]
+-                }
+-            ]
+-        },
+-        {
+-            "name": "ayatana-ido",
+-            "buildsystem": "cmake-ninja",
+-            "cleanup": [
+-                "/include",
+-                "/lib/pkgconfig"
+-            ],
+-            "config-opts": [
+-                "-DCMAKE_INSTALL_LIBDIR=lib",
+-                "-DENABLE_INTROSPECTION=OFF"
+-            ],
+-            "sources": [
+-                {
+-                    "type": "git",
+-                    "url": "https://github.com/AyatanaIndicators/ayatana-ido.git",
+-                    "tag": "0.10.4",
+-                    "commit": "f968079b09e2310fefc3fc307359025f1c74b3eb",
+-                    "x-checker-data": {
+-                        "type": "git",
+-                        "tag-pattern": "^([\\d.]+)$"
+-                    }
+-                },
+-                {
+-                    "type": "patch",
+-                    "paths": [
+-                        "0001-Make-introspection-configurable.patch"
+-                    ]
+-                }
+-            ]
+-        },
+-        {
+-            "name": "libayatana-indicator",
+-            "buildsystem": "cmake-ninja",
+-            "cleanup": [
+-                "/include",
+-                "/lib/pkgconfig",
+-                "/libexec",
+-                "/share"
+-            ],
+-            "config-opts": [
+-                "-DCMAKE_INSTALL_LIBDIR=lib"
+-            ],
+-            "sources": [
+-                {
+-                    "type": "git",
+-                    "url": "https://github.com/AyatanaIndicators/libayatana-indicator.git",
+-                    "tag": "0.9.5",
+-                    "commit": "0db7877be8c61953b50540183d5932ab159181f1",
+-                    "x-checker-data": {
+-                        "type": "git",
+-                        "tag-pattern": "^([\\d.]+)$"
+-                    }
+-                }
+-            ]
+-        }
+-    ],
+-    "sources": [
+-        {
+-            "type": "git",
+-            "url": "https://github.com/AyatanaIndicators/libayatana-appindicator.git",
+-            "tag": "0.6.1",
+-            "commit": "836356daa20c833cbc051c77c6b4f97c94de5e61",
+-            "x-checker-data": {
+-                "type": "git",
+-                "tag-pattern": "^([\\d.]+)$"
+-            }
+-        }
+-    ]
+-}
+diff --git a/scripts/build-linux.sh b/scripts/build-linux.sh
+index e0ee73ea..e6c605a6 100755
+--- a/scripts/build-linux.sh
++++ b/scripts/build-linux.sh
+@@ -2,8 +2,8 @@
+ set -euo pipefail
+ 
+ mode=${1:-}
+-if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak && $mode != --flathub ) ]]; then
+-  echo "Usage: $0 [--test|--coverage|--flatpak|--flathub]" >&2
++if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak ) ]]; then
++  echo "Usage: $0 [--test|--coverage|--flatpak]" >&2
+   exit 2
+ fi
+ 
+@@ -66,39 +66,37 @@ if [[ $mode == --coverage ]]; then
+   build_args+=(--build-arg INSTALL_COVERAGE=true)
+ fi
+ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfile" "$root/ci")
+-if [[ $mode != --flathub ]]; then
+-  "$engine" run --rm "${run_args[@]}" --user "$build_user" \
+-    --cap-drop=ALL --security-opt=no-new-privileges \
+-    --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
+-    --volume "$root:/workspace:Z" --workdir /workspace "$image" \
+-    bash -euo pipefail -c '
+-    npm ci --no-audit --no-fund
+-    npm run build
+-    cargo build --locked --release -p forager --features custom-protocol
+-    mode=${1:-}
+-    if [[ $mode == --test || $mode == --coverage ]]; then
+-      # Keep every test log so the credential scan can read it afterwards.
+-      logs=target/test-logs
+-      rm -rf "$logs" && mkdir -p "$logs"
+-      if [[ $mode == --coverage ]]; then
+-        cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
+-          --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
+-      else
+-        cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
+-      fi
+-      if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
+-        cargo test --locked --release -p forager-core --lib \
+-          the_latest_hive_release_verifies -- --ignored --nocapture 2>&1 | tee "$logs/hivectl-release.log"
+-      fi
+-      npm test 2>&1 | tee "$logs/npm-test.log"
+-      FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"
+-      ./scripts/credential-scan.sh --self-test
+-      ./scripts/credential-scan.sh "$logs"
++"$engine" run --rm "${run_args[@]}" --user "$build_user" \
++  --cap-drop=ALL --security-opt=no-new-privileges \
++  --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
++  --volume "$root:/workspace:Z" --workdir /workspace "$image" \
++  bash -euo pipefail -c '
++  npm ci --no-audit --no-fund
++  npm run build
++  cargo build --locked --release -p forager --features custom-protocol
++  mode=${1:-}
++  if [[ $mode == --test || $mode == --coverage ]]; then
++    # Keep every test log so the credential scan can read it afterwards.
++    logs=target/test-logs
++    rm -rf "$logs" && mkdir -p "$logs"
++    if [[ $mode == --coverage ]]; then
++      cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
++        --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
++    else
++      cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
+     fi
+-  ' -- "$@"
+-fi
++    if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
++      cargo test --locked --release -p forager-core --lib \
++        the_latest_hive_release_verifies -- --ignored --nocapture 2>&1 | tee "$logs/hivectl-release.log"
++    fi
++    npm test 2>&1 | tee "$logs/npm-test.log"
++    FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"
++    ./scripts/credential-scan.sh --self-test
++    ./scripts/credential-scan.sh "$logs"
++  fi
++' -- "$@"
+ 
+-if [[ $mode == --flatpak || $mode == --flathub ]]; then
++if [[ $mode == --flatpak ]]; then
+     flatpak_args=()
+     if [[ $engine == docker && $build_user != 0:0 ]]; then
+       # Docker, unlike Podman's keep-id, adds no /etc/passwd entry for the
+@@ -110,12 +108,9 @@ if [[ $mode == --flatpak || $mode == --flathub ]]; then
+       flatpak_args+=(--volume "$passwd_file:/etc/passwd:ro")
+     fi
+     # Flatpak-builder uses bubblewrap to create nested sandboxes. Only the
+-    # packaging and Flathub-check invocations need this access (on CI, a
+-    # disposable runner).
+-    packaging_script=./scripts/package-flatpak.sh
+-    [[ $mode == --flathub ]] && packaging_script=./scripts/check-flathub-manifest.sh
++    # packaging invocation needs this access (on CI, a disposable runner).
+     "$engine" run --rm "${run_args[@]}" "${flatpak_args[@]}" --user "$build_user" \
+       --privileged --env HOME=/tmp \
+       --volume "$root:/workspace:Z" --workdir /workspace "$image" \
+-      dbus-run-session -- "$packaging_script"
++      dbus-run-session -- ./scripts/package-flatpak.sh
+ fi
+diff --git a/scripts/capture-screenshot.mjs b/scripts/capture-screenshot.mjs
+index 9a718e6e..b17ee04c 100644
+--- a/scripts/capture-screenshot.mjs
++++ b/scripts/capture-screenshot.mjs
+@@ -1,10 +1,9 @@
+-// Captures the Simple View screenshot that the Flathub metainfo links.
++// Captures the Simple View screenshot that the metainfo links.
+ //
+-// Flathub requires a graphical application to carry at least one screenshot
+-// whose URL resolves, and its reviewers click the links in the metainfo. The
+-// metainfo links the image from a release tag, so the committed file
++// Software centers show it on the app's page. The metainfo links the image
++// from a release tag, so the committed file
+ // flatpak/screenshots/simple-view.png must be inside the tagged tree (see
+-// docs/flathub.md).
++// docs/releasing.md).
+ //
+ // The Simple View shows live state from Forager's background service, which
+ // a build machine does not have. The capture therefore loads the built page
+diff --git a/scripts/check-flathub-manifest.sh b/scripts/check-flathub-manifest.sh
+deleted file mode 100755
+index f73c6d8f..00000000
+--- a/scripts/check-flathub-manifest.sh
++++ /dev/null
+@@ -1,46 +0,0 @@
+-#!/usr/bin/env bash
+-# Build the Flathub manifest from source, inside the pinned image.
+-# Invoked by scripts/build-linux.sh --flathub after update-flathub-manifest.sh
+-# has rendered target/flathub/. Flathub compiles applications from source with
+-# no network during the build; this check proves our manifest does the same,
+-# with the current checkout standing in for the release tag.
+-set -euo pipefail
+-cd -- "$(dirname -- "$0")/.."
+-
+-manifest=target/flathub/io.github.hivecommons.Forager.json
+-app=io.github.hivecommons.Forager
+-work=$(mktemp -d)
+-trap 'rm -rf "$work"' EXIT
+-export XDG_RUNTIME_DIR=$work/run
+-mkdir -m 700 "$XDG_RUNTIME_DIR"
+-
+-test -f "$manifest"
+-flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+-flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+-    --state-dir="$work/state" --repo="$work/repo" --default-branch=stable \
+-    "$work/build" "$manifest"
+-
+-# The application files the manifest promises must all be installed.
+-files=$work/build/files
+-test -x "$files/bin/forager"
+-test -f "$files/share/applications/$app.desktop"
+-# flatpak-builder's cleanup stage may move the metainfo to the legacy
+-# share/appdata/<id>.appdata.xml name, which flatpak still exports; accept both.
+-test -f "$files/share/metainfo/$app.metainfo.xml" ||
+-    test -f "$files/share/appdata/$app.appdata.xml"
+-test -f "$files/share/icons/hicolor/256x256/apps/$app.png"
+-test -f "$files/share/icons/hicolor/scalable/apps/$app.svg"
+-test -f "$files/lib/libayatana-appindicator3.so.1"
+-
+-# Verify that the app's executable and tray library resolve their
+-# dependencies against the runtime (without the SDK). Run in the build
+-# directory with --runtime instead of installing: any flatpak install needs
+-# a session helper on the bus that the packaging container lacks.
+-# shellcheck disable=SC2016 # Expand the dependency check inside the Flatpak.
+-flatpak build --runtime "$work/build" sh -ec '
+-    dependencies=$(ldd /app/bin/forager && ldd /app/lib/libayatana-appindicator3.so.1)
+-    printf "%s\n" "$dependencies"
+-    if printf "%s\n" "$dependencies" | grep -q "not found"; then
+-        exit 1
+-    fi
+-'
+diff --git a/scripts/package-flatpak.sh b/scripts/package-flatpak.sh
+index 9b6dfffd..4298dcdf 100755
+--- a/scripts/package-flatpak.sh
++++ b/scripts/package-flatpak.sh
+@@ -29,6 +29,10 @@ done
+ # The Debian copyright files refer to the texts in common-licenses.
+ cp /usr/share/common-licenses/{GPL-2,GPL-3,LGPL-2.1,LGPL-3} target/flatpak-tray/licenses/
+ 
++# Offline, because the screenshot link names a release tag that may not be
++# pushed yet.
++appstreamcli validate --no-net --explain "flatpak/$app.metainfo.xml"
++
+ flatpak --user remote-add --if-not-exists flathub "$flathub"
+ flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+     --state-dir="$work/state" --default-branch=stable \
+diff --git a/scripts/update-flathub-manifest.sh b/scripts/update-flathub-manifest.sh
+deleted file mode 100755
+index dd8fcc83..00000000
+--- a/scripts/update-flathub-manifest.sh
++++ /dev/null
+@@ -1,299 +0,0 @@
+-#!/usr/bin/env bash
+-# Render the Flathub manifest and its vendored dependency sources.
+-#
+-# Flathub builds applications from source with no network access during the
+-# build, so every Cargo and npm dependency must be listed as a manifest
+-# source. This script runs the two pinned generators from
+-# flatpak/flatpak-builder-tools over the lockfiles and writes a complete
+-# flatpak-builder input into target/flathub/:
+-#
+-#   io.github.hivecommons.Forager.json   the manifest, app source filled in
+-#   cargo-sources.json                   Cargo.lock as vendored sources
+-#   node-sources.json                    package-lock.json as cached sources
+-#   shared-modules/                      the vendored tray-icon modules
+-#   forager-src.tar.gz                   only with --from-checkout
+-#
+-#   scripts/update-flathub-manifest.sh --from-checkout
+-#       The app source is a tarball of the current HEAD. This is what CI
+-#       builds to prove the manifest compiles the app from source.
+-#   scripts/update-flathub-manifest.sh <tag>
+-#       The app source is the tagged commit, and the lockfiles are read from
+-#       that tag. The render is a reference for the hand-written submission
+-#       manifest and a build check, not the submission: Flathub's generative
+-#       AI policy forbids submitting it (see docs/flathub.md). The tag must
+-#       exist locally (git fetch --tags).
+-#   scripts/update-flathub-manifest.sh --self-test
+-#       Exercise the rendering against a scratch tree, without network.
+-#
+-# See docs/flathub.md for the submission and per-release update process.
+-set -euo pipefail
+-
+-root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+-cd "$root"
+-
+-canonical=flatpak/flathub/io.github.hivecommons.Forager.json
+-packaged_manifest=flatpak/io.github.hivecommons.Forager.yml
+-app_id=io.github.hivecommons.Forager
+-repo_url=https://github.com/hivecommons/forager.git
+-out=target/flathub
+-# The generators are pinned to one commit of flatpak-builder-tools so every
+-# run of this script produces the same sources for the same lockfiles.
+-tools_commit=9d86d336a39b9af38b86f114b6ce5820fe260f91
+-
+-die() {
+-    echo "update-flathub-manifest: $*" >&2
+-    exit 1
+-}
+-
+-# Render the manifest from the canonical one: fill in the app
+-# source and check that the Flathub manifest keeps every host-reaching grant
+-# of the release manifest in docs/permissions.md.
+-#   render <from-checkout|tag> <tag or -> <commit or -> <canonical> <yml> <out>
+-render() {
+-    python3 - "$1" "$2" "$3" "$4" "$5" "$6" <<'PY'
+-import json
+-import sys
+-
+-mode, tag, commit, canonical, packaged, output = sys.argv[1:7]
+-
+-with open(canonical, encoding="utf-8") as f:
+-    manifest = json.load(f)
+-
+-# The host-reaching grants of the release manifest: the same lines
+-# scripts/check-flatpak-permissions.sh holds docs/permissions.md to.
+-grants = []
+-in_args = False
+-with open(packaged, encoding="utf-8") as f:
+-    for line in f:
+-        stripped = line.strip()
+-        if not line[:1].isspace():
+-            in_args = stripped == "finish-args:"
+-            continue
+-        if in_args and stripped.startswith("- --"):
+-            grant = stripped[2:]
+-            if grant.startswith(
+-                ("--talk-name=", "--system-talk-name=", "--own-name=", "--system-own-name=", "--filesystem=")
+-            ):
+-                # Portals are reached without a bus-name grant, and Flathub's
+-                # linter rejects one (finish-args-portal-talk-name).
+-                if not grant.startswith("--talk-name=org.freedesktop.portal."):
+-                    grants.append(grant)
+-
+-flathub_grants = [
+-    arg
+-    for arg in manifest.get("finish-args", [])
+-    if arg.startswith(
+-        ("--talk-name=", "--system-talk-name=", "--own-name=", "--system-own-name=", "--filesystem=")
+-    )
+-]
+-if set(grants) != set(flathub_grants):
+-    sys.exit(
+-        "the Flathub manifest and %s disagree on host-reaching grants:\n"
+-        "  only in the release manifest: %s\n"
+-        "  only in the Flathub manifest: %s\n"
+-        "Keep the two manifests' talk-name, own-name and filesystem grants identical; "
+-        "docs/permissions.md documents them."
+-        % (
+-            packaged,
+-            sorted(set(grants) - set(flathub_grants)),
+-            sorted(set(flathub_grants) - set(grants)),
+-        )
+-    )
+-
+-modules = [m for m in manifest.get("modules", []) if isinstance(m, dict)]
+-sources = next(m["sources"] for m in modules if m.get("name") == "forager")
+-app_source = next(
+-    s
+-    for s in sources
+-    if isinstance(s, dict) and s.get("url") == "https://github.com/hivecommons/forager.git"
+-)
+-if mode == "from-checkout":
+-    sources[sources.index(app_source)] = {"type": "archive", "path": "forager-src.tar.gz"}
+-else:
+-    app_source["tag"] = tag
+-    app_source["commit"] = commit
+-
+-with open(output, "w", encoding="utf-8") as f:
+-    json.dump(manifest, f, indent=2)
+-    f.write("\n")
+-PY
+-}
+-
+-# Tar up HEAD the way a GitHub tag archive lays out: tracked files only,
+-# under a single forager/ directory.
+-#   make_source_tarball <git-dir> <tarball>
+-make_source_tarball() {
+-    local git_dir=$1 tarball=$2 work
+-    work=$(mktemp -d)
+-    mkdir "$work/forager"
+-    git -C "$git_dir" archive --format=tar HEAD | tar -x -C "$work/forager"
+-    tar -C "$work" -czf "$tarball" forager
+-    rm -rf "$work"
+-}
+-
+-# Run the pinned generators over the given lockfiles and assemble target/flathub.
+-#   generate_sources <cargo-lock> <package-lock>
+-generate_sources() {
+-    local cargo_lock=$1 package_lock=$2 work
+-    work=$(mktemp -d)
+-    trap 'rm -rf "$work"' RETURN
+-    curl -fsSL "https://github.com/flatpak/flatpak-builder-tools/archive/$tools_commit.tar.gz" \
+-        | tar -xz -C "$work"
+-    python3 -m venv "$work/venv"
+-    "$work/venv/bin/pip" install --quiet 'aiohttp>=3.9,<4' 'PyYAML>=6,<7' 'tomlkit>=0.13,<1'
+-    mkdir -p "$out"
+-    "$work/venv/bin/python" "$work/flatpak-builder-tools-$tools_commit/cargo/flatpak-cargo-generator.py" \
+-        "$cargo_lock" -o "$out/cargo-sources.json"
+-    # The Playwright browsers are only used by the test suites, never by the
+-    # packaged app, so they stay out of the Flathub build.
+-    (cd "$work/flatpak-builder-tools-$tools_commit/node" &&
+-        "$work/venv/bin/python" -m flatpak_node_generator npm \
+-            --no-playwright-browsers "$package_lock" -o "$root/$out/node-sources.json")
+-    rm -rf "$out/shared-modules"
+-    cp -R flatpak/flathub/shared-modules "$out/shared-modules"
+-}
+-
+-self_test() (
+-    work=$(mktemp -d)
+-    trap 'rm -rf "$work"' EXIT
+-    mkdir -p "$work/repo" "$work/flatpak"
+-
+-    # A scratch repository whose HEAD becomes the source tarball.
+-    git -C "$work/repo" init -q
+-    git -C "$work/repo" -c user.name=selftest -c user.email=selftest@example.com \
+-        commit -q --allow-empty -m marker
+-    echo marker > "$work/repo/marker"
+-    git -C "$work/repo" add marker
+-    git -C "$work/repo" -c user.name=selftest -c user.email=selftest@example.com \
+-        commit -q -m file
+-
+-    # A scratch canonical manifest with the same forager module shape.
+-    cat > "$work/flatpak/manifest.json" <<'EOF'
+-{
+-  "app-id": "io.github.hivecommons.Forager",
+-  "finish-args": [
+-    "--talk-name=org.freedesktop.Flatpak",
+-    "--filesystem=xdg-run/podman:ro"
+-  ],
+-  "modules": [
+-    {
+-      "name": "forager",
+-      "buildsystem": "simple",
+-      "sources": [
+-        {
+-          "type": "git",
+-          "url": "https://github.com/hivecommons/forager.git",
+-          "tag": "v0.1.0",
+-          "commit": "SET-BY-scripts/update-flathub-manifest.sh"
+-        },
+-        "cargo-sources.json"
+-      ]
+-    }
+-  ]
+-}
+-EOF
+-    cat > "$work/flatpak/packaged.yml" <<'EOF'
+-app-id: io.github.hivecommons.Forager
+-finish-args:
+-  - --talk-name=org.freedesktop.Flatpak
+-  - --filesystem=xdg-run/podman:ro
+-  - --share=network
+-EOF
+-
+-    local out=$work/rendered.json
+-    render from-checkout - - "$work/flatpak/manifest.json" "$work/flatpak/packaged.yml" "$out"
+-    python3 -c '
+-import json, sys
+-manifest = json.load(open(sys.argv[1]))
+-source = manifest["modules"][0]["sources"][0]
+-assert source == {"type": "archive", "path": "forager-src.tar.gz"}, source
+-' "$out" || die "self-test: from-checkout should swap in the tarball source"
+-    make_source_tarball "$work/repo" "$work/forager-src.tar.gz"
+-    tar -tzf "$work/forager-src.tar.gz" | grep -qx 'forager/marker' ||
+-        die "self-test: the source tarball should carry the tracked files"
+-
+-    render tag v9.9.9 f00dcafe "$work/flatpak/manifest.json" "$work/flatpak/packaged.yml" "$out"
+-    python3 -c '
+-import json, sys
+-source = json.load(open(sys.argv[1]))["modules"][0]["sources"][0]
+-assert source["tag"] == "v9.9.9" and source["commit"] == "f00dcafe", source
+-' "$out" || die "self-test: a tag render should pin the tag and commit"
+-
+-    # A bus name the app owns reaches the host like one it talks to, so the
+-    # two manifests must agree on it. The cases work on copies of the two
+-    # fixtures, with the grant added after the first one.
+-    local own err
+-    for own in --own-name=org.example.Owned --system-own-name=org.example.Owned; do
+-        sed "/--talk-name=org.freedesktop.Flatpak/a\\    \"$own\"," \
+-            "$work/flatpak/manifest.json" > "$work/flatpak/manifest-own.json"
+-        sed "/--talk-name=org.freedesktop.Flatpak/a\\  - $own" \
+-            "$work/flatpak/packaged.yml" > "$work/flatpak/packaged-own.yml"
+-        # In both manifests: the render succeeds.
+-        render tag v9.9.9 f00dcafe "$work/flatpak/manifest-own.json" \
+-            "$work/flatpak/packaged-own.yml" "$out" ||
+-            die "self-test: $own in both manifests should render"
+-        # Only in the release manifest: the render fails and names the grant.
+-        if err=$(render tag v9.9.9 f00dcafe "$work/flatpak/manifest.json" \
+-            "$work/flatpak/packaged-own.yml" "$out" 2>&1); then
+-            die "self-test: $own missing from the Flathub manifest should fail"
+-        fi
+-        [[ $err == *"only in the release manifest: ['$own']"* ]] ||
+-            die "self-test: the message should name $own as only in the release manifest"
+-        # Only in the Flathub manifest: the render fails and names the grant.
+-        if err=$(render tag v9.9.9 f00dcafe "$work/flatpak/manifest-own.json" \
+-            "$work/flatpak/packaged.yml" "$out" 2>&1); then
+-            die "self-test: $own only in the Flathub manifest should fail"
+-        fi
+-        [[ $err == *"only in the Flathub manifest: ['$own']"* ]] ||
+-            die "self-test: the message should name $own as only in the Flathub manifest"
+-    done
+-
+-    # A grant the Flathub manifest lacks must fail the render.
+-    sed -i '/--filesystem=xdg-run\/podman:ro/d' "$work/flatpak/manifest.json"
+-    if render tag v9.9.9 f00dcafe "$work/flatpak/manifest.json" "$work/flatpak/packaged.yml" "$out" \
+-        2> /dev/null; then
+-        die "self-test: a grant missing from the Flathub manifest should fail"
+-    fi
+-    echo "update-flathub-manifest self-test passed."
+-)
+-
+-case ${1:-} in
+-    --self-test)
+-        [[ $# -eq 1 ]] || exit 2
+-        self_test
+-        ;;
+-    --from-checkout)
+-        [[ $# -eq 1 ]] || exit 2
+-        mkdir -p "$out"
+-        make_source_tarball "$root" "$out/forager-src.tar.gz"
+-        generate_sources "$root/Cargo.lock" "$root/package-lock.json"
+-        render from-checkout - - "$canonical" "$packaged_manifest" \
+-            "$out/$app_id.json"
+-        echo "Rendered $out/$app_id.json from HEAD; CI builds it with scripts/build-linux.sh --flathub."
+-        ;;
+-    v*)
+-        [[ $# -eq 1 ]] || exit 2
+-        tag=$1
+-        git cat-file -e "$tag^{commit}" 2> /dev/null ||
+-            die "tag $tag not found locally; run: git fetch --tags"
+-        refs=$(git ls-remote "$repo_url" "refs/tags/$tag" "refs/tags/$tag^{}")
+-        commit=$(awk -F'\t' '$2 ~ /\^\{\}$/ { print $1 }' <<< "$refs")
+-        [[ -n $commit ]] || commit=$(awk -F'\t' '$2 !~ /\^\{\}$/ { print $1 }' <<< "$refs")
+-        [[ -n $commit ]] || die "tag $tag not found on $repo_url"
+-        work=$(mktemp -d)
+-        trap 'rm -rf "$work"' EXIT
+-        git show "$tag:Cargo.lock" > "$work/Cargo.lock"
+-        git show "$tag:package-lock.json" > "$work/package-lock.json"
+-        mkdir -p "$out"
+-        rm -f "$out/forager-src.tar.gz"
+-        generate_sources "$work/Cargo.lock" "$work/package-lock.json"
+-        render tag "$tag" "$commit" "$canonical" "$packaged_manifest" \
+-            "$out/$app_id.json"
+-        echo "Rendered $out/$app_id.json for $tag at $commit."
+-        echo "$out/ is a reference for the hand-written submission manifest, not the submission; see docs/flathub.md."
+-        ;;
+-    *)
+-        echo "Usage: $0 --from-checkout | <tag> | --self-test" >&2
+-        exit 2
+-        ;;
+-esac

@@ -125,3 +125,42 @@ checksum and cosign-bundle verification the first-run download uses. When
 hive's latest release carries no such assets, or GitHub does not answer, the
 check reports a skip rather than a failure — the same fail-closed way the
 first-run screen then shows no download button.
+
+## Mutation testing (advisory)
+
+A pull request that changes `crates/forager-core/` or `Cargo.lock` also
+starts the `Mutation testing (advisory)` workflow
+(`.github/workflows/mutation-advisory.yml`). It runs
+[`cargo-mutants`](https://mutants.rs/), which makes one small change at a
+time, a mutant, to the `forager-core` code your pull request touches, for
+example making a function return `true` without doing its work, and runs the
+`forager-core` tests against it. A mutant that no test fails on was missed:
+the tests may run that code without checking what it does.
+
+The missed mutants are listed under "Mutants no test caught" on the workflow
+run's Summary page. The list is advice, not a gate. Missed mutants do not
+fail the check, the check is not one that a merge requires, and you do not
+have to clear the list before review. Look through it: where a mutant shows
+behaviour that should be tested, add a test. Otherwise, leave it, or say in
+the pull request why it does not matter.
+
+A green check does not mean that every mutant was caught, or even that all of
+them were run. When the summary says "Mutants not measured", the run stopped
+early, for example at its 45-minute limit, and the list is incomplete.
+
+To run it locally on Linux, you need Rust, a C compiler, `pkg-config` and the
+OpenSSL development headers. Commit your change, then run:
+
+```sh
+cargo install --locked --version 0.9.154 cargo-nextest
+cargo install --locked --version 27.1.0 cargo-mutants
+git fetch https://github.com/hivecommons/forager.git main
+mkdir -p target
+git diff --merge-base FETCH_HEAD > target/pr.diff
+cargo mutants --in-diff target/pr.diff -p forager-core --output target
+```
+
+The missed mutants are written to `target/mutants.out/missed.txt`.
+`cargo mutants` exits with status 2 when it missed some and 3 when a mutant's
+tests timed out; neither means the run itself failed. The settings it uses are
+in [`.cargo/mutants.toml`](../.cargo/mutants.toml).

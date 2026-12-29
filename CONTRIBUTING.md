@@ -49,6 +49,12 @@ CI additionally runs a Playwright end-to-end suite over the built UI
 (`tests/ui/`) that `--test` does not cover; see
 [End-to-end tests](docs/building.md#end-to-end-tests) for the local commands.
 
+A pull request that changes `crates/forager-core/` or `Cargo.lock` also gets
+an advisory mutation run, which lists changes to the code that no test
+caught. It does not block a merge; see
+[Mutation testing](docs/building.md#mutation-testing-advisory) for what to do
+with the list and how to run it locally.
+
 ## Code style
 
 Formatting defaults live in `.editorconfig`; please use an editor that

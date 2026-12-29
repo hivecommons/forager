@@ -24,6 +24,10 @@ service state machine before changing anything that crosses that boundary.
   800 non-test lines, or past their entry in
   `scripts/file-size-baseline.txt`. Move code out of such a file; do not raise
   its entry. `--test` and `--coverage` run this too, as a warning for now.
+- CI also runs an advisory `cargo-mutants` job on pull requests that change
+  `crates/forager-core` or `Cargo.lock`. Its missed mutants do not fail the
+  check; see
+  [Mutation testing](docs/building.md#mutation-testing-advisory).
 - Install Podman or Docker on the build host. The script prefers Podman when
   available. Running the app requires a Linux desktop with WebKitGTK 4.1.
 

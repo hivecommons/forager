@@ -36,6 +36,56 @@ Use `./scripts/build-linux.sh --coverage` to run the same checks and write
 Rust workspace coverage to `target/lcov.info`. Linux CI collects this
 report on x86_64 and uploads it to Codecov.
 
+## Script checks on pull requests
+
+Two more jobs in `.github/workflows/ci.yml` run on every pull request
+without a container build. Both are plain Bash scripts, so you can run them
+from the checkout before you push.
+
+The `flatpak-permissions-check` job ("Flatpak permissions documentation
+check") runs `scripts/check-flatpak-permissions.sh`. It compares every grant
+in the `finish-args` of the Flatpak manifest,
+`flatpak/io.github.hivecommons.Forager.yml`, with
+[`docs/permissions.md`](permissions.md):
+
+- A D-Bus name (`--talk-name`, `--system-talk-name`, `--own-name`,
+  `--system-own-name`) or a read-only path (`--filesystem=PATH:ro`) must
+  appear in `docs/permissions.md` as a whole word.
+- A path that is not read-only must appear with its suffix, such as
+  `PATH:rw` or `PATH:create`. A `--filesystem` grant with no suffix is
+  read-write and always fails: give it a suffix.
+- A section that documents a read-only path must not have a "Write:" detail
+  line.
+- The display, network and GPU grants need no entry; any other kind of
+  grant fails.
+- The commandline that `src-tauri/src/autostart.rs` hands the Background
+  portal must be the manifest's `command:` followed by `--service`.
+
+So a pull request that adds or changes a `finish-arg`, changes
+`src-tauri/src/autostart.rs` or edits `docs/permissions.md` can fail this
+job. To see the same message locally:
+
+```sh
+./scripts/check-flatpak-permissions.sh --self-test   # checks the checker
+./scripts/check-flatpak-permissions.sh               # checks this checkout
+```
+
+The `release-version-check` job ("Release version check self-test") runs the
+self-tests of three release scripts: `scripts/check-release-version.sh`,
+which the [release workflow](releasing.md) uses to check that a tag matches
+the version in `Cargo.toml`, `package.json` and the metainfo file;
+`scripts/bump-tap.sh`, which proposes a release to the Homebrew tap; and
+`scripts/check-tap-version.sh`, which the tap check workflow uses to check
+that the tap pins the latest release. The job checks only the scripts, not
+the versions in the checkout, so it fails when a change to one of those
+scripts breaks it. Run the same self-tests with:
+
+```sh
+./scripts/check-release-version.sh --self-test
+./scripts/bump-tap.sh --self-test
+./scripts/check-tap-version.sh --self-test
+```
+
 ## End-to-end tests
 
 Besides the suites above, Linux CI runs a Playwright suite against the

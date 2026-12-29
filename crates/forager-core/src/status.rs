@@ -4,7 +4,7 @@
 
 use crate::reason::Reason;
 use crate::settings::{shown_name, shown_name_beside};
-use crate::state::{AfterTask, ForagerState, Mode};
+use crate::state::{AfterTask, ForagerState, KnownBadRelease, Mode};
 
 /// The states a contributor can tell apart on every status surface. The
 /// first four come from a service mode; [`StatusKind::Disconnected`] is
@@ -56,6 +56,19 @@ pub fn mode_label(mode: Mode) -> &'static str {
         Mode::Idle => "Idle",
         Mode::NeedsAttention => "Needs attention",
     }
+}
+
+/// What every surface appends, in parentheses, when the running Forager
+/// version was withdrawn: the faulty version and the one to install
+/// instead. The window's Status page says the same with the steps to take
+/// (`ui/relay-status.ts`); the tray and the title have room for one line,
+/// which names both versions so a contributor with the window closed still
+/// learns what to go back to.
+fn withdrawal_note(known_bad: &KnownBadRelease) -> String {
+    format!(
+        "version {} has a known problem; install {} instead",
+        known_bad.version, known_bad.install
+    )
 }
 
 /// A relay in [`several`]: its name, what it is doing and why.
@@ -125,9 +138,19 @@ fn several_surface(state: &ForagerState, relays: &[Doing<'_>]) -> StatusSurface 
     } else if quits {
         summary.push_str(" (quitting when the task is done)");
     }
+    // A withdrawn running version is said here too, not only in the window:
+    // with the window closed the tray and the title are all there is.
+    let withdrawn = state.known_bad.as_ref().map(withdrawal_note);
+    if let Some(note) = &withdrawn {
+        summary.push_str(&format!(" ({note})"));
+    }
+    let title = match &withdrawn {
+        Some(note) => format!("Forager — {label} ({note})"),
+        None => format!("Forager — {label}"),
+    };
     StatusSurface {
         kind: kind_of(state),
-        title: format!("Forager — {label}"),
+        title,
         summary,
         relays: relay_lines(state),
     }
@@ -210,10 +233,22 @@ pub fn surface(state: &ForagerState) -> StatusSurface {
         Some(role) => format!("{summary} (role: {role})"),
         None => summary,
     };
+    // A withdrawn running version is said on every surface, as the role and
+    // after-task notes are: the window closed for days must not be the only
+    // way to learn the build should not be run.
+    let withdrawn = state.known_bad.as_ref().map(withdrawal_note);
+    let summary = match &withdrawn {
+        Some(note) => format!("{summary} ({note})"),
+        None => summary,
+    };
+    let title = match &withdrawn {
+        Some(note) => format!("Forager — {label} ({note})"),
+        None => format!("Forager — {label}"),
+    };
     let relays = relay_lines(state);
     StatusSurface {
         kind,
-        title: format!("Forager — {label}"),
+        title,
         summary,
         relays,
     }

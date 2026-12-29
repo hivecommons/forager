@@ -2771,11 +2771,18 @@ impl ServiceStateMachine {
 
     /// Record what the withdrawn-release list says of the running Forager
     /// version: the version to install instead, or `None` when it is not
-    /// listed, so a withdrawal taken back stops being shown. Returns the
-    /// events to publish.
+    /// listed, so a withdrawal taken back stops being shown. A withdrawal
+    /// newly heard — the first to name the running version, or an entry
+    /// that names a different version to install — is announced once, as
+    /// an expired login is; the same answer again says nothing. Returns
+    /// the events to publish.
     pub async fn set_known_bad(&mut self, known_bad: Option<KnownBadRelease>) -> Vec<Event> {
         self.outbox.clear();
         if self.state.known_bad != known_bad {
+            if let Some(withdrawn) = known_bad.as_ref() {
+                let reason = notify::known_bad_notice(withdrawn);
+                self.outbox.push(Event::Notice { reason });
+            }
             self.state.known_bad = known_bad;
             self.broadcast_state().await;
         }
@@ -6810,8 +6817,37 @@ mod tests {
         };
         let events = sm.set_known_bad(Some(withdrawn.clone())).await;
         assert_eq!(sm.state.known_bad, Some(withdrawn.clone()));
-        assert_eq!(events.len(), 1);
+        // One notice, saying what to install instead, and the state beside
+        // it: a contributor with the window closed hears the withdrawal.
+        assert_eq!(events.len(), 2);
+        assert_eq!(
+            events[0],
+            Event::Notice {
+                reason: notify::known_bad_notice(&withdrawn)
+            }
+        );
+        assert_eq!(events[1], Event::State(sm.state.clone()));
         assert!(sm.set_known_bad(Some(withdrawn)).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_withdrawn_release_notifies_again_when_the_install_target_moves() {
+        let mut sm = ready_machine();
+        sm.set_known_bad(Some(KnownBadRelease {
+            version: "0.2.1".into(),
+            install: "0.2.0".into(),
+        }))
+        .await;
+        // The fix-forward release is out, so the entry is repointed at it:
+        // the contributor is told the new version to install.
+        let events = sm
+            .set_known_bad(Some(KnownBadRelease {
+                version: "0.2.1".into(),
+                install: "0.2.2".into(),
+            }))
+            .await;
+        assert_eq!(events.len(), 2);
+        assert!(matches!(events[0], Event::Notice { .. }));
     }
 
     #[tokio::test]
@@ -6824,6 +6860,8 @@ mod tests {
         .await;
         let events = sm.set_known_bad(None).await;
         assert_eq!(sm.state.known_bad, None);
+        // Taking the withdrawal back is not news: the state alone, no
+        // notice.
         assert_eq!(events, vec![Event::State(sm.state.clone())]);
         assert!(sm.set_known_bad(None).await.is_empty());
     }

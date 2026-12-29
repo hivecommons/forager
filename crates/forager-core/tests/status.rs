@@ -4,7 +4,7 @@
 
 use forager_core::reason::{LoginType, Reason};
 use forager_core::service::state_machine::ServiceStateMachine;
-use forager_core::state::{ForagerState, Mode, TaskView};
+use forager_core::state::{ForagerState, KnownBadRelease, Mode, TaskView};
 use forager_core::status::{StatusKind, disconnected, fallback_notice, mode_label, surface};
 use std::collections::HashSet;
 
@@ -231,6 +231,34 @@ fn the_summary_names_the_relays_role_when_it_has_one() {
     assert_eq!(
         surface(&working).summary,
         "Forager: Working: example-org/example-repo #123 (role: reviewer)"
+    );
+}
+
+/// A withdrawn running version is said on the tray line and the window
+/// title, not only inside the window: with the window closed, those are all
+/// a contributor sees of a state that can last for days.
+#[test]
+fn the_surfaces_say_when_the_running_version_is_withdrawn() {
+    let mut working = with_task(state(Mode::Working));
+    working.known_bad = Some(KnownBadRelease {
+        version: "0.2.1".to_string(),
+        install: "0.2.0".to_string(),
+    });
+    let shown = surface(&working);
+    assert_eq!(
+        shown.title,
+        "Forager — Working (version 0.2.1 has a known problem; install 0.2.0 instead)"
+    );
+    assert_eq!(
+        shown.summary,
+        "Forager: Working: example-org/example-repo #123 \
+         (version 0.2.1 has a known problem; install 0.2.0 instead)"
+    );
+    // Without a withdrawal the surfaces read as they always did.
+    assert_eq!(surface(&with_task(state(Mode::Working))).title, "Forager — Working");
+    assert_eq!(
+        surface(&with_task(state(Mode::Working))).summary,
+        "Forager: Working: example-org/example-repo #123"
     );
 }
 

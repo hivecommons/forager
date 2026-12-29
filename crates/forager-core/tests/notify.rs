@@ -1,9 +1,12 @@
-//! Tests for the expired-login and hand-back notifications.
+//! Tests for the expired-login, hand-back and withdrawn-release
+//! notifications.
 
 use forager_core::reason::{LoginType, Reason};
 use forager_core::service::notify::{
-    hand_back_notice, is_hand_back_notice, is_login_notice, notification_body, LoginExpiryNotifier,
+    hand_back_notice, is_hand_back_notice, is_known_bad_notice, is_login_notice, known_bad_notice,
+    notification_body, LoginExpiryNotifier,
 };
+use forager_core::state::KnownBadRelease;
 
 #[test]
 fn an_expired_login_notifies_once_naming_the_login_and_the_fix() {
@@ -57,6 +60,21 @@ fn a_hand_back_that_only_stopped_the_relay_says_the_hive_still_holds_it() {
     let body = hand_back_notice(None, false);
     assert!(body.contains("Your paused task"), "{body}");
     assert!(body.contains("lease runs out"), "{body}");
+}
+
+#[test]
+fn a_withdrawn_release_notifies_naming_both_versions() {
+    let notice = known_bad_notice(&KnownBadRelease {
+        version: "0.2.1".to_string(),
+        install: "0.2.0".to_string(),
+    });
+    assert!(is_known_bad_notice(&notice));
+    assert!(!is_login_notice(&notice));
+    assert!(!is_hand_back_notice(&notice));
+    let body = notification_body(&notice);
+    assert!(body.contains("Forager 0.2.1"), "{body}");
+    assert!(body.contains("install 0.2.0"), "{body}");
+    assert!(body.contains("package source"), "{body}");
 }
 
 /// A tool signed in to on this computer: its sign-in ending arrives as

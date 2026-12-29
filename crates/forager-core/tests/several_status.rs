@@ -8,7 +8,7 @@ use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::reason::Reason;
 use forager_core::service::ServiceCommand;
 use forager_core::service::state_machine::ServiceStateMachine;
-use forager_core::state::{ForagerState, Mode};
+use forager_core::state::{ForagerState, KnownBadRelease, Mode};
 use forager_core::status::{StatusKind, fallback_notice, surface};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -50,6 +50,27 @@ fn the_tray_counts_the_relays_that_work() {
     assert_eq!(shown.summary, "Forager: 2 of 3 relays working");
     let paused = surface(&state(&[row("docs", "Paused", false, Some(Reason::paused()))]));
     assert_eq!((paused.kind, paused.summary.as_str()), (StatusKind::Paused, "Forager: 0 of 2 relays working"));
+}
+
+/// A withdrawn running version is said beside the relay count, as it is
+/// beside the hive's own relay's doings: the withdrawal is of the app, not
+/// of one relay.
+#[test]
+fn a_withdrawn_version_is_said_with_several_relays_too() {
+    let mut several = state(&[row("docs", "Working", true, None)]);
+    several.known_bad = Some(KnownBadRelease {
+        version: "0.2.1".to_string(),
+        install: "0.2.0".to_string(),
+    });
+    let shown = surface(&several);
+    assert_eq!(
+        shown.title,
+        "Forager — 1 of 2 relays working (version 0.2.1 has a known problem; install 0.2.0 instead)"
+    );
+    assert_eq!(
+        shown.summary,
+        "Forager: 1 of 2 relays working (version 0.2.1 has a known problem; install 0.2.0 instead)"
+    );
 }
 
 #[test]

@@ -1,7 +1,9 @@
 //! Desktop notifications: one per login expiry or sign-in the AI tool
-//! needs, and one for a paused task handed back to the hive.
+//! needs, one for a paused task handed back to the hive, and one for a
+//! withdrawn release of Forager itself.
 
 use crate::reason::{LoginType, Reason};
+use crate::state::KnownBadRelease;
 
 /// Text every sign-in notice starts with, so the service can tell it from
 /// other notices.
@@ -95,11 +97,34 @@ pub fn is_login_notice(notice: &str) -> bool {
     notice.starts_with(PREFIX)
 }
 
+/// Text every withdrawn-release notice starts with, so the service can
+/// tell it from other notices.
+const WITHDRAWN_PREFIX: &str = "Version withdrawn: ";
+
+/// The notice for a withdrawn release of Forager itself: the faulty
+/// version and the one to install instead, the same words the window's
+/// Status page shows (`ui/relay-status.ts`). Raised once per withdrawal,
+/// by the state machine, when the known-bad list first names the running
+/// version.
+pub fn known_bad_notice(known_bad: &KnownBadRelease) -> String {
+    format!(
+        "{WITHDRAWN_PREFIX}Forager {} has a known problem; install {} from your package source instead.",
+        known_bad.version, known_bad.install
+    )
+}
+
+/// Whether `notice` is a withdrawn-release notice from
+/// [`known_bad_notice`].
+pub fn is_known_bad_notice(notice: &str) -> bool {
+    notice.starts_with(WITHDRAWN_PREFIX)
+}
+
 /// The text to show in the desktop notification for `notice`.
 pub fn notification_body(notice: &str) -> &str {
     notice
         .strip_prefix(PREFIX)
         .or_else(|| notice.strip_prefix(HAND_BACK_PREFIX))
+        .or_else(|| notice.strip_prefix(WITHDRAWN_PREFIX))
         .unwrap_or(notice)
 }
 

@@ -185,6 +185,8 @@ pub fn run_service(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::erro
                         "Forager needs you to sign in"
                     } else if notify::is_hand_back_notice(&reason) {
                         "Forager handed your paused task back"
+                    } else if notify::is_known_bad_notice(&reason) {
+                        "Forager has a known problem"
                     } else {
                         continue;
                     };

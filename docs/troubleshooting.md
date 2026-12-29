@@ -568,6 +568,10 @@ contain are under
 
 The maintainers withdrew the version you are running. The window says
 "Forager X has a known problem; install Y from your package source instead."
+The tray line and the window title carry the warning as well, in
+parentheses after the state, and a desktop notification raises it once when
+the daily check first hears of the withdrawal — so you learn of it even
+with the window closed.
 
 *What to do:* choose **Quit Forager** and wait until it has quit, so that
 nothing of the faulty version keeps running. Then run

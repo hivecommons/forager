@@ -800,11 +800,15 @@ browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──
   state to every tab, sends `forager://disconnected` while the service
   doesn't answer, and starts the service again a few times. When the service
   sends `Exiting`, it sends `forager://exited` to every tab, and the program
-  ends.
+  ends. The quit the service refused ends it by a signal, which carries no
+  `Exiting`: `leave` is set before that signal, so nothing starts the
+  service again and the tabs hear `forager://exited` all the same.
 - One Forager runs at a time. The port (47837, or a free one when that is
   taken) and the secret are in `$XDG_RUNTIME_DIR/forager/browser.json`, mode
-  0600. Another start reads them, asks the running server for a one-time
-  ticket on `/launch/ticket`, opens a tab with it, and ends.
+  0600, trusted only while the process it names runs. Another start reads
+  them, asks the running server for a one-time ticket on `/launch/ticket`,
+  opens a tab with it — only at that server's own `127.0.0.1` address — and
+  ends.
 
 Every request passes `guard.rs` first, and every connection passes `peer.rs`.
 [Forager in the browser](browser.md#how-it-is-kept-safe) lists the rules.

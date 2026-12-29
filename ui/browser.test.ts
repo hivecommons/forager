@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { act, Channel, invoke as browserInvoke, NOT_RUNNING } from "./browser.ts";
+import { act, Channel, invoke as browserInvoke, listen, NOT_RUNNING } from "./browser.ts";
 import { invoke } from "./tauri.ts";
 
 type Sent = { url: string; init: RequestInit };
@@ -84,4 +84,24 @@ test("browser: each channel has an id of its own, which is all the server is sen
   const b = new Channel(() => {});
   assert.notEqual(a.__channel, b.__channel);
   assert.deepEqual(JSON.parse(JSON.stringify({ found: a })), { found: { __channel: a.__channel } });
+});
+
+test("browser: a tab hears the service disconnect while the server answers", async () => {
+  // The server sends `forager://disconnected` on the stream of events when
+  // the background service is gone but the server itself still answers:
+  // the tab must hear it there, not only when the server is gone.
+  const listeners = new Map<string, (event: { data: string }) => void>();
+  Object.assign(globalThis, {
+    EventSource: class {
+      addEventListener(name: string, fn: (event: { data: string }) => void) {
+        listeners.set(name, fn);
+      }
+      close() {}
+    },
+  });
+  const heard: unknown[] = [];
+  const stop = await listen<null>("forager://disconnected", ({ payload }) => heard.push(payload));
+  listeners.get("forager://disconnected")!({ data: "null" });
+  assert.deepEqual(heard, [null]);
+  stop();
 });

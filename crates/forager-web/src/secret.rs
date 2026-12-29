@@ -115,7 +115,10 @@ pub fn write_running(path: &Path, running: &Running) -> std::io::Result<()> {
     std::fs::rename(&partial, path)
 }
 
-/// What `path` says, when it is there, this user's, and only theirs.
+/// What `path` says, when it is there, this user's, only theirs, and its
+/// process still runs: a file a killed Forager left behind must not speak
+/// for it, for the port it names is free then and another program could be
+/// listening on it.
 pub fn read_running(path: &Path) -> Option<Running> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::symlink_metadata(path).ok()?;
@@ -123,7 +126,16 @@ pub fn read_running(path: &Path) -> Option<Running> {
     if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
         return None;
     }
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    let running: Running = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    process_runs(running.pid).then_some(running)
+}
+
+/// Whether the process `pid` runs, as the kernel says: `kill` with the
+/// signal none asks without sending one. A process of another user counts
+/// as not running — this file is only this user's, so its Forager is not
+/// that one.
+fn process_runs(pid: u32) -> bool {
+    pid > 0 && unsafe { libc::kill(pid as libc::pid_t, 0) } == 0
 }
 
 /// Remove `path` when it still names this process.
@@ -210,6 +222,25 @@ mod tests {
         };
         write_running(&path, &running).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(read_running(&path), None);
+    }
+
+    #[test]
+    fn a_running_file_of_a_process_that_is_gone_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = running_file(dir.path());
+        // A process that has ended: its pid is the kernel's to give out
+        // again, so whatever runs under it later is not the Forager that
+        // wrote the file.
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        let pid = ended.id();
+        ended.wait().unwrap();
+        let running = Running {
+            port: 4242,
+            secret: random_hex(),
+            pid,
+        };
+        write_running(&path, &running).unwrap();
         assert_eq!(read_running(&path), None);
     }
 

@@ -62,16 +62,23 @@ computer. Other programs, and other users, can be on it too. So the server:
   Another host name is refused, even one that points at this computer;
 - refuses requests from other websites, for reading as well as for changing
   something. A request whose `Origin` isn't the server's own, or whose
-  `Sec-Fetch-Site` is not `same-origin`, is refused. A command must also
-  carry the header `X-Forager-Request`, which no other website can add
-  without asking the server first, and the server never agrees;
+  `Sec-Fetch-Site` is not `same-origin`, is refused. A request without
+  either header, as a program sends rather than a browser, is not refused
+  by that check: it still needs the secret. And `Sec-Fetch-Site: none`, the
+  browser's word for an address the person opened themselves, is accepted
+  for opening a page, which the address with the one-time ticket needs. A
+  command must also carry the header `X-Forager-Request`, which no other
+  website can add without asking the server first, and the server never
+  agrees;
 - refuses any request without the secret of the Forager that runs now. The
   secret is new at every start. A browser gets it only as an `HttpOnly`,
   `SameSite=Strict` cookie, in exchange for the one-time ticket in the address
   Forager opens, so no page or script can read it. It's never logged. The
   secret and the port are also kept in `$XDG_RUNTIME_DIR/forager/browser.json`,
-  which only you can read, so that starting Forager again can ask the running
-  one for a ticket.
+  which only you can read, and which is trusted only while the Forager that
+  wrote it still runs, so that starting Forager again can ask the running one
+  for a ticket — and opens a tab only at the address that Forager itself
+  names.
 
 As in the window, API keys go from a page to the service, and never from the
 service to a page. The code is in `crates/forager-web/src/guard.rs`,

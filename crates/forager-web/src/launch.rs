@@ -79,6 +79,9 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
 }
 
 /// Ask the Forager that `running` describes for the address of a new tab.
+/// Only that Forager's own tab address is taken for an answer: the port is
+/// public once the Forager that wrote `running` is gone, and whatever else
+/// may be listening on it must not have the browser opened where it chose.
 async fn ask_for_tab(running: &Running) -> anyhow::Result<String> {
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -97,10 +100,26 @@ async fn ask_for_tab(running: &Running) -> anyhow::Result<String> {
         .error_for_status()?
         .json()
         .await?;
-    answer["address"]
+    let address = answer["address"]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| anyhow::anyhow!("no address in the answer"))
+        .ok_or_else(|| anyhow::anyhow!("no address in the answer"))?;
+    if !is_own_tab_address(&address, running.port) {
+        anyhow::bail!("what answers on port {} is not the Forager that runs", running.port);
+    }
+    Ok(address)
+}
+
+/// Whether `address` is a tab address of the Forager listening on `port`:
+/// `http://127.0.0.1:<port>/open?ticket=…` with a ticket of hexadecimal
+/// digits, as `crate::server::App::tab_address` makes them, and nothing
+/// else — no other site, scheme, host or port.
+pub fn is_own_tab_address(address: &str, port: u16) -> bool {
+    let Some(ticket) = address.strip_prefix(&format!("http://127.0.0.1:{port}/open?ticket="))
+    else {
+        return false;
+    };
+    !ticket.is_empty() && ticket.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Open `address` in the browser, or say which address to open when there is
@@ -124,3 +143,7 @@ fn show(address: &str, browser: bool) {
     println!("Forager runs. Open this address in your browser within a minute:\n\n  {address}\n");
     println!("Start Forager again for a new address.");
 }
+
+#[cfg(test)]
+#[path = "launch_tests.rs"]
+mod tests;

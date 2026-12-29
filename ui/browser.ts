@@ -155,12 +155,13 @@ export async function listen<T>(
   if (!handlers.has(event)) {
     handlers.set(event, new Set());
     void connect();
-    // Before the stream opens: the server sends the last state first.
-    if (event !== "forager://disconnected") {
-      source?.addEventListener(event, (message) =>
-        deliver(event, JSON.parse((message as MessageEvent<string>).data)),
-      );
-    }
+    // Before the stream opens: the server sends the last state first. The
+    // server's own `forager://disconnected` — the service is gone while the
+    // server still answers — is heard here too; `onerror` covers only the
+    // server itself being gone.
+    source?.addEventListener(event, (message) =>
+      deliver(event, JSON.parse((message as MessageEvent<string>).data)),
+    );
   }
   handlers.get(event)!.add(wrapped);
   return () => handlers.get(event)?.delete(wrapped);

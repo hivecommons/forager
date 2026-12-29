@@ -12,7 +12,7 @@ use forager_core::{
     hive::{Hive, activity, descriptions, hivectl::HivectlClient, http},
     join::{self, HubHive, ModelChoice},
     protocol::Command,
-    service::{end_service, ensure_service_running, get_service_state, send_command},
+    service::{end_service, get_service_state, send_command},
     settings::{RelayLimits, hivectl_path},
     state::{CheckResult, ForagerState},
 };
@@ -104,7 +104,10 @@ pub async fn run(name: &str, args: Value, channel: ChannelSend) -> Result<Value,
     match name {
         "get_state" => state(get_service_state().await),
         "restart_service" => {
-            ensure_service_running().await.map_err(|e| e.to_string())?;
+            // Through `crate::watch`, as the window's restart: the count of
+            // consecutive starts begins again, and nothing starts once
+            // Forager is quitting.
+            crate::watch::restart_service().await?;
             Ok(Value::Null)
         }
         "pause" => {
@@ -438,7 +441,11 @@ async fn tool_or_chosen(tool: Option<String>) -> Result<String, String> {
 
 /// Quit Forager, as the window does: the service stops every relay and ends,
 /// and this server ends once it has (`crate::server` sees it go). A refusal
-/// leaves everything running, unless the contributor quits `anyway`.
+/// leaves everything running, unless the contributor quits `anyway`: then a
+/// service that cannot take the command is ended by a signal, which ends it
+/// without the `Exiting` event, so `crate::watch::leave` is set first — the
+/// watcher would read the signal's end as a crash and start the service
+/// again, contributing once more after the contributor ended it.
 async fn quit_forager(finish_first: bool, anyway: bool) -> Result<Value, String> {
     let answer = send_command(Command::Exit {
         finish_first,
@@ -447,12 +454,11 @@ async fn quit_forager(finish_first: bool, anyway: bool) -> Result<Value, String>
     .await;
     let refused = answer.as_ref().err();
     let starting = refused.is_some_and(|e| e.ends_with("(START_IN_PROGRESS)"));
-    if refused.is_some()
-        && anyway
-        && !starting
-        && let Err(e) = end_service().await
-    {
-        tracing::warn!("Quitting without the background service: {e}");
+    if refused.is_some() && anyway && !starting {
+        crate::watch::leave();
+        if let Err(e) = end_service().await {
+            tracing::warn!("Quitting without the background service: {e}");
+        }
     }
     answer.map(|state| json!(state)).map_err(|e| {
         if e.ends_with("(parse_error)") {

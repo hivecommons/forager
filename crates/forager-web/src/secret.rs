@@ -42,15 +42,25 @@ pub fn same(given: &str, expected: &str) -> bool {
         == 0
 }
 
+/// Where a one-time ticket leads: a page of Forager's own, or the tab that
+/// shows one relay's session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leads {
+    /// The page `next`, on the origin of Forager's pages.
+    Page(String),
+    /// The session of `relay`, on the origin of the session tabs.
+    Session(String),
+}
+
 /// The one-time tickets that wait to be redeemed, with where each leads.
 #[derive(Default)]
 pub struct Tickets {
-    waiting: Mutex<HashMap<String, (Instant, String)>>,
+    waiting: Mutex<HashMap<String, (Instant, Leads)>>,
 }
 
 impl Tickets {
-    /// A new ticket that leads to the page `next`.
-    pub fn issue(&self, next: String) -> String {
+    /// A new ticket that leads to `leads`.
+    pub fn issue(&self, leads: Leads) -> String {
         let ticket = random_hex();
         let mut waiting = self.waiting.lock().unwrap();
         let now = Instant::now();
@@ -63,18 +73,18 @@ impl Tickets {
                 .unwrap();
             waiting.remove(&oldest);
         }
-        waiting.insert(ticket.clone(), (now, next));
+        waiting.insert(ticket.clone(), (now, leads));
         ticket
     }
 
     /// Redeem `ticket`: where it leads, once, while it is good.
-    pub fn redeem(&self, ticket: &str) -> Option<String> {
+    pub fn redeem(&self, ticket: &str) -> Option<Leads> {
         self.redeem_at(ticket, Instant::now())
     }
 
-    fn redeem_at(&self, ticket: &str, now: Instant) -> Option<String> {
-        let (at, next) = self.waiting.lock().unwrap().remove(ticket)?;
-        (now.duration_since(at) < TICKET_LIFE).then_some(next)
+    fn redeem_at(&self, ticket: &str, now: Instant) -> Option<Leads> {
+        let (at, leads) = self.waiting.lock().unwrap().remove(ticket)?;
+        (now.duration_since(at) < TICKET_LIFE).then_some(leads)
     }
 }
 
@@ -167,8 +177,11 @@ mod tests {
     #[test]
     fn a_ticket_is_good_once() {
         let tickets = Tickets::default();
-        let ticket = tickets.issue("/index.html".into());
-        assert_eq!(tickets.redeem(&ticket).as_deref(), Some("/index.html"));
+        let ticket = tickets.issue(Leads::Page("/index.html".into()));
+        assert_eq!(
+            tickets.redeem(&ticket),
+            Some(Leads::Page("/index.html".into()))
+        );
         assert_eq!(tickets.redeem(&ticket), None);
         assert_eq!(tickets.redeem("not-a-ticket"), None);
     }
@@ -176,7 +189,7 @@ mod tests {
     #[test]
     fn a_ticket_is_good_for_a_minute() {
         let tickets = Tickets::default();
-        let ticket = tickets.issue("/".into());
+        let ticket = tickets.issue(Leads::Page("/".into()));
         let later = Instant::now() + TICKET_LIFE + Duration::from_secs(1);
         assert_eq!(tickets.redeem_at(&ticket, later), None);
     }
@@ -184,12 +197,19 @@ mod tests {
     #[test]
     fn only_so_many_tickets_wait() {
         let tickets = Tickets::default();
-        let first = tickets.issue("/".into());
+        let first = tickets.issue(Leads::Page("/".into()));
         for _ in 0..MAX_TICKETS {
-            tickets.issue("/".into());
+            tickets.issue(Leads::Page("/".into()));
         }
         assert_eq!(tickets.redeem(&first), None);
         assert_eq!(tickets.waiting.lock().unwrap().len(), MAX_TICKETS);
+    }
+
+    #[test]
+    fn a_ticket_can_lead_to_a_relay_s_session() {
+        let tickets = Tickets::default();
+        let ticket = tickets.issue(Leads::Session("Bees".into()));
+        assert_eq!(tickets.redeem(&ticket), Some(Leads::Session("Bees".into())));
     }
 
     #[test]

@@ -783,6 +783,8 @@ turns the service's `Notice` events into desktop notifications through
 browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──▶ background service
    ui/ + ui/browser.ts               (guard, commands,              (forager-web --service,
                                       events)                         or the window's)
+session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
+                                      and its four commands)
 ```
 
 - `ui/tauri.ts` uses the window's API when the page is in the window, and
@@ -796,6 +798,19 @@ browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──
   (open a tab, move this one, close it). A test checks the commands against
   the window's list in `src-tauri/src/main.rs`, and against what the pages
   call. The ones the browser version doesn't answer yet are listed there.
+- `session.rs` shows a relay's live session in a tab, as
+  `src-tauri/src/session.rs` does in a window: the same reading of the
+  screen, the same control of it, the same rules. A session tab is served on
+  an origin of its own, `127.0.0.2` — another origin to a browser, as two
+  websites are — because what a session shows is written by an AI at work on
+  other people's repositories. The server hands a session tab an `HttpOnly`
+  cookie that names one relay's session, and from that origin a tab may call
+  only the four session commands, for that relay and no other, and nothing
+  else: not the pages' commands, not another relay's session, not the stream
+  of events. The pages' origin refuses every request the session origin
+  sends it, as it refuses any other website's, and the two origins cannot
+  read each other's cookies. The program decides which relay a tab shows; it
+  never rests on what the page says about itself.
 - `watch.rs` follows the service as `watch_state()` does. It passes each
   state to every tab, sends `forager://disconnected` while the service
   doesn't answer, and starts the service again a few times. When the service

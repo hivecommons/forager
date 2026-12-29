@@ -4,8 +4,11 @@ use axum::http::Request as HttpRequest;
 use tower::ServiceExt;
 
 const PORT: u16 = 47001;
+const SESSION_PORT: u16 = 47002;
 const HOST: &str = "127.0.0.1:47001";
 const ORIGIN: &str = "http://127.0.0.1:47001";
+const SESSION_HOST: &str = "127.0.0.2:47002";
+const SESSION_ORIGIN: &str = "http://127.0.0.2:47002";
 
 struct Fixture {
     app: Arc<App>,
@@ -16,10 +19,16 @@ fn fixture() -> Fixture {
     let ui = tempfile::tempdir().unwrap();
     std::fs::write(ui.path().join("index.html"), "<!DOCTYPE html><p>Status</p>").unwrap();
     std::fs::write(ui.path().join("main.js"), "export {};").unwrap();
+    std::fs::write(ui.path().join("session.html"), "<!DOCTYPE html><p>Session</p>").unwrap();
     std::fs::create_dir(ui.path().join("help")).unwrap();
     std::fs::write(ui.path().join("help/troubleshooting.html"), "<p>Help</p>").unwrap();
     std::fs::write(ui.path().join(".hidden"), "no").unwrap();
-    let app = App::new(PORT, crate::secret::random_hex(), ui.path().to_path_buf());
+    let app = App::new(
+        PORT,
+        SESSION_PORT,
+        crate::secret::random_hex(),
+        ui.path().to_path_buf(),
+    );
     Fixture { app, _ui: ui }
 }
 
@@ -45,6 +54,19 @@ impl Fixture {
             .header("content-type", "application/json")
             .header(guard::REQUEST_HEADER, "1")
             .header("cookie", self.cookie())
+    }
+
+    /// A call of `command` from a tab that shows the session of `relay`.
+    fn session_call(&self, relay: &str, command: &str) -> axum::http::request::Builder {
+        let watched = self.app.sessions.watch_for(relay);
+        let token = self.app.sessions.token_for(&watched);
+        HttpRequest::post(format!("/api/invoke/{command}"))
+            .header("host", SESSION_HOST)
+            .header("origin", SESSION_ORIGIN)
+            .header("sec-fetch-site", "same-origin")
+            .header("content-type", "application/json")
+            .header(guard::REQUEST_HEADER, "1")
+            .header("cookie", format!("{}={token}", guard::SESSION_COOKIE))
     }
 
     fn page(&self, path: &str) -> axum::http::request::Builder {
@@ -166,10 +188,7 @@ async fn a_ticket_gives_the_cookie_once_and_no_page_holds_the_secret() {
     assert_eq!(headers[header::LOCATION], "/index.html");
     let cookie = headers[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.starts_with(&format!("forager={};", f.app.secret)));
-    assert!(
-        cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"),
-        "{cookie}"
-    );
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
     assert!(!text.contains(&f.app.secret));
     assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
 
@@ -271,4 +290,176 @@ async fn every_tab_hears_the_state_and_the_last_one_first() {
         assert!(stream.next().await.is_some());
     }
     assert_eq!(*f.app.last_state.lock().unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_session_tab_is_opened_on_an_origin_of_its_own() {
+    let f = fixture();
+    let address = f.app.session_tab_address("Bees");
+    let prefix = format!("http://{SESSION_HOST}/open?ticket=");
+    assert!(address.starts_with(&prefix));
+    assert!(
+        address
+            .strip_prefix(&prefix)
+            .is_some_and(|ticket| ticket.chars().all(|c| c.is_ascii_hexdigit()))
+    );
+    // Opened by the pages' tab with `window.open`: a navigation from one
+    // origin of Forager's to the other, which a browser calls cross-site.
+    let open = || {
+        HttpRequest::get(address.clone())
+            .header("host", SESSION_HOST)
+            .header("sec-fetch-site", "cross-site")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, headers, text) = f.send(open()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    // The ticket buys a page of Forager's own that moves the tab on to the
+    // session page itself: the tab makes that navigation, same-origin and
+    // with its cookie, where a redirect would be a cross-site one.
+    assert!(text.contains("location.replace(\"/session.html\")"), "{text}");
+    let cookie = headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.starts_with("forager-session="));
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+    assert!(!text.contains("forager-session="));
+    assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    // The address works once, like a page's.
+    assert_eq!(f.send(open()).await.0, StatusCode::FORBIDDEN);
+
+    // With that cookie, the tab is served the session page, and only on
+    // that origin.
+    let token = cookie.split(';').next().unwrap().to_string();
+    let page = HttpRequest::get("/session.html")
+        .header("host", SESSION_HOST)
+        .header("sec-fetch-site", "same-origin")
+        .header("cookie", token)
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, text) = f.send(page).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(text.contains("Session"));
+}
+
+#[tokio::test]
+async fn a_ticket_is_redeemed_on_the_origin_it_was_issued_for() {
+    let f = fixture();
+    let page = f.app.tab_address("/index.html");
+    let page_path = page
+        .strip_prefix(&format!("http://{HOST}"))
+        .unwrap()
+        .to_string();
+    let session = f.app.session_tab_address("Bees");
+    let session_path = session
+        .strip_prefix(&format!("http://{SESSION_HOST}"))
+        .unwrap()
+        .to_string();
+    let get = |path: &str, host: &str| {
+        HttpRequest::get(path.to_string())
+            .header("host", host)
+            .header("sec-fetch-site", "none")
+            .body(Body::empty())
+            .unwrap()
+    };
+    // A page's ticket does not give the session origin the pages' secret.
+    assert_eq!(
+        f.send(get(&page_path, SESSION_HOST)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // A session's ticket does not open a tab among the pages.
+    assert_eq!(f.send(get(&session_path, HOST)).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_session_tab_may_only_watch_and_control_its_session() {
+    let f = fixture();
+    // The commands of a session are refused on the origin of the pages,
+    // where no page calls them.
+    for command in ["session_view", "take_control", "session_keys", "let_go"] {
+        let (status, _, text) = f
+            .send(f.call(command).body(body(json!({}))).unwrap())
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{command}: {text}");
+        assert_eq!(text, "\"This tab may not do that.\"", "{command}");
+    }
+    // And a session tab may call nothing else, not for reading nor for
+    // changing: whatever may come to run in it.
+    for command in ["get_state", "quit_forager", "open_help", "pause"] {
+        let (status, _, text) = f
+            .send(f.session_call("Bees", command).body(body(json!({}))).unwrap())
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{command}: {text}");
+        assert_eq!(text, "\"This tab may not do that.\"", "{command}");
+    }
+    // The stream of everything that happens in Forager is not for it either.
+    let watched = f.app.sessions.watch_for("Bees");
+    let token = f.app.sessions.token_for(&watched);
+    let events = HttpRequest::get("/api/events")
+        .header("host", SESSION_HOST)
+        .header("origin", SESSION_ORIGIN)
+        .header("sec-fetch-site", "same-origin")
+        .header("cookie", format!("{}={token}", guard::SESSION_COOKIE))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(f.send(events).await.0, StatusCode::FORBIDDEN);
+
+    // Its own commands are answered: `let_go` needs no running service.
+    let (status, _, text) = f
+        .send(f.session_call("Bees", "let_go").body(body(json!({}))).unwrap())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(text, "null");
+}
+
+#[tokio::test]
+async fn a_session_tab_reaches_only_its_own_relay_and_only_from_its_origin() {
+    let f = fixture();
+    // Each relay's tab is known by its own token, and cannot name another:
+    // the commands take no relay, and the token decides.
+    let bees = f.app.sessions.watch_for("Bees");
+    let docs = f.app.sessions.watch_for("docs");
+    let bees_token = f.app.sessions.token_for(&bees);
+    let docs_token = f.app.sessions.token_for(&docs);
+    assert_ne!(bees_token, docs_token);
+    assert!(f.app.sessions.by_token(&bees_token).is_some());
+    assert!(f.app.sessions.by_token(&docs_token).is_some());
+
+    // A script in a session tab cannot reach the pages' origin, even with
+    // the pages' own cookie: its origin is another one, for reading as for
+    // changing.
+    let from_a_session = HttpRequest::post("/api/invoke/quit_forager")
+        .header("host", HOST)
+        .header("origin", SESSION_ORIGIN)
+        .header("sec-fetch-site", "same-site")
+        .header("content-type", "application/json")
+        .header(guard::REQUEST_HEADER, "1")
+        .header("cookie", f.cookie())
+        .body(body(json!({ "finishFirst": false, "anyway": false })))
+        .unwrap();
+    let (status, _, text) = f.send(from_a_session).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{text}");
+    let read = HttpRequest::get("/api/events")
+        .header("host", HOST)
+        .header("origin", SESSION_ORIGIN)
+        .header("sec-fetch-site", "same-site")
+        .header("cookie", f.cookie())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(f.send(read).await.0, StatusCode::FORBIDDEN);
+
+    // The pages' secret does not stand in for a session's token, and a
+    // cookie that names no session of this Forager is refused.
+    for cookie in [
+        f.cookie(),
+        format!("{}={}", guard::SESSION_COOKIE, "0".repeat(64)),
+    ] {
+        let page = HttpRequest::get("/session.html")
+            .header("host", SESSION_HOST)
+            .header("sec-fetch-site", "same-origin")
+            .header("cookie", cookie)
+            .body(Body::empty())
+            .unwrap();
+        let (status, _, text) = f.send(page).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(text.contains("no longer running"), "{text}");
+    }
 }

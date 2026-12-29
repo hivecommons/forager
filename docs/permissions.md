@@ -128,6 +128,7 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 
 **Details:**
 - Listens on 127.0.0.1 only, on port 47837, or on a free port when that one is taken
+- Also listens on 127.0.0.2, another origin to a browser, for the tabs that show one relay's session. A session tab carries its own HttpOnly cookie, which the server gives only for a one-time ticket and which names that one relay's session; from there the tab may only look at and control that session, and no other command of Forager. The pages on 127.0.0.1 refuse every request a session tab sends them
 - Closes every connection from another user of this computer. It reads /proc/net/tcp to find the owner of each one
 - Answers only requests that name it as 127.0.0.1, come from its own pages and carry the secret of this start. A browser gets the secret as an HttpOnly cookie, in exchange for a one-time ticket
 - Writes the port and the secret to $XDG_RUNTIME_DIR/forager/browser.json, mode 0600, so that starting Forager again opens a tab on the running one. Removes the file when it ends

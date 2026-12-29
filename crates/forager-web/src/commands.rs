@@ -30,8 +30,11 @@ const HELP_PAGES: [&str; 4] = [
     "what-you-agreed-to",
 ];
 
-/// Every command the browser version answers. `commands_tests.rs` checks it
-/// against the window's list in `src-tauri/src/main.rs`.
+/// Every command the browser version answers, on one of its two origins:
+/// these on the origin of the pages, and the four commands of a session tab
+/// (`crate::session::OWN_COMMANDS`) on the session origin, which answers
+/// nothing else. `commands_tests.rs` checks the list against the window's in
+/// `src-tauri/src/main.rs`.
 pub const COMMANDS: &[&str] = &[
     "get_state",
     "restart_service",
@@ -78,6 +81,11 @@ pub const COMMANDS: &[&str] = &[
     "proceed_to_consent",
     "show_settings",
     "close_permissions_window",
+    "open_session",
+    "session_view",
+    "take_control",
+    "session_keys",
+    "let_go",
 ];
 
 /// What the page does with a command's answer, in place of what the window
@@ -98,8 +106,14 @@ pub enum Action {
 /// its own channels by the random ids it gave them.
 pub type ChannelSend = std::sync::Arc<dyn Fn(&str, Value) + Send + Sync>;
 
-/// Run the command `name` with the arguments `args`.
-pub async fn run(name: &str, args: Value, channel: ChannelSend) -> Result<Value, String> {
+/// Run the command `name` with the arguments `args`, on the origin of
+/// Forager's pages. The commands of a session tab are answered by
+/// `crate::session`, on its own origin.
+pub async fn run(
+    name: &str,
+    args: Value,
+    app: &std::sync::Arc<crate::server::App>,
+) -> Result<Value, String> {
     let a = Args(args);
     match name {
         "get_state" => state(get_service_state().await),
@@ -294,6 +308,12 @@ pub async fn run(name: &str, args: Value, channel: ChannelSend) -> Result<Value,
         "describe_hives" => {
             let hives: Vec<HubHive> = a.get("hives")?;
             let id = a.channel("found")?;
+            let to_tabs = app.clone();
+            let channel: ChannelSend = std::sync::Arc::new(
+                move |id: &str, message: Value| {
+                    to_tabs.publish("forager://channel", json!({ "id": id, "message": message }));
+                },
+            );
             tokio::task::spawn_blocking(move || {
                 let listings: Vec<_> = hives.into_iter().map(|hive| hive.listing).collect();
                 descriptions::look_up_descriptions(&listings, move |index, description| {
@@ -368,6 +388,7 @@ pub async fn run(name: &str, args: Value, channel: ChannelSend) -> Result<Value,
             name: Some("settings".into()),
         }),
         "close_permissions_window" => action(Action::Close),
+        "open_session" => crate::session::open(a.opt("relay")?, app).await,
         _ => Err(format!("Forager in the browser cannot do {name:?} yet.")),
     }
 }

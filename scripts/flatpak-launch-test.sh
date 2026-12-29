@@ -75,18 +75,22 @@ fail() {
 # crates/forager-core/src/service/runtime.rs polls a connect to this
 # socket). A process named like the service can exist before the socket is
 # bound, and a socket file left by a crashed service accepts nothing, so
-# connect instead of only looking. The sandbox shares the host's runtime
-# directory, so the socket is reachable from here; connecting and closing
+# connect instead of only looking. The sandbox has a runtime directory of its
+# own, /run/user/<uid> whatever the host's is, so the socket is reached
+# through the service's view of the file system. Connecting and closing
 # without a Hello is what the app's own readiness poll does.
 socket_up() {
-  [[ -S $XDG_RUNTIME_DIR/forager/socket ]] || return 1
+  local pid socket
+  pid=$(pgrep -o -f -- '^/app/bin/forager --service') || return 1
+  socket=/proc/$pid/root/run/user/$(id -u)/forager/socket
+  [[ -S $socket ]] || return 1
   node -e '
     const net = require("net");
-    const sock = net.connect(process.env.XDG_RUNTIME_DIR + "/forager/socket");
+    const sock = net.connect(process.argv[1]);
     const giveUp = setTimeout(() => process.exit(1), 2000);
     sock.on("connect", () => { clearTimeout(giveUp); sock.destroy(); });
     sock.on("error", () => process.exit(1));
-  '
+  ' "$socket"
 }
 
 for _ in {1..60}; do

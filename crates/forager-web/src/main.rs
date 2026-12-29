@@ -1,0 +1,34 @@
+//! `forager-web`: start Forager and open it in the browser.
+//!
+//! - `forager-web` starts the background service when it does not run,
+//!   serves Forager's pages on `127.0.0.1`, and opens a tab. When a Forager
+//!   already runs, it opens a tab on that one instead and ends.
+//! - `forager-web --no-browser` says which address to open instead, for a
+//!   computer without a desktop.
+//! - `forager-web --service` is the background service, which the first
+//!   form starts.
+//!
+//! `FORAGER_UI_DIR` names the built frontend (`dist/`); by default it is
+//! `dist` in the current directory.
+
+fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--service") {
+        return forager_web::service::run();
+    }
+    let browser = !args.iter().any(|a| a == "--no-browser");
+    let ui = std::env::var_os("FORAGER_UI_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("dist"));
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(forager_web::launch::start(ui, browser))
+}

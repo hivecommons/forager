@@ -39,8 +39,26 @@ trap finish EXIT
 
 installed() { flatpak info "$app" > /dev/null 2>&1; }
 # The window and the service are processes of this user (the sandbox shares
-# the host's process ids), as in scripts/flatpak-launch-test.sh.
-service_up() { pgrep -f -- '^/app/bin/forager --service' > /dev/null; }
+# the host's process ids), as in scripts/flatpak-launch-test.sh. The service
+# is up only when its socket accepts a connection, the proof the window
+# itself waits for: the sandbox shares the session's runtime directory, so
+# the socket is reachable here too (the service falls back to /run/user/<uid>
+# without XDG_RUNTIME_DIR, as socket.rs's default_dir does).
+service_socket=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/forager/socket
+service_up() {
+  pgrep -f -- '^/app/bin/forager --service' > /dev/null || return 1
+  [[ -S $service_socket ]] || return 1
+  python3 -c '
+import socket, sys
+try:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(2)
+    s.connect(sys.argv[1])
+    s.close()
+except OSError:
+    sys.exit(1)
+' "$service_socket"
+}
 # The window's command line is "forager", the service's "/app/bin/forager
 # --service": count both by their process name.
 forager_processes() { pgrep -x forager | wc -l; }

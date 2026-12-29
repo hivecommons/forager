@@ -272,4 +272,7 @@ never told about a final release with the same number.
 
 Withdraw the version from the Homebrew tap in the same change: revert the
 cask's bump there in a pull request, so that new installs get the previous good
-version.
+version. The daily [Homebrew tap check](../.github/workflows/tap-check.yml)
+watches this direction too: it fails while the cask pins a version on the list,
+once the list has named it for more than 48 hours. It reads only the list, so
+marking the release a pre-release does not by itself set it off.

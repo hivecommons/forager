@@ -30,9 +30,6 @@ To update, choose **Quit Forager**, then run
 `brew update && brew upgrade --cask hivecommons/hive/forager`. To remove it, choose
 **Quit Forager**, then run `brew uninstall --cask hivecommons/hive/forager`.
 
-Forager is not on Flathub. Submitting it there is a later step that the owner
-does by hand; see [Forager on Flathub](docs/flathub.md).
-
 ## More
 
 - [Using Forager](docs/using-forager.md)

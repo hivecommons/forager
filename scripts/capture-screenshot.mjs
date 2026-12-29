@@ -1,10 +1,9 @@
-// Captures the Simple View screenshot that the Flathub metainfo links.
+// Captures the Simple View screenshot that the metainfo links.
 //
-// Flathub requires a graphical application to carry at least one screenshot
-// whose URL resolves, and its reviewers click the links in the metainfo. The
-// metainfo links the image from a release tag, so the committed file
+// Software centers show it on the app's page. The metainfo links the image
+// from a release tag, so the committed file
 // flatpak/screenshots/simple-view.png must be inside the tagged tree (see
-// docs/flathub.md).
+// docs/releasing.md).
 //
 // The Simple View shows live state from Forager's background service, which
 // a build machine does not have. The capture therefore loads the built page

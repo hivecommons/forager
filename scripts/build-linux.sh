@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak && $mode != --flathub ) ]]; then
-  echo "Usage: $0 [--test|--coverage|--flatpak|--flathub]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak ) ]]; then
+  echo "Usage: $0 [--test|--coverage|--flatpak]" >&2
   exit 2
 fi
 
@@ -66,39 +66,37 @@ if [[ $mode == --coverage ]]; then
   build_args+=(--build-arg INSTALL_COVERAGE=true)
 fi
 image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfile" "$root/ci")
-if [[ $mode != --flathub ]]; then
-  "$engine" run --rm "${run_args[@]}" --user "$build_user" \
-    --cap-drop=ALL --security-opt=no-new-privileges \
-    --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
-    --volume "$root:/workspace:Z" --workdir /workspace "$image" \
-    bash -euo pipefail -c '
-    npm ci --no-audit --no-fund
-    npm run build
-    cargo build --locked --release -p forager --features custom-protocol
-    mode=${1:-}
-    if [[ $mode == --test || $mode == --coverage ]]; then
-      # Keep every test log so the credential scan can read it afterwards.
-      logs=target/test-logs
-      rm -rf "$logs" && mkdir -p "$logs"
-      if [[ $mode == --coverage ]]; then
-        cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
-          --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
-      else
-        cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
-      fi
-      if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
-        cargo test --locked --release -p forager-core --lib \
-          the_latest_hive_release_verifies -- --ignored --nocapture 2>&1 | tee "$logs/hivectl-release.log"
-      fi
-      npm test 2>&1 | tee "$logs/npm-test.log"
-      FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"
-      ./scripts/credential-scan.sh --self-test
-      ./scripts/credential-scan.sh "$logs"
+"$engine" run --rm "${run_args[@]}" --user "$build_user" \
+  --cap-drop=ALL --security-opt=no-new-privileges \
+  --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
+  --volume "$root:/workspace:Z" --workdir /workspace "$image" \
+  bash -euo pipefail -c '
+  npm ci --no-audit --no-fund
+  npm run build
+  cargo build --locked --release -p forager --features custom-protocol
+  mode=${1:-}
+  if [[ $mode == --test || $mode == --coverage ]]; then
+    # Keep every test log so the credential scan can read it afterwards.
+    logs=target/test-logs
+    rm -rf "$logs" && mkdir -p "$logs"
+    if [[ $mode == --coverage ]]; then
+      cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
+        --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
+    else
+      cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
     fi
-  ' -- "$@"
-fi
+    if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
+      cargo test --locked --release -p forager-core --lib \
+        the_latest_hive_release_verifies -- --ignored --nocapture 2>&1 | tee "$logs/hivectl-release.log"
+    fi
+    npm test 2>&1 | tee "$logs/npm-test.log"
+    FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"
+    ./scripts/credential-scan.sh --self-test
+    ./scripts/credential-scan.sh "$logs"
+  fi
+' -- "$@"
 
-if [[ $mode == --flatpak || $mode == --flathub ]]; then
+if [[ $mode == --flatpak ]]; then
     flatpak_args=()
     if [[ $engine == docker && $build_user != 0:0 ]]; then
       # Docker, unlike Podman's keep-id, adds no /etc/passwd entry for the
@@ -110,12 +108,9 @@ if [[ $mode == --flatpak || $mode == --flathub ]]; then
       flatpak_args+=(--volume "$passwd_file:/etc/passwd:ro")
     fi
     # Flatpak-builder uses bubblewrap to create nested sandboxes. Only the
-    # packaging and Flathub-check invocations need this access (on CI, a
-    # disposable runner).
-    packaging_script=./scripts/package-flatpak.sh
-    [[ $mode == --flathub ]] && packaging_script=./scripts/check-flathub-manifest.sh
+    # packaging invocation needs this access (on CI, a disposable runner).
     "$engine" run --rm "${run_args[@]}" "${flatpak_args[@]}" --user "$build_user" \
       --privileged --env HOME=/tmp \
       --volume "$root:/workspace:Z" --workdir /workspace "$image" \
-      dbus-run-session -- "$packaging_script"
+      dbus-run-session -- ./scripts/package-flatpak.sh
 fi

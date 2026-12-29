@@ -3,10 +3,11 @@
 This page is for people who want to try the newest Forager and say what does
 not work. You need no programming tools and no rights on the project.
 
-**Forager is not ready for general use yet.** It has no releases, and it is not
-in any software store or on Flathub. Expect things to break and to change from
-one build to the next. The steps below are the only way to install it without
-building it yourself.
+**Forager is not ready for general use yet.** It has only a pre-release, which
+the [README](../README.md#install) says how to install, and it is not on Flathub.
+Expect things to break and to change from one build to the next. The steps below
+install the newest build instead. If you installed Forager with Homebrew, remove
+it with `brew uninstall --cask hivecommons/hive/forager` first.
 
 Forager lends your AI tool to a hive: a project that takes help from
 contributors' AI tools. An AI agent works on small tasks in a container on

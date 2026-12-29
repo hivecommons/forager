@@ -254,6 +254,40 @@ shot forager-started-again
 result INFO autostart "Entries in ~/.config/autostart: $(find "$HOME/.config/autostart" -type f -printf '%f ' 2>/dev/null)"
 result INFO app-data "$(cd "$HOME/.var/app/$app" 2>/dev/null && find . -maxdepth 3 -type f | head -n 20 | tr '\n' ' ')"
 flatpak kill "$app"
+
+# --- Install from the Homebrew tap -------------------------------------------
+# The supported way to install Forager (README.md), on a desktop that ships
+# Homebrew. It installs the release the tap pins, not the bundle tested above.
+brew=/home/linuxbrew/.linuxbrew/bin/brew
+cask=hivecommons/hive/forager
+from_tap() { flatpak info --user "$app" > /dev/null 2>&1; }
+# Bluefin unpacks Homebrew in the background on the first start.
+if [[ -e /usr/share/homebrew.tar.zst ]]; then wait_for 300 test -x "$brew"; fi
+if [[ ! -x $brew ]]; then
+  result SKIP homebrew-install 'This desktop does not ship Homebrew, so the install from the tap was not tried.'
+else
+  flatpak uninstall --noninteractive "$app"
+  if installed; then
+    result FAIL homebrew-install 'The Forager installed from the bundle could not be removed first.'
+  elif "$brew" update && "$brew" install --cask "$cask" && from_tap; then
+    result PASS homebrew-install "brew install --cask $cask worked: $("$brew" list --cask --versions forager)."
+    launch
+    if wait_for 90 service_up && sleep 15 && service_up && (( $(forager_processes) >= 2 )); then
+      result PASS homebrew-start 'The Forager from the tap started from its desktop entry, with its service.'
+    else
+      result FAIL homebrew-start 'The Forager from the tap did not start, or did not stay up.'
+    fi
+    shot forager-from-the-tap
+    flatpak kill "$app"
+    if "$brew" uninstall --cask "$cask" && ! from_tap; then
+      result PASS homebrew-uninstall 'brew uninstall removed Forager.'
+    else
+      result FAIL homebrew-uninstall 'Forager was still installed after brew uninstall.'
+    fi
+  else
+    result FAIL homebrew-install "brew install --cask $cask failed; see guest.log."
+  fi
+fi
 # run-vm.sh requires this line: the EXIT trap also reports a run cut short.
 result INFO completed 'The check ran to its end.'
 mark finished

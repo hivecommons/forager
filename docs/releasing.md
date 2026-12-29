@@ -91,7 +91,11 @@ the published Bluefin image. On each one it:
 - looks for the tray icon, where the desktop shows tray icons;
 - runs a command on the host from inside the sandbox, the way Forager runs
   `hivectl`;
-- starts Forager a second time, stops it and starts it again.
+- starts Forager a second time, stops it and starts it again;
+- where the desktop ships Homebrew, installs Forager from the
+  [Homebrew tap](#the-homebrew-tap), starts it and uninstalls it. Of the three
+  that is Bluefin only; Fedora and Ubuntu report this step as skipped. It
+  installs the release the tap pins, not the bundle under test.
 
 Each job's summary lists what was seen, and its artifact holds screenshots of
 the machine's screen at every step, the app's log and what the accessibility
@@ -155,14 +159,35 @@ flatpak install --user ./Forager-aarch64.flatpak
 flatpak run io.github.hivecommons.Forager
 ```
 
-With the first release that is meant for everybody, put these steps in the
-[README](../README.md). It says until then that Forager is not ready, and so
-does the start of [Testing Forager](testing.md).
+Most people install through the Homebrew tap, as the [README](../README.md)
+says. With the first release that is meant for everybody, take out the lines
+there and at the start of [Testing Forager](testing.md) that say Forager is not
+ready.
 
 The bundle refers to Flathub for its runtime. Flathub submission and the
 first production release are separate maintainer tasks; see
 [flathub.md](flathub.md) for the manifest, the CI check that keeps it
 buildable from source, and the submission steps.
+
+### The Homebrew tap
+
+The supported way to install Forager is the `forager` cask of the
+[hivecommons tap](https://github.com/hivecommons/homebrew-hive), which hands
+the released bundle to Flatpak. After publishing, the release workflow runs
+[`scripts/bump-tap.sh`](../scripts/bump-tap.sh). It pins the cask to the new
+tag and its checksums and pushes that as the branch `forager-<tag>` to the tap,
+with the deploy key in the secret `HOMEBREW_TAP_DEPLOY_KEY`. The tap then opens
+the pull request, and its CI installs and starts the new version on x86_64 and
+ARM64. People get the version with `brew upgrade` once that pull request is
+merged.
+
+Pre-release tags are proposed too, until the cask pins a final release. After
+that they are not, so that `brew upgrade` never moves anyone from a final
+release to a test release.
+
+If the job fails, run it again: it changes nothing that is already there. The
+steps by hand are in the tap's
+[Formula/README.md](https://github.com/hivecommons/homebrew-hive/blob/main/Formula/README.md#bumping-the-forager-cask).
 
 ## Handle a failed release
 
@@ -219,6 +244,10 @@ release, with or without its suffix, therefore also withdraws the final one.
 Leave it off the list, say on the release and to its testers that it is faulty,
 and release the fix under a higher version: an app running the test build is
 never told about a final release with the same number.
+
+Withdraw the version from the Homebrew tap in the same change: revert the
+cask's bump there in a pull request, so that new installs get the previous good
+version.
 
 None of the steps above changes what Flathub serves: once Forager is
 published there, a withdrawn build keeps reaching new installs and

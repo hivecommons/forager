@@ -3,12 +3,17 @@
 **Forager is not on Flathub, and nothing has been submitted.** It is not ready
 for general use. This page is for maintainers, for when it is.
 
-Flathub is planned as Forager's permanent install source. The spike
-([docs/spikes/flatpak-host-access.md](spikes/flatpak-host-access.md)) chose it
-over a hivecommons-hosted Flatpak repository, and the owner confirmed that
-choice on issue #137 on 2026-12-21. If Flathub rejects the submission, the
-spike's fallback applies: a hosted repository, or the hivecommons Homebrew
-tap.
+**The supported install source today is the hivecommons Homebrew tap**
+([README](../README.md#install)). Each release proposes itself to the tap; see
+[releasing.md](releasing.md#the-homebrew-tap). Flathub is a later step, which
+the owner does by hand and nothing else waits for.
+
+The spike
+([docs/spikes/flatpak-host-access.md](spikes/flatpak-host-access.md)) chose
+Flathub, with the tap as the fallback, and the owner confirmed that choice on
+issue #137 on 2026-12-21. Flathub's rules then turned out not to let an AI tool
+or agent write or open the submission, so on 2026-12-29 the direction on #137
+became to use the tap now.
 
 This page covers what lives in the repository, how CI keeps it honest, and
 the exact steps for the first submission and for every later release. The
@@ -124,8 +129,7 @@ them bear on Forager, and reviewers decide each case by case:
   submission". Both manifests name one GNOME runtime version; raise it when
   Flathub has a newer one.
 
-If Flathub does not accept Forager, the spike's fallback applies, as said at
-the top of this page.
+If Flathub does not accept Forager, the Homebrew tap stays the install source.
 
 ## First submission (maintainer)
 
@@ -239,8 +243,8 @@ must always name a tag whose tree contains the image it links.
 
 ## Done when
 
-For #137's acceptance criteria, this is done when Forager installs from
+The Flathub step is done when Forager installs from
 Flathub on Bluefin, the current Ubuntu LTS and the current Fedora
 Workstation without a terminal, and an update published on Flathub arrives
-through the software store. Until then, the GitHub-release bundles from
-[releasing.md](releasing.md) remain the install source.
+through the software store. Until then, the Homebrew tap is the supported
+install source.

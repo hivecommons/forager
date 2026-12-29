@@ -53,17 +53,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PINNED: ${{ steps.compare.outputs.pinned }}
           EXPECTED: ${{ steps.compare.outputs.expected }}
+          GRACE: ${{ steps.compare.outputs.grace }}
+          WITHDRAWN: ${{ steps.compare.outputs.withdrawn }}
         run: |
           repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          if [[ -n $PINNED && -n $EXPECTED ]]; then
-            summary="The Forager cask pins $PINNED and should carry $EXPECTED. The 48-hour grace period has passed."
+          runbook='The Homebrew tap' anchor=the-homebrew-tap
+          if [[ -n $WITHDRAWN ]]; then
+            summary="The Forager cask pins $WITHDRAWN, which has been withdrawn. brew install and brew upgrade keep serving it."
+            runbook='Handle a failed release' anchor=handle-a-failed-release
+          elif [[ -n $PINNED && -n $EXPECTED ]]; then
+            summary="The Forager cask pins $PINNED and should carry $EXPECTED. The $GRACE-hour grace period has passed."
           else
-            summary="The Homebrew tap check failed before it could compare versions. See the run log for the error."
+            summary="The Homebrew tap check failed without a version result. See the run log for the error."
           fi
           body="<!-- forager:tap-check -->
           $summary
 
-          [Failed run]($repo/actions/runs/$GITHUB_RUN_ID) · [The Homebrew tap]($repo/blob/main/docs/releasing.md#the-homebrew-tap)"
+          [Failed run]($repo/actions/runs/$GITHUB_RUN_ID) · [$runbook]($repo/blob/main/docs/releasing.md#$anchor)"
 
           # Match only this workflow's open issue, even if a maintainer renamed it.
           issues="repos/$GITHUB_REPOSITORY/issues"

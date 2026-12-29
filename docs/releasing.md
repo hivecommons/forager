@@ -208,7 +208,8 @@ it should carry for more than 48 hours, the time the tap's pull request needs
 for its CI and its merge. If the tap is still behind, check whether the tap
 job failed or the tap's pull request is stuck. When the check fails, it opens
 a **Homebrew tap check failed** issue in this repository or updates the open
-one with a link to the failed run and, if the tap is behind, both versions.
+one with a link to the failed run and, if the tap is behind, both versions, or,
+if the cask pins a withdrawn version, that version.
 
 ## Handle a failed release
 

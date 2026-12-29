@@ -105,6 +105,9 @@ check() {
     if [[ -n $listed_for ]] && (( listed_for <= grace )); then
       echo "The tap still pins $pinned, which was withdrawn $when, within the ${grace} h grace period for the tap's pull request."
     else
+      if [[ -n ${GITHUB_OUTPUT:-} ]]; then
+        printf 'withdrawn=%s\n' "$pinned" >> "$GITHUB_OUTPUT"
+      fi
       {
         echo "The tap pins $pinned, which was withdrawn $when; the grace period is ${grace} h."
         echo "brew install and brew upgrade keep serving it. Revert the cask's bump in a pull request on the tap, as docs/releasing.md, 'Handle a failed release', describes."
@@ -150,7 +153,7 @@ check() {
   fi
   # Give the workflow the versions it needs for the issue without parsing stderr.
   if [[ -n ${GITHUB_OUTPUT:-} ]]; then
-    printf 'pinned=%s\nexpected=%s\n' "$pinned" "$best_tag" >> "$GITHUB_OUTPUT"
+    printf 'pinned=%s\nexpected=%s\ngrace=%s\n' "$pinned" "$best_tag" "$grace" >> "$GITHUB_OUTPUT"
   fi
   {
     echo "The tap pins $pinned, but $best_tag was published ${age} h ago, past the ${grace} h grace period."
@@ -193,7 +196,8 @@ self_test() (
   check "$cask" "$releases" "$list" > /dev/null || fail 'the newest final release should pass'
   pin 0.1.0
   check "$cask" "$releases" "$list" > /dev/null 2>&1 && fail 'a tap older than the newest final release should fail'
-  [[ $(<"$GITHUB_OUTPUT") == $'pinned=0.1.0\nexpected=v0.2.0' ]] || fail 'the failure should report both versions'
+  [[ $(<"$GITHUB_OUTPUT") == $'pinned=0.1.0\nexpected=v0.2.0\ngrace=48' ]] ||
+    fail 'the failure should report both versions and the grace period'
   printf 'v0.2.0\tn\t%s\n' "$fresh" > "$releases"
   check "$cask" "$releases" "$list" > /dev/null || fail 'a release within the grace period should pass'
   check "$cask" "$releases" "$list" 5 > /dev/null 2>&1 && fail 'a custom grace period of 5 h should fail'
@@ -232,7 +236,9 @@ self_test() (
   pin 0.2.0
   check "$cask" "$releases" "$list" > /dev/null || fail 'a pin off the withdrawal list should pass'
   pin 0.2.1
+  : > "$GITHUB_OUTPUT"
   check "$cask" "$releases" "$list" > /dev/null 2>&1 && fail 'a pin on the withdrawal list should fail'
+  [[ $(<"$GITHUB_OUTPUT") == 'withdrawn=0.2.1' ]] || fail 'the failure should report the withdrawn version'
   pin 0.2.1-rc1
   check "$cask" "$releases" "$list" > /dev/null 2>&1 && fail 'a suffix should not hide a withdrawn version'
   pin 0.2.1

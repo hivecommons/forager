@@ -1,0 +1,38 @@
+name: Homebrew tap check
+
+# The release workflow's tap job only proposes a bump branch to the Homebrew
+# tap — the supported install channel. The pull request the tap opens from
+# that branch, its CI and its merge all happen outside this repository, and a
+# failed tap job or a stuck pull request left brew serving the previous
+# version with no signal here. This workflow compares the cask's pinned
+# version with the published releases and fails once the tap has been behind
+# for more than the grace period, which leaves the tap's pull request time
+# for its CI and its merge. It runs daily rather than straight after a
+# release, for the same reason.
+on:
+  schedule:
+    - cron: '13 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    name: The tap pins the latest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the cask with the published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/check-tap-version.sh --self-test
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+            '.[] | select(.draft == false) | [.tag_name, (if .prerelease then "y" else "n" end), .published_at] | @tsv' > releases.tsv
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/hivecommons/homebrew-hive/contents/Casks/forager.rb" > forager.rb
+          ./scripts/check-tap-version.sh forager.rb releases.tsv

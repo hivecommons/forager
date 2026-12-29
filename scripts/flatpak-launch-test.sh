@@ -28,7 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for tool in flatpak Xvfb dbus-run-session pgrep; do
+for tool in flatpak Xvfb dbus-run-session pgrep node; do
   command -v "$tool" >/dev/null || {
     echo "Install $tool to launch-test the Flatpak bundle." >&2
     exit 2
@@ -70,17 +70,46 @@ fail() {
   exit 1
 }
 
+# The service is up only when its socket accepts a connection — the proof
+# the window itself waits for (ensure_service_running in
+# crates/forager-core/src/service/runtime.rs polls a connect to this
+# socket). A process named like the service can exist before the socket is
+# bound, and a socket file left by a crashed service accepts nothing, so
+# connect instead of only looking. The sandbox has a runtime directory of its
+# own, /run/user/<uid> whatever the host's is, so the socket is reached
+# through the service's view of the file system. Connecting and closing
+# without a Hello is what the app's own readiness poll does.
+socket_up() {
+  local pid socket
+  pid=$(pgrep -o -f -- '^/app/bin/forager --service') || return 1
+  socket=/proc/$pid/root/run/user/$(id -u)/forager/socket
+  [[ -S $socket ]] || return 1
+  node -e '
+    const net = require("net");
+    const sock = net.connect(process.argv[1]);
+    const giveUp = setTimeout(() => process.exit(1), 2000);
+    sock.on("connect", () => { clearTimeout(giveUp); sock.destroy(); });
+    sock.on("error", () => process.exit(1));
+  ' "$socket"
+}
+
 for _ in {1..60}; do
   sleep 1
   kill -0 "$launcher_pid" 2>/dev/null || fail 'the app exited.'
-  pgrep -f -- '^/app/bin/forager --service' > /dev/null && service_up=1 && break
+  pgrep -f -- '^/app/bin/forager --service' > /dev/null && socket_up && service_up=1 && break
 done
-[[ ${service_up:-} ]] || fail 'the background service did not start.'
+if [[ -z ${service_up:-} ]]; then
+  if pgrep -f -- '^/app/bin/forager --service' > /dev/null; then
+    fail 'the background service started but its socket never accepted a connection.'
+  fi
+  fail 'the background service did not start.'
+fi
 
 # Give a late failure a moment to show.
 sleep 5
 kill -0 "$launcher_pid" 2>/dev/null || fail 'the app exited.'
 pgrep -f -- '^/app/bin/forager --service' > /dev/null || fail 'the background service exited.'
+socket_up || fail 'the background service socket stopped accepting connections.'
 
 # The service has no window, so nothing but itself ends its process: after
 # its shutdown signal it must be gone (or waiting to be reaped) within ten

@@ -7,13 +7,14 @@ page shows and which prototype file shows it, how today's pages become the
 new ones, in what order, what has been decided, and what the design shows
 that the app cannot do yet.
 
-All ten pages of the running app use the design: Welcome
+All twelve pages of the running app use the design: Welcome
 (`ui/first-run.html`, #367), Status (`ui/simple-view.html`, #359),
 Permissions (`ui/permissions.html`, #394), Hives (`ui/choose-hive.html`,
 #398), Your relays (`ui/relays.html`, #399), Preferences
 (`ui/preferences.html`, #401), Help (`ui/help.html`, #404), Consent
-(`ui/consent.html`, #405), Activity (`ui/activity.html`, #509) and Feedback
-(`ui/feedback.html`). The prototypes are static pages in
+(`ui/consent.html`, #405), Activity (`ui/activity.html`, #509), Feedback
+(`ui/feedback.html`), Session (`ui/session.html`, #511) and Relay settings
+(`ui/relay-settings.html`, #699). The prototypes are static pages in
 `ui/prototype/`, with no script and no data; every value on them is a
 sample.
 
@@ -22,23 +23,26 @@ the repository. Where it and the prototype pages differ, the prototype
 pages and this document are right.
 
 What this document says the app does "today", and which issues and pull
-requests it calls open, was checked on 2026-12-24 against commit `3128e6f`.
-Check both again before you start a step.
+requests it calls open, was checked on 2026-12-24 against commit `3128e6f`;
+what it says about Session and Relay settings, on 2026-12-29 against commit
+`8e8e72b`. Check both again before you start a step.
 
 ## Pages
 
-| Page        | Prototype                                           | Window                | Scrolls at 800 x 600 |
-| ----------- | --------------------------------------------------- | --------------------- | -------------------- |
-| Status      | `app-status.html`: waiting for work                 | app window, sidebar   | yes, in main         |
-| Status      | `app-status-working.html`: working on a task        | app window, sidebar   | yes, in main         |
-| Status      | `app-status-paused.html`: paused, Details open      | app window, sidebar   | yes, in main         |
-| Activity    | no prototype: the fifth section of the mock-up      | app window, sidebar   | yes, in main         |
-| Hives       | `app-hives.html`                                    | app window, sidebar   | yes, in main         |
-| Preferences | `app-preferences.html`                              | app window, sidebar   | yes, in main         |
-| Help        | `app-help.html`: opened at "Choosing a hive"        | app window, sidebar   | yes, in main         |
-| Welcome     | `app-welcome.html`: all checks passed               | first run, no sidebar | no                   |
-| Welcome     | `app-welcome-needs-sign-in.html`: one check failing | first run, no sidebar | no                   |
-| Permissions | `app-permissions.html`                              | 700 x 600, no sidebar | yes, in the body     |
+| Page           | Prototype                                           | Window                 | Scrolls at 800 x 600 |
+| -------------- | --------------------------------------------------- | ---------------------- | -------------------- |
+| Status         | `app-status.html`: waiting for work                 | app window, sidebar    | yes, in main         |
+| Status         | `app-status-working.html`: working on a task        | app window, sidebar    | yes, in main         |
+| Status         | `app-status-paused.html`: paused, Details open      | app window, sidebar    | yes, in main         |
+| Relay settings | no prototype                                        | app window, sidebar    | yes, in main         |
+| Activity       | no prototype: the fifth section of the mock-up      | app window, sidebar    | yes, in main         |
+| Hives          | `app-hives.html`                                    | app window, sidebar    | yes, in main         |
+| Preferences    | `app-preferences.html`                              | app window, sidebar    | yes, in main         |
+| Help           | `app-help.html`: opened at "Choosing a hive"        | app window, sidebar    | yes, in main         |
+| Welcome        | `app-welcome.html`: all checks passed               | first run, no sidebar  | no                   |
+| Welcome        | `app-welcome-needs-sign-in.html`: one check failing | first run, no sidebar  | no                   |
+| Permissions    | `app-permissions.html`                              | 700 x 600, no sidebar  | yes, in the body     |
+| Session        | no prototype                                        | 1200 x 720, no sidebar | no                   |
 
 All prototypes are in `ui/prototype/`.
 
@@ -72,6 +76,57 @@ What Forager is doing now. From the top:
 The app's page also has "Recent work", which the prototypes do not draw: the
 last three finished tasks, with "See all" leading to Activity. It is between
 the rows with the switch and "Stop contributing" and Details.
+
+### Relay settings
+
+What is saved for one relay, the hive's own or one the contributor added; the
+page's address names the relay. **Settings** on Status and on each row of Your
+relays opens it; while a relay the contributor added runs too, the one on
+Status is on each relay's own page. It has the sidebar, where Status has
+`aria-current="true"`, not `"page"`, because this page belongs under Status. No
+prototype. From the top:
+
+1. A "Back to …" link to where the page is reached from, the title
+   "Settings for" and the relay's name, and "Help with this page".
+2. One row list: Copies (number field), Model (select, with a "Model name"
+   field under it for "Another model…"), Effort (select) and Role (text
+   field). For an AI tool that chooses its model itself, one row says so in
+   place of Model and Effort. One that keeps the effort of its own setup has no
+   Effort.
+3. A disclosure card, "Advanced: memory and CPU": Memory limit and CPU limit
+   (selects), for each copy, and what the copies need together. It opens by
+   itself when that does not fit in the free memory.
+4. A sentence that says when a change takes effect, then **Save** (primary)
+   and **Cancel**.
+
+Save leads back, and the page it leads to says what was saved. If it cannot
+save, the page stays and says why. For a name that no relay has, or with no
+hive chosen, a card says so in place of the form. The page loads `app.css`,
+`simple-view.css` and `relay-settings.css`.
+
+### Session
+
+What one relay's AI shows on its screen, in a window of its own for each relay
+(`open_session` in `src-tauri/src/session.rs`): 1200 x 720 at first, at least
+600 x 400, no sidebar. **Open session** on Status and on a running relay's row
+of Your relays opens it; while a relay the contributor added runs too, the one
+on Status is on each relay's own page. No prototype. From the top:
+
+1. The header: the relay's name, a line that says whether the contributor is
+   watching or in control, or why there is no session, and "Take control",
+   which asks first in a dialog. While in control, "Back to watching" (primary)
+   stands in its place.
+2. The screen, in all the room there is; it scrolls, not the window. It is
+   dark in both colour schemes, with colours of its own in `ui/session.css`,
+   because the AI picks its colours for that. With no session to show, an
+   empty dashed box stands in its place.
+3. "Use your own terminal", a disclosure card closed until asked for, with the
+   commands and a Copy button beside each.
+
+The page loads `app.css` and `session.css`. Unlike the other windows without a
+sidebar, it has no `.window-body`, no action bar and no "Help with this page".
+Its help is under
+[Watching the AI at work](../getting-started.md#watching-the-ai-at-work).
 
 ### Hives
 
@@ -153,6 +208,8 @@ building them from that file.
 | `relays.html`      | Your relays, with the sidebar     | Done (#399, for #391). No prototype: the page came after the mock-up (#363). It belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | none               | Activity, with the sidebar        | Done (#509, for #487). No prototype: the mock-up's fifth sidebar section, which the prototypes left out because the service kept no history of tasks. The hive keeps the history and the page asks for it (the `finished_tasks` command): the finished tasks of the last 24 hours, 7 days or 30 days, by day, with how each ended and a link to its pull request. It sits under Status in the sidebar. The page asks when it opens, on "Try again" and when Period changes. Status asks the same for "Recent work", and again when a task ends. |
 | the Help window    | Help                              | New page. The help pages are built into the app and open in a window of their own (`open_help`); the new page shows them inside the app window.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| none               | Relay settings, with the sidebar  | Done (#699, for #689). No prototype: the page came after the mock-up. It holds what is saved for one relay and belongs under Status in the sidebar.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| none               | Session, its own page, no sidebar | Done (#511, for #493). No prototype: a window of its own for one relay, which shows what its AI shows and can take control of it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Things on today's pages that the mock-up does not draw, and where they go:
 
@@ -209,8 +266,8 @@ Notes on the steps:
 
 - **Step 1 brought the shell with its first page.** The sidebar is plain
   HTML repeated in each page, so the layout needs no script. Status,
-  Activity, Hives, Your relays, Preferences, Help and Feedback have it. The
-  next page that takes it adds a test to
+  Relay settings, Activity, Hives, Your relays, Preferences, Help and Feedback
+  have it. The next page that takes it adds a test to
   `ui/build.test.ts` that the sidebar markup of every app page is the same
   apart from `aria-current`. Today the sidebar has six links: Status,
   Activity, Hives, Preferences, Help and Feedback. `ui/simple-view-cards.ts` fills `.sidebar-status`

@@ -15,7 +15,8 @@ import { slowStartCard } from "./slow-start.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import type { StatusKind } from "./simple-view-model.js";
 import { savingLimits } from "./limits.js";
-import { showTool, showToolNote, toolInfo, toolLock, toolOf } from "./ai-tool.js";
+import { showToolNote, toolLock, toolOf } from "./ai-tool.js";
+import { showToolTiles } from "./tool-tiles.js";
 import { invoke } from "./tauri.js";
 import { byId, newTool, page, renderSetup, saveChoice, showNewsAfter } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
@@ -86,16 +87,13 @@ export function renderModelKept(): void {
 // The chosen AI tool, and what choosing it brings.
 export function renderTool(): void {
   const lock = toolLock(page.state);
-  const list = byId<HTMLSelectElement>("tool");
-  showTool(list, page.state, lock !== null);
   const own = page.state?.hive_tool;
   const defaults = page.state?.defaults;
-  if (defaults) {
-    if (list.options[0].value !== "") list.prepend(document.createElement("option"));
-    list.options[0].value = "";
-    list.options[0].text = `Default (${toolInfo(defaults.tool).label})`;
-    list.value = own ?? "";
-  }
+  showToolTiles(byId("tool"), {
+    chosen: defaults ? (own ?? "") : toolOf(page.state),
+    defaultTool: defaults?.tool,
+    locked: page.state === null || lock !== null,
+  });
   byId("tool-own").textContent = own === undefined ? "" : " · own";
   byId("tool-note").textContent = lock ?? "";
   showToolNote(byId("tool-sign-in"), page.state);

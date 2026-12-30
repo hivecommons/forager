@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expectTool } from "./ai-tool-field";
 
 // What is known before a start is said before it: that hivectl has another AI
 // tool saved for the hive, and that Forager cannot read the usage of a model.
@@ -104,7 +105,7 @@ test("the button fills in Add a relay, once", async ({ page }) => {
   await expect(nameBox(page)).toHaveValue("bees-agy");
   await expect(nameBox(page)).toBeFocused();
   await expect(nameBox(page)).toHaveAccessibleDescription(/Filled in from your choices/);
-  await expect(page.locator("#tool")).toHaveValue("agy");
+  await expectTool(page, "agy");
   await expect(page.locator("#model")).toHaveValue(model);
   await expect(page.locator("#role")).toHaveValue("review");
 
@@ -122,7 +123,7 @@ test("a typed model and its effort are filled in too", async ({ page }) => {
   await page.locator("#effort").selectOption("low");
   await onward(page).click();
   await expect(nameBox(page)).toHaveValue("bees-claude");
-  await expect(page.locator("#tool")).toHaveValue("claude");
+  await expectTool(page, "claude");
   await expect(page.locator("#model-name")).toHaveValue("claude-next");
   await expect(page.locator("#effort")).toHaveValue("low");
 });

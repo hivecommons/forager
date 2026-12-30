@@ -147,7 +147,8 @@ function renderTryAgain(): void {
   if (!focused || !check.hidden || !models.hidden) return;
   const start = byId<HTMLButtonElement>("btn-start");
   const list = byId(byId("model-itself").hidden ? "model" : "tool");
-  (start.disabled ? list : start).focus();
+  const target = list.querySelector<HTMLElement>('[aria-checked="true"]') ?? list;
+  (start.disabled ? target : start).focus();
 }
 
 // The added relays of the chosen hive that run the chosen AI tool.

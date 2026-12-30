@@ -293,3 +293,90 @@ code {
   justify-content: flex-start;
   margin-inline-start: 0;
 }
+
+/* The AI tool tiles: a grid that fills the width, seven in a row on a page
+   1280px wide, with every tile of a row as high as the others. */
+.tool-choice {
+  flex-basis: 100%;
+}
+
+.tool-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.5rem;
+  inline-size: 100%;
+}
+
+.tool-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The chosen tile is told by its border, its background and the check mark
+   that follows its name, not by colour alone. */
+.tool-tile[aria-checked="true"] {
+  border-color: var(--accent-fill);
+  background-color: color-mix(in srgb, var(--accent-fill) 14%, var(--surface));
+  box-shadow: 0 0 0 1px var(--accent-fill);
+}
+
+.tool-tile[aria-checked="true"] .tool-tile-name::after {
+  content: " ✓";
+}
+
+.tool-tile:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tool-tile:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The logo's square is dark in every skin, light and dark, so the logos that
+   have one colour are drawn in a light one. */
+.tool-tile-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 0.3125rem;
+  background-color: #1b1f26;
+  color: #f1f3f5;
+}
+
+.tool-tile-logo svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.tool-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.tool-tile-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tool-tile-line {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}

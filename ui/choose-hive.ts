@@ -16,6 +16,7 @@ import { EFFORT_LEVELS } from "./hive-choice.js";
 import type { CheckResult, RulesCheck } from "./hive-choice.js";
 import type { RelayState, RelaySummary } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
+import { onToolPick } from "./tool-tiles.js";
 import type { ToolState } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
@@ -188,8 +189,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("btn-check-again").addEventListener("click", checkAgain);
   byId("btn-models-again").addEventListener("click", askModelsAgain);
   byId("btn-add-relay").addEventListener("click", goToRelays);
-  const tool = byId<HTMLSelectElement>("tool");
-  tool.addEventListener("change", () => void saveTool(tool.value));
+  onToolPick(byId("tool"), (tool) => void saveTool(tool));
   byId("model").addEventListener("change", () => {
     // "Another model…" with nothing typed yet is no question for a hive that
     // has already said what it accepts.

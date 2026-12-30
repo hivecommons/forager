@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { expectTool, expectToolEnabled, onTiles, pickTool } from "./ai-tool-field";
 
 // Choosing another AI tool than Claude Code: the AI tool list on the Welcome, Hives
 // and Preferences pages, and the note on "Your relays".
@@ -147,17 +148,17 @@ const asked = (page: Page, command: string) =>
 test("Welcome does not ask for Claude Code when agy is the tool", async ({ page }) => {
   await open(page, "/first-run", claude);
   const go = page.getByRole("button", { name: "Continue" });
-  await expect(tool(page)).toHaveValue("claude");
+  await expectTool(page, "claude");
   await expect(page.locator("#continue-hint")).toHaveText("Step 4 of 4: Claude Code sign-in.");
   await expect(go).toBeDisabled();
 
-  await tool(page).selectOption("agy (Google Antigravity)");
+  await pickTool(page, "agy");
   await expect(page.getByRole("heading", { name: "agy sign-in" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Claude Code sign-in" })).toBeHidden();
   await expect(go).toBeEnabled();
   expect(await asked(page, "set_tool")).toEqual([{ tool: "agy" }]);
 
-  await tool(page).selectOption("Claude Code");
+  await pickTool(page, "claude");
   await expect(go).toBeDisabled();
 });
 
@@ -170,7 +171,7 @@ test("Hives shows the models and the effort of the tool, without asking for cons
   const start = page.getByRole("button", { name: "Start", exact: true });
   await expect(start).toBeEnabled();
 
-  await tool(page).selectOption("agy");
+  await pickTool(page, "agy");
   await expect(model(page)).toHaveValue("gemini-helium-medium");
   await expect(model(page).locator("option")).toHaveText([
     "Choose a model",
@@ -187,7 +188,7 @@ test("Hives shows the models and the effort of the tool, without asking for cons
   // The agreement covers every AI tool.
   await expect(start).toBeEnabled();
 
-  await tool(page).selectOption("claude");
+  await pickTool(page, "claude");
   await expect(model(page)).toHaveValue("claude-opus-5-5");
   await expect(effort(page)).toBeEnabled();
   await expect(start).toBeEnabled();
@@ -202,9 +203,9 @@ test("Preferences leads to the statement while it is not agreed to", async ({ pa
 
 test("Preferences saves the tool, and a model with the effort in its name", async ({ page }) => {
   await open(page, "/preferences", claude);
-  await expect(tool(page)).toHaveValue("claude");
+  await expectTool(page, "claude");
   await expect(page.locator("#checks-desc")).toHaveText("Not ready: Claude Code sign-in.");
-  await tool(page).selectOption("agy");
+  await pickTool(page, "agy");
   await expect(page.locator("#tool-status")).toHaveText("Saved.");
   await expect(page.locator("#tool-sign-in")).toContainText(agyNote);
   await expect(page.locator("#tool-consent")).toBeHidden();
@@ -220,8 +221,8 @@ test("Preferences saves the tool, and a model with the effort in its name", asyn
 for (const url of ["/first-run", "/choose-hive", "/preferences"])
   test(`the tool cannot be changed on ${url} while a relay runs`, async ({ page }) => {
     await open(page, url, { ...agy, relay: { ...relay, status: "working" } });
-    await expect(tool(page)).toHaveValue("agy");
-    await expect(tool(page)).toBeDisabled();
+    await expectTool(page, "agy");
+    await expectToolEnabled(page, false);
   });
 
 test("a relay added on Your relays has its own tool", async ({ page }) => {
@@ -229,10 +230,10 @@ test("a relay added on Your relays has its own tool", async ({ page }) => {
   await expect(page.locator('[data-relay="scan"]')).toContainText(
     "Codex (OpenAI): Not started by Forager",
   );
-  await expect(tool(page)).toHaveValue("claude");
+  await expectTool(page, "claude");
   await expect(model(page)).toHaveValue("claude-opus-5-5");
 
-  await tool(page).selectOption("Codex (OpenAI)");
+  await pickTool(page, "codex");
   await expect(page.locator("#tool-sign-in code")).toHaveText(COMMAND);
   await expect(model(page).locator("option")).toHaveText([
     "Choose a model",
@@ -252,7 +253,7 @@ test("a relay added on Your relays has its own tool", async ({ page }) => {
   expect(await asked(page, "set_tool")).toEqual([]);
 
   // The name of an agy model says its effort.
-  await tool(page).selectOption("agy (Google Antigravity)");
+  await pickTool(page, "agy");
   await model(page).selectOption("gemini-helium-high");
   await expect(effort(page)).toBeDisabled();
 });
@@ -260,28 +261,46 @@ test("a relay added on Your relays has its own tool", async ({ page }) => {
 for (const url of ["/first-run", "/choose-hive", "/preferences"])
   test(`${url} has every AI tool in one list and says how to sign in`, async ({ page }) => {
     await open(page, url, claude);
-    await expect(tool(page)).toBeEnabled();
-    await expect(tool(page).locator("option")).toHaveText([
-      "Claude Code",
-      "agy (Google Antigravity)",
-      "Bob",
-      "Cline",
-      "Codex (OpenAI)",
-      "GitHub Copilot",
-      "Goose",
-      "LiteLLM",
-      "llm-d",
-      "Oh My Pi",
-      "OpenHands",
-      "OpenRouter",
-      "Pi",
-      "vLLM",
-    ]);
-    await expect(tool(page).locator("optgroup")).toHaveCount(0);
+    await expectToolEnabled(page, true);
+    if (onTiles(page))
+      await expect(page.locator("#tool .tool-tile-name")).toHaveText([
+        "Antigravity",
+        "Bob",
+        "Claude Code",
+        "Cline",
+        "Codex",
+        "GitHub Copilot",
+        "Goose",
+        "LiteLLM",
+        "llm-d",
+        "Oh My Pi",
+        "OpenHands",
+        "OpenRouter",
+        "Pi",
+        "vLLM",
+      ]);
+    else
+      await expect(tool(page).locator("option")).toHaveText([
+        "Claude Code",
+        "agy (Google Antigravity)",
+        "Bob",
+        "Cline",
+        "Codex (OpenAI)",
+        "GitHub Copilot",
+        "Goose",
+        "LiteLLM",
+        "llm-d",
+        "Oh My Pi",
+        "OpenHands",
+        "OpenRouter",
+        "Pi",
+        "vLLM",
+      ]);
+    if (!onTiles(page)) await expect(tool(page).locator("optgroup")).toHaveCount(0);
     const box = page.locator("#tool-sign-in");
     await expect(box).toBeHidden();
 
-    await tool(page).selectOption("Codex (OpenAI)");
+    await pickTool(page, "codex");
     await expect(box).toContainText("Codex uses your ChatGPT sign-in on this computer.");
     await expect(box.locator("code")).toHaveText(COMMAND);
     await page.evaluate(() => {
@@ -297,7 +316,7 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
     await push(page, codex);
     await expect(box.getByRole("status")).toHaveText("Copied.");
 
-    await tool(page).selectOption("Claude Code");
+    await pickTool(page, "claude");
     await expect(box).toBeHidden();
   });
 
@@ -323,7 +342,7 @@ for (const [name, heading, command, says] of [
     await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
     for (const url of ["/first-run", "/choose-hive", "/preferences"]) {
       await page.goto(url);
-      await expect(tool(page)).toHaveValue(name);
+      await expectTool(page, name);
       await expect(page.locator("#tool-sign-in")).toContainText(says);
       await expect(page.locator("#tool-sign-in code")).toHaveText(command);
     }
@@ -415,12 +434,12 @@ test("the AI tool list on Welcome waits for a running sign-in", async ({ page })
   await hold(page, "sign_in_github");
   await page.getByRole("button", { name: "Renew GitHub sign-in" }).click();
   await expect(page.locator("#signin-progress")).toHaveText("Starting sign-in…");
-  await expect(tool(page)).toBeDisabled();
+  await expectToolEnabled(page, false);
 
   // The contributor cancels it.
   await answer(page, "sign_in_github", false);
   await expect(page.locator("#signin-progress")).toHaveText("GitHub sign-in cancelled.");
-  await tool(page).selectOption("agy");
+  await pickTool(page, "agy");
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
 });
 
@@ -428,7 +447,7 @@ test("Continue is right for a tool saved while a sign-in ran", async ({ page }) 
   await open(page, "/first-run", claude);
   await hold(page, "sign_in_github");
   await hold(page, "set_tool");
-  await tool(page).selectOption("agy");
+  await pickTool(page, "agy");
   await page.getByRole("button", { name: "Renew GitHub sign-in" }).click();
   await answer(page, "set_tool", "as scripted");
   await expect(page.getByRole("heading", { name: "agy sign-in" })).toBeVisible();
@@ -452,20 +471,20 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
     // Only a relay beside the hive's own runs.
     await open(page, url, { ...claude, relays: [review] });
     await expect(page.getByText(stopOther)).toBeVisible();
-    await expect(tool(page)).toBeDisabled();
+    await expectToolEnabled(page, false);
 
     // Stop contributing, on the Status page, stops every relay.
     await push(page, { ...claude, relay: own, relays: [bees, review] });
     await expect(page.getByText(stopOwn)).toBeVisible();
-    await expect(tool(page)).toBeDisabled();
+    await expectToolEnabled(page, false);
 
     // The hive's own relay keeps its row after it has stopped.
     const stopped = { ...own, status: "stopped" };
     await push(page, { ...claude, relay: stopped, relays: [{ ...bees, relay: stopped }, review] });
     await expect(page.getByText(stopOther)).toBeVisible();
-    await expect(tool(page)).toBeDisabled();
+    await expectToolEnabled(page, false);
 
     await push(page, { ...claude, relay: stopped, relays: [{ ...bees, relay: stopped }] });
-    await expect(tool(page)).toBeEnabled();
+    await expectToolEnabled(page, true);
     await expect(page.getByText("To change the AI tool")).toBeHidden();
   });

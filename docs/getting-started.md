@@ -169,8 +169,11 @@ and whether it is online.
 
 After you join, the **Before you start** section asks for these choices:
 
-- **AI tool**: Claude Code, agy, Bob, Cline, Codex, GitHub Copilot, Goose, LiteLLM, llm-d,
-  Oh My Pi, OpenHands, OpenRouter, Pi or vLLM. The text below the choices says how to sign in to it
+- **AI tool**: one tile for each of Claude Code, Antigravity (agy), Bob, Cline, Codex,
+  GitHub Copilot, Goose, LiteLLM, llm-d, Oh My Pi, OpenHands, OpenRouter, Pi and vLLM, with
+  its logo (Bob, LiteLLM, llm-d and Oh My Pi show a stand-in symbol, as they have no logo of their own). Your default tool comes first, marked **Your default**; choosing it makes
+  the hive follow the default. The others follow in alphabetical order. The chosen tile has
+  a bright border and a check mark. The text below the choices says how to sign in to it
   ([more about that](#signing-in-to-the-other-ai-tools)).
   Each keeps its own model and effort. When the
   tool still needs an API key or the address of your server, a red line below the

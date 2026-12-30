@@ -170,11 +170,17 @@
 
           <div class="choice">
             <div class="field-row">
-              <div class="labelled">
-                <label for="tool">AI tool<span id="tool-own" class="own"></span></label>
-                <span class="select">
-                  <select id="tool" aria-describedby="tool-note" disabled></select>
-                </span>
+              <div class="labelled tool-choice">
+                <span class="label" id="tool-label"
+                  >AI tool<span id="tool-own" class="own"></span
+                ></span>
+                <div
+                  id="tool"
+                  class="tool-tiles"
+                  role="radiogroup"
+                  aria-labelledby="tool-label"
+                  aria-describedby="tool-note"
+                ></div>
               </div>
               <div class="labelled" id="model-itself" hidden>
                 <span class="label">Model and effort</span>

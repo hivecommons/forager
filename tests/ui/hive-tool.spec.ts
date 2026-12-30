@@ -97,8 +97,10 @@ const open = async (
             throw new Error(`The test has no answer for ${command}`);
         }
       };
+      const handlers: Record<string, (event: { payload: unknown }) => void> = {};
       Object.assign(window, {
         calls,
+        handlers,
         __TAURI__: {
           core: {
             Channel: class {},
@@ -107,7 +109,12 @@ const open = async (
               return structuredClone(run(command, args));
             },
           },
-          event: { listen: async () => () => {} },
+          event: {
+            async listen(event: string, handler: (event: { payload: unknown }) => void) {
+              handlers[event] = handler;
+              return () => {};
+            },
+          },
         },
       });
     },
@@ -135,25 +142,55 @@ const noModel = ["set_relay_model", { hive: "bees", model: "", effort: "" }];
 const noTool = ["set_tool", { hive: "bees", tool: "" }];
 
 const tool = (page: Page) => page.getByLabel(/^AI tool/);
-const picked = (page: Page) => tool(page).locator("option:checked");
+// The Hives page has tiles in place of a list; Preferences has the list.
+const tiles = (page: Page) => page.getByRole("radiogroup", { name: /^AI tool/ });
+const tile = (page: Page, name: string | RegExp) => tiles(page).getByRole("radio", { name });
+const picked = (page: Page) => tiles(page).getByRole("radio", { checked: true });
+const picks = (page: Page, name: string | RegExp) => tile(page, name).click();
 const useDefaults = (page: Page) => page.getByRole("button", { name: "Use the defaults" });
+
+test("when the default tool changes, each tool has one tile and the default's is first", async ({
+  page,
+}) => {
+  await open(page, "/choose-hive", state(null, { defaults: { tool: "pi", model: NONE } }));
+  await expect(tiles(page).getByRole("radio")).toHaveCount(14);
+  await tile(page, "Pi").first().focus();
+
+  const next = state(null, { defaults: { tool: "claude", model: opus } });
+  await page.evaluate(
+    (payload) =>
+      (
+        window as unknown as { handlers: Record<string, (e: { payload: unknown }) => void> }
+      ).handlers["forager://state"]({ payload }),
+    next,
+  );
+  await expect(tiles(page).getByRole("radio")).toHaveCount(14);
+  await expect(tiles(page).getByRole("radio").first()).toContainText("Claude Code");
+  await expect(tiles(page).getByRole("radio").first()).toContainText("Your default");
+  await expect(tile(page, /^Pi\b/)).toHaveCount(1);
+  await expect(tile(page, /^Pi\b/)).not.toContainText("Your default");
+  await expect(picked(page)).toContainText("Your default");
+});
 
 test("a hive follows the default tool until it gets its own, and goes back", async ({ page }) => {
   await open(page, "/choose-hive", state(null), [state("codex"), state(null)]);
-  await expect(picked(page)).toHaveText("Default (Claude Code)");
+  await expect(picked(page)).toContainText("Claude Code");
+  await expect(picked(page)).toContainText("Your default");
   await expect(page.getByText("This hive uses your defaults.")).toBeVisible();
   await expect(useDefaults(page)).toBeHidden();
 
-  await tool(page).selectOption("codex");
+  await picks(page, "Codex");
   expect(await asked(page, "set_tool")).toEqual([{ hive: "bees", tool: "codex" }]);
-  await expect(page.getByLabel("AI tool · own")).toHaveValue("codex");
+  await expect(page.locator("#tool-own")).toHaveText(" · own");
+  await expect(picked(page)).toContainText("Codex");
   await expect(page.getByText("This hive uses your defaults.")).toBeHidden();
   // Codex has no default model here, so there is one to choose.
   await expect(page.getByLabel(/^Model/).locator("option:checked")).toHaveText("Choose a model");
 
   await useDefaults(page).click();
-  await expect(picked(page)).toHaveText("Default (Claude Code)");
-  await expect(page.getByLabel("AI tool · own")).toHaveCount(0);
+  await expect(picked(page)).toContainText("Claude Code");
+  await expect(picked(page)).toContainText("Your default");
+  await expect(page.locator("#tool-own")).toHaveText("");
   await expect(useDefaults(page)).toBeHidden();
   expect((await asked(page, "set_tool"))[1]).toEqual({ hive: "bees", tool: "" });
   await expect(page.getByText("This hive uses your defaults.")).toBeVisible();
@@ -161,8 +198,9 @@ test("a hive follows the default tool until it gets its own, and goes back", asy
 
 test("the default itself can be the hive's own tool", async ({ page }) => {
   await open(page, "/choose-hive", state("claude"));
-  await expect(page.getByLabel("AI tool · own")).toHaveValue("claude");
-  await expect(tool(page).locator("option").first()).toHaveText("Default (Claude Code)");
+  await expect(page.locator("#tool-own")).toHaveText(" · own");
+  // The default's tile also stands for a hive whose own tool is the default.
+  await expect(picked(page)).toContainText("Your default");
 });
 
 test("the defaults come back with the model the hive has of its own", async ({ page }) => {
@@ -181,7 +219,8 @@ test("the model of the hive's own tool goes with the tool", async ({ page }) => 
   await open(page, "/choose-hive", state("codex", own), [state(null)]);
   await expect(page.getByLabel("Model · own")).toHaveValue("gpt-6.2-sol");
   await useDefaults(page).click();
-  await expect(picked(page)).toHaveText("Default (Claude Code)");
+  await expect(picked(page)).toContainText("Claude Code");
+  await expect(picked(page)).toContainText("Your default");
   await expect(page.getByText("This hive uses your defaults.")).toBeVisible();
   // A model is saved for the tool the hive has, so it goes first.
   expect(await saves(page)).toEqual([noModel, noTool]);
@@ -190,8 +229,9 @@ test("the model of the hive's own tool goes with the tool", async ({ page }) => 
 test("the Default of the AI tool list keeps the model of the tool it leaves", async ({ page }) => {
   const own = { hive_model: { model: "gpt-6.2-sol", effort: "" } };
   await open(page, "/choose-hive", state("codex", own), [state(null)]);
-  await tool(page).selectOption("");
-  await expect(picked(page)).toHaveText("Default (Claude Code)");
+  await picks(page, /Claude Code/);
+  await expect(picked(page)).toContainText("Claude Code");
+  await expect(picked(page)).toContainText("Your default");
   expect(await saves(page)).toEqual([noTool]);
 });
 
@@ -211,18 +251,20 @@ test("a tool that could not be given up leaves the hive able to start", async ({
 test("while a relay runs the hive keeps its tool, and the button says so", async ({ page }) => {
   const why = "To change the AI tool, stop contributing first, on the Status page.";
   await open(page, "/choose-hive", state("codex", running));
-  await expect(tool(page)).toBeDisabled();
+  await expect(tile(page, "Codex")).toBeDisabled();
   await useDefaults(page).click();
   await expect(page.locator("#tool-note")).toHaveText(why);
   expect(await asked(page, "set_tool")).toEqual([]);
-  await expect(page.getByLabel("AI tool · own")).toHaveValue("codex");
+  await expect(page.locator("#tool-own")).toHaveText(" · own");
+  await expect(picked(page)).toContainText("Codex");
 });
 
 test("a service without a tool for each hive has the plain list", async ({ page }) => {
   const { defaults: _, ...older } = state(null);
   await open(page, "/choose-hive", older, [older]);
-  await expect(picked(page)).toHaveText("Claude Code");
-  await tool(page).selectOption("codex");
+  await expect(picked(page)).toContainText("Claude Code");
+  await expect(picked(page)).not.toContainText("Your default");
+  await picks(page, "Codex");
   expect(await asked(page, "set_tool")).toEqual([{ tool: "codex" }]);
 });
 
@@ -230,7 +272,7 @@ test("Preferences has the default tool and its model, not the chosen hive's", as
   await open(page, "/preferences", state("codex", running), [
     state("codex", { ...running, defaults: { tool: "pi", model: NONE, task_limit: 3 } }),
   ]);
-  await expect(picked(page)).toHaveText("Claude Code");
+  await expect(tool(page).locator("option:checked")).toHaveText("Claude Code");
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("claude-opus-5-5");
   await expect(page.getByLabel("Keep for myself")).toBeVisible();
   await expect(

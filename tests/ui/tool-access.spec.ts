@@ -348,11 +348,14 @@ for (const scheme of ["light", "dark"] as const)
           const { color, fontSize, fontWeight } = getComputedStyle(el);
           return [color, fontSize, fontWeight];
         });
-      expect(await top("#model-itself")).toBeCloseTo(
-        await top(".labelled:has(> .select #tool)"),
-        0,
-      );
-      expect(await style("#model-itself > :first-child")).toEqual(await style('label[for="tool"]'));
+      // The tiles of the Hives page are a row of their own above it.
+      const label = url === "/choose-hive" ? "#tool-label" : 'label[for="tool"]';
+      if (url !== "/choose-hive")
+        expect(await top("#model-itself")).toBeCloseTo(
+          await top(".labelled:has(> .select #tool)"),
+          0,
+        );
+      expect(await style("#model-itself > :first-child")).toEqual(await style(label));
       await page.setViewportSize(SMALLEST);
       const wide = await page.evaluate(() => {
         const main = document.querySelector("main") as HTMLElement;

@@ -88,15 +88,15 @@ const PERMISSIONS: Permission[] = [
     ],
   },
   {
-    name: "Local web server for Forager in the browser (127.0.0.1)",
+    name: "Local web server for Forager in the browser (127.0.0.1 and 127.0.0.2)",
     type: "network",
     reason:
       "In the browser version (forager-web, see Forager in the browser), Forager's pages are served to your own browser by a server on this computer.",
     details: [
-      "Listens on 127.0.0.1 only, on port 47837, or on a free port when that one is taken",
-      "Also listens on 127.0.0.2, another origin to a browser, for the tabs that show one relay's session. A session tab carries its own HttpOnly cookie, which the server gives only for a one-time ticket and which names that one relay's session; from there the tab may only look at and control that session, and no other command of Forager. The pages on 127.0.0.1 refuse every request a session tab sends them",
+      "Listens on 127.0.0.1 for the pages, on port 47837, or on a free port when that one is taken. Listens on no other address than 127.0.0.1 and 127.0.0.2",
+      "Also listens on 127.0.0.2, another origin to a browser, for the tabs that show one relay's session, on the same port when it is free. A session tab carries its own HttpOnly cookie, which the server gives only for a one-time ticket and which names that one relay's session; from there the tab may only look at and control that session, and no other command of Forager. The pages on 127.0.0.1 refuse every request a session tab sends them",
       "Closes every connection from another user of this computer. It reads /proc/net/tcp to find the owner of each one",
-      "Answers only requests that name it as 127.0.0.1, come from its own pages and carry the secret of this start. A browser gets the secret as an HttpOnly cookie, in exchange for a one-time ticket",
+      "On 127.0.0.1, answers only requests that name it as 127.0.0.1, come from its own pages and carry the secret of this start. A browser gets the secret as an HttpOnly cookie, in exchange for a one-time ticket. On 127.0.0.2, answers only requests that name it as 127.0.0.2 and carry a session tab's cookie, and then only the commands of that tab's session",
       "Writes the port and the secret to $XDG_RUNTIME_DIR/forager/browser.json, mode 0600, so that starting Forager again opens a tab on the running one. Removes the file when it ends",
       "Opens the first tab with xdg-open. On a computer without a desktop it prints the address instead",
       'Sends desktop notifications itself, to org.freedesktop.Notifications on the session bus (see "Desktop notifications")',

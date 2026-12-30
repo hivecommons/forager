@@ -97,10 +97,12 @@ computer. Other programs, and other users, can be on it too. So the server:
   command must also carry the header `X-Forager-Request`, which no other
   website can add without asking the server first, and the server never
   agrees;
-- refuses any request without the secret of the Forager that runs now. The
-  secret is new at every start. A browser gets it only as an `HttpOnly`,
-  `SameSite=Strict` cookie, in exchange for the one-time ticket in the address
-  Forager opens, so no page or script can read it. It's never logged. The
+- on the pages' origin, `127.0.0.1`, refuses any request without the secret
+  of the Forager that runs now (a session tab carries a cookie of its own
+  instead, see below). The secret is new at every start. A browser gets it
+  only as an `HttpOnly`, `SameSite=Strict` cookie, in exchange for the
+  one-time ticket in the address Forager opens, so no page or script can
+  read it. It's never logged. The
   secret and the port are also kept in `$XDG_RUNTIME_DIR/forager/browser.json`,
   which only you can read, and which is trusted only while the Forager that
   wrote it still runs, so that starting Forager again can ask the running one

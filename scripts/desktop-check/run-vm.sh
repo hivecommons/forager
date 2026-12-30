@@ -31,7 +31,9 @@ drives=()
 fedora_releases=https://dl.fedoraproject.org/pub/fedora/linux/releases
 ubuntu_lts=${UBUNTU_LTS:-26.04}
 ubuntu_image=https://cloud-images.ubuntu.com/releases/$ubuntu_lts/release/ubuntu-$ubuntu_lts-server-cloudimg-amd64.img
-bluefin_image=ghcr.io/ublue-os/bluefin:stable
+# ghcr.io/ublue-os/bluefin:stable on 2026-12-30. Refresh the digest with the
+# image builder's below.
+bluefin_image=ghcr.io/ublue-os/bluefin@sha256:48edb7654b72b370d5d4d9e50e965903a0958539015083538076b196bb82fb99
 # quay.io/centos-bootc/bootc-image-builder:latest on 2026-12-28.
 image_builder=quay.io/centos-bootc/bootc-image-builder@sha256:705513cdf429c3c02828b213a40ae37990499dcd95870ba70a64c505b2a43e5d
 
@@ -62,6 +64,20 @@ cat > "$work/seed/custom.conf" <<'GDM'
 AutomaticLoginEnable=True
 AutomaticLogin=tester
 GDM
+
+# Download "$2" to "$1", then check it against the SHA-256 listed for the file
+# name "$3" in the checksum file "$4" (a URL): "sha256sum" format as Ubuntu
+# publishes, or the BSD-style "SHA256 (name) = hash" lines Fedora does.
+fetch_verified() {
+  local dest=$1 url=$2 name=$3 sums=$4 want
+  curl -fsSL -o "$dest.sums" "$sums"
+  want=$(sed -n -e "s/^SHA256 ($name) = \([0-9a-f]\{64\}\)\s*$/\1/p" \
+    -e "s/^\([0-9a-f]\{64\}\) [ *]\?$name\s*$/\1/p" "$dest.sums" | head -n 1)
+  [[ -n $want ]] || { echo "No SHA-256 for $name in $sums" >&2; exit 1; }
+  curl -fsSL -o "$dest" "$url"
+  echo "$want  $dest" | sha256sum --check --strict - ||
+    { echo "$name does not match the checksum published at $sums" >&2; exit 1; }
+}
 
 indent() { sed "s/^/$1/" "$2"; }
 
@@ -132,7 +148,8 @@ case $distro in
     images=$fedora_releases/$release/Cloud/x86_64/images
     image=$(curl -fsSL "$images/" | grep -o 'Fedora-Cloud-Base-Generic-[^"<]*\.qcow2' | head -n 1)
     echo "Fedora $release: $image"
-    curl -fsSL -o "$work/base.img" "$images/$image"
+    checksum=$(curl -fsSL "$images/" | grep -o "Fedora-Cloud-$release-[^\"<]*-CHECKSUM" | head -n 1)
+    fetch_verified "$work/base.img" "$images/$image" "$image" "$images/$checksum"
     cat > "$work/seed/install" <<'INSTALL'
 dnf -y install @workstation-product-environment ||
   dnf -y group install workstation-product-environment ||
@@ -144,7 +161,7 @@ INSTALL
     ;;
   ubuntu)
     echo "Ubuntu $ubuntu_lts"
-    curl -fsSL -o "$work/base.img" "$ubuntu_image"
+    fetch_verified "$work/base.img" "$ubuntu_image" "${ubuntu_image##*/}" "${ubuntu_image%/*}/SHA256SUMS"
     # linux-generic is the kernel of a desktop installation; the cloud
     # image's kernel leaves out drivers the desktop needs.
     cat > "$work/seed/install" <<'INSTALL'

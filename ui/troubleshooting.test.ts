@@ -70,3 +70,36 @@ test("the troubleshooting page has a section for the update-check failure line",
     'docs/troubleshooting.md has no section for "Cannot check for Forager updates"',
   );
 });
+
+// Adding and removing a relay are Relays-page actions, so their words come
+// from the page's own request helper, not from the service's reason
+// sentences. The service logs both failures, as it logs the six verbs above,
+// so a bug report's log names them.
+test("the troubleshooting page lists a failed add or remove by the words the window shows", () => {
+  const window = read("ui/relays.ts");
+  const service = read("crates/forager-core/src/service/state_machine.rs");
+  const page = read("docs/troubleshooting.md");
+  const section = page.slice(
+    page.indexOf("\n## Relay verb failures\n"),
+    page.indexOf('\n## "Not connected"\n'),
+  );
+  assert.ok(section.length > 0, 'docs/troubleshooting.md has no "Relay verb failures" section');
+  for (const [windowSays, logSays] of [
+    ["Could not add", "could not add the relay"],
+    ["Could not remove", "could not remove the relay"],
+  ] as const) {
+    assert.ok(
+      window.includes(`\`${windowSays} \${name}\``),
+      `the window no longer says "${windowSays} <name>"`,
+    );
+    assert.ok(service.includes(`warn!("${logSays} `), `the service does not log "${logSays}"`);
+    assert.ok(
+      section.includes(`"${windowSays} <name>`),
+      `"Relay verb failures" in docs/troubleshooting.md does not quote "${windowSays} <name>"`,
+    );
+    assert.ok(
+      section.includes(`"${logSays} <name>`),
+      `"Relay verb failures" in docs/troubleshooting.md does not quote the log words "${logSays} <name>"`,
+    );
+  }
+});

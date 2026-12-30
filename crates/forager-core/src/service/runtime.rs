@@ -283,7 +283,7 @@ impl Shared {
             ServiceCommand::EditRelay { ref name, .. } => {
                 let name = name.clone();
                 let before = self.state_machine.lock().await.copies(&name);
-                let reply = self.handle_now(cmd).await;
+                let reply = self.handle_now(cmd, asked).await;
                 // Only a higher number brings back a copy that was stopped or
                 // took its tasks. One that is missing by itself still waits.
                 if self.state_machine.lock().await.copies(&name) > before {
@@ -312,13 +312,14 @@ impl Shared {
             }
             other => other,
         };
-        let reply = self.handle_now(cmd).await;
+        let reply = self.handle_now(cmd, asked).await;
         self.follow_no_new_tasks(&reply, asked).await;
         reply
     }
 
-    /// Handle a command that the state machine answers by itself.
-    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+    /// Handle a command that the state machine answers by itself. `asked` is
+    /// the number of the command that led to it.
+    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand, asked: u64) -> Event {
         let (_not_while_polling, mut sm) = loop {
             if let Some(answer) = self.cancel_start(&cmd).await {
                 return answer;
@@ -559,7 +560,7 @@ impl Shared {
                             if held {
                                 last = before;
                                 let stop = ServiceCommand::QuitNamed { name, finish_first: true };
-                                shared.handle_now(stop).await;
+                                shared.handle_now(stop, asked).await;
                                 shared.state_machine.lock().await.want_copy(relay, number);
                             }
                         }

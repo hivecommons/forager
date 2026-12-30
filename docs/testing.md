@@ -7,7 +7,12 @@ not work. You need no programming tools and no rights on the project.
 it is not on Flathub. Expect things to break and to change from one build to
 the next. The steps below install the newest build instead. If you installed
 Forager with Homebrew earlier, remove it with
-`brew uninstall --cask hivecommons/hive/forager` first.
+`brew uninstall --cask hivecommons/hive/forager` first. That command only
+works while your local copy of the tap still carries the cask. If it fails
+with `Cask 'hivecommons/hive/forager' is unavailable`, the tap has dropped
+the cask; remove the installed copy with
+`brew uninstall --cask --force hivecommons/hive/forager` or, if that also
+fails, delete `$(brew --prefix)/Caskroom/forager` by hand.
 
 If you also install the Forager program (see the README), quit the Flatpak
 and remove it first (`flatpak kill io.github.hivecommons.Forager`, then

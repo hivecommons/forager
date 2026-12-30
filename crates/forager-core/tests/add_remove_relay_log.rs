@@ -52,13 +52,16 @@ async fn joined_machine(hive: &Arc<FakeHiveClient>, dir: &Path) -> ServiceStateM
     machine
 }
 
-/// Add the relay `docs`.
+/// Add the relay `docs`. The model and effort are ones a relay takes
+/// (`claude-opus-5-5` and `high`, as the settings tests save): an add given
+/// none is refused `MODEL_REQUIRED` before hivectl is ever asked, so no hive
+/// call could fail.
 fn add() -> ServiceCommand {
     ServiceCommand::AddRelay {
         name: "docs".into(),
         role: None,
-        model: String::new(),
-        effort: String::new(),
+        model: "claude-opus-5-5".into(),
+        effort: "high".into(),
         tool: None,
     }
 }
@@ -74,7 +77,8 @@ async fn a_relay_that_cannot_be_added_leaves_one_warning() {
     send(&mut machine, add()).await;
     assert_eq!(add_remove_relay(), ["WARN could not add the relay docs: hivectl refused"]);
 
-    // A listing the service reads before the add fails the same way.
+    // The collision pre-check reads the listing before the add is attempted;
+    // a listing that fails refuses the add the same way.
     hive.clear_fail("hive_add_relay");
     hive.set_fail("joined_hives", HiveError::Other("hivectl did not answer".into()));
     send(&mut machine, add()).await;

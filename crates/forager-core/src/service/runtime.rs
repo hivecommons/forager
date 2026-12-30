@@ -235,11 +235,18 @@ impl Shared {
     }
 
     /// [`Self::handle`] for a command that has waited for the startup work.
+    /// The socket dispatches here without going through [`Self::handle`], so
+    /// it is the one path every command takes.
     pub(super) async fn handle_in_turn(
         self: &Arc<Self>,
         cmd: ServiceCommand,
         turn: Turn<'_>,
     ) -> Event {
+        // The arrival line. Only the variant name: the payload can hold keys.
+        // State polls are too frequent to log.
+        if !matches!(cmd, ServiceCommand::GetState) {
+            info!("command {}", cmd.name());
+        }
         let asked = turn.asked;
         if stops_all(&cmd) {
             self.last_stop.fetch_max(asked, Ordering::Relaxed);
@@ -321,10 +328,11 @@ impl Shared {
                 break (not_while_polling, sm);
             }
         };
+        let name = cmd.name();
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
             Err(e) => {
-                error!("Command handling error: {}", e);
+                error!("Command {name} failed: {e}");
                 return Event::Error {
                     code: "command_failed".into(),
                     text: e.to_string(),
@@ -741,6 +749,10 @@ impl Shared {
                 {
                     Ok(result) => Some(result),
                     Err(e) => {
+                        // No hive name in the line: a join that dies this
+                        // early never reaches the state, so the Feedback
+                        // report would not know the name to take out.
+                        warn!("Command JoinHive failed: the join task did not finish: {e}");
                         return Event::Error {
                             code: "command_failed".into(),
                             text: e.to_string(),

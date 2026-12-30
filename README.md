@@ -13,10 +13,27 @@ not work, follow [Testing Forager](docs/testing.md).
 
 ## Install
 
-Forager is being changed to run in the browser, as one downloadable program.
-There is no release for general use yet; until the new way to install it
-lands, testers can follow [Testing Forager](docs/testing.md) to run the
-newest build.
+Forager runs in your browser, served by one program on your computer. There
+is no release for general use yet. When a release exists, this installs it
+for you, in your home folder and without root, after checking its checksum:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash
+```
+
+Run the same command again to update. Before an update, or before removing
+Forager, choose **Quit Forager** in its page: the command stops when Forager
+still runs, so that no old background service stays behind. To remove
+Forager, with or without your settings:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall --keep-settings
+```
+
+The command adds Forager to the app menu and registers the `forager://` link
+([how it works](docs/browser.md)). Until a release exists, testers can follow
+[Testing Forager](docs/testing.md) to run the newest build.
 
 ## More
 

@@ -9,6 +9,11 @@ the next. The steps below install the newest build instead. If you installed
 Forager with Homebrew earlier, remove it with
 `brew uninstall --cask hivecommons/hive/forager` first.
 
+If you also install the Forager program (see the README), quit the Flatpak
+and remove it first (`flatpak kill io.github.hivecommons.Forager`, then
+`flatpak uninstall io.github.hivecommons.Forager`), so that two Foragers never
+run the same relay.
+
 Forager lends your AI tool to a hive: a project that takes help from
 contributors' AI tools. An AI agent works on small tasks in a container on
 your computer. **Its pull requests and comments are public, under your GitHub

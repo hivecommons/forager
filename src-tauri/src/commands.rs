@@ -1,5 +1,6 @@
 //! Tauri command handlers for the Forager window.
 
+use forager_core::reason::refusal_code;
 use crate::core::{
     hive::JoinedHive,
     join::{self, FoundHive, HubHive, ModelChoice, ModelOffer, RulesCheck},
@@ -762,7 +763,7 @@ pub async fn quit_forager(
         }
     }
     answer.map_err(|e| {
-        if e.ends_with("(parse_error)") {
+        if refusal_code(&e) == Some("parse_error") {
             "The background service is from an older Forager and cannot quit by itself.".into()
         } else {
             e
@@ -786,7 +787,7 @@ fn exit_step(answer: &Result<ForagerState, String>, anyway: bool) -> ExitStep {
         Ok(state) if state.after_task.is_some() => ExitStep::Stay,
         Ok(_) => ExitStep::Leave,
         // The relay about to start would outlive the service.
-        Err(e) if e.ends_with("(START_IN_PROGRESS)") => ExitStep::Stay,
+        Err(e) if refusal_code(e) == Some("START_IN_PROGRESS") => ExitStep::Stay,
         Err(_) if anyway => ExitStep::EndService,
         Err(_) => ExitStep::Stay,
     }

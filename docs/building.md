@@ -89,13 +89,21 @@ The `install-script-check` job runs `shellcheck` and the self-test of
 `scripts/install.sh`, the script that installs, updates and removes Forager.
 The self-test installs from a local folder into a throwaway home, and checks
 the menu entry and link handler, an update that keeps settings, a refused
-bad checksum that leaves the old program in place, a release the maintainers
-withdrew that is refused the same way, a withdrawn-release list that cannot
-be read and does not block the install, and both ways of removing:
+bad checksum that leaves the old program in place, a program that the release
+workflow did not sign, a cosign that is not the pinned one, a release the
+maintainers withdrew that is refused the same way, a withdrawn-release list
+that cannot be read and does not block the install, and both ways of
+removing:
 
 ```sh
 ./scripts/install.sh --self-test
 ```
+
+That self-test uses a stand-in for cosign and needs no network. The job also
+runs `./scripts/install.sh --self-test-signature`, which downloads the cosign
+version pinned in the script, for both architectures, and checks that the
+real program accepts a right signature and refuses one that is not from the
+release workflow. Run it after changing the pinned version.
 
 ## End-to-end tests
 
@@ -107,7 +115,8 @@ the files are functional tests of what the app's pages do, such as relay
 settings, sign-in and feedback. The accessibility gate itself covers every
 page of the app: `a11y-pages.spec.ts` runs the full axe scan per page in
 both colour schemes and the keyboard order per page (once — the scheme
-makes no difference to where the keyboard goes), the two contrast specs
+makes no difference to where the keyboard goes), the spec of each dialog
+checks that it keeps the keyboard inside it, the two contrast specs
 check colour contrast, and `a11y.spec.ts` keeps the prototype the gate was
 built on under test; the manual Orca pass that remains is tracked in
 [`docs/spikes/a11y-gate.md`](spikes/a11y-gate.md). A new `*.spec.ts` file

@@ -179,12 +179,11 @@ rm -rf ~/.local/bin/forager-test ~/.local/state/forager-test ~/.cache/forager-te
 ```
 
 If you also installed the Forager program (the README's install steps),
-remove it with its own uninstall after quitting it, from the folder you
-downloaded the installer to (the README says how to fetch it again). The
-uninstall takes the program's settings too; `--keep-settings` keeps them:
+remove it with its own uninstall after quitting it. The uninstall takes the
+program's settings too; `--keep-settings` keeps them:
 
 ```sh
-bash install.sh --uninstall
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall
 ```
 
 This leaves hivectl in `~/.local/bin`, the hives you joined in

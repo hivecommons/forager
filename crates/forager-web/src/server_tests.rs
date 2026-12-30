@@ -353,9 +353,21 @@ async fn every_tab_hears_the_state_and_the_last_one_first() {
     let mut stream = Box::pin(event_stream(first, f.app.events.subscribe()));
     f.app.publish("forager://state", json!({ "n": 2 }));
     f.app.publish("forager://exited", Value::Null);
+    let mut events = Vec::new();
     for _ in 0..3 {
-        assert!(stream.next().await.is_some());
+        events.push(stream.next().await.expect("an event").expect("infallible"));
     }
+    // Read what a tab reads: the stream as the text it is sent as.
+    let sent = axum::response::Sse::new(stream::iter(events.into_iter().map(Ok::<_, Infallible>)))
+        .into_response();
+    let text = String::from_utf8(to_bytes(sent.into_body(), usize::MAX).await.unwrap().to_vec())
+        .unwrap();
+    assert_eq!(
+        text,
+        "event: forager://state\ndata: {\"n\":1}\n\n\
+         event: forager://state\ndata: {\"n\":2}\n\n\
+         event: forager://exited\ndata: null\n\n"
+    );
     assert_eq!(*f.app.last_state.lock().unwrap(), None);
 }
 

@@ -5,6 +5,7 @@
 import { foundNotes, latestOnly, openWorkText, STALE } from "./hive-choice.js";
 import type { FoundHive } from "./hive-choice.js";
 import { HTTP_REMEMBERED, httpWarning } from "./http-warning.js";
+import { linkedHive } from "./linked-hive.js";
 import { invoke } from "./tauri.js";
 import { byId, isListed, join, page, renderSetup, say } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
@@ -143,14 +144,32 @@ export function wireAddress(): void {
       note(HINT);
       showFound(found);
     } catch (err) {
-      note(`${err}`, true);
+      note(fromLink ? `The link did not lead to a hive: ${err}` : `${err}`, true);
     }
   });
   // What was found is not at the address being typed.
   box.addEventListener("input", () => {
     clear();
     note(HINT);
+    // What is asked from here on is the contributor's own typing, not a link.
+    fromLink = false;
   });
+}
+
+// Whether the hive being asked is one a link named, so that a link whose
+// hive is not valid, or that does not answer, says it was the link's.
+let fromLink = false;
+
+// Open the hive a link named (`?hive=…` in the page's address) as if its
+// address was typed: asked, and shown with the button that joins it. The
+// link only points — joining stays the contributor's own act — and a hive
+// that is not valid, or that does not answer, gets the message above.
+export function openLinkedHive(): void {
+  const hive = linkedHive(window.location.search);
+  if (hive === null) return;
+  fromLink = true;
+  byId<HTMLInputElement>("hive-address").value = hive;
+  byId<HTMLFormElement>("address-form").requestSubmit();
 }
 
 // What a chosen hive that is not on the hub said about itself, asked once for

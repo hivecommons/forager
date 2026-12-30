@@ -447,7 +447,10 @@ pub async fn run(
             })
         }
         "proceed_to_consent" => {
-            let next = after_welcome(&get_service_state().await);
+            // The hive a link named, which the Welcome page passes on so
+            // that the person the link brought lands on it (`crate::link`).
+            let hive = a.opt::<String>("hive")?;
+            let next = after_welcome(&get_service_state().await, hive.as_deref());
             action(Action::Navigate {
                 url: format!("/{next}"),
             })
@@ -609,10 +612,20 @@ async fn quit_forager(finish_first: bool, anyway: bool) -> Result<Value, String>
 }
 
 /// The page after Welcome: the consent statement, until it is agreed to.
-fn after_welcome(state: &Result<ForagerState, String>) -> &'static str {
-    match state {
+/// The hive a link named (`crate::link`) stays named in the address of
+/// whichever page comes, so that the Hives page the link leads to still
+/// knows it.
+fn after_welcome(state: &Result<ForagerState, String>, hive: Option<&str>) -> String {
+    let page = match state {
         Ok(state) if state.setup.consent != CheckResult::Ok => "consent.html?from=welcome",
         _ => "choose-hive.html",
+    };
+    match hive {
+        Some(hive) => {
+            let join = if page.contains('?') { '&' } else { '?' };
+            format!("{page}{join}hive={}", crate::link::encode_query(hive))
+        }
+        None => page.into(),
     }
 }
 

@@ -7,6 +7,9 @@
 //!   computer without a desktop.
 //! - `forager-web --service` is the background service, which the first
 //!   form starts.
+//! - `forager-web 'forager://hive/…'` opens Forager at the hive the link
+//!   names, as the desktop hands a link of Forager's scheme to the program
+//!   (`crate::link`).
 //!
 //! `FORAGER_UI_DIR` names the built frontend (`dist/`); by default it is
 //! `dist` in the current directory. Both processes write the log under the
@@ -20,6 +23,16 @@ fn main() -> anyhow::Result<()> {
     if args.iter().any(|a| a == "--service") {
         return forager_web::service::run();
     }
+    // A link that names no hive is said so and nothing else happens: no
+    // Forager is started and no tab opened for it.
+    let hive = match forager_web::link::from_args(&args) {
+        Ok(hive) => hive,
+        Err(text) => {
+            eprintln!("{text}");
+            tracing::warn!("{text}");
+            return Ok(());
+        }
+    };
     let browser = !args.iter().any(|a| a == "--no-browser");
     let ui = std::env::var_os("FORAGER_UI_DIR")
         .map(std::path::PathBuf::from)
@@ -27,5 +40,5 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(forager_web::launch::start(ui, browser))
+        .block_on(forager_web::launch::start(ui, browser, hive))
 }

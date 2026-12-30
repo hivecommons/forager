@@ -6,6 +6,7 @@ pub mod commands;
 pub mod feedback;
 pub mod guard;
 pub mod launch;
+pub mod link;
 pub mod logging;
 pub mod peer;
 pub mod secret;

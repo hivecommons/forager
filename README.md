@@ -1,9 +1,14 @@
 # Forager
 
-Forager is a Linux desktop app that lets your AI subscription help an open
-source project. You choose a project, called a hive, and Forager runs an AI
-agent for it in a container on your computer. The agent takes small tasks from
-the hive and opens pull requests under your GitHub name.
+Forager lets your AI subscription help an open source project. You choose a
+project, called a hive, and Forager runs an AI agent for it in a container on
+your computer. The agent takes small tasks from the hive and opens pull
+requests under your GitHub name.
+
+Forager's pages run in your browser, served by one program on your Linux
+computer. The desktop window is the other front-end over the same background
+service, and it is being retired (#798, #805). For how the browser version
+works, see [Forager in the browser](docs/browser.md).
 
 You see what the agent is working on, and you can pause or stop it at any time.
 You also choose how much of your AI quota to keep for yourself.
@@ -13,8 +18,8 @@ not work, follow [Testing Forager](docs/testing.md).
 
 ## Install
 
-Forager runs in your browser, served by one program on your computer. There
-is no release for general use yet. When a release exists, install it with:
+There is no release for general use yet. When a release exists, install it
+with:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash

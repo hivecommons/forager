@@ -1,6 +1,8 @@
 # Forager agent instructions
 
-Forager is a Linux desktop app. Shared Rust code lives in
+Forager's pages run in your browser, served by one program on your Linux
+computer; the desktop window is the other front-end over the same background
+service, and it is being retired (#798, #805). Shared Rust code lives in
 `crates/forager-core`, the Tauri app in `src-tauri`, the local web server
 in `crates/forager-web`, and the TypeScript frontend in `ui`.
 

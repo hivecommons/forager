@@ -93,10 +93,11 @@ port 5173 and runs every `*.spec.ts` file in [`tests/ui/`](../tests/ui/)
 in WebKit. These are not only accessibility and contrast checks: most of
 the files are functional tests of what the app's pages do, such as relay
 settings, sign-in and feedback. The accessibility gate itself covers every
-page of the app, in both colour schemes: `a11y-pages.spec.ts` runs the full
-axe scan and the keyboard order per page, the two contrast specs check
-colour contrast, and `a11y.spec.ts` keeps the prototype the gate was built
-on under test; the manual Orca pass that remains is tracked in
+page of the app: `a11y-pages.spec.ts` runs the full axe scan per page in
+both colour schemes and the keyboard order per page (once — the scheme
+makes no difference to where the keyboard goes), the two contrast specs
+check colour contrast, and `a11y.spec.ts` keeps the prototype the gate was
+built on under test; the manual Orca pass that remains is tracked in
 [`docs/spikes/a11y-gate.md`](spikes/a11y-gate.md). A new `*.spec.ts` file
 added there runs with the rest. `./scripts/build-linux.sh --test` does not
 run this suite, so a change can pass locally and still fail the CI gate.

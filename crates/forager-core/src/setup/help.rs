@@ -1,5 +1,5 @@
-//! What the Welcome page shows with a step that is still to do: the command to
-//! run, and where to read more.
+//! What the first-run page shows with a step that is still to do: the
+//! command to run, and where to read more.
 
 use serde::Serialize;
 
@@ -17,8 +17,8 @@ pub struct Help {
     pub link: Option<Link>,
 }
 
-/// The pages the Welcome page links to. Only the name goes to the window: it
-/// has the addresses itself (`LINKS` in `ui/setup-steps.ts`).
+/// The pages the first-run page links to. Only the name goes to the
+/// frontend: it has the addresses itself (`LINKS` in `ui/setup-steps.ts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Link {
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_goes_to_the_window_by_name() {
+    fn a_link_goes_to_the_frontend_by_name() {
         let help = Help { todo: "x", link: Some(Link::PodmanInstall), ..Help::default() };
         assert_eq!(serde_json::to_value(help).unwrap()["link"], "podman_install");
     }

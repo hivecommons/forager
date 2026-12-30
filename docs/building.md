@@ -40,9 +40,9 @@ summary page under Artifacts.
 
 ## Script checks on pull requests
 
-Two more jobs in `.github/workflows/ci.yml` run on every pull request
-without a container build. Both are plain Bash scripts, so you can run them
-from the checkout before you push.
+Three more jobs in `.github/workflows/ci.yml` run on every pull request
+without a container build. All of them are plain Bash scripts, so you can
+run them from the checkout before you push.
 
 The `flatpak-permissions-check` job ("Flatpak permissions documentation
 check") runs `scripts/check-flatpak-permissions.sh`. It compares every grant

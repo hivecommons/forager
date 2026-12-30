@@ -6,6 +6,9 @@
 #   install.sh --self-test
 # FORAGER_RELEASE_URL overrides the folder the program and its checksum are
 # fetched from (tests use a file:// folder). FORAGER_ARCH overrides uname -m.
+# Exit status: 0 when the install, update, removal or self-test succeeds,
+# 1 when it fails (Forager still runs, the download or checksum failed), 2 on
+# usage errors.
 set -euo pipefail
 
 repo=hivecommons/forager
@@ -101,7 +104,7 @@ uninstall_forager() {
 }
 
 self_test() {
-  local t arch fail=0 out
+  local t arch fail=0 out status
   t=$(mktemp -d)
   # shellcheck disable=SC2064  # expanded now on purpose: the variable is local
   trap "rm -rf '$t'" EXIT
@@ -125,7 +128,9 @@ self_test() {
 
   # A bad checksum installs nothing and leaves the old program in place.
   echo tampered >>"$t/rel/forager-web-$arch"
-  if out=$("${run[@]}" 2>&1); then echo "FAIL: bad checksum accepted" >&2; fail=1; fi
+  status=0; out=$("${run[@]}" 2>&1) || status=$?
+  if [[ $status == 0 ]]; then echo "FAIL: bad checksum accepted" >&2; fail=1; fi
+  check test "$status" -eq 1
   check grep -q 'checksum' <<<"$out"
   check grep -q forager "$t/home/.local/bin/forager-web"
   check test "$(grep -c tampered "$t/home/.local/bin/forager-web")" = 0
@@ -143,18 +148,26 @@ self_test() {
 
   # An unknown architecture is refused.
   if FORAGER_ARCH=riscv64 bash "$0" >/dev/null 2>&1; then echo "FAIL: riscv64 accepted" >&2; fail=1; fi
+
+  # A usage error is told apart from a failed run: it exits 2.
+  status=0; bash "$0" --no-such-option >/dev/null 2>&1 || status=$?
+  check test "$status" -eq 2
+  status=0; bash "$0" --uninstall --no-such-option >/dev/null 2>&1 || status=$?
+  check test "$status" -eq 2
   if [[ $fail == 0 ]]; then echo "install.sh self-test passed"; fi
   return "$fail"
 }
 
+usage() { echo "Usage: $0 [--uninstall [--keep-settings]] | --self-test" >&2; }
+
 case ${1:-} in
-  --self-test) self_test ;;
+  --self-test) [[ $# -eq 1 ]] || { usage; exit 2; }; self_test ;;
   --uninstall)
     case ${2:-} in
-      '') uninstall_forager remove ;;
-      --keep-settings) uninstall_forager keep ;;
-      *) die "unknown option $2" ;;
+      '') [[ $# -eq 1 ]] || { usage; exit 2; }; uninstall_forager remove ;;
+      --keep-settings) [[ $# -eq 2 ]] || { usage; exit 2; }; uninstall_forager keep ;;
+      *) usage; exit 2 ;;
     esac ;;
   '') install_forager ;;
-  *) die "unknown option $1" ;;
+  *) usage; exit 2 ;;
 esac

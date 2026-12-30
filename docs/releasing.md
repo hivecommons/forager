@@ -169,12 +169,19 @@ flatpak install --user ./Forager-aarch64.flatpak
 flatpak run io.github.hivecommons.Forager
 ```
 
+`scripts/install.sh`, the installer behind the [README](../README.md)'s
+install command, fetches two other assets: `forager-web-x86_64` and
+`forager-web-aarch64`, each with a `.sha256` file. The release workflow does
+not build them yet — publishing them is the release work still open in
+[#798](https://github.com/hivecommons/forager/issues/798) — so a release cut
+by today's workflow has nothing the installer can download: every install
+stops at "could not download". Until those assets are published, the README
+says there is no release for general use yet and leads testers to
+[Testing Forager](testing.md).
+
 People get Forager's Flatpak from this repository's
-[releases](https://github.com/hivecommons/forager/releases). Until the new
-way to install Forager lands, the [README](../README.md) says there is no
-release for general use yet and leads testers to
-[Testing Forager](testing.md). Only its GNOME runtime comes from Flathub:
-Forager itself will not be submitted to Flathub.
+[releases](https://github.com/hivecommons/forager/releases). Only its GNOME
+runtime comes from Flathub: Forager itself will not be submitted to Flathub.
 
 ## Handle a failed release
 

@@ -178,5 +178,13 @@ flatpak uninstall --user --delete-data io.github.hivecommons.Forager
 rm -rf ~/.local/bin/forager-test ~/.local/state/forager-test ~/.cache/forager-test
 ```
 
+If you also installed the Forager program (the README's install command),
+remove it with its own uninstall after quitting it. The uninstall takes the
+program's settings too; `--keep-settings` keeps them:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall
+```
+
 This leaves hivectl in `~/.local/bin`, the hives you joined in
 `~/.config/hive`, and the container image.

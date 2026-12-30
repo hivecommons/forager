@@ -22,9 +22,12 @@ curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/in
 ```
 
 Run the same command again to update. Before an update, or before removing
-Forager, choose **Quit Forager** in its page: the command stops when Forager
-still runs, so that no old background service stays behind. To remove
-Forager, with or without your settings:
+Forager, choose **Quit Forager** in its page: the command stops while the
+program it installed still runs, so that no old background service stays
+behind. A Forager from a Flatpak or a test build is a separate program with
+its own background service, which this command neither stops nor replaces;
+[Testing Forager](docs/testing.md) says how to quit and remove it. To remove
+the program, with or without your settings:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall

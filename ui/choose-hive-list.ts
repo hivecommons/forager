@@ -60,7 +60,7 @@ export function renderHives(): void {
   for (const [i, hive] of markJoined(hubHives, joinedHives(), hub).entries()) {
     const address = joinAddress(hive, hub);
     const item = document.createElement("li");
-    item.className = "row hive-row";
+    item.className = "row hive-row hive-card";
     item.dataset.hiveKey = JSON.stringify([hubOrigin(address), hive.name]);
     const title = hiveTitle(hive);
     const name = document.createElement("h3");
@@ -68,7 +68,8 @@ export function renderHives(): void {
     name.textContent = title;
     name.tabIndex = -1;
     const description = document.createElement("p");
-    // One line; the pointer over it shows the whole text.
+    // One line; the pointer over it shows the whole text. A description that
+    // arrives later then moves no other card.
     description.className = "row-desc truncate";
     description.textContent = describeHive(hive);
     description.title = describeHive(hive);

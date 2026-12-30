@@ -385,3 +385,46 @@ for (const colorScheme of SCHEMES) {
     }
   });
 }
+
+test("the lists of hives are grids of cards that fit the width of the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page, { ...idle, hive: { hub_url: chosenHive.hub_url, hive_name: "alpha" } });
+  const grid = page.locator("#hives");
+  await expect(grid).toHaveCSS("display", "grid");
+  const cards = grid.locator("li.hive-card");
+  await expect(cards).toHaveCount(others.length + 1);
+  // Several cards side by side on a wide page.
+  const first = await cards.nth(0).boundingBox();
+  const second = await cards.nth(1).boundingBox();
+  expect(second!.y).toBeCloseTo(first!.y, 0);
+  expect(second!.x).toBeGreaterThan(first!.x + first!.width - 1);
+  await expect(cards.first()).toHaveCSS("border-top-width", "1px");
+  // One column on a narrow page, and nothing wider than the page.
+  await page.setViewportSize(SMALLEST);
+  const narrow = await cards.nth(1).boundingBox();
+  expect(narrow!.x + narrow!.width).toBeLessThanOrEqual(SMALLEST.width);
+});
+
+test("long text wraps inside its card and the page is never wider than the window", async ({
+  page,
+}) => {
+  await open(page, long, longHives);
+  for (const size of [{ width: 1280, height: 900 }, SMALLEST]) {
+    await page.setViewportSize(size);
+    const cards = page.locator("#hives li.hive-card, #joined li.hive-card");
+    expect(await cards.count()).toBeGreaterThan(0);
+    const overflow = await page.evaluate(() => {
+      const bad: string[] = [];
+      for (const card of document.querySelectorAll<HTMLElement>("li.hive-card")) {
+        const edge = card.getBoundingClientRect().right;
+        for (const el of card.querySelectorAll<HTMLElement>("*")) {
+          if (el.getBoundingClientRect().right > edge + 0.5) bad.push(el.className || el.tagName);
+        }
+      }
+      const root = document.documentElement;
+      return { bad, wide: root.scrollWidth > root.clientWidth };
+    });
+    expect(overflow.bad).toEqual([]);
+    expect(overflow.wide).toBe(false);
+  }
+});

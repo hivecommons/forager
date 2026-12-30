@@ -243,3 +243,53 @@ code {
 .card-foot .hint {
   flex: 1 1 16rem;
 }
+
+/* The lists of hives are grids of cards, as on a hive's contributor page: as
+   many columns as fit the width of the page. */
+.hive-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: 0.75rem;
+  border: 0;
+  background-color: transparent;
+}
+
+/* A line that is not a hive (loading, or no hives) takes the whole row. */
+.hive-grid > .row:not(.hive-card) {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+}
+
+.hive-card {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  /* One column, never wrapped: a wrapping column in a stretched grid item
+     would put the card's parts side by side, outside the card. */
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--surface);
+}
+
+/* The card has its own border: no line between rows. */
+.hive-card + .hive-card {
+  border-block-start: 1px solid var(--border);
+}
+
+.hive-card .row-text {
+  flex: 1 1 auto;
+}
+
+.hive-card .row-meta {
+  white-space: normal;
+}
+
+.hive-card .hive-actions {
+  justify-content: flex-start;
+  margin-inline-start: 0;
+}

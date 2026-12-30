@@ -357,5 +357,10 @@ test("the buttons of a hive do not touch", async ({ page }) => {
     (await page.getByRole("button", { name, exact: true }).boundingBox())!;
   const request = await box("Request access in the browser");
   const join = await box("Join Beta");
-  expect(join.x - (request.x + request.width)).toBeGreaterThanOrEqual(8);
+  // Side by side, or one below the other in a narrow card.
+  const apart = Math.max(
+    join.x - (request.x + request.width),
+    join.y - (request.y + request.height),
+  );
+  expect(apart).toBeGreaterThanOrEqual(8);
 });

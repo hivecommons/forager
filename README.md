@@ -14,20 +14,21 @@ not work, follow [Testing Forager](docs/testing.md).
 ## Install
 
 Forager runs in your browser, served by one program on your computer. There
-is no release for general use yet. When a release exists, download the
-installer, read it, then run it — nothing runs that you have not looked at:
+is no release for general use yet. When a release exists, install it with:
 
 ```sh
-curl -fsSL -o install.sh https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh
-less install.sh
-bash install.sh
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash
 ```
 
-The script installs Forager in your home folder, without root. It downloads
-the release archive and its checksum, and installs nothing unless the
-checksum matches.
+The script installs Forager in your home folder, without root. It installs
+nothing unless the program's checksum matches and its signature shows that
+this repository's release workflow built it. The signature is checked with
+[cosign](https://github.com/sigstore/cosign): yours if you have version 3 or
+later, and otherwise one the script downloads (about 140 MB), checks and
+does not keep. To read the script before you run it, open
+[`scripts/install.sh`](scripts/install.sh).
 
-Run `bash install.sh` again to update; it also refuses a release the
+Run the command again to update; it also refuses a release the
 maintainers have withdrawn. Before an update, or before removing Forager,
 choose **Quit Forager** in its page: the command stops while the program it
 installed still runs, so that no old background service stays behind. A
@@ -37,8 +38,8 @@ background service, which this command neither stops nor replaces;
 the program, with or without your settings:
 
 ```sh
-bash install.sh --uninstall
-bash install.sh --uninstall --keep-settings
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | bash -s -- --uninstall --keep-settings
 ```
 
 The command adds Forager to the app menu and registers the `forager://` link

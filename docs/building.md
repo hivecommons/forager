@@ -89,13 +89,21 @@ The `install-script-check` job runs `shellcheck` and the self-test of
 `scripts/install.sh`, the script that installs, updates and removes Forager.
 The self-test installs from a local folder into a throwaway home, and checks
 the menu entry and link handler, an update that keeps settings, a refused
-bad checksum that leaves the old program in place, a release the maintainers
-withdrew that is refused the same way, a withdrawn-release list that cannot
-be read and does not block the install, and both ways of removing:
+bad checksum that leaves the old program in place, a program that the release
+workflow did not sign, a cosign that is not the pinned one, a release the
+maintainers withdrew that is refused the same way, a withdrawn-release list
+that cannot be read and does not block the install, and both ways of
+removing:
 
 ```sh
 ./scripts/install.sh --self-test
 ```
+
+That self-test uses a stand-in for cosign and needs no network. The job also
+runs `./scripts/install.sh --self-test-signature`, which downloads the cosign
+version pinned in the script, for both architectures, and checks that the
+real program accepts a right signature and refuses one that is not from the
+release workflow. Run it after changing the pinned version.
 
 ## End-to-end tests
 

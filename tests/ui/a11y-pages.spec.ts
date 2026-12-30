@@ -23,19 +23,22 @@ const hub = "https://hub.example";
 // A scripted app. A command answers with the value given for it in `answers`
 // and fails otherwise.
 const open = async (page: Page, url: string, answers: Record<string, unknown>) => {
-  await page.addInitScript(({ answers }) => {
-    Object.assign(window, {
-      __TAURI__: {
-        core: {
-          async invoke(command: string) {
-            if (command in answers) return answers[command];
-            throw new Error(`The test has no answer for ${command}`);
+  await page.addInitScript(
+    ({ answers }) => {
+      Object.assign(window, {
+        __TAURI__: {
+          core: {
+            async invoke(command: string) {
+              if (command in answers) return answers[command];
+              throw new Error(`The test has no answer for ${command}`);
+            },
           },
+          event: { listen: async () => () => {} },
         },
-        event: { listen: async () => () => {} },
-      },
-    });
-  }, answers);
+      });
+    },
+    { answers },
+  );
   await page.goto(url);
 };
 
@@ -74,9 +77,7 @@ const violations = async (page: Page) => {
 const controls = (page: Page) =>
   page.evaluate(() => {
     const name = (el: Element) =>
-      el.id !== ""
-        ? `#${el.id}`
-        : `${el.tagName.toLowerCase()}: ${(el.textContent ?? "").trim()}`;
+      el.id !== "" ? `#${el.id}` : `${el.tagName.toLowerCase()}: ${(el.textContent ?? "").trim()}`;
     return [
       ...document.querySelectorAll<HTMLElement>(
         "a, button, input, select, textarea, summary, [tabindex]",

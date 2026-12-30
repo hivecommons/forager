@@ -77,9 +77,12 @@ do, and asks for your agreement, before anything runs.
    Forager opens a tab in your browser. Without a desktop it prints an
    address to open instead; the address works once, for one minute.
 
-The tab opens on the Welcome page, which checks what it needs. When hivectl
-is missing, choose **Download and install hivectl** there. The steps
-after that are in [Getting started](getting-started.md).
+The tab opens at the Welcome screen, which checks what it needs, until you
+have agreed to the consent statement; after that, every start opens at
+**Status** instead. When hivectl is missing, choose **Download and install
+hivectl** on the Welcome screen, or, from Status, choose **Open setup
+checklist** to reach the same screen. The steps after that are in
+[Getting started](getting-started.md).
 
 If you use agy, you sign in to Google after the first start:
 [Signing in to agy](getting-started.md#signing-in-to-agy).
@@ -96,7 +99,8 @@ A newer test release is announced on the
 2. Run the install command again, with the new release's tag in place of
    `v0.1.0-rc2`. It cannot tell a release the maintainers have withdrawn, so
    check the releases page for a withdrawn note before updating.
-3. Start Forager, use it as you would anyway, and look at what has changed.
+3. Start Forager: the tab opens at **Status**, as on every start after the
+   first. Use it as you would anyway, and look at what has changed.
 4. Report what you notice.
 
 Also try a link: with Forager running, and again with it quit, open

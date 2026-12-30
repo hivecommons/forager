@@ -264,9 +264,10 @@ mod tests {
         // The connections the steps hand on, made first so a step's accept
         // finds them waiting, and held so their sockets stay in the table
         // for `is_own` to find.
-        let _held: Vec<_> = (0..3)
-            .map(|_| tokio::net::TcpStream::connect(server).await.unwrap())
-            .collect();
+        let mut _held = Vec::new();
+        for _ in 0..3 {
+            _held.push(tokio::net::TcpStream::connect(server).await.unwrap());
+        }
         let mut fake = Fake {
             listener,
             steps: vec![Step::Fail, Step::Fail, Step::Refuse, Step::Refuse, Step::Own],

@@ -85,8 +85,12 @@ scheme changes the colours, not where the keyboard goes. The help articles
 are scanned by `help-page.spec.ts` as well, which checks the design of the
 Help windows apart from this gate.
 
-The Status page's dialog focus trap, and the keyboard's way in and out of it,
-were already gated by `tests/ui/stop.spec.ts`; the gate test
+Every dialog of the app — stop, Quit Forager, remove a relay, take control of
+a session, and the Claude Code sign-in code — is checked in the spec of what
+it asks about (`stop`, `quit`, `relays`, `session-control` and
+`claude-sign-in`): Tab and Shift+Tab reach each of its controls and never the
+page behind, and Escape closes it and returns to the button that opened it.
+`tests/ui/dialog-keyboard.ts` holds the check they share. The gate test
 (`fails on an unlabelled control on a real page`) proves the extended gate
 catches what the prototype gate catches.
 

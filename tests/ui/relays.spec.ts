@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { keepsTheKeyboard } from "./dialog-keyboard";
 import { typeModel } from "./type-model";
 
 // Opens the "Your relays" page on a scripted service that works for the hive
@@ -155,6 +156,21 @@ test("removing a relay asks first", async ({ page }) => {
   await dialog.getByRole("button", { name: "Remove" }).click();
   await expect(row(page, "bees-scan")).toHaveCount(0);
   expect(await calls(page)).toEqual(['remove_relay {"name":"bees-scan"}']);
+});
+
+test("the remove dialog keeps the keyboard inside it, and Escape leaves it", async ({ page }) => {
+  await open(page, ["bees-scan"]);
+  const remove = row(page, "bees-scan").getByRole("button", { name: "Remove" });
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Remove this relay?" });
+  await expect(dialog).toBeVisible();
+  await keepsTheKeyboard(page, dialog);
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(remove).toBeFocused();
+  expect(await calls(page)).toEqual([]);
 });
 
 test("a relay that does not start says why, without an internal code", async ({ page }) => {

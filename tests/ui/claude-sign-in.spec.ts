@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { keepsTheKeyboard } from "./dialog-keyboard";
 
 // What a Claude Code sign-in that failed or was cancelled leaves on the
 // Welcome page. It can have worked all the same, so the checks run again.
@@ -111,5 +112,19 @@ test("a cancelled sign-in keeps its message while the checks run again", async (
   await expect(claude(page).locator(".check-status")).toHaveText("Do this now");
   await expect(page.getByRole("status")).toHaveText("Claude Code sign-in was canceled.");
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Sign in to Claude Code" })).toBeFocused();
+});
+
+test("the code dialog keeps the keyboard inside it, and Escape cancels the sign-in", async ({
+  page,
+}) => {
+  await open(page);
+  await keepsTheKeyboard(page, dialog(page));
+
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+  await checksAgain(page);
+  await script(page, (app) => app.answer());
+  await expect(page.getByRole("status")).toHaveText("Claude Code sign-in was canceled.");
   await expect(page.getByRole("button", { name: "Sign in to Claude Code" })).toBeFocused();
 });

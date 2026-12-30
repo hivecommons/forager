@@ -166,6 +166,10 @@ async fn control_ends_with_the_relay_and_with_the_tab() {
     drop(window);
     assert!(probe.upgrade().is_none(), "the ender kept the window alive");
     ender.abort();
+    // A panic inside the ender is a failure; only the abort is expected.
+    if let Err(e) = ender.await {
+        assert!(e.is_cancelled(), "the ender panicked: {e}");
+    }
 }
 
 #[tokio::test]
@@ -196,4 +200,8 @@ async fn a_tab_that_calls_nothing_ends_its_session_s_commands() {
     drop(tab);
     assert!(probe.upgrade().is_none(), "the ender kept the tab alive");
     ender.abort();
+    // A panic inside the ender is a failure; only the abort is expected.
+    if let Err(e) = ender.await {
+        assert!(e.is_cancelled(), "the ender panicked: {e}");
+    }
 }

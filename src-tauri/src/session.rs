@@ -528,15 +528,17 @@ mod tests {
         assert_eq!(window.held(false).await, (false, Some(End::Lost)));
 
         let window = in_control().await;
-        let forgotten = Watched::end_when_forgotten(Arc::downgrade(&window), FORGOTTEN);
-        let dropped = Instant::now();
+        // Let the ender reach its sleep, then drop the window: an ender that
+        // held the window through its sleep would keep it alive for the delay.
+        let probe = Arc::downgrade(&window);
+        let ender = tokio::spawn(Watched::end_when_forgotten(probe.clone(), FORGOTTEN));
+        tokio::time::sleep(Duration::from_millis(100)).await;
         drop(window);
-        // Returns at once: it does not keep the window's control.
-        forgotten.await;
-        assert!(
-            dropped.elapsed() < Duration::from_secs(2),
-            "the ender kept the window: {:?}",
-            dropped.elapsed()
-        );
+        assert!(probe.upgrade().is_none(), "the ender kept the window alive");
+        ender.abort();
+        // A panic inside the ender is a failure; only the abort is expected.
+        if let Err(e) = ender.await {
+            assert!(e.is_cancelled(), "the ender panicked: {e}");
+        }
     }
 }

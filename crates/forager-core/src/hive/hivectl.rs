@@ -14,7 +14,7 @@ use crate::version::{compare_versions, version_at_least};
 use serde_json::Value;
 use std::cmp::Ordering;
 use std::io::Read;
-use std::process::{ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -229,8 +229,9 @@ fn run_hivectl_with_env(
     secrets: &[(String, Secret)],
     limit: Duration,
 ) -> Result<RunOutput, RunError> {
-    let mut child = crate::host::command_with_secrets(program, env, secrets)
-        .map_err(RunError::Spawn)?
+    let mut command = crate::host::command_with_secrets(program, env, secrets).map_err(RunError::Spawn)?;
+    keep_start_place_and_shell_out(&mut command, env, secrets);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -273,6 +274,66 @@ fn run_hivectl_with_env(
         stdout: text(stdout),
         stderr: text(stderr),
     })
+}
+
+/// Hive's settings for relays started by hand. Each one changes how a relay
+/// judges its quota or how much work it takes, so one set in the shell Forager
+/// was started from would defeat Forager's own limits. They are not handed on
+/// unless Forager gives them itself (`env`).
+const HAND_STARTED_RELAY_ENV: &[&str] = &[
+    QUOTA_GUARD_ENV,
+    MAX_NEW_TASKS_ENV,
+    "HIVE_RELAY_QUOTA_RESERVE_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_HIVE_RESERVES",
+    "HIVE_CONTRIBUTOR_QUOTA_PUBLISH",
+    "HIVE_CONTRIBUTOR_QUOTA_READING_FILE",
+    "HIVE_CONTRIBUTOR_QUOTA_READING_JSON",
+    "HIVE_CONTRIBUTOR_QUOTA_UNPROVISIONED",
+    "HIVE_CONTRIBUTOR_QUOTA_MIN_REMAINING_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_WEEKLY_MIN_REMAINING_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_SHORT_MIN_REMAINING_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_SIMPLE_MIN_REMAINING_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_MEDIUM_MIN_REMAINING_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_COMPLEX_MIN_REMAINING_PCT",
+    "HIVE_CONTRIBUTOR_QUOTA_UNKNOWN_MIN_REMAINING_PCT",
+];
+
+/// `stderr` of a refused version check, with the folder that is behind and how
+/// to update it when the person chose that folder's recipe with `HIVE_JUSTFILE`.
+fn behind_checkout_hint(stderr: String, justfile: Option<std::ffi::OsString>) -> String {
+    let Some(justfile) = justfile.filter(|_| stderr.contains("Version check failed")) else {
+        return stderr;
+    };
+    let justfile = std::path::Path::new(&justfile);
+    let folder = justfile.parent().unwrap_or(justfile).display();
+    format!(
+        "{}\nThe checkout in {folder} (HIVE_JUSTFILE) is behind the newest hive. \
+         Update it with `git -C {folder} pull`, or unset HIVE_JUSTFILE to use hivectl's own launcher.",
+        stderr.trim_end()
+    )
+}
+
+/// Make hivectl run the same wherever Forager was started. It looks for hive's
+/// relay recipe in its working folder and above, and runs the relay from a
+/// checkout it finds there, which has to be the newest. So it starts in the
+/// home folder, where it finds none and uses its built-in launcher (a person's
+/// own `HIVE_JUSTFILE` still decides). Hive's settings for relays started by
+/// hand are not handed on either.
+fn keep_start_place_and_shell_out(
+    command: &mut Command,
+    env: &[(&str, &str)],
+    secrets: &[(String, Secret)],
+) {
+    for name in HAND_STARTED_RELAY_ENV {
+        if !env.iter().any(|(given, _)| given == name) && !secrets.iter().any(|(given, _)| given.as_str() == *name) {
+            command.env_remove(name);
+        }
+    }
+    // Inside Flatpak the program starts on the host, in its own folder.
+    if !crate::host::in_flatpak() {
+        let home = std::env::var_os("HOME").filter(|home| std::path::Path::new(home).is_dir());
+        command.current_dir(home.unwrap_or_else(|| "/".into()));
+    }
 }
 
 /// What a host program printed when it ran and exited 0 within
@@ -493,7 +554,7 @@ impl HivectlClient {
             return Err(HiveError::HivectlFailed {
                 command: command(),
                 code: output.status.code().unwrap_or(-1),
-                stderr: output.stderr,
+                stderr: behind_checkout_hint(output.stderr, std::env::var_os("HIVE_JUSTFILE")),
             });
         }
         Ok(output.stdout)
@@ -2401,6 +2462,51 @@ case "$*" in *--only*) echo 'Error: unknown flag: --only' >&2; exit 1;; esac; ec
         assert_eq!(start("agy", Some("gemini-helium-high")), "agy gemini-helium-high 1");
         assert_eq!(start("claude", Some("claude-opus-5-5")), "claude claude-opus-5-5 none");
         assert_eq!(start("codex", None), "codex none none");
+    }
+
+    /// What Forager's own hivectl calls keep of the shell it was started in.
+    #[test]
+    fn hivectl_is_started_in_the_home_folder_without_the_hand_started_settings() {
+        let mut command = Command::new("hivectl");
+        let given = [(QUOTA_GUARD_ENV, "off")];
+        keep_start_place_and_shell_out(&mut command, &given, &[]);
+        let removed: Vec<String> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        assert!(!removed.contains(&QUOTA_GUARD_ENV.to_string()), "given by Forager, so kept");
+        for name in [
+            "HIVE_CONTRIBUTOR_QUOTA_PUBLISH",
+            "HIVE_CONTRIBUTOR_QUOTA_READING_FILE",
+            "HIVE_CONTRIBUTOR_QUOTA_READING_JSON",
+            "HIVE_CONTRIBUTOR_QUOTA_HIVE_RESERVES",
+            "HIVE_RELAY_QUOTA_RESERVE_PCT",
+            MAX_NEW_TASKS_ENV,
+        ] {
+            assert!(removed.contains(&name.to_string()), "{name}");
+        }
+        assert!(!removed.contains(&"HIVE_JUSTFILE".to_string()));
+        let mut command = Command::new("hivectl");
+        keep_start_place_and_shell_out(&mut command, &[], &[]);
+        assert!(
+            command.get_envs().any(|(name, value)| name == QUOTA_GUARD_ENV && value.is_none()),
+            "a guard switched off in the shell is not handed on for a measured tool"
+        );
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap();
+        if !crate::host::in_flatpak() {
+            assert_eq!(command.get_current_dir(), Some(home.as_path()));
+        }
+    }
+
+    #[test]
+    fn a_refused_version_check_names_the_folder_behind() {
+        let refused = "Version check failed (local: 788841b155, latest: feb4be5e68 on v6)\n".to_string();
+        let hint = behind_checkout_hint(refused.clone(), Some("/src/hive/Justfile".into()));
+        assert!(hint.contains("/src/hive") && hint.contains("git -C /src/hive pull"), "{hint}");
+        assert_eq!(behind_checkout_hint(refused.clone(), None), refused);
+        let other = "boom".to_string();
+        assert_eq!(behind_checkout_hint(other.clone(), Some("/x/Justfile".into())), other);
     }
 
     /// Only a tool whose usage hive cannot read is run without hive's check of

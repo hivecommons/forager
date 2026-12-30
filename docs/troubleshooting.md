@@ -79,6 +79,12 @@ WARN line saying so — `stopping the relay <name>: QUOTA_UNMEASURABLE
 reason's code and the reading that was judged; other reason codes appear
 in the same line (see [diagnostics](#diagnostics)).
 
+Forager starts hivectl in your home folder and does not hand on hive's
+settings for relays started by hand, such as `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`,
+so the folder or shell Forager was started from does not change how a relay
+measures quota. `HIVE_JUSTFILE` is still used when you set it; if that
+checkout is behind, the message names its folder and how to update it.
+
 *What to do:* use an AI tool with measurable quota, or check your
 subscription — a lapsed or changed subscription can make the quota
 unreadable. Codex says how much is left only for a ChatGPT sign-in, not for

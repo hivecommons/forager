@@ -146,6 +146,12 @@ async fn guard_layer(State(app): State<Arc<App>>, request: Request, next: Next) 
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
+    // The window's policy (`tauri.conf.json`) without the `ipc:` hosts, which
+    // do not exist in a browser, plus `frame-ancestors` (Tauri has no frames).
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+    );
     h.insert(
         "cross-origin-resource-policy",
         HeaderValue::from_static("same-origin"),
@@ -156,6 +162,12 @@ async fn guard_layer(State(app): State<Arc<App>>, request: Request, next: Next) 
     );
     response
 }
+
+/// Pages carry no inline script or style, so `script-src` and `style-src`
+/// fall back to `default-src 'self'`.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
+    connect-src 'self' https://github.com https://api.github.com https://claude.ai; \
+    object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn refused(kind: Kind, refusal: Refusal) -> Response {
     let status = match refusal {

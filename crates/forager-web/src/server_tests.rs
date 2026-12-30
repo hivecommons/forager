@@ -172,6 +172,18 @@ async fn a_ticket_gives_the_cookie_once_and_no_page_holds_the_secret() {
     );
     assert!(!text.contains(&f.app.secret));
     assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    for part in [
+        "default-src 'self'",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'none'",
+    ] {
+        assert!(csp.contains(part), "{part} missing from {csp}");
+    }
+    assert!(!csp.contains("unsafe-") && !csp.contains("ipc:"), "{csp}");
 
     let (again, headers, _) = f.send(open()).await;
     assert_eq!(again, StatusCode::FORBIDDEN);

@@ -2,6 +2,7 @@
 // recorded by the service for every hive and AI tool.
 
 import type { CheckResult } from "./hive-choice.js";
+import { carryingHive, linkedHive } from "./linked-hive.js";
 import { invoke } from "./tauri.js";
 
 interface ConsentStatement {
@@ -28,8 +29,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   const button = byId<HTMLButtonElement>("btn-continue");
   // Welcome leads here the first time; the other pages while it is missing.
   const fromWelcome = new URLSearchParams(window.location.search).get("from") === "welcome";
+  // A link that named a hive is still named on the page that comes next,
+  // so that the person the link brought lands on it.
+  const hive = linkedHive(window.location.search);
   byId("btn-back").addEventListener("click", () => {
-    window.location.href = fromWelcome ? "first-run.html" : "choose-hive.html";
+    window.location.href = fromWelcome
+      ? carryingHive("first-run.html", hive)
+      : carryingHive("choose-hive.html", hive);
   });
 
   // An error has the colour of one; its words say what failed.
@@ -66,7 +72,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     button.type = "button";
     button.disabled = false;
     button.addEventListener("click", () => {
-      window.location.href = "choose-hive.html";
+      window.location.href = carryingHive("choose-hive.html", hive);
     });
     return;
   }
@@ -87,7 +93,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       const after = await invoke<ForagerState>("give_consent", { statement: statement.statement });
       if (after.setup.consent === "Ok") {
-        window.location.href = "choose-hive.html";
+        window.location.href = carryingHive("choose-hive.html", hive);
         return;
       }
       say("Forager did not record your agreement. Try again.", true);

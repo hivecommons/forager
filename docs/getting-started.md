@@ -150,6 +150,12 @@ and whether it is online.
   hive gives work to an AI agent on your computer like any other, so join it
   only if you know who runs it. `localhost` does not work, because the agent
   runs in a container: use your computer's name or network address.
+- A link on a web page can open Forager at a hive, once Forager is
+  installed: the hive the link names is asked and shown here, as if its
+  address was typed. The first time, the setup checks and the consent
+  statement come first, and the hive is still named after them. A link only
+  points at a hive — joining it stays yours to do, and a link whose hive is
+  not valid, or that does not answer, gets a message here.
 - An address that starts with `http://` is not encrypted: others on the way
   can read or change your sign-in for the hive, the tasks it sends and any
   temporary GitHub key for them.

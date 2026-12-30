@@ -213,7 +213,8 @@ it (`crates/forager-core/src/skin`): new values for the colours above except
 the permission chips and `--brand`, and for `--font-ui`, `--radius-card` and
 `--radius-control`. The skin is the one of the hive Forager works for, or the
 one chosen in Preferences. Without one the file sets nothing, and the page has the
-values of `app.css`.
+values of `app.css`. An open page puts on another skin at once; the page of a
+live session does when it is loaded again.
 
 - Only plain colours, font names and corner sizes are read from a hive, and the
   file is written from what was read. A hive's free CSS and its layout have no

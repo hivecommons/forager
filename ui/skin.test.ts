@@ -28,13 +28,11 @@ test("every page loads the skin after Forager's own values", () => {
   }
 });
 
-test("every page loads the module that keeps the skin current", () => {
+test("every page but that of a live session loads the module that keeps the skin current", () => {
   const pages = readdirSync(".").filter((file) => file.endsWith(".html") && file !== "index.html");
   for (const page of pages) {
     const html = readFileSync(page, "utf8");
-    assert.ok(
-      html.includes('<script type="module" src="./wear-skin.js"></script>'),
-      `${page} does not load ./wear-skin.js`,
-    );
+    const loads = html.includes('<script type="module" src="./wear-skin.js"></script>');
+    assert.equal(loads, page !== "session.html", page);
   }
 });

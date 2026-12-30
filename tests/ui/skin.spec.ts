@@ -163,3 +163,17 @@ test.describe("Preferences", () => {
     await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
   });
 });
+
+test("the page of a live session does not ask for what it is not told", async ({ page }) => {
+  // As the server answers on the address of the session tabs.
+  await page.route("**/api/events", (route) =>
+    route.fulfill({ status: 403, json: "This tab may not do that." }),
+  );
+  await page.route("**/api/invoke/*", (route) => route.fulfill({ json: null }));
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await page.goto("session.html", { waitUntil: "networkidle" });
+  await expect(page.locator("#forager-ended")).toHaveCount(0);
+  expect(asked).not.toContain("/api/events");
+  expect(asked).toContain("/skin.css");
+});

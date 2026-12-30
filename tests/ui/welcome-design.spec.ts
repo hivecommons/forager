@@ -14,8 +14,8 @@ type Scheme = (typeof SCHEMES)[number];
 
 // The page colour ui/app.css sets in each scheme.
 const PAGE_COLOUR: Record<Scheme, string> = {
-  light: "rgb(244, 245, 247)",
-  dark: "rgb(28, 28, 30)",
+  light: "rgb(247, 248, 250)",
+  dark: "rgb(8, 11, 15)",
 };
 
 const missing = (fix: string) => ({ Missing: { fix } });

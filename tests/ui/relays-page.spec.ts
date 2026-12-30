@@ -10,7 +10,7 @@ import AxeBuilder from "@axe-core/playwright";
 const SCHEMES = ["light", "dark"] as const;
 
 // The page colour app.css sets in each scheme.
-const PAGE_COLOUR = { light: "rgb(244, 245, 247)", dark: "rgb(28, 28, 30)" };
+const PAGE_COLOUR = { light: "rgb(247, 248, 250)", dark: "rgb(8, 11, 15)" };
 
 // The main window as tauri.conf.json opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };
@@ -197,10 +197,10 @@ test("each relay is a row of one list, with its buttons beside or under its text
   await page.setViewportSize(WINDOW);
   await open(page, working, saved);
   const list = page.getByRole("region", { name: "Relays", exact: true }).getByRole("list");
-  await expect(list).toHaveCSS("border-top-left-radius", "10px");
+  await expect(list).toHaveCSS("border-top-left-radius", "12px");
   await expect(page.getByRole("heading", { name: "Relays", exact: true })).toHaveCSS(
     "text-transform",
-    "uppercase",
+    "none",
   );
   await expect(list.getByRole("heading")).toHaveText(["example-hive", "docs-review", "docs-scan"]);
 
@@ -250,7 +250,7 @@ test("the boxes of the form stand two side by side, with Model name when asked f
   await page.setViewportSize(WINDOW);
   await open(page, working, saved);
   const form = page.locator("#add-form");
-  await expect(form).toHaveCSS("border-top-left-radius", "10px");
+  await expect(form).toHaveCSS("border-top-left-radius", "12px");
   const box = async (label: string) =>
     (await form.getByLabel(label, { exact: true }).boundingBox())!;
   const name = await box("Name");
@@ -362,7 +362,7 @@ for (const colorScheme of SCHEMES) {
       const remove = relayRow(page, "c".repeat(64)).getByRole("button", { name: "Remove" });
       await remove.click();
       const dialog = page.getByRole("dialog", { name: "Remove this relay?" });
-      await expect(dialog).toHaveCSS("border-top-left-radius", "10px");
+      await expect(dialog).toHaveCSS("border-top-left-radius", "12px");
       await expect(dialog.getByRole("button")).toHaveText(["Remove", "Cancel"]);
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
       expect(await overflow(page)).toEqual({ wide: [], cut: [] });

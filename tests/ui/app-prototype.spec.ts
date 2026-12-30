@@ -49,8 +49,8 @@ type Scheme = (typeof SCHEMES)[number];
 // The page colour app.css sets in each scheme: proof that the scheme under
 // test is the one the page is drawn in.
 const PAGE_COLOUR: Record<Scheme, string> = {
-  light: "rgb(244, 245, 247)",
-  dark: "rgb(28, 28, 30)",
+  light: "rgb(247, 248, 250)",
+  dark: "rgb(8, 11, 15)",
 };
 
 async function open(page: Page, file: string, scheme: Scheme, size = WINDOW): Promise<void> {
@@ -205,7 +205,7 @@ for (const scheme of SCHEMES) {
       expect(ring.outline > 0 || ring.shadow !== "none").toBe(true);
       // The ring is the scheme's own focus colour, not the browser's default.
       expect(ring.outlineColour).toBe(
-        scheme === "dark" ? "rgb(147, 197, 253)" : "rgb(29, 78, 216)",
+        scheme === "dark" ? "rgb(128, 191, 255)" : "rgb(37, 99, 235)",
       );
     });
 

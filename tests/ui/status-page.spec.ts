@@ -9,7 +9,23 @@ import AxeBuilder from "@axe-core/playwright";
 const SCHEMES = ["light", "dark"] as const;
 
 // The page colour app.css sets in each scheme.
-const PAGE_COLOUR = { light: "rgb(244, 245, 247)", dark: "rgb(28, 28, 30)" };
+const PAGE_COLOUR = { light: "rgb(247, 248, 250)", dark: "rgb(8, 11, 15)" };
+
+// The colours of a hive's own pages in their normal look, which app.css takes.
+const LOOK = {
+  light: {
+    card: "rgb(255, 255, 255)",
+    button: "rgb(154, 95, 11)",
+    buttonText: "rgb(255, 255, 255)",
+    link: "rgb(37, 99, 235)",
+  },
+  dark: {
+    card: "rgb(18, 25, 34)",
+    button: "rgb(244, 199, 95)",
+    buttonText: "rgb(8, 11, 15)",
+    link: "rgb(128, 191, 255)",
+  },
+};
 
 // The main window as tauri.conf.json opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };
@@ -324,12 +340,31 @@ for (const colorScheme of SCHEMES) {
       });
     }
 
+    test("the page has the look of a hive's own pages", async ({ page }) => {
+      const look = LOOK[colorScheme];
+      await page.setViewportSize(WINDOW);
+      await open(page, stopped);
+      const main = page.getByRole("button", { name: "Start contributing" });
+      await expect(main).toHaveCSS("background-color", look.button);
+      await expect(main).toHaveCSS("color", look.buttonText);
+      await expect(main).toHaveCSS("border-top-left-radius", "6px");
+      await expect(banner(page)).toHaveCSS("background-color", look.card);
+      await expect(banner(page)).toHaveCSS("border-top-left-radius", "12px");
+      await expect(page.locator("body")).toHaveCSS("font-family", /^"?Inter"?, /);
+
+      // The current section has a bar at its left edge; the others have none.
+      const nav = page.getByRole("navigation");
+      const bar = `${look.link} 3px 0px 0px 0px inset`;
+      await expect(nav.getByRole("link", { name: "Status" })).toHaveCSS("box-shadow", bar);
+      await expect(nav.getByRole("link", { name: "Hives" })).toHaveCSS("box-shadow", "none");
+    });
+
     test("the stop dialog has the design and is accessible", async ({ page }) => {
       await page.setViewportSize(SMALLEST);
       await open(page, working);
       await page.getByRole("button", { name: "Stop contributing" }).click();
       const dialog = page.getByRole("dialog", { name: "Stop contributing?" });
-      await expect(dialog).toHaveCSS("border-top-left-radius", "10px");
+      await expect(dialog).toHaveCSS("border-top-left-radius", "12px");
       await expect(dialog.getByRole("button")).toHaveText([
         "Finish the current task, then stop",
         "Hand the task back and stop now",

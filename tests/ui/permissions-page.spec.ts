@@ -13,8 +13,8 @@ const SMALLEST = { width: 600, height: 500 };
 
 // The colours ui/app.css gives the page and a card in each scheme.
 const COLOURS = {
-  light: { page: "rgb(244, 245, 247)", card: "rgb(255, 255, 255)" },
-  dark: { page: "rgb(28, 28, 30)", card: "rgb(34, 38, 45)" },
+  light: { page: "rgb(247, 248, 250)", card: "rgb(255, 255, 255)" },
+  dark: { page: "rgb(8, 11, 15)", card: "rgb(18, 25, 34)" },
 };
 
 // Every permission has a heading in the document.
@@ -71,7 +71,7 @@ test("each permission is a card with its name, kind, reason and closed Details",
 
   for (const name of PERMISSIONS) {
     const card = page.locator(".card-stack").getByRole("article", { name, exact: true });
-    await expect(card).toHaveCSS("border-top-left-radius", "10px");
+    await expect(card).toHaveCSS("border-top-left-radius", "12px");
     await expect(card.getByRole("heading", { name, exact: true, level: 2 })).toBeVisible();
 
     const kind = card.locator(".card-header .chip");

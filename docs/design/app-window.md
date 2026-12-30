@@ -142,88 +142,96 @@ values first, the dark values in `@media (prefers-color-scheme: dark)`.
 `color-scheme: light dark` is set, and `body` sets its background and text
 colour itself.
 
+The colours, the font and the corners are those of a hive's own pages in their
+normal look (`src/pkg/dashboard/static/tokens.css` in hivecommons/hive), so
+that Forager and the hive it works for look like one thing. Where a hive's
+value is too faint for the rules above, Forager's is stronger; those are listed
+under the table.
+
 The last column gives the measured contrast as light / dark. Text pairs
 need 4.5; pairs marked "shape" are borders, icons and fills, and need 3.
 
 | Token                       | Light     | Dark      | Used for                                                                                      | Contrast, light / dark                                                                                                                |
 | --------------------------- | --------- | --------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `--page`                    | `#f4f5f7` | `#1c1c1e` | Background of the window and of main                                                          | background                                                                                                                            |
-| `--sidebar`                 | `#e9ebef` | `#17171a` | Background of the sidebar                                                                     | background                                                                                                                            |
-| `--surface`                 | `#ffffff` | `#22262d` | Background of cards, row lists and the check list                                             | background                                                                                                                            |
-| `--field`                   | `#ffffff` | `#1c1c1e` | Background of selects, text fields and the switch when off                                    | background                                                                                                                            |
-| `--hover`                   | `#e4e7ec` | `#2a2f3a` | Background of a secondary button or a section link under the pointer                          | background                                                                                                                            |
-| `--nav-current`             | `#d3d8e2` | `#2a2f3a` | Background of the current section link                                                        | background                                                                                                                            |
-| `--disabled-surface`        | `#e5e7eb` | `#2a2d33` | Background of a disabled button, list                                                         | background                                                                                                                            |
-| `--meter-track`             | `#d5d9e0` | `#343a46` | The unfilled part of the usage bar                                                            | background                                                                                                                            |
-| `--border`                  | `#d5d9e0` | `#2f3540` | Lines that only separate: card edges, row dividers, the sidebar edge                          | decoration, no minimum                                                                                                                |
-| `--control-border`          | `#737b89` | `#7d8696` | The edge of a button, select, field, switch; the switch thumb when off                        | shape, on surface 4.27 / 4.14, on page 3.91 / 4.64, on field 4.27 / 4.64, on danger-surface 3.90 / 4.41                               |
-| `--focus-ring`              | `#1d4ed8` | `#93c5fd` | The keyboard focus ring                                                                       | shape, on page 6.14 / 9.44, on surface 6.70 / 8.42, on sidebar 5.61 / 9.92, on nav-current 4.69 / 7.44, on danger-surface 6.13 / 8.97 |
-| `--text`                    | `#18181b` | `#f3f4f6` | Headings, labels, values                                                                      | on page 16.24 / 15.46, on surface 17.72 / 13.80, on sidebar 14.84 / 16.26, on field 17.72 / 15.46, on danger-surface 16.20 / 14.70    |
-| `--text-secondary`          | `#3f3f46` | `#e4e4e7` | Running text in cards, secondary button text                                                  | on page 9.57 / 13.41, on surface 10.44 / 11.97, on hover 8.42 / 10.57                                                                 |
-| `--text-muted`              | `#55555e` | `#a1a1aa` | Descriptions, hints, section titles, placeholders; the arrows of selects and disclosures      | on page 6.76 / 6.64, on surface 7.38 / 5.92, on sidebar 6.18 / 6.98, on field 7.38 / 6.64, on danger-surface 6.74 / 6.31              |
-| `--nav-text`                | `#3f3f46` | `#c4c7ce` | Section links that are not current                                                            | on sidebar 8.75 / 10.57, on page 9.57 / 10.05, on hover 8.42 / 7.92                                                                   |
-| `--nav-current-text`        | `#111113` | `#ffffff` | The current section link                                                                      | on nav-current 13.19 / 13.41                                                                                                          |
-| `--link`                    | `#1d4ed8` | `#93c5fd` | Links                                                                                         | on page 6.14 / 9.44, on surface 6.70 / 8.42                                                                                           |
-| `--disabled-text`           | `#565c68` | `#9ca3af` | Text of a disabled button, list                                                               | on disabled-surface 5.43 / 5.44                                                                                                       |
-| `--primary`                 | `#2563eb` | `#2c69ee` | Background of the primary button                                                              | shape, on surface 5.17 / 3.15, on page 4.74 / 3.53, on danger-surface 4.72 / 3.36                                                     |
-| `--primary-hover`           | `#1d4ed8` | `#2a67ec` | The primary button under the pointer                                                          | shape, on surface 6.70 / 3.07, on page 6.14 / 3.44                                                                                    |
-| `--on-primary`              | `#ffffff` | `#ffffff` | Text on the primary button                                                                    | on primary 5.17 / 4.81, on primary-hover 6.70 / 4.94                                                                                  |
-| `--accent-fill`             | `#2563eb` | `#3b82f6` | The switch when on; the filled part of the usage bar                                          | shape, on surface 5.17 / 4.13, on meter-track 3.65 / 3.10                                                                             |
-| `--switch-thumb`            | `#ffffff` | `#ffffff` | The switch thumb when on                                                                      | shape, on accent-fill 5.17 / 3.68                                                                                                     |
-| `--brand`                   | `#b45309` | `#f59e0b` | The hexagon in the prototypes                                                                 | shape, on sidebar 4.21 / 8.33                                                                                                         |
-| `--success`                 | `#166534` | `#4ade80` | "Ready", "Signed in", "Chosen", "Your choice is accepted"; the tick; the waiting mark         | text on surface 7.13 / 8.71, on page 6.54 / 9.76; shape on success-surface 6.49 / 8.00, on sidebar 5.97 / 10.27                       |
-| `--success-surface`         | `#dcfce7` | `#14321f` | The circle behind the banner icon while waiting                                               | background                                                                                                                            |
-| `--success-border`          | `#16a34a` | `#2f6b45` | The edge of the "Chosen" chip                                                                 | decoration, no minimum                                                                                                                |
-| `--info`                    | `#1d4ed8` | `#93c5fd` | The banner icon and the sidebar mark while working                                            | shape, on info-surface 5.49 / 7.90, on sidebar 5.61 / 9.92                                                                            |
-| `--info-surface`            | `#dbeafe` | `#172a4d` | The circle behind the banner icon while working                                               | background                                                                                                                            |
-| `--warning`                 | `#92400e` | `#fbbf24` | The banner icon and sidebar mark while paused; the reserve marker; the usage bar past reserve | shape, on warning-surface 6.37 / 8.14, on sidebar 5.94 / 10.72, on surface 7.09 / 9.09, on meter-track 5.01 / 6.84                    |
-| `--warning-surface`         | `#fef3c7` | `#3a2c0d` | The circle behind the banner icon while paused                                                | background                                                                                                                            |
-| `--danger`                  | `#b91c1c` | `#f87171` | The cross of a failing check; the banner icon when Forager needs attention                    | shape, on danger-surface 5.91 / 5.85, on sidebar 5.42 / 6.47                                                                          |
-| `--danger-text`             | `#991b1b` | `#fca5a5` | "Signed out", "Missing", the line that says how to fix a check                                | on danger-surface 7.60 / 8.52                                                                                                         |
-| `--danger-surface`          | `#fef2f2` | `#2b1d1f` | Background of a failing check's row                                                           | background                                                                                                                            |
-| `--chip-process-surface`    | `#fef3c7` | `#7c2d12` | Background of the "process" chip                                                              | background                                                                                                                            |
-| `--chip-process-text`       | `#92400e` | `#fed7aa` | Text of the "process" chip                                                                    | on chip-process-surface 6.37 / 6.92                                                                                                   |
-| `--chip-filesystem-surface` | `#dbeafe` | `#1e3a5f` | Background of the "filesystem" chip                                                           | background                                                                                                                            |
-| `--chip-filesystem-text`    | `#1e40af` | `#bfdbfe` | Text of the "filesystem" chip                                                                 | on chip-filesystem-surface 7.15 / 8.10                                                                                                |
-| `--chip-network-surface`    | `#fce7f3` | `#831843` | Background of the "network" chip                                                              | background                                                                                                                            |
-| `--chip-network-text`       | `#9d174d` | `#fbcfe8` | Text of the "network" chip                                                                    | on chip-network-surface 6.71 / 6.98                                                                                                   |
-| `--chip-ipc-surface`        | `#e9d5ff` | `#4c1d95` | Background of the "ipc" chip                                                                  | background                                                                                                                            |
-| `--chip-ipc-text`           | `#6b21a8` | `#e9d5ff` | Text of the "ipc" chip                                                                        | on chip-ipc-surface 6.41 / 8.05                                                                                                       |
+| `--page` | `#f7f8fa` | `#080b0f` | Background of the window and of main | background |
+| `--sidebar` | `#eef1f5` | `#0d1218` | Background of the sidebar | background |
+| `--surface` | `#ffffff` | `#121922` | Background of cards, row lists and the check list | background |
+| `--field` | `#ffffff` | `#080b0f` | Background of selects, text fields and the switch when off | background |
+| `--hover` | `#e4e9f0` | `#17212d` | Background of a secondary button or a section link under the pointer | background |
+| `--nav-current` | `#ffffff` | `#17212d` | Background of the current section link | background |
+| `--disabled-surface` | `#e6eaf0` | `#17212d` | Background of a disabled button, list | background |
+| `--meter-track` | `#d9e0e8` | `#263545` | The unfilled part of the usage bar | background |
+| `--border` | `#d9e0e8` | `#1f2b39` | Lines that only separate: card edges, row dividers, the sidebar edge | decoration, no minimum |
+| `--control-border` | `#768393` | `#64778d` | The edge of a button, select, field, switch; the switch thumb when off | shape, on surface 3.86 / 3.84, on page 3.63 / 4.29, on field 3.86 / 4.29, on danger-surface 3.30 / 3.10 |
+| `--focus-ring` | `#2563eb` | `#80bfff` | The keyboard focus ring | shape, on page 4.86 / 10.15, on surface 5.17 / 9.10, on sidebar 4.56 / 9.68, on nav-current 5.17 / 8.37, on danger-surface 4.42 / 7.35 |
+| `--text` | `#111827` | `#f6f8fb` | Headings, labels, values | on page 16.69 / 18.53, on surface 17.74 / 16.62, on sidebar 15.66 / 17.67, on field 17.74 / 18.53, on danger-surface 15.18 / 13.41 |
+| `--text-secondary` | `#111827` | `#f6f8fb` | Running text in cards, secondary button text | on page 16.69 / 18.53, on surface 17.74 / 16.62, on hover 14.54 / 15.28 |
+| `--text-muted` | `#4b5563` | `#a8b3c2` | Descriptions, hints, section titles, placeholders; the arrows of selects and disclosures | on page 7.11 / 9.29, on surface 7.56 / 8.33, on sidebar 6.67 / 8.86, on field 7.56 / 9.29, on danger-surface 6.47 / 6.72 |
+| `--nav-text` | `#4b5563` | `#a8b3c2` | Section links that are not current | on sidebar 6.67 / 8.86, on page 7.11 / 9.29, on hover 6.19 / 7.66 |
+| `--nav-current-text` | `#111827` | `#f6f8fb` | The current section link | on nav-current 17.74 / 15.28 |
+| `--link` | `#2563eb` | `#80bfff` | Links | on page 4.86 / 10.15, on surface 5.17 / 9.10 |
+| `--disabled-text` | `#4b5563` | `#a8b3c2` | Text of a disabled button, list | on disabled-surface 6.26 / 7.66 |
+| `--primary` | `#9a5f0b` | `#f4c75f` | Background of the primary button | shape, on surface 5.23 / 11.10, on page 4.92 / 12.38, on danger-surface 4.48 / 8.95 |
+| `--primary-hover` | `#844f06` | `#f7d484` | The primary button under the pointer | shape, on surface 6.77 / 12.38, on page 6.37 / 13.81 |
+| `--on-primary` | `#ffffff` | `#080b0f` | Text on the primary button | on primary 5.23 / 12.38, on primary-hover 6.77 / 13.81 |
+| `--accent-fill` | `#2563eb` | `#80bfff` | The switch when on; the filled part of the usage bar | shape, on surface 5.17 / 9.10, on meter-track 3.88 / 6.45 |
+| `--switch-thumb` | `#ffffff` | `#080b0f` | The switch thumb when on | shape, on accent-fill 5.17 / 10.15 |
+| `--brand` | `#b45309` | `#f59e0b` | The hexagon in the prototypes | shape, on sidebar 4.43 / 8.76 |
+| `--success` | `#15803d` | `#74df9a` | "Ready", "Signed in", "Chosen", "Your choice is accepted"; the tick; the waiting mark | text on surface 5.02 / 10.75, on page 4.72 / 11.98; shape on success-surface 4.38 / 7.89, on sidebar 4.43 / 11.43 |
+| `--success-surface` | `#e8f2ec` | `#203533` | The circle behind the banner icon while waiting | background |
+| `--success-border` | `#16a34a` | `#74df9a` | The edge of the "Chosen" chip | decoration, no minimum |
+| `--info` | `#2563eb` | `#80bfff` | The banner icon and the sidebar mark while working | shape, on info-surface 4.49 / 6.92, on sidebar 4.56 / 9.68 |
+| `--info-surface` | `#e9effd` | `#213041` | The circle behind the banner icon while working | background |
+| `--warning` | `#8f5606` | `#d29922` | The banner icon and sidebar mark while paused; the reserve marker; the usage bar past reserve | shape, on warning-surface 5.26 / 5.62, on sidebar 5.29 / 7.45, on surface 6.00 / 7.00, on meter-track 4.51 / 4.96 |
+| `--warning-surface` | `#f6efe6` | `#2d2b22` | The circle behind the banner icon while paused | background |
+| `--danger` | `#dc2626` | `#ff7e7e` | The cross of a failing check; the banner icon when Forager needs attention | shape, on danger-surface 4.13 / 5.80, on sidebar 4.26 / 7.64 |
+| `--danger-text` | `#b91c1c` | `#ff7e7e` | "Signed out", "Missing", the line that says how to fix a check | on danger-surface 5.54 / 5.80 |
+| `--danger-surface` | `#fce9e9` | `#33272f` | Background of a failing check's row | background |
+| `--chip-process-surface` | `#fef3c7` | `#7c2d12` | Background of the "process" chip | background |
+| `--chip-process-text` | `#92400e` | `#fed7aa` | Text of the "process" chip | on chip-process-surface 6.37 / 6.92 |
+| `--chip-filesystem-surface` | `#dbeafe` | `#1e3a5f` | Background of the "filesystem" chip | background |
+| `--chip-filesystem-text` | `#1e40af` | `#bfdbfe` | Text of the "filesystem" chip | on chip-filesystem-surface 7.15 / 8.10 |
+| `--chip-network-surface` | `#fce7f3` | `#831843` | Background of the "network" chip | background |
+| `--chip-network-text` | `#9d174d` | `#fbcfe8` | Text of the "network" chip | on chip-network-surface 6.71 / 6.98 |
+| `--chip-ipc-surface` | `#e9d5ff` | `#4c1d95` | Background of the "ipc" chip | background |
+| `--chip-ipc-text` | `#6b21a8` | `#e9d5ff` | Text of the "ipc" chip | on chip-ipc-surface 6.41 / 8.05 |
 
-Three dark values are lighter than a first choice would be. This is
-decided: the darker values missed 3:1, and the ones in the table stay.
+These values differ from the hive's. This is decided: the hive's own values
+missed the contrast above, and the ones in the table stay.
 
-- `--control-border` is `#7d8696`, not `#3f4653` (1.6:1 on a card).
-- `--primary` is `#2c69ee`, not the light scheme's `#2563eb` (2.94:1 on a
-  card; white text on the new value still reaches 4.81:1).
-- `--accent-fill`, the switch when on and the usage bar, is `#3b82f6`, not
-  `#2563eb`.
+- `--control-border`: the hive's line colours reach 1.4:1 on a dark card and
+  2.0:1 on a light one.
+- `--success`, `--warning` and `--danger-text` in the light scheme are a shade
+  darker, because Forager also writes small text in them, on a tint.
+- `--on-primary` and `--switch-thumb` are dark in the dark scheme: the yellow
+  button and the light blue switch are too light for white.
 
 ### Type
 
-The font is the system's (`system-ui`, then common fallbacks). Sizes are in
-`rem`, so they follow the reader's font size; the pixel values below are at
+The font is `--font-ui`: Inter where it is installed, else the system's.
+Forager loads no font file. Sizes are in `rem`, so they follow the reader's font size; the pixel values below are at
 the usual 16px.
 
 | Use                                           | Size     | Line height | Weight |
 | --------------------------------------------- | -------- | ----------- | ------ |
-| Page title (`h1`) in the app window           | 20px     | 32px        | 600    |
-| Page title in a window without a sidebar      | 22px     | 32px        | 600    |
+| Page title (`h1`) | 28px | 32px | 700 |
 | Status banner title                           | 17px     | 23px        | 600    |
-| Card title, check title                       | 15px     | 20px        | 600    |
+| Card title | 18px | 24px | 700 |
+| Section title | 17px | 22px | 700 |
+| Check title | 15px | 20px | 600 |
 | Body, row label, section link                 | 14px     | 19px        | 400    |
 | Button, select, field, card text              | 13px     | 18px        | 400    |
 | Large button (`.btn-large`)                   | 14px     | 18px        | 400    |
-| Primary button (`.btn-primary`), any size     | as above | 18px        | 600    |
+| Primary button (`.btn-primary`), any size     | as above | 18px        | 700    |
 | Action bar note                               | 13px     | 18px        | 400    |
 | The reason on a permission card, help text    | 14px     | 21px        | 400    |
 | Description, hint, banner note                | 12.5px   | 17px        | 400    |
-| Section title (upper case, spaced), field tag | 12px     | 16px        | 600    |
+| Field tag | 12px     | 16px        | 600    |
 | Chip (11px for the permission kinds)          | 11.5px   | 16px        | 600    |
 
-Corners: 10px on cards and lists, 6px on buttons, selects and fields, 8px
-on the two larger button sizes, 7px on section links, 9px on chips, 4px on
-the permission chips and on a disclosure heading. The switch is a pill.
+Corners are two custom properties: `--radius-card` (12px) on cards and lists,
+`--radius-control` (6px) on buttons, selects, fields, tiles and section links.
+Chips have 9px, the permission chips and a disclosure heading 4px. The switch is a pill.
 
 ## Components
 
@@ -242,7 +250,8 @@ pattern; the prototype pages show it filled in.
 ```
 
 34px high, icon then name. `aria-current="page"` gives it the current
-background, the current text colour and weight 600. `.sidebar-text` marks
+background, the current text colour, weight 600 and a 3px bar in `--link`
+at its left edge. `.sidebar-text` marks
 the words that are hidden when the sidebar collapses. `.nav-item-small`
 (32px, 13px text) is the same link for the list of help topics, where the
 current topic has `aria-current="true"`.
@@ -285,8 +294,8 @@ two bars while paused.
 
 The tools wrap under the title when the window is too narrow for both.
 
-`.section-title` is the small upper-case heading above a card or a list
-("General", "Your hive"). It is an `h2`.
+`.section-title` is the heading above a card or a list ("General", "Your
+hive"). It is an `h2`.
 
 `.toolbar` is a row of filters under the header: a `.toolbar-label`, a
 select, and a `.search` field that takes the remaining width.

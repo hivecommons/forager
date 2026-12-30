@@ -10,7 +10,7 @@ import AxeBuilder from "@axe-core/playwright";
 const SCHEMES = ["light", "dark"] as const;
 
 // The page colour app.css sets in each scheme.
-const PAGE_COLOUR = { light: "rgb(244, 245, 247)", dark: "rgb(28, 28, 30)" };
+const PAGE_COLOUR = { light: "rgb(247, 248, 250)", dark: "rgb(8, 11, 15)" };
 
 // The main window as tauri.conf.json opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };
@@ -338,7 +338,7 @@ test("the look works under the app's content security policy", async ({ page }) 
     if (message.type() === "error") refused.push(message.text());
   });
   await open(page, idle);
-  await expect(card(page)).toHaveCSS("border-top-left-radius", "10px");
+  await expect(card(page)).toHaveCSS("border-top-left-radius", "12px");
   expect(refused).toEqual([]);
 });
 

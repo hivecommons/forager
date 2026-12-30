@@ -19,49 +19,56 @@
 :root {
   color-scheme: light dark;
 
+  /* Type and corners */
+  --font-ui:
+    Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Cantarell,
+    Ubuntu, sans-serif;
+  --radius-control: 6px;
+  --radius-card: 12px;
+
   /* Backgrounds */
-  --page: #f4f5f7;
-  --sidebar: #e9ebef;
+  --page: #f7f8fa;
+  --sidebar: #eef1f5;
   --surface: #ffffff;
   --field: #ffffff;
-  --hover: #e4e7ec;
-  --nav-current: #d3d8e2;
-  --disabled-surface: #e5e7eb;
-  --meter-track: #d5d9e0;
+  --hover: #e4e9f0;
+  --nav-current: #ffffff;
+  --disabled-surface: #e6eaf0;
+  --meter-track: #d9e0e8;
 
   /* Lines */
-  --border: #d5d9e0;
-  --control-border: #737b89;
-  --focus-ring: #1d4ed8;
+  --border: #d9e0e8;
+  --control-border: #768393;
+  --focus-ring: #2563eb;
 
   /* Text */
-  --text: #18181b;
-  --text-secondary: #3f3f46;
-  --text-muted: #55555e;
-  --nav-text: #3f3f46;
-  --nav-current-text: #111113;
-  --link: #1d4ed8;
-  --disabled-text: #565c68;
+  --text: #111827;
+  --text-secondary: #111827;
+  --text-muted: #4b5563;
+  --nav-text: #4b5563;
+  --nav-current-text: #111827;
+  --link: #2563eb;
+  --disabled-text: #4b5563;
 
   /* Accent */
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
+  --primary: #9a5f0b;
+  --primary-hover: #844f06;
   --on-primary: #ffffff;
   --accent-fill: #2563eb;
   --switch-thumb: #ffffff;
   --brand: #b45309;
 
   /* States: the colour for text and icons, and the tint behind them */
-  --success: #166534;
-  --success-surface: #dcfce7;
+  --success: #15803d;
+  --success-surface: #e8f2ec;
   --success-border: #16a34a;
-  --info: #1d4ed8;
-  --info-surface: #dbeafe;
-  --warning: #92400e;
-  --warning-surface: #fef3c7;
-  --danger: #b91c1c;
-  --danger-text: #991b1b;
-  --danger-surface: #fef2f2;
+  --info: #2563eb;
+  --info-surface: #e9effd;
+  --warning: #8f5606;
+  --warning-surface: #f6efe6;
+  --danger: #dc2626;
+  --danger-text: #b91c1c;
+  --danger-surface: #fce9e9;
 
   /* Permission kinds */
   --chip-process-surface: #fef3c7;
@@ -76,44 +83,44 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #1c1c1e;
-    --sidebar: #17171a;
-    --surface: #22262d;
-    --field: #1c1c1e;
-    --hover: #2a2f3a;
-    --nav-current: #2a2f3a;
-    --disabled-surface: #2a2d33;
-    --meter-track: #343a46;
+    --page: #080b0f;
+    --sidebar: #0d1218;
+    --surface: #121922;
+    --field: #080b0f;
+    --hover: #17212d;
+    --nav-current: #17212d;
+    --disabled-surface: #17212d;
+    --meter-track: #263545;
 
-    --border: #2f3540;
-    --control-border: #7d8696;
-    --focus-ring: #93c5fd;
+    --border: #1f2b39;
+    --control-border: #64778d;
+    --focus-ring: #80bfff;
 
-    --text: #f3f4f6;
-    --text-secondary: #e4e4e7;
-    --text-muted: #a1a1aa;
-    --nav-text: #c4c7ce;
-    --nav-current-text: #ffffff;
-    --link: #93c5fd;
-    --disabled-text: #9ca3af;
+    --text: #f6f8fb;
+    --text-secondary: #f6f8fb;
+    --text-muted: #a8b3c2;
+    --nav-text: #a8b3c2;
+    --nav-current-text: #f6f8fb;
+    --link: #80bfff;
+    --disabled-text: #a8b3c2;
 
-    --primary: #2c69ee;
-    --primary-hover: #2a67ec;
-    --on-primary: #ffffff;
-    --accent-fill: #3b82f6;
-    --switch-thumb: #ffffff;
+    --primary: #f4c75f;
+    --primary-hover: #f7d484;
+    --on-primary: #080b0f;
+    --accent-fill: #80bfff;
+    --switch-thumb: #080b0f;
     --brand: #f59e0b;
 
-    --success: #4ade80;
-    --success-surface: #14321f;
-    --success-border: #2f6b45;
-    --info: #93c5fd;
-    --info-surface: #172a4d;
-    --warning: #fbbf24;
-    --warning-surface: #3a2c0d;
-    --danger: #f87171;
-    --danger-text: #fca5a5;
-    --danger-surface: #2b1d1f;
+    --success: #74df9a;
+    --success-surface: #203533;
+    --success-border: #74df9a;
+    --info: #80bfff;
+    --info-surface: #213041;
+    --warning: #d29922;
+    --warning-surface: #2d2b22;
+    --danger: #ff7e7e;
+    --danger-text: #ff7e7e;
+    --danger-surface: #33272f;
 
     --chip-process-surface: #7c2d12;
     --chip-process-text: #fed7aa;
@@ -143,15 +150,7 @@ body {
   min-block-size: 100%;
   background-color: var(--page);
   color: var(--text);
-  font:
-    0.875rem / 1.36 system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    "Noto Sans",
-    Cantarell,
-    Ubuntu,
-    sans-serif;
+  font: 0.875rem / 1.36 var(--font-ui);
 }
 
 h1,
@@ -305,7 +304,7 @@ summary:focus-visible {
   gap: 0.625rem;
   min-block-size: 2.125rem;
   padding: 0.25rem 0.625rem;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background-color: transparent;
   color: var(--nav-text);
   text-decoration: none;
@@ -318,6 +317,7 @@ summary:focus-visible {
 .nav-item[aria-current="page"],
 .nav-item[aria-current="true"] {
   background-color: var(--nav-current);
+  box-shadow: inset 3px 0 0 var(--link);
   color: var(--nav-current-text);
   font-weight: 600;
 }
@@ -435,10 +435,6 @@ summary:focus-visible {
   overflow-y: auto;
 }
 
-.window .page-title {
-  font-size: 1.375rem;
-}
-
 /* ---------- Footer action bar ---------- */
 
 .action-bar {
@@ -489,8 +485,8 @@ summary:focus-visible {
 }
 
 .page-title {
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: 1.75rem;
+  font-weight: 700;
   line-height: 2rem;
 }
 
@@ -528,12 +524,10 @@ summary:focus-visible {
 
 .section-title {
   margin: 0 0 0.375rem 0.125rem;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.375rem;
 }
 
 /* ---------- Card ---------- */
@@ -541,7 +535,7 @@ summary:focus-visible {
 .card {
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background-color: var(--surface);
   color: var(--text);
 }
@@ -554,9 +548,10 @@ summary:focus-visible {
 }
 
 .card-title {
-  font-size: 0.9375rem;
-  font-weight: 600;
-  line-height: 1.25rem;
+  color: var(--link);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.5rem;
 }
 
 .card-meta {
@@ -630,7 +625,7 @@ summary:focus-visible {
 
 .row-list {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background-color: var(--surface);
   color: var(--text);
   list-style: none;
@@ -701,7 +696,7 @@ summary:focus-visible {
   min-inline-size: 0;
   padding: 0.375rem 0.625rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background-color: var(--page);
   overflow-wrap: anywhere;
   user-select: all;
@@ -803,7 +798,7 @@ summary:focus-visible {
   min-block-size: 2rem;
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background-color: transparent;
   color: var(--text-secondary);
   font-size: 0.8125rem;
@@ -820,13 +815,13 @@ summary:focus-visible {
 
 .btn-medium {
   min-block-size: 2.25rem;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .btn-large {
   min-block-size: 2.5rem;
   padding-inline: 0.875rem;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 0.875rem;
 }
 
@@ -835,7 +830,7 @@ summary:focus-visible {
   border-color: var(--primary);
   background-color: var(--primary);
   color: var(--on-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .btn-primary:hover {
@@ -872,7 +867,7 @@ summary:focus-visible {
   margin: 0;
   padding: 0.25rem 2.125rem 0.25rem 0.625rem;
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background-color: var(--field);
   color: var(--text);
   font-size: 0.8125rem;
@@ -911,7 +906,7 @@ summary:focus-visible {
   margin: 0;
   padding: 0.25rem 0.625rem;
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background-color: var(--field);
   color: var(--text);
   font-size: 0.8125rem;
@@ -1352,7 +1347,7 @@ summary:focus-visible {
 
 .check-list {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background-color: var(--surface);
   color: var(--text);
   list-style: none;
@@ -1370,13 +1365,13 @@ summary:focus-visible {
 }
 
 .check:first-child {
-  border-start-start-radius: 9px;
-  border-start-end-radius: 9px;
+  border-start-start-radius: calc(var(--radius-card) - 1px);
+  border-start-end-radius: calc(var(--radius-card) - 1px);
 }
 
 .check:last-child {
-  border-end-start-radius: 9px;
-  border-end-end-radius: 9px;
+  border-end-start-radius: calc(var(--radius-card) - 1px);
+  border-end-end-radius: calc(var(--radius-card) - 1px);
 }
 
 .check-content {

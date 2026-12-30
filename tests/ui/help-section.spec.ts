@@ -113,7 +113,7 @@ const markAt = (page: Page, id: string, part: number) =>
   );
 
 const NONE = "rgba(0, 0, 0, 0)";
-const MARK = { light: "rgb(219, 234, 254)", dark: "rgb(23, 42, 77)" };
+const MARK = { light: "rgb(233, 239, 253)", dark: "rgb(33, 48, 65)" };
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the section Help is opened at is marked for a moment, ${colorScheme}`, async ({ page }) => {

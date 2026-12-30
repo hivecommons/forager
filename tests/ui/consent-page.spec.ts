@@ -15,18 +15,18 @@ const SMALLEST = { width: 600, height: 500 };
 // ticked box and an error in each scheme.
 const COLOURS = {
   light: {
-    page: "rgb(244, 245, 247)",
+    page: "rgb(247, 248, 250)",
     card: "rgb(255, 255, 255)",
-    edge: "rgb(115, 123, 137)",
+    edge: "rgb(118, 131, 147)",
     ticked: "rgb(37, 99, 235)",
-    error: "rgb(153, 27, 27)",
+    error: "rgb(185, 28, 28)",
   },
   dark: {
-    page: "rgb(28, 28, 30)",
-    card: "rgb(34, 38, 45)",
-    edge: "rgb(125, 134, 150)",
-    ticked: "rgb(59, 130, 246)",
-    error: "rgb(252, 165, 165)",
+    page: "rgb(8, 11, 15)",
+    card: "rgb(18, 25, 34)",
+    edge: "rgb(100, 119, 141)",
+    ticked: "rgb(128, 191, 255)",
+    error: "rgb(255, 126, 126)",
   },
 };
 
@@ -120,7 +120,7 @@ test("the points are a numbered list in one card, and the box to tick is under i
   await open(page);
   await expect(page).toHaveTitle("Forager — What Forager will do");
   await expect(page.getByText("Read this once, before you choose a hive.")).toBeVisible();
-  await expect(card(page)).toHaveCSS("border-top-left-radius", "10px");
+  await expect(card(page)).toHaveCSS("border-top-left-radius", "12px");
   expect(POINTS.length).toBeGreaterThan(1);
   await expect(card(page).getByRole("listitem")).toHaveText(POINTS);
   await expect(card(page).locator("ol")).toHaveCSS("list-style-type", "decimal");

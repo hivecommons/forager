@@ -177,6 +177,7 @@
 @media (min-width: 720px) {
   .nav-item:has(+ .nav-relays):not(:hover) {
     background-color: transparent;
+    box-shadow: none;
   }
 }
 

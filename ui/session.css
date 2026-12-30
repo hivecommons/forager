@@ -38,7 +38,7 @@
   position: relative;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background-color: var(--screen);
   color: var(--screen-text);
   /* 200 columns fit a wide window. In a narrower one the text stays readable and
@@ -130,7 +130,7 @@
 
 .screen-empty {
   border: 1px dashed var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 #terminal[open] {

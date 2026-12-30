@@ -206,7 +206,7 @@ code {
   margin-block-start: 0.75rem;
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--warning);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--warning-surface);
   font-size: 0.8125rem;
   line-height: 1.2rem;
@@ -258,7 +258,7 @@ code {
 .hive-grid > .row:not(.hive-card) {
   grid-column: 1 / -1;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background-color: var(--surface);
 }
 
@@ -272,7 +272,7 @@ code {
   align-items: stretch;
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background-color: var(--surface);
 }
 
@@ -314,7 +314,7 @@ code {
   min-inline-size: 0;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-control);
   background-color: var(--surface);
   color: var(--text);
   font: inherit;

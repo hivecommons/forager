@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 const SCHEMES = ["light", "dark"] as const;
 
 // The page colour app.css sets in each scheme.
-const PAGE_COLOUR = { light: "rgb(244, 245, 247)", dark: "rgb(28, 28, 30)" };
+const PAGE_COLOUR = { light: "rgb(247, 248, 250)", dark: "rgb(8, 11, 15)" };
 
 // The main window as tauri.conf.json opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };

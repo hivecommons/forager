@@ -76,7 +76,7 @@
   margin-block-start: 0.5rem;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   font-size: 0.8125rem;
   line-height: 1.125rem;
 }

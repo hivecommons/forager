@@ -1,0 +1,3 @@
+/* The skin: values over those in app.css. This file has none, which is Forager's
+   own look. In the browser version the server answers for it (GET /skin.css in
+   crates/forager-web/src/server.rs). */

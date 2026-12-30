@@ -1,0 +1,32 @@
+:root{
+  --surface-0: #080b0f;
+  --surface-1: #0d1218;
+  --surface-2: #121922;
+  --surface-3: #17212d;
+  --line-subtle: #263545;
+  --line-strong: #263545;
+  --text: #f6f8fb;
+  --text-muted: #a8b3c2;
+  --brand: #f4c75f;
+  --status-ok: #74df9a;
+  --status-warn: #d29922;
+  --status-error: #ff7e7e;
+  --status-info: #80bfff;
+  --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+body.light-mode{
+  --surface-0: #f1f6fc;
+  --surface-1: #e6eef8;
+  --surface-2: #fbfdff;
+  --surface-3: #dbe7f3;
+  --line-subtle: #d0ddea;
+  --line-strong: #a8bace;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --brand: #6c5e3d;
+  --status-ok: #396855;
+  --status-warn: #7b5f24;
+  --status-error: #945057;
+  --status-info: #436388;
+  --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}

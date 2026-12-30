@@ -8,6 +8,7 @@ pub mod protocol;
 pub mod reason;
 pub mod settings;
 pub mod setup;
+pub mod skin;
 pub mod state;
 pub mod status;
 pub mod hive;

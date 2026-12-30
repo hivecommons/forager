@@ -163,7 +163,8 @@ pub enum Command {
     /// the settings; a newer one sends [`Command::UpdateSettings`].
     SetReserve { percent: u8 },
     /// Change the settings the service saves: the quota reserve percentage,
-    /// and whether Forager starts at login. Either may be left out. The
+    /// whether Forager starts at login, and the skin it wears, one that
+    /// [`crate::skin::is_choice`] takes. Each may be left out. The
     /// service is the only writer of the settings file — it caches the file
     /// at its start and writes the whole of it back on every change — so a
     /// window asks over the socket rather than writing the file itself,
@@ -173,6 +174,8 @@ pub enum Command {
         quota_reserve_percent: Option<u8>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start_at_login: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skin: Option<String>,
     },
     /// Set the agent role a relay asks its hive for the next time it
     /// starts; no role (or an empty one) goes back to general work.
@@ -346,6 +349,7 @@ mod tests {
             quota_reserve_percent: None,
             task_limit: None,
             openrouter_credit: None,
+            skin: None,
             update_check_failing: false,
             update_check_last_ok: None,
             relays: Vec::new(),
@@ -453,18 +457,22 @@ mod tests {
             Command::UpdateSettings {
                 quota_reserve_percent: Some(30),
                 start_at_login: Some(true),
+                skin: None,
             },
             Command::UpdateSettings {
                 quota_reserve_percent: None,
                 start_at_login: Some(false),
+                skin: None,
             },
             Command::UpdateSettings {
                 quota_reserve_percent: Some(45),
                 start_at_login: None,
+                skin: None,
             },
             Command::UpdateSettings {
                 quota_reserve_percent: None,
                 start_at_login: None,
+                skin: None,
             },
         ] {
             let line = cmd.to_line().unwrap();
@@ -475,14 +483,16 @@ mod tests {
             Command::from_line(r#"{"type":"UpdateSettings","start_at_login":true}"#).unwrap(),
             Command::UpdateSettings {
                 quota_reserve_percent: None,
-                start_at_login: Some(true)
+                start_at_login: Some(true),
+                skin: None,
             }
         );
         assert_eq!(
             Command::from_line(r#"{"type":"UpdateSettings"}"#).unwrap(),
             Command::UpdateSettings {
                 quota_reserve_percent: None,
-                start_at_login: None
+                start_at_login: None,
+                skin: None,
             }
         );
     }

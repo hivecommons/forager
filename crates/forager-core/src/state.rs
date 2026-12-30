@@ -93,6 +93,10 @@ pub struct ForagerState {
     /// at. Missing only from a service that does not send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_reserve_percent: Option<u8>,
+    /// The skin chosen for every hive, None for that of the hive Forager works
+    /// for (`crate::skin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
     /// After how many new tasks the next relay ends, 0 for no limit. Only
     /// there for an AI tool whose usage hive cannot read, in place of the
     /// reserve. A running relay has its own, on its [`RelayView`].

@@ -1,0 +1,32 @@
+:root{
+  --surface-0: #002b36;
+  --surface-1: #073642;
+  --surface-2: #073642;
+  --surface-3: #0b3f4b;
+  --line-subtle: #164e5a;
+  --line-strong: #586e75;
+  --text: #93a1a1;
+  --text-muted: #839496;
+  --brand: #b58900;
+  --status-ok: #859900;
+  --status-warn: #b58900;
+  --status-error: #dc322f;
+  --status-info: #268bd2;
+  --font-ui: 'Source Sans Pro', -apple-system, sans-serif;
+}
+body.light-mode{
+  --surface-0: #ecf5f6;
+  --surface-1: #e0ecf0;
+  --surface-2: #f9fcfc;
+  --surface-3: #d2e4e9;
+  --line-subtle: #c8dae0;
+  --line-strong: #9eb6c1;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --brand: #735c10;
+  --status-ok: #576510;
+  --status-warn: #735c10;
+  --status-error: #b32d2d;
+  --status-info: #1f6396;
+  --font-ui: 'Source Sans Pro', -apple-system, sans-serif;
+}

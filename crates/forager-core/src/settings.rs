@@ -127,6 +127,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub named_running: BTreeMap<String, String>,
 
+    /// The skin chosen for every hive, one of [`crate::skin::BUILT_IN`] or
+    /// [`crate::skin::NORMAL`]; None for that of the hive Forager works for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
+
     /// Window geometry/state preferences.
     #[serde(default)]
     pub window: WindowSettings,

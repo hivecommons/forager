@@ -1,0 +1,32 @@
+:root{
+  --surface-0: #2e3440;
+  --surface-1: #343b49;
+  --surface-2: #3b4252;
+  --surface-3: #434c5e;
+  --line-subtle: #4c566a;
+  --line-strong: #5e81ac;
+  --text: #eceff4;
+  --text-muted: #a8b3c2;
+  --brand: #ebcb8b;
+  --status-ok: #a3be8c;
+  --status-warn: #ebcb8b;
+  --status-error: #bf616a;
+  --status-info: #5e81ac;
+  --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+}
+body.light-mode{
+  --surface-0: #f1f7f9;
+  --surface-1: #e7eff4;
+  --surface-2: #fbfdfe;
+  --surface-3: #dce7ef;
+  --line-subtle: #d1dde6;
+  --line-strong: #a9bac8;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --brand: #68604f;
+  --status-ok: #5a6b5a;
+  --status-warn: #68604f;
+  --status-error: #944f59;
+  --status-info: #4b678b;
+  --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+}

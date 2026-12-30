@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Forager — Preferences</title>
     <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./skin.css" data-skin />
     <link rel="stylesheet" href="./preferences.css" />
   </head>
   <body class="app">
@@ -416,6 +417,40 @@
       </section>
 
       <!-- Shown once the app has said its version. -->
+      <!-- In the browser version only: the window has Forager's own look. -->
+      <section aria-labelledby="appearance-heading" id="appearance" hidden>
+        <h2 class="section-title" id="appearance-heading">Appearance</h2>
+        <div class="row-list">
+          <div class="row">
+            <div class="row-text">
+              <label class="row-label" for="skin">Skin</label>
+              <p class="row-desc" id="skin-desc">
+                The colours, font and corners of Forager's pages. They are light or dark as your
+                desktop is.
+              </p>
+              <p class="row-desc" id="skin-status" aria-live="polite"></p>
+            </div>
+            <span class="select">
+              <select id="skin" aria-describedby="skin-desc skin-status" disabled>
+                <option value="hive">Same as the hive I work for</option>
+                <option value="normal">Forager's own look</option>
+                <option value="cyberpunk">Cyberpunk</option>
+                <option value="deep-sea">Deep Sea</option>
+                <option value="dungeons-and-dragons">Dungeons &amp; Dragons</option>
+                <option value="hive">Hive</option>
+                <option value="hive-light">Hive Light</option>
+                <option value="nord">Nord</option>
+                <option value="sandstone">Sandstone</option>
+                <option value="solarized-dark">Solarized Dark</option>
+                <option value="star-trek">Star Trek</option>
+                <option value="star-wars">Star Wars</option>
+                <option value="terminal">Terminal</option>
+              </select>
+            </span>
+          </div>
+        </div>
+      </section>
+
       <section id="about" aria-labelledby="about-heading" hidden>
         <h2 class="section-title" id="about-heading">About</h2>
         <div class="row-list">

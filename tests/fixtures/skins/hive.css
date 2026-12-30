@@ -1,0 +1,73 @@
+:root {
+  --font-ui: "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --page: #f7f5f0;
+  --sidebar: #edecea;
+  --surface: #fefcf9;
+  --field: #fefcf9;
+  --hover: #e5e4e0;
+  --nav-current: #fefcf9;
+  --disabled-surface: #e5e4e0;
+  --meter-track: #dadad7;
+  --border: #dadad7;
+  --control-border: #7e7f7f;
+  --focus-ring: #7e5e2b;
+  --text: #111827;
+  --text-secondary: #111827;
+  --text-muted: #4b5563;
+  --nav-text: #4b5563;
+  --nav-current-text: #111827;
+  --link: #7e5e2b;
+  --disabled-text: #4b5563;
+  --primary: #795e31;
+  --primary-hover: #67502a;
+  --on-primary: #f7f5f0;
+  --accent-fill: #7e5e2b;
+  --switch-thumb: #f7f5f0;
+  --success: #516c4c;
+  --success-surface: #edeee8;
+  --success-border: #516c4c;
+  --info: #7e5e2b;
+  --info-surface: #f1ece4;
+  --warning: #795e31;
+  --warning-surface: #f1ece5;
+  --danger: #984b46;
+  --danger-text: #984b46;
+  --danger-surface: #f4eae7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #14110b;
+    --sidebar: #19140c;
+    --surface: #21190e;
+    --field: #14110b;
+    --hover: #2a2113;
+    --nav-current: #2a2113;
+    --disabled-surface: #2a2113;
+    --meter-track: #3f321d;
+    --border: #3f321d;
+    --control-border: #8c7c62;
+    --focus-ring: #d7972f;
+    --text: #fff6df;
+    --text-secondary: #fff6df;
+    --text-muted: #c7a96b;
+    --nav-text: #c7a96b;
+    --nav-current-text: #fff6df;
+    --link: #d7972f;
+    --disabled-text: #c7a96b;
+    --primary: #e0a33a;
+    --primary-hover: #e5b158;
+    --on-primary: #14110b;
+    --accent-fill: #d7972f;
+    --switch-thumb: #14110b;
+    --success: #9fd27a;
+    --success-surface: #33331d;
+    --success-border: #9fd27a;
+    --info: #d7972f;
+    --info-surface: #3a2b13;
+    --warning: #e0a33a;
+    --warning-surface: #3c2c14;
+    --danger: #f26d5b;
+    --danger-text: #f26d5b;
+    --danger-surface: #3e2519;
+  }
+}

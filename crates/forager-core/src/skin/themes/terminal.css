@@ -1,0 +1,32 @@
+:root{
+  --surface-0: #000000;
+  --surface-1: #020602;
+  --surface-2: #031003;
+  --surface-3: #062006;
+  --line-subtle: #145214;
+  --line-strong: #25d825;
+  --text: #c8ffc8;
+  --text-muted: #7bd87b;
+  --brand: #afff5a;
+  --status-ok: #00ff66;
+  --status-warn: #afff5a;
+  --status-error: #ff6666;
+  --status-info: #66ffcc;
+  --font-ui: 'SF Mono', 'Cascadia Code', monospace;
+}
+body.light-mode{
+  --surface-0: #e9faf3;
+  --surface-1: #ddf3ed;
+  --surface-2: #f7fffa;
+  --surface-3: #ceede4;
+  --line-subtle: #c3e3db;
+  --line-strong: #99c1bb;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --brand: #486939;
+  --status-ok: #0a7440;
+  --status-warn: #486939;
+  --status-error: #a0474d;
+  --status-info: #2f6961;
+  --font-ui: 'SF Mono', 'Cascadia Code', monospace;
+}

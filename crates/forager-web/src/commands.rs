@@ -239,13 +239,17 @@ pub async fn run(
         }
         "dismiss_not_started_again" => service(Command::DismissNotStartedAgain).await,
         "quit_forager" => quit_forager(a.get("finishFirst")?, a.get("anyway")?).await,
-        "update_settings" => match a.opt::<u8>("quotaReservePercent")? {
-            // Starting at login belongs to the installed program: its
-            // window saves the choice through the service, the only writer
-            // of the settings file. A page in the browser sends none.
-            Some(percent) => service(Command::SetReserve { percent }).await,
-            None => state(get_service_state().await),
-        },
+        // Starting at login belongs to the installed program: its window saves
+        // the choice through the service, the only writer of the settings
+        // file. A page in the browser sends none.
+        "update_settings" => {
+            service(Command::UpdateSettings {
+                quota_reserve_percent: a.opt("quotaReservePercent")?,
+                start_at_login: None,
+                skin: a.opt("skin")?,
+            })
+            .await
+        }
         "set_relay_role" => {
             service(Command::SetRole {
                 role: a.opt("role")?,

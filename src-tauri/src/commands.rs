@@ -866,7 +866,7 @@ pub async fn update_settings(
     quota_reserve_percent: Option<u8>,
     start_at_login: Option<bool>,
 ) -> Result<ForagerState, String> {
-    send_command(Command::UpdateSettings { quota_reserve_percent, start_at_login }).await
+    send_command(Command::UpdateSettings { quota_reserve_percent, start_at_login, skin: None }).await
 }
 
 /// Set the agent role a relay asks its hive for the next time it starts.

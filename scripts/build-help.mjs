@@ -199,6 +199,7 @@ export function renderHelpPage(markdown, page) {
     '    <meta name="viewport" content="width=device-width, initial-scale=1" />',
     `    <title>Forager Help — ${escapeHtml(renderMarkdown(markdown, page).title)}</title>`,
     '    <link rel="stylesheet" href="../app.css" />',
+    '    <link rel="stylesheet" href="../skin.css" />',
     '    <link rel="stylesheet" href="../help.css" />',
     "  </head>",
     "  <body>",

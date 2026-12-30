@@ -7,7 +7,10 @@ import { works } from "./relay-status.js";
 import type { SlowStart } from "./relay-status.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
 import type { Mode } from "./simple-view-model.js";
+import { followSkin } from "./skin.js";
 import { invoke, listen } from "./tauri.js";
+
+followSkin();
 
 interface HelpState {
   mode: Mode;

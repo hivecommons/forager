@@ -783,6 +783,7 @@ impl ServiceStateMachine {
         self.sync_tool();
         // The window shows the saved reserve before a relay runs.
         self.state.quota_reserve_percent = Some(self.settings.quota_reserve_percent.min(100));
+        self.state.skin = self.settings.skin.clone();
         self.settings_file = Some(path);
         self
     }
@@ -853,6 +854,7 @@ impl ServiceStateMachine {
             tool_addresses: Default::default(),
             relay_tools: Default::default(),
             quota_reserve_percent: Some(Settings::new().quota_reserve_percent),
+            skin: None,
             task_limit: None,
             openrouter_credit: None,
             update_check_failing: false,
@@ -990,8 +992,9 @@ impl ServiceStateMachine {
             ServiceCommand::UpdateSettings {
                 quota_reserve_percent,
                 start_at_login,
+                skin,
             } => {
-                self.handle_update_settings(quota_reserve_percent, start_at_login)
+                self.handle_update_settings(quota_reserve_percent, start_at_login, skin)
                     .await?;
             }
             ServiceCommand::SetRole { role } => {
@@ -4460,7 +4463,18 @@ impl ServiceStateMachine {
         &mut self,
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,
+        skin: Option<String>,
     ) -> Result<()> {
+        if let Some(skin) = skin {
+            if !crate::skin::is_choice(&skin) {
+                let text = format!("Forager does not know the skin {skin:?}");
+                self.outbox.push(Event::Error { code: "UNKNOWN_SKIN".into(), text });
+                return Ok(());
+            }
+            let skin = Some(skin).filter(|skin| skin != crate::skin::OF_THE_HIVE);
+            self.save_change(|settings| settings.skin = skin.clone())?;
+            self.state.skin = skin;
+        }
         if let Some(p) = quota_reserve_percent {
             let p = p.min(100);
             // Saved first: a reserve that cannot be saved is not applied.
@@ -7597,6 +7611,7 @@ mod tests {
         sm.handle_command(ServiceCommand::UpdateSettings {
             quota_reserve_percent: Some(90),
             start_at_login: None,
+            skin: None,
         })
         .await
         .unwrap();
@@ -9007,6 +9022,7 @@ mod tests {
         ServiceCommand::UpdateSettings {
             quota_reserve_percent: Some(percent),
             start_at_login: None,
+            skin: None,
         }
     }
 

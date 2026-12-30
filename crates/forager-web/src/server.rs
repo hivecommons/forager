@@ -14,6 +14,8 @@
 //!   with each new state, `forager://disconnected` when the background
 //!   service does not answer, `forager://channel` with what a command sends a
 //!   page's channel, and `forager://exited` when Forager has quit.
+//! - `GET /skin.css` is the skin Forager wears (`forager_core::skin`), which
+//!   every page loads after its own colours.
 //! - Anything else is a file of the built frontend.
 //!
 //! Every request passes `crate::guard` first.
@@ -59,6 +61,8 @@ pub struct App {
     pub last_state: Mutex<Option<Value>>,
     /// The open session tabs (`crate::session`).
     pub sessions: session::Tabs,
+    /// The skins of the hives asked so far.
+    skins: forager_core::skin::Wearing,
     /// Set when the server ends, which ends every tab's stream of events:
     /// the server waits for its connections to close.
     ended: tokio::sync::watch::Sender<bool>,
@@ -75,6 +79,7 @@ impl App {
             events: broadcast::channel(256).0,
             last_state: Mutex::new(None),
             sessions: session::Tabs::default(),
+            skins: Default::default(),
             ended: tokio::sync::watch::channel(false).0,
         })
     }
@@ -130,6 +135,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/launch/ticket", post(launch_ticket))
         .route("/api/invoke/{command}", post(invoke))
         .route("/api/events", get(events))
+        .route("/skin.css", get(skin))
         .fallback(get(file))
         .layer(middleware::from_fn_with_state(app.clone(), guard_layer))
         .with_state(app)
@@ -455,6 +461,14 @@ fn event_stream(
     stream::iter(first)
         .chain(later)
         .map(|(name, payload)| Ok(Sse::default().event(name).data(payload.to_string())))
+}
+
+/// The stylesheet of the skin, with nothing in it for Forager's own look. It
+/// is that look too when the background service does not answer.
+async fn skin(State(app): State<Arc<App>>) -> Response {
+    let state = forager_core::service::get_service_state().await.ok();
+    let stylesheet = app.skins.stylesheet(state.as_ref()).await;
+    ([(header::CONTENT_TYPE, content_type("skin.css"))], stylesheet).into_response()
 }
 
 /// A file of the built frontend; `/` is `index.html`.

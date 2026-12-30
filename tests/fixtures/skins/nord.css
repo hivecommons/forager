@@ -1,0 +1,73 @@
+:root {
+  --font-ui: "IBM Plex Sans", -apple-system, sans-serif;
+  --page: #f1f7f9;
+  --sidebar: #e7eff4;
+  --surface: #fbfdfe;
+  --field: #fbfdfe;
+  --hover: #dce7ef;
+  --nav-current: #fbfdfe;
+  --disabled-surface: #dce7ef;
+  --meter-track: #d1dde6;
+  --border: #d1dde6;
+  --control-border: #76828c;
+  --focus-ring: #4b678b;
+  --text: #111827;
+  --text-secondary: #111827;
+  --text-muted: #4b5563;
+  --nav-text: #4b5563;
+  --nav-current-text: #111827;
+  --link: #4b678b;
+  --disabled-text: #4b5563;
+  --primary: #68604f;
+  --primary-hover: #585243;
+  --on-primary: #f1f7f9;
+  --accent-fill: #4b678b;
+  --switch-thumb: #f1f7f9;
+  --success: #5a6b5a;
+  --success-surface: #ebeeee;
+  --success-border: #5a6b5a;
+  --info: #4b678b;
+  --info-surface: #e9eef3;
+  --warning: #68604f;
+  --warning-surface: #eceded;
+  --danger: #944f59;
+  --danger-text: #944f59;
+  --danger-surface: #f1ecee;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #2e3440;
+    --sidebar: #343b49;
+    --surface: #3b4252;
+    --field: #2e3440;
+    --hover: #434c5e;
+    --nav-current: #434c5e;
+    --disabled-surface: #434c5e;
+    --meter-track: #4c566a;
+    --border: #4c566a;
+    --control-border: #8ea7c5;
+    --focus-ring: #bfcdde;
+    --text: #eceff4;
+    --text-secondary: #eceff4;
+    --text-muted: #c4cbd6;
+    --nav-text: #c4cbd6;
+    --nav-current-text: #eceff4;
+    --link: #bfcdde;
+    --disabled-text: #c4cbd6;
+    --primary: #ebcb8b;
+    --primary-hover: #eed39c;
+    --on-primary: #2e3440;
+    --accent-fill: #92a9c7;
+    --switch-thumb: #2e3440;
+    --success: #b7cca5;
+    --success-surface: #4a535a;
+    --success-border: #b7cca5;
+    --info: #bfcdde;
+    --info-surface: #404b5f;
+    --warning: #ebcb8b;
+    --warning-surface: #54555a;
+    --danger: #deadb2;
+    --danger-text: #deadb2;
+    --danger-surface: #4d4655;
+  }
+}

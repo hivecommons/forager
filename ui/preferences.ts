@@ -28,7 +28,7 @@ import { accessRows, addAccessRows } from "./tool-access.js";
 import type { AccessRows } from "./tool-access.js";
 import { otherAccess } from "./other-access.js";
 import type { OtherAccessState } from "./other-access.js";
-import { invoke, listen } from "./tauri.js";
+import { inBrowser, invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState, OtherAccessState {
   hive: { hub_url: string; hive_name: string } | null;
@@ -36,6 +36,8 @@ interface PreferencesState extends RelayState, OtherAccessState {
   task?: object | null;
   // The share of the usage kept for the contributor, in percent.
   quota_reserve_percent?: number;
+  // The skin chosen for every hive. None is that of the hive Forager works for.
+  skin?: string;
   setup?: { consent: unknown };
   // The model and effort, for the chosen AI tool, and the limits of a relay for
   // every hive without its own.
@@ -63,7 +65,7 @@ let state: PreferencesState | null = null;
 let connected = false;
 // How many saves of each setting are on their way. Its control is left alone
 // meanwhile.
-const saves = { reserve: 0, choice: 0, role: 0 };
+const saves = { reserve: 0, choice: 0, role: 0, skin: 0 };
 // The hive the Role row is for, and the AI tool the Model list is for.
 let roleFor: string | null = null;
 let modelsFor: string | null = null;
@@ -179,6 +181,29 @@ async function saveTool(): Promise<void> {
   }
   render();
   showChecks();
+}
+
+// The skin is put on by ui/skin.ts, as in every open tab.
+
+function renderSkin(): void {
+  byId("appearance").hidden = !inBrowser();
+  if (saves.skin > 0 || state === null) return;
+  const box = byId<HTMLSelectElement>("skin");
+  box.value = state.skin ?? "hive";
+  box.disabled = false;
+}
+
+async function saveSkin(): Promise<void> {
+  saves.skin++;
+  try {
+    const { value } = byId<HTMLSelectElement>("skin");
+    receive(await invoke<PreferencesState>("update_settings", { skin: value }));
+    say("skin-status", "Saved.");
+  } catch (err) {
+    say("skin-status", `Could not change the skin: ${err}`, true);
+  }
+  saves.skin--;
+  renderSkin();
 }
 
 function renderReserve(): void {
@@ -347,6 +372,7 @@ function render(): void {
   if (hive !== roleFor) say("role-status", "");
   roleFor = hive;
   renderReserve();
+  renderSkin();
   renderLimits();
   renderChoice();
   renderRole();
@@ -446,6 +472,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   for (const rows of [defaultAccess, hiveAccess])
     rows.connect((next) => receive(next as PreferencesState));
   byId("reserve").addEventListener("change", () => void saveReserve());
+  byId("skin").addEventListener("change", () => void saveSkin());
   for (const [limit, id] of Object.entries(LIMITS) as [Limit, string][])
     byId(id).addEventListener("change", () => void saveLimit(limit));
   byId("model").addEventListener("change", () => {

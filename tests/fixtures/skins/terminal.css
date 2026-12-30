@@ -1,0 +1,73 @@
+:root {
+  --font-ui: "SF Mono", "Cascadia Code", monospace, sans-serif;
+  --page: #e9faf3;
+  --sidebar: #ddf3ed;
+  --surface: #f7fffa;
+  --field: #f7fffa;
+  --hover: #ceede4;
+  --nav-current: #f7fffa;
+  --disabled-surface: #ceede4;
+  --meter-track: #c3e3db;
+  --border: #c3e3db;
+  --control-border: #6b8783;
+  --focus-ring: #2f6961;
+  --text: #111827;
+  --text-secondary: #111827;
+  --text-muted: #4b5563;
+  --nav-text: #4b5563;
+  --nav-current-text: #111827;
+  --link: #2f6961;
+  --disabled-text: #4b5563;
+  --primary: #486939;
+  --primary-hover: #3d5930;
+  --on-primary: #e9faf3;
+  --accent-fill: #2f6961;
+  --switch-thumb: #e9faf3;
+  --success: #0a7440;
+  --success-surface: #dff1e7;
+  --success-border: #0a7440;
+  --info: #2f6961;
+  --info-surface: #e3f0eb;
+  --warning: #486939;
+  --warning-surface: #e6f0e7;
+  --danger: #a0474d;
+  --danger-text: #a0474d;
+  --danger-surface: #eeede9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #000000;
+    --sidebar: #020602;
+    --surface: #031003;
+    --field: #000000;
+    --hover: #062006;
+    --nav-current: #062006;
+    --disabled-surface: #062006;
+    --meter-track: #145214;
+    --border: #145214;
+    --control-border: #25d825;
+    --focus-ring: #66ffcc;
+    --text: #c8ffc8;
+    --text-secondary: #c8ffc8;
+    --text-muted: #7bd87b;
+    --nav-text: #7bd87b;
+    --nav-current-text: #c8ffc8;
+    --link: #66ffcc;
+    --disabled-text: #7bd87b;
+    --primary: #afff5a;
+    --primary-hover: #bbff73;
+    --on-primary: #000000;
+    --accent-fill: #66ffcc;
+    --switch-thumb: #000000;
+    --success: #00ff66;
+    --success-surface: #033111;
+    --success-border: #00ff66;
+    --info: #66ffcc;
+    --info-surface: #11311f;
+    --warning: #afff5a;
+    --warning-surface: #1b310f;
+    --danger: #ff6666;
+    --danger-text: #ff6666;
+    --danger-surface: #261c11;
+  }
+}

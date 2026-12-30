@@ -228,6 +228,7 @@ async fn remember_start_at_login(dir: &Path, enabled: bool) -> Result<()> {
     let ask = Command::UpdateSettings {
         quota_reserve_percent: None,
         start_at_login: Some(enabled),
+        skin: None,
     };
     send_command_in(dir, ask).await.map(|_| ())
 }

@@ -60,6 +60,7 @@ pub enum ServiceCommand {
     UpdateSettings {
         quota_reserve_percent: Option<u8>,
         start_at_login: Option<bool>,
+        skin: Option<String>,
     },
     SetRole {
         role: Option<String>,
@@ -299,13 +300,16 @@ impl From<Command> for ServiceCommand {
             Command::SetReserve { percent } => ServiceCommand::UpdateSettings {
                 quota_reserve_percent: Some(percent),
                 start_at_login: None,
+                skin: None,
             },
             Command::UpdateSettings {
                 quota_reserve_percent,
                 start_at_login,
+                skin,
             } => ServiceCommand::UpdateSettings {
                 quota_reserve_percent,
                 start_at_login,
+                skin,
             },
             Command::SetRole {
                 role,
@@ -336,10 +340,12 @@ impl From<Command> for ServiceCommand {
                 crate::protocol::SignInType::Github => ServiceCommand::UpdateSettings {
                     quota_reserve_percent: None,
                     start_at_login: None,
+                    skin: None,
                 }, // handled separately
                 crate::protocol::SignInType::Claude => ServiceCommand::UpdateSettings {
                     quota_reserve_percent: None,
                     start_at_login: None,
+                    skin: None,
                 }, // handled separately
             },
         }

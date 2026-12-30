@@ -263,6 +263,7 @@ fn forager_state_serialization() {
         quota_reserve_percent: None,
         task_limit: None,
         openrouter_credit: None,
+        skin: None,
         update_check_failing: false,
         update_check_last_ok: None,
         relays: Vec::new(),

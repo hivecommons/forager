@@ -359,6 +359,7 @@ async fn a_long_startup_refuses_a_command_in_time_and_blocks_no_other_window() {
     let reserve = ServiceCommand::UpdateSettings {
         quota_reserve_percent: Some(35),
         start_at_login: None,
+        skin: None,
     };
     assert_eq!(answer(starting.press(reserve).await).await, "");
     let other = ServiceClient::connect(starting.dir.path()).await.unwrap();

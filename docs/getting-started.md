@@ -551,6 +551,15 @@ value again.
   **Check again** runs them again. When one fails, **Open setup checklist**
   opens the Welcome screen, which says how to fix it.
 - **Permissions**: **View** lists what Forager can access and why.
+- **Skin**, under **Appearance**: the colours, font and corners of Forager's
+  pages. **Same as the hive I work for** follows the skin that the hive's owner
+  chose, and changes when you choose another hive. If the hive has no skin, does
+  not answer or sends one that cannot be used, Forager has its own look. You can
+  also choose one skin for every hive, or **Forager's own look**. A hive's skin
+  changes nothing else on the pages, and Forager makes a colour stronger where
+  its text would be hard to read. Whether the page is light or dark follows your
+  desktop. The live session keeps its own colours. This setting is there when
+  Forager runs in your browser.
 - **About**: the version of Forager you are running, and the commit it was
   built from with the commit's date in your time zone. Two test builds can have
   the same version; the commit tells them apart.

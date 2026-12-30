@@ -54,7 +54,7 @@ the conversion and what has been decided are in
   of content inside a landmark (`<header>`, `<nav>`, `<main>`).
 - Text reaches 4.5:1 against its background and control borders, icons that
   carry meaning and the focus ring reach 3:1, in the light and in the dark
-  scheme. The colours are fixed values. The system accent colour is not
+  scheme, in every [skin](#skins) too. The system accent colour is not
   used anywhere: white text on an accent the desktop chose cannot be
   promised to reach 4.5:1.
 - State is never shown by colour alone. Each state also has its own words
@@ -205,6 +205,26 @@ missed the contrast above, and the ones in the table stay.
   darker, because Forager also writes small text in them, on a tint.
 - `--on-primary` and `--switch-thumb` are dark in the dark scheme: the yellow
   button and the light blue switch are too light for white.
+
+### Skins
+
+In the browser every page loads `skin.css` after `app.css`. The server writes
+it (`crates/forager-core/src/skin`): new values for the colours above except
+the permission chips and `--brand`, and for `--font-ui`, `--radius-card` and
+`--radius-control`. The skin is the one of the hive Forager works for, or the
+one chosen in Preferences. Without one the file is empty, and the page has the
+values of `app.css`.
+
+- Only plain colours, font names and corner sizes are read from a hive, and the
+  file is written from what was read. A hive's free CSS and its layout have no
+  effect, so a page may count on its own structure in every skin.
+- Every colour is moved towards black or white until it has the contrast of the
+  table on each background it is used on. A skin for which that cannot be done
+  is not worn.
+- A page must use a colour only on the backgrounds the table names, or it may be
+  too faint in a skin while it can be read in Forager's own look.
+- What has fixed colours, such as the screen of a session and the squares behind
+  the logos of the AI tools, keeps them.
 
 ### Type
 

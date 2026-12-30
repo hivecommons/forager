@@ -110,7 +110,7 @@ async fn a_reserve_raised_later_holds_a_named_relay_that_runs() {
     assert_eq!(hive.get_relay_status().status, "ready");
 
     let raise =
-        ServiceCommand::UpdateSettings { quota_reserve_percent: Some(50), start_at_login: None };
+        ServiceCommand::UpdateSettings { quota_reserve_percent: Some(50), start_at_login: None, skin: None };
     sm.handle_command(raise).await.unwrap();
     sm.poll_relay().await;
     assert_eq!(hive.get_relay_status().status, "draining");

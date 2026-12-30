@@ -537,16 +537,21 @@ mod tests {
 
     /// The end-to-end check against hive's real latest release (#469): the
     /// signed assets the offer would use, downloaded and put through the
-    /// same verification [`install`] does. It reads GitHub, so `#[ignore]`
-    /// keeps it out of the hermetic run; CI asks for it with
-    /// `FORAGER_E2E_HIVECTL` (see `scripts/build-linux.sh`). A latest
+    /// same verification [`install`] does. It reads GitHub, so it returns
+    /// early unless `FORAGER_E2E_HIVECTL` is set, which only CI does (see
+    /// `scripts/build-linux.sh`); that keeps every other run network-free
+    /// while still compiling the test with the workspace suite, whose one
+    /// invocation then covers it with no extra build (#863). A latest
     /// release without the assets, or a GitHub that does not answer, is a
     /// skip and not a failure: the offer is absent then, exactly as on a
     /// contributor's computer. Assets that are there but do not verify
     /// fail, because that is the contract with hive's release workflow.
     #[tokio::test]
-    #[ignore = "reads hive's live release from GitHub; CI runs it with --ignored"]
     async fn the_latest_hive_release_verifies() {
+        if std::env::var_os("FORAGER_E2E_HIVECTL").is_none() {
+            eprintln!("skipped: FORAGER_E2E_HIVECTL is not set.");
+            return;
+        }
         let assets = match latest_assets().await {
             Ok(assets) => assets,
             Err(e) => {

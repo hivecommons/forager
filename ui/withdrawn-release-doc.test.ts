@@ -38,14 +38,15 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
   );
 });
 
-// A test build reports the final release's version, so the procedure has to
-// warn that listing it in known-bad-releases.json withdraws the final one too.
+// Every build has a number of its own, so the procedure has to say that
+// listing a faulty test release in known-bad-releases.json withdraws only
+// that test build: an app running it is told about the next full release.
 test("the withdrawal procedure says how to withdraw a test release", () => {
   const releasing = read("docs/releasing.md");
   const fail = releasing.indexOf("\n## Handle a failed release\n");
   assert.ok(fail >= 0, "docs/releasing.md has no failed-release section");
   const failed = releasing.slice(fail).replace(/\s+/g, " ");
-  for (const warning of ["also withdraws the final one", "under a higher version"]) {
+  for (const warning of ["withdraws only that test build", "the next full release"]) {
     assert.ok(failed.includes(warning), `the section does not say "${warning}"`);
   }
 });

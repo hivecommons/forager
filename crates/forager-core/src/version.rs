@@ -133,4 +133,16 @@ mod tests {
         assert!(!version_at_least("unknown", "1.0"));
         assert!(!version_at_least("", "1.0"));
     }
+
+    #[test]
+    fn year_month_count_numbers_compare_by_number_too() {
+        // A version numbered by year, month and count (#920) is newer than
+        // the 0.1.0 pre-releases, and a later month is newer even when its
+        // text is shorter: 2027.10.0 beats 2027.9.0.
+        assert!(version_at_least("2027.1.0", "0.1.0"));
+        assert!(version_at_least("2026.12.0", "0.1.0"));
+        assert!(version_at_least("2027.10.0", "2027.9.0"));
+        assert!(!version_at_least("2027.9.0", "2027.10.0"));
+        assert!(!version_at_least("2026.12.5", "2027.1.0"));
+    }
 }

@@ -107,14 +107,24 @@ So a person still does those steps on a desktop, once for each release.
 ## Cut a release
 
 After the release changes are merged to `main` and manual checks pass, choose
-an unused version tag. For a test release, use a pre-release suffix such as
-`v0.1.0-test.1` (the workflow marks tags with a hyphen as pre-releases).
+the next number. A version is numbered by year, month and count, such as
+`2027.1.0`: the year and month are those of the day the build is published,
+and the count is how many builds were already published that month, starting
+at 0 for the first one. Every published build has a number of its own, test
+builds too: a test build such as `v2027.1.0-rc` takes `2027.1.0`, and the
+full release after it takes the next count, `v2027.1.1`. The part after the
+hyphen only marks a test build (the workflow marks tags with a hyphen as
+pre-releases).
 
-The tag's version, without the leading `v` and any `-suffix`, must equal the
-version in `Cargo.toml` (`[workspace.package]`), `package.json` and the first
-`<release>` in `flatpak/io.github.hivecommons.Forager.metainfo.xml`. Bump all
-three in one pull request before tagging; the workflow refuses to publish
-otherwise.
+The version on `main` is the number of the next build to be published. Bump
+all three in one pull request before tagging, and if the build is published
+in another month than the number says, correct the number on `main` before
+tagging it. The tag's version, without the leading `v` and any `-suffix`,
+must equal the version in `Cargo.toml` (`[workspace.package]`),
+`package.json` and the first `<release>` in
+`flatpak/io.github.hivecommons.Forager.metainfo.xml`; the workflow refuses to
+publish otherwise, and also refuses a number that is not a year, a month and
+a count, such as one with a leading zero in the month.
 
 Set the `date` of each new metainfo `<release>` entry to the day that version is
 published, in the same pull request as the version and the description. Software
@@ -156,8 +166,8 @@ tag being released only when that tree contains the image.
 ```sh
 git switch main
 git pull --ff-only
-git tag -a v0.1.0-test.1 -m 'Forager test release'
-git push origin v0.1.0-test.1
+git tag -a v2027.1.0-rc -m 'Forager test release'
+git push origin v2027.1.0-rc
 ```
 
 Once the workflow succeeds, the GitHub release contains ten assets:
@@ -206,16 +216,16 @@ runtime comes from Flathub: Forager itself will not be submitted to Flathub.
 
 Never delete, move or reuse a release tag, and never overwrite an existing
 release's assets. A rerun cannot publish over an existing GitHub release.
-If a tagged build fails, fix the problem on `main` and cut a fresh version
-or test tag. Both architectures must have a passing run and complete assets
-before publishing.
+If a tagged build fails, fix the problem on `main` and cut the next number,
+with a test suffix for a test build. Both architectures must have a passing
+run and complete assets before publishing.
 
 If a published version is faulty, mark it as a pre-release with a warning
 and direct users to the previous good release. Keep the previous bundles and
 checksums available for downgrade, and link the warning to
 [the downgrade steps](troubleshooting.md#forager--has-a-known-problem): the
 help inside an already installed version may not carry them. Fix forward with
-a new patch version.
+the next number.
 
 Marking the release a pre-release is not enough on its own: the app's daily
 update check only ever advertises strictly newer versions, so contributors
@@ -261,12 +271,11 @@ an `install` that are versions, no version may be listed twice, and no
 `install` may be a version the list withdraws. When a second release is
 withdrawn, also repoint any entry that sends people to it.
 
-A test tag such as `v0.2.0-test.1` builds as `0.2.0`, the same version the
-final `v0.2.0` reports, and the list ignores a suffix. Listing a faulty test
-release, with or without its suffix, therefore also withdraws the final one.
-Leave it off the list, say on the release and to its testers that it is faulty,
-and release the fix under a higher version: an app running the test build is
-never told about a final release with the same number.
+Every build has a number of its own, so a test build such as `v2027.1.0-rc`
+and the full release `v2027.1.1` that follows it are different versions, and
+listing a faulty test release withdraws only that test build: an app running
+it is told about the next full release by its own number. The list still
+ignores a suffix, so name the test build with or without it as you like.
 
 There is no install channel outside this repository to take the release back
 from: people install from the releases page, so the marked release with its

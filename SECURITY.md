@@ -34,12 +34,13 @@ privately and let us decide.
 
 ## Supported versions
 
-The newest tagged release is
-[`v0.1.0`](https://github.com/hivecommons/forager/releases/tag/v0.1.0),
-published 2026-12-30 on this repository's
-[releases page](https://github.com/hivecommons/forager/releases). Its
-pre-releases, `v0.1.0-rc1` and `v0.1.0-rc2`, report the same version, so
-people can be running either.
+No full release has been published yet. The newest tagged releases are the
+pre-releases [`v0.1.0-rc1`](https://github.com/hivecommons/forager/releases/tag/v0.1.0-rc1)
+and [`v0.1.0-rc2`](https://github.com/hivecommons/forager/releases/tag/v0.1.0-rc2),
+which report the same version, so people can be running either. From the
+next build on, every published build has a number of its own, numbered by
+year, month and count
+([#920](https://github.com/hivecommons/forager/issues/920)).
 
 Only the newest tagged release is supported. Security fixes land on `main`
 and reach installed users — including everyone on a pre-release, who

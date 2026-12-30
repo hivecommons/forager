@@ -237,6 +237,30 @@ mod tests {
         assert!(!is_newer("nightly", "0.1.0"));
     }
 
+    #[test]
+    fn a_numbered_release_is_newer_than_the_0_1_0_pre_releases() {
+        // v0.1.0-rc1 and v0.1.0-rc2 report 0.1.0: the suffix is not in the
+        // program. The first build numbered by year, month and count is
+        // newer, so their runners are told about it (#920).
+        assert!(is_newer("2027.1.0", "0.1.0"));
+        assert!(is_newer("2027.1.0-rc", "0.1.0"));
+        assert!(is_newer("2027.1.1", "0.1.0"));
+        assert!(is_newer("2026.12.0", "0.1.0"));
+    }
+
+    #[test]
+    fn a_test_build_is_told_about_the_next_full_release() {
+        // Every build has a number of its own (#920): a test build such as
+        // v2027.1.0-rc reports 2027.1.0, and the full release after it is
+        // the next count. A full release with the same number as a test
+        // build is not newer, which is why the numbers no longer repeat.
+        assert!(is_newer("2027.1.1", "2027.1.0"));
+        assert!(is_newer("2027.1.1", "2027.1.0-rc"));
+        assert!(is_newer("2027.10.0", "2027.9.3"));
+        assert!(!is_newer("2027.1.0", "2027.1.0-rc"));
+        assert!(!is_newer("2026.12.5", "2027.1.0"));
+    }
+
     #[tokio::test]
     async fn a_version_on_the_known_bad_list_is_reported_with_its_replacement() {
         let (url, _server) = serve_once(

@@ -36,7 +36,21 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
         Err(_) => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
     };
     let port = listener.local_addr()?.port();
-    let app = App::new(port, random_hex(), ui);
+    // The session tabs are served on an origin of their own, `127.0.0.2`,
+    // with the same port when it is free: what a session's AI writes cannot
+    // reach the pages' commands from there, nor another relay's session
+    // (crate::session).
+    let session_listener = {
+        let same = tokio::net::TcpListener::bind((crate::guard::SESSIONS_ADDRESS, port)).await;
+        match same {
+            Ok(listener) => listener,
+            Err(_) => {
+                tokio::net::TcpListener::bind((crate::guard::SESSIONS_ADDRESS, 0)).await?
+            }
+        }
+    };
+    let session_port = session_listener.local_addr()?.port();
+    let app = App::new(port, session_port, random_hex(), ui);
     write_running(
         &file,
         &Running {
@@ -50,8 +64,12 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
     let watcher = tokio::spawn(crate::watch::watch(app.clone()));
     show(&app.tab_address("/"), browser);
 
+    // Both origins end together: whichever of the quit, the signals or the
+    // watcher's end comes first lets each server finish its answers.
+    let (stop, mut stopped_pages) = tokio::sync::watch::channel(());
+    let mut stopped_sessions = stopped_pages.clone();
     let ending = app.clone();
-    let shutdown = async move {
+    let shutdown = tokio::spawn(async move {
         let mut sigterm =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
         let term = async {
@@ -70,10 +88,17 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
         // Let the tabs hear the last event before their streams end.
         tokio::time::sleep(Duration::from_millis(200)).await;
         ending.end();
-    };
-    let served = axum::serve(OwnUser(listener), server::router(app.clone()))
-        .with_graceful_shutdown(shutdown);
-    let result = served.await;
+        let _ = stop.send(());
+    });
+    let pages = axum::serve(OwnUser(listener), server::router(app.clone()))
+        .with_graceful_shutdown(async move {
+            let _ = stopped_pages.changed().await;
+        });
+    let sessions = axum::serve(OwnUser(session_listener), server::router(app.clone()))
+        .with_graceful_shutdown(async move {
+            let _ = stopped_sessions.changed().await;
+        });
+    let (result, _, _) = tokio::join!(pages, sessions, shutdown);
     remove_running(&file);
     result.map_err(Into::into)
 }
@@ -128,20 +153,33 @@ fn show(address: &str, browser: bool) {
     let desktop =
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
     if browser && desktop {
-        let opened = std::process::Command::new("xdg-open")
-            .arg(address)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match opened {
-            Ok(_) => return,
-            Err(e) => warn!("Cannot open the browser: {e}"),
+        if open_browser(address) {
+            return;
         }
     }
     // For the person at the terminal, not the log: the address holds a ticket.
     println!("Forager runs. Open this address in your browser within a minute:\n\n  {address}\n");
     println!("Start Forager again for a new address.");
+}
+
+/// Open `url` in the person's browser, as the window's opener did: the
+/// sign-ins and the Feedback page open pages on the web with it. Says
+/// whether it could; the cause is logged, not passed on, so a report's text
+/// or a sign-in's fixed error wording never carries it.
+pub fn open_browser(url: &str) -> bool {
+    let opened = std::process::Command::new("xdg-open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match opened {
+        Ok(_) => true,
+        Err(e) => {
+            warn!("Cannot open the browser: {e}");
+            false
+        }
+    }
 }
 
 #[cfg(test)]

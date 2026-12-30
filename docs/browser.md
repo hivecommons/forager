@@ -37,49 +37,100 @@ background service, and its relays.
   or not.
 - **Quit Forager** ends the background service and the program.
 
-### What doesn't work in the browser yet
+### Watching and controlling a session
 
-These pages and steps still need the desktop window. Each is listed in
-`crates/forager-web/src/commands_tests.rs` until the browser version can do
-it:
+**Open session** on a relay opens a tab with that relay's session, on an
+address of its own: `127.0.0.2`, not `127.0.0.1`. To a browser these are two
+origins, as two websites are, and that is the point: a session shows what an
+AI at work on other people's repositories writes, so its tab is kept apart
+from everything else.
 
-- the setup checks, installing hivectl, and the GitHub and Claude Code
-  sign-ins on the first-run page, and **Start** on the Status page, which
-  runs the setup checks first;
-- watching and controlling a session;
-- the Feedback page.
+- The tab is known by its own `HttpOnly` cookie, which the server gives only
+  in exchange for a one-time ticket, and which names that one relay's
+  session. The page never says which relay it shows; it cannot.
+- From there, a tab may call only the four commands of a session — look,
+  take control, type, go back to watching — and only for the relay its
+  cookie names. Every other command, and the stream of events, is refused.
+- The pages on `127.0.0.1` refuse every request a session tab sends them, as
+  they refuse any other website's, so nothing that may come to run in a
+  session tab can reach the rest of Forager. The two origins cannot read
+  each other's cookies.
+- What the session shows, and what control of it does, is as in the window:
+  the screen is read about once a second, keys go to the AI only while you
+  have control, and control ends by itself after ten minutes without a key.
+- A browser does not tell Forager when a tab closes, as the window did. So
+  once a session tab has asked for nothing for a minute, Forager ends what
+  reads and controls that session, in the container too: the tab was closed,
+  or is out of sight. A tab that comes back shows the session again; its
+  control has ended, and **Take control** gives it back.
+
+### The first run, and the Feedback page
+
+Every page works in the browser now: the setup checks, installing hivectl,
+the GitHub and Claude Code sign-ins, **Start** (which runs the setup checks
+first), and the Feedback page, each answering as the window does. What each
+does beyond the page is the program's, not the page's:
+
+- The setup checks read the computer as the window's did: the container
+  runtime, hivectl and its abilities, the stored sign-ins. **Install
+  hivectl** downloads, verifies and installs it the same way.
+- A sign-in opens your browser itself, at GitHub's device-code page or
+  Claude Code's sign-in page, and the page shows the code to type there. The
+  GitHub sign-in can be cancelled while it waits for you. A browser does not
+  tell Forager when the page that began a sign-in is closed or reloaded, as
+  the window did, so the ask for Claude Code's code ends by itself after
+  five minutes, and the GitHub sign-in ends with the device code GitHub
+  gave, whose life GitHub bounds.
+- The Feedback page sends a report as the window does, and its diagnostics
+  include the log, which both `forager-web` processes write under the XDG
+  state dir (`~/.local/state/forager` by default) — the same files the
+  window's processes write, so a report from either tells the same story.
 
 ## How it is kept safe
 
 Any website you visit can make your browser send requests to your own
 computer. Other programs, and other users, can be on it too. So the server:
 
-- listens on `127.0.0.1` only, so no other computer can reach it;
+- listens on `127.0.0.1` only — and on `127.0.0.2` for the session tabs —
+  so no other computer can reach it;
 - closes any connection whose other end belongs to another user of this
   computer, before reading anything from it. Linux reports the owner of every
   local TCP connection in `/proc/net/tcp`;
-- answers a request only when it names the server as `127.0.0.1:<port>`.
-  Another host name is refused, even one that points at this computer;
+- answers a request only when it names the server as `127.0.0.1:<port>` for
+  the pages, or `127.0.0.2:<port>` for the session tabs. Another host name is
+  refused, even one that points at this computer;
 - refuses requests from other websites, for reading as well as for changing
   something. A request whose `Origin` isn't the server's own, or whose
   `Sec-Fetch-Site` is not `same-origin`, is refused. A request without
   either header, as a program sends rather than a browser, is not refused
   by that check: it still needs the secret. And `Sec-Fetch-Site: none`, the
   browser's word for an address the person opened themselves, is accepted
-  for opening a page, which the address with the one-time ticket needs. A
+  for opening a page, which the address with the one-time ticket needs.
+  `/open?ticket=…` also takes a `cross-site` navigation, because Forager
+  opens a session tab from the pages' origin on `127.0.0.2`, another site to
+  a browser; the one-time ticket is the protection there, and a request
+  from elsewhere fails on its ticket. A
   command must also carry the header `X-Forager-Request`, which no other
   website can add without asking the server first, and the server never
   agrees;
-- refuses any request without the secret of the Forager that runs now. The
-  secret is new at every start. A browser gets it only as an `HttpOnly`,
-  `SameSite=Strict` cookie, in exchange for the one-time ticket in the address
-  Forager opens, so no page or script can read it. It's never logged. The
+- on the pages' origin, `127.0.0.1`, refuses any request without the secret
+  of the Forager that runs now (a session tab carries a cookie of its own
+  instead, see below). The secret is new at every start. A browser gets it
+  only as an `HttpOnly`, `SameSite=Strict` cookie, in exchange for the
+  one-time ticket in the address Forager opens, so no page or script can
+  read it. It's never logged. The
   secret and the port are also kept in `$XDG_RUNTIME_DIR/forager/browser.json`,
   which only you can read, and which is trusted only while the Forager that
   wrote it still runs, so that starting Forager again can ask the running one
   for a ticket — and opens a tab only at the address that Forager itself
-  names.
+  names;
+- limits a session tab to watching and controlling the one session its own
+  `HttpOnly` cookie names, on the origin of `127.0.0.2` — a different origin
+  to a browser, whose cookie the pages' origin cannot read and whose requests
+  the pages' origin refuses. The program itself decides which relay a tab
+  shows; it cannot rest on anything the page says about itself. This, too,
+  has a test that fails without it.
 
 As in the window, API keys go from a page to the service, and never from the
 service to a page. The code is in `crates/forager-web/src/guard.rs`,
-`peer.rs` and `secret.rs`, and each point has a test there.
+`peer.rs`, `secret.rs` and `session.rs`, and each point has a test there.

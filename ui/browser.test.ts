@@ -79,6 +79,29 @@ test("browser: the window's commands for windows open a tab, move this one or cl
   assert.deepEqual(navigated, ["/consent.html?from=welcome"]);
 });
 
+test("browser: opening a session opens a tab on the session origin", async () => {
+  serve(200, {
+    action: "open",
+    url: "http://127.0.0.2:47838/open?ticket=abc",
+    name: "session",
+  });
+  // After `serve`, which puts its own `window` in place.
+  const opened: unknown[][] = [];
+  Object.assign(globalThis, {
+    window: {
+      open: (...args: unknown[]) => {
+        opened.push(args);
+        return null;
+      },
+    },
+  });
+  // The page itself gets nothing back, as from the window.
+  assert.equal(await invoke("open_session", { relay: "bees" }), undefined);
+  assert.deepEqual(opened, [
+    ["http://127.0.0.2:47838/open?ticket=abc", "_blank", "noopener,noreferrer"],
+  ]);
+});
+
 test("browser: each channel has an id of its own, which is all the server is sent", () => {
   const a = new Channel(() => {});
   const b = new Channel(() => {});

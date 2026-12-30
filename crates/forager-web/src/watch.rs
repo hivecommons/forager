@@ -47,10 +47,17 @@ pub fn leave() {
 /// count of consecutive starts begins again, so this loop keeps trying
 /// after that attempt too. Nothing is started once Forager is quitting.
 pub async fn restart_service() -> Result<(), String> {
+    RESPAWNS.store(0, Ordering::Relaxed);
+    ensure_service().await
+}
+
+/// Start the service unless it runs, as a page's command asks: nothing is
+/// started once Forager is quitting, as the window's
+/// `ensure_service_running` refuses to.
+pub async fn ensure_service() -> Result<(), String> {
     if leaving() {
         return Err("Forager is quitting.".into());
     }
-    RESPAWNS.store(0, Ordering::Relaxed);
     ensure_service_running().await.map_err(|e| e.to_string())
 }
 

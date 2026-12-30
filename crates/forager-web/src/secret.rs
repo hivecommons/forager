@@ -122,7 +122,9 @@ pub fn write_running(path: &Path, running: &Running) -> std::io::Result<()> {
     file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     file.write_all(&serde_json::to_vec(running)?)?;
     file.sync_all()?;
-    std::fs::rename(&partial, path)
+    std::fs::rename(&partial, path)?;
+    // Flush the rename itself, so a power loss cannot drop the file.
+    forager_core::settings::sync_parent_directory(path)
 }
 
 /// What `path` says, when it is there, this user's, only theirs, and its

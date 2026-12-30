@@ -624,7 +624,8 @@ pub fn with_suffix(path: &std::path::Path, suffix: &str) -> PathBuf {
 
 /// Replace `path` with `contents` in one step: write a temporary file next
 /// to it, flush it to disk, then rename it over `path`. A crash or a full
-/// disk part of the way leaves the old file whole.
+/// disk part of the way leaves the old file whole. The directory is flushed
+/// after the rename, so a power loss cannot leave the old file, or none.
 pub fn write_atomically(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;
     let temporary = with_suffix(path, ".tmp");
@@ -636,8 +637,19 @@ pub fn write_atomically(path: &std::path::Path, contents: &str) -> std::io::Resu
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
+        return result;
     }
-    result
+    sync_parent_directory(path)
+}
+
+/// Flush the directory that holds `path`, so a rename into it survives a
+/// power loss. A path with no parent names the current directory.
+pub fn sync_parent_directory(path: &std::path::Path) -> std::io::Result<()> {
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => std::path::Path::new("."),
+    };
+    std::fs::File::open(parent)?.sync_all()
 }
 
 /// Whether an address that cannot be read still says it is without encryption.
@@ -649,6 +661,35 @@ fn starts_unencrypted(address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
+        let dir = std::env::temp_dir().join(format!("forager-atomic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        write_atomically(&file, "old").unwrap();
+        write_atomically(&file, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert!(!with_suffix(&file, ".tmp").exists());
+        sync_parent_directory(&file).unwrap();
+        assert!(sync_parent_directory(&dir.join("missing/x")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_atomic_write_leaves_the_old_file_whole() {
+        let dir = std::env::temp_dir().join(format!("forager-atomic-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        write_atomically(&file, "old").unwrap();
+        // A directory in the way makes the rename fail.
+        let blocked = dir.join("blocked");
+        std::fs::create_dir_all(blocked.join("inner")).unwrap();
+        assert!(write_atomically(&blocked, "new").is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert!(!with_suffix(&blocked, ".tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_unencrypted_address_that_cannot_be_accepted_is_never_used() {

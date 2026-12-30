@@ -82,7 +82,7 @@ fn a_token_names_one_relay_s_session_and_no_other() {
     assert_eq!(open.relay, "Bees");
     // Another relay's session is not named by it.
     assert!(!std::ptr::eq(Arc::as_ptr(&open), Arc::as_ptr(&docs)));
-    assert_eq!(tabs.by_token("not-a-token"), None);
+    assert!(tabs.by_token("not-a-token").is_none());
     // Each relay's tab has a token of its own.
     assert_ne!(tabs.token_for(&docs), token);
 }

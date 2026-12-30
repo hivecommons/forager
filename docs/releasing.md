@@ -122,6 +122,11 @@ centers show it as the release's date, and no check verifies it. If the tag
 slips to another day, or a final release reuses the entry of an earlier test
 release, correct the date on `main` before tagging.
 
+Update the "Supported versions" section of [`SECURITY.md`](../SECURITY.md) in
+the same pull request, so it names the tag you are about to cut as the newest
+tagged release, with its publication date. A security reporter reads it to
+learn which release is supported, and no check verifies it.
+
 Each new metainfo `<release>` entry must also carry a short, user-facing
 description of what changed in that version, written in the same pull request.
 Software centers such as GNOME Software render that description as the app's

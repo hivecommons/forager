@@ -858,18 +858,15 @@ pub async fn remove_relay(name: String) -> Result<ForagerState, String> {
     send_command(Command::RemoveRelay { name }).await
 }
 
-/// Update settings. Only the quota reserve belongs to the service;
-/// `start_at_login` is not handled here yet, as before.
+/// Update the settings the service saves: the quota reserve, and whether
+/// Forager starts at login. The service is the only writer of the settings
+/// file, so both go to it over the socket.
 #[tauri::command]
 pub async fn update_settings(
     quota_reserve_percent: Option<u8>,
     start_at_login: Option<bool>,
 ) -> Result<ForagerState, String> {
-    let _ = start_at_login;
-    match quota_reserve_percent {
-        Some(percent) => send_command(Command::SetReserve { percent }).await,
-        None => get_service_state().await,
-    }
+    send_command(Command::UpdateSettings { quota_reserve_percent, start_at_login }).await
 }
 
 /// Set the agent role a relay asks its hive for the next time it starts.

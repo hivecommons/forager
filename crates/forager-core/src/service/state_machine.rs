@@ -4461,11 +4461,7 @@ impl ServiceStateMachine {
         if let Some(p) = quota_reserve_percent {
             let p = p.min(100);
             // Saved first: a reserve that cannot be saved is not applied.
-            let before = std::mem::replace(&mut self.settings.quota_reserve_percent, p);
-            if let Err(e) = self.save_settings() {
-                self.settings.quota_reserve_percent = before;
-                return Err(e);
-            }
+            self.save_change(|settings| settings.quota_reserve_percent = p)?;
             self.state.quota_reserve_percent = Some(p);
             if let Some(quota) = &mut self.state.quota {
                 quota.reserve_percent = p;
@@ -4483,7 +4479,11 @@ impl ServiceStateMachine {
                 }
             }
         }
-        // start_at_login handled in settings
+        // The service is the only writer of the settings file: the window's
+        // choice of starting at login is saved through it, like every other.
+        if let Some(enabled) = start_at_login {
+            self.save_change(|settings| settings.start_at_login = enabled)?;
+        }
         self.broadcast_state().await;
         Ok(())
     }

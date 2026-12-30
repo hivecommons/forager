@@ -18,7 +18,10 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use forager_core::host::in_flatpak;
-use forager_core::settings::{load_settings, save_settings};
+use forager_core::protocol::Command;
+use forager_core::service::client::send_command_in;
+use forager_core::service::socket::default_dir;
+use forager_core::settings::load_settings;
 use futures_util::StreamExt;
 
 /// The portal service on the session bus, the interface it is asked
@@ -68,8 +71,13 @@ X-GNOME-Autostart-enabled=true
     )
 }
 
-/// Enable or disable autostart.
+/// Enable or disable autostart. The choice is saved through the service
+/// first — it is the only writer of the settings file, which it caches at
+/// its start and writes back whole on every change — and the desktop's own
+/// record of it, the entry or the portal's, is applied only once the
+/// service has confirmed the save.
 pub async fn set_autostart(enabled: bool) -> Result<()> {
+    remember_start_at_login(&default_dir(), enabled).await?;
     if in_flatpak() {
         set_autostart_portal(enabled).await
     } else {
@@ -109,8 +117,9 @@ async fn set_autostart_file(path: &Path, enabled: bool) -> Result<()> {
 
 /// Ask the Background portal to enable or disable autostart. The portal,
 /// running on the host, is the only side that can write an entry the host
-/// session reads; once it reports the change made, the choice is kept in
-/// the settings, the sandbox's only record of it.
+/// session reads; the choice itself is kept in the settings, the sandbox's
+/// only record of it, saved through the service before the portal is
+/// asked.
 async fn set_autostart_portal(enabled: bool) -> Result<()> {
     let connection = zbus::Connection::session().await?;
     let unique_name = connection
@@ -171,7 +180,7 @@ async fn set_autostart_portal(enabled: bool) -> Result<()> {
         );
     }
 
-    remember_start_at_login(enabled)
+    Ok(())
 }
 
 /// The options handed to the portal's RequestBackground call. Pure, so
@@ -208,13 +217,19 @@ fn handle_token() -> String {
     format!("forager_autostart_{}", REQUESTS.fetch_add(1, Ordering::Relaxed))
 }
 
-/// Keep the granted choice in the settings: `is_autostart_enabled` reads
-/// it back, the entry itself being on the host, out of the sandbox's
-/// reach.
-fn remember_start_at_login(enabled: bool) -> Result<()> {
-    let mut settings = load_settings()?;
-    settings.start_at_login = enabled;
-    Ok(save_settings(&settings)?)
+/// Keep the granted choice in the settings by asking the service over its
+/// socket: the service is the only writer of the settings file, which it
+/// caches at its start and writes back whole on every change, so a file
+/// written here would be reverted by the next change made from that cache.
+/// `is_autostart_enabled` reads the choice back, the entry itself being on
+/// the host, out of the sandbox's reach. The directory is given so the ask
+/// can be tested away from the user's real service socket.
+async fn remember_start_at_login(dir: &Path, enabled: bool) -> Result<()> {
+    let ask = Command::UpdateSettings {
+        quota_reserve_percent: None,
+        start_at_login: Some(enabled),
+    };
+    send_command_in(dir, ask).await.map(|_| ())
 }
 
 #[cfg(test)]
@@ -287,5 +302,32 @@ mod tests {
         assert!(path.exists());
         set_autostart_file(&path, false).await.unwrap();
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn the_choice_is_saved_through_the_service_alone() {
+        // A service of its own, in a directory of its own: the real one is
+        // the user's, and so are the settings it owns.
+        use forager_core::protocol::AuthToken;
+        use forager_core::service::ServiceOptions;
+        use forager_core::service::socket::SocketConfig;
+        let directory = tempfile::tempdir().unwrap();
+        let settings = directory.path().join("settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"start_at_login": false, "quota_reserve_percent": 20}"#,
+        )
+        .unwrap();
+        let service = forager_core::service::ForagerService::start_with(
+            SocketConfig::in_dir(directory.path(), AuthToken::new()),
+            ServiceOptions { hive: None, settings_file: Some(settings.clone()) },
+        )
+        .await
+        .unwrap();
+        remember_start_at_login(directory.path(), true).await.unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(saved["start_at_login"], serde_json::json!(true));
+        service.shutdown().await.unwrap();
     }
 }

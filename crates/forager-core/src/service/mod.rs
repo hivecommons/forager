@@ -252,6 +252,13 @@ impl From<Command> for ServiceCommand {
                 quota_reserve_percent: Some(percent),
                 start_at_login: None,
             },
+            Command::UpdateSettings {
+                quota_reserve_percent,
+                start_at_login,
+            } => ServiceCommand::UpdateSettings {
+                quota_reserve_percent,
+                start_at_login,
+            },
             Command::SetRole {
                 role,
                 relay: Some(name),

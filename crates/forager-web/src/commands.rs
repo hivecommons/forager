@@ -236,8 +236,9 @@ pub async fn run(
         "dismiss_not_started_again" => service(Command::DismissNotStartedAgain).await,
         "quit_forager" => quit_forager(a.get("finishFirst")?, a.get("anyway")?).await,
         "update_settings" => match a.opt::<u8>("quotaReservePercent")? {
-            // Starting at login belongs to the installed program, which a
-            // later change brings; the window's answer ignores it too.
+            // Starting at login belongs to the installed program: its
+            // window saves the choice through the service, the only writer
+            // of the settings file. A page in the browser sends none.
             Some(percent) => service(Command::SetReserve { percent }).await,
             None => state(get_service_state().await),
         },

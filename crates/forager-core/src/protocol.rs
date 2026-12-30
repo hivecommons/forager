@@ -159,8 +159,21 @@ pub enum Command {
     },
     /// Remove the relay saved as `name`, stopping it first if Forager runs it.
     RemoveRelay { name: String },
-    /// Set quota reserve percentage.
+    /// Set quota reserve percentage. An older window's only way of changing
+    /// the settings; a newer one sends [`Command::UpdateSettings`].
     SetReserve { percent: u8 },
+    /// Change the settings the service saves: the quota reserve percentage,
+    /// and whether Forager starts at login. Either may be left out. The
+    /// service is the only writer of the settings file — it caches the file
+    /// at its start and writes the whole of it back on every change — so a
+    /// window asks over the socket rather than writing the file itself,
+    /// whose read-modify-write one of the two writes would lose.
+    UpdateSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quota_reserve_percent: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_at_login: Option<bool>,
+    },
     /// Set the agent role a relay asks its hive for the next time it
     /// starts; no role (or an empty one) goes back to general work.
     /// `relay` names the relay the role is for; without one it is the
@@ -429,6 +442,49 @@ mod tests {
             r#"{"type":"SetModel","hive":"test-hive","model":"claude-opus-5-5","effort":"high"}"#
         );
         assert_eq!(Command::from_line(&line).unwrap(), cmd);
+    }
+
+    /// The settings change carries either half, both or none: a window asks
+    /// for the start-at-login choice alone, as the desktop's autostart
+    /// control does, and an empty one changes nothing.
+    #[test]
+    fn command_update_settings_roundtrip() {
+        for cmd in [
+            Command::UpdateSettings {
+                quota_reserve_percent: Some(30),
+                start_at_login: Some(true),
+            },
+            Command::UpdateSettings {
+                quota_reserve_percent: None,
+                start_at_login: Some(false),
+            },
+            Command::UpdateSettings {
+                quota_reserve_percent: Some(45),
+                start_at_login: None,
+            },
+            Command::UpdateSettings {
+                quota_reserve_percent: None,
+                start_at_login: None,
+            },
+        ] {
+            let line = cmd.to_line().unwrap();
+            assert_eq!(Command::from_line(&line).unwrap(), cmd, "{line}");
+        }
+        // The choice alone, as the window sends it, and nothing at all.
+        assert_eq!(
+            Command::from_line(r#"{"type":"UpdateSettings","start_at_login":true}"#).unwrap(),
+            Command::UpdateSettings {
+                quota_reserve_percent: None,
+                start_at_login: Some(true)
+            }
+        );
+        assert_eq!(
+            Command::from_line(r#"{"type":"UpdateSettings"}"#).unwrap(),
+            Command::UpdateSettings {
+                quota_reserve_percent: None,
+                start_at_login: None
+            }
+        );
     }
 
     #[test]

@@ -257,7 +257,7 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `Exit` | Stop every relay, then end the service; `finish_first` finishes running tasks before. A relay that cannot be stopped refuses the exit unless `anyway` is set. |
 | `JoinHive` | Join a hive on a hub, or at its own address. |
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
-| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model and effort / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
+| `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model, effort and AI tool (`tool`, one of the tools Forager can lend; without one, the tool Forager lends; an unknown tool is refused with `UNKNOWN_TOOL`) / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. `copies` changes how many of it run, at once. |
 | `SetReserve` | Set the quota reserve percentage. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
@@ -616,7 +616,7 @@ contributor did it in a terminal.
 hive's hivectl profile — the machine supervises any number of named
 relays (`hivectl hives add <hive> --relay <name>`, saved and started
 through `AddRelay` and a `Start` naming the relay), each with its own
-`Relay` supervision, poll crash backup, pause hand-back timer, drain and
+AI tool, the one it was added with, and its own `Relay` supervision, poll crash backup, pause hand-back timer, drain and
 quit state, kept in one entry per relay name. A name that is a joined
 hive's profile is refused — hivectl resolves the profiles before relay
 names, so it would command that hive instead of the relay — on the add,

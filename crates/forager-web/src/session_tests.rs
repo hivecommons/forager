@@ -158,16 +158,14 @@ async fn control_ends_with_the_relay_and_with_the_tab() {
     assert_eq!(window.held(false).await, (false, Some(End::Lost)));
 
     let window = in_control().await;
-    let forgotten = Watched::end_when_forgotten(Arc::downgrade(&window), FORGOTTEN);
-    let dropped = Instant::now();
+    // Let the ender reach its sleep, then drop the tab: an ender that held the
+    // tab through its sleep would keep it alive for the whole delay.
+    let probe = Arc::downgrade(&window);
+    let ender = tokio::spawn(Watched::end_when_forgotten(probe.clone(), FORGOTTEN));
+    tokio::time::sleep(Duration::from_millis(100)).await;
     drop(window);
-    // Returns at once: it does not keep the tab's control.
-    forgotten.await;
-    assert!(
-        dropped.elapsed() < Duration::from_secs(2),
-        "the ender kept the window: {:?}",
-        dropped.elapsed()
-    );
+    assert!(probe.upgrade().is_none(), "the ender kept the window alive");
+    ender.abort();
 }
 
 #[tokio::test]
@@ -191,14 +189,11 @@ async fn a_tab_that_calls_nothing_ends_its_session_s_commands() {
     assert!(!tab.minded.load(std::sync::atomic::Ordering::SeqCst));
 
     let tab = in_control().await;
-    let gone = Watched::end_when_gone(Arc::downgrade(&tab), GONE);
-    let dropped = Instant::now();
+    // As above: the tab must be destroyed while the ender sleeps.
+    let probe = Arc::downgrade(&tab);
+    let ender = tokio::spawn(Watched::end_when_gone(probe.clone(), GONE));
+    tokio::time::sleep(Duration::from_millis(100)).await;
     drop(tab);
-    // Returns at once: it does not keep the tab.
-    gone.await;
-    assert!(
-        dropped.elapsed() < Duration::from_secs(2),
-        "the ender kept the tab: {:?}",
-        dropped.elapsed()
-    );
+    assert!(probe.upgrade().is_none(), "the ender kept the tab alive");
+    ender.abort();
 }

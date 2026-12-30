@@ -5,7 +5,8 @@
 //! [`OWN_COMMANDS`] and no other, they have no permission for Tauri's own
 //! commands or its plugins (`capabilities/session.json`), and which relay a
 //! window shows is decided here, by its label, never by the page. Nothing of a
-//! session is logged or saved.
+//! session is logged or saved: only whether its command could be read at all,
+//! never what it shows.
 
 use crate::core::{
     join::validate_hive_name,
@@ -15,6 +16,7 @@ use crate::core::{
 };
 use crate::service::get_service_state;
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tauri::ipc::Invoke;
@@ -77,6 +79,10 @@ struct Watched {
     relay: String,
     watch: tokio::sync::Mutex<Option<Watch>>,
     control: tokio::sync::Mutex<Held>,
+    /// Whether the run's one warning has been said: the page asks for the
+    /// session again and again, and a session that stays unreadable must not
+    /// say why on every ask.
+    warned: std::sync::atomic::AtomicBool,
 }
 
 /// Whether a window has control of its session.
@@ -216,6 +222,7 @@ pub async fn open_session(
         relay: relay.clone(),
         watch: Default::default(),
         control: Default::default(),
+        warned: Default::default(),
     };
     sessions
         .0
@@ -250,6 +257,20 @@ fn of_window(window: &WebviewWindow, sessions: &Sessions) -> Result<Arc<Watched>
     watched.ok_or_else(|| "This window has no session.".into())
 }
 
+/// Say why the session of `watched` cannot be read, once for a run of
+/// failures: the page asks for the session again and again, and the log is
+/// what a contributor's report carries, so the first failure names the relay
+/// and the host-side cause — why the command could not be run or ended — and
+/// the rest of the run is quiet. Never anything of what the session shows.
+fn say_once(watched: &Watched, why: &str) {
+    if !watched.warned.swap(true, Ordering::Relaxed) {
+        tracing::warn!(
+            "Cannot read the session of {}: {why}",
+            shown_name(&watched.relay)
+        );
+    }
+}
+
 /// Take control of the session of the calling window's relay.
 #[tauri::command]
 pub async fn take_control(
@@ -268,7 +289,15 @@ pub async fn take_control(
         .ok_or("Forager cannot open this session.")?;
     let line = Control::start(move || session.control_command(), RENEW)
         .await
-        .ok_or("The session did not answer.")?;
+        .map_err(|why| {
+            // The page says only that it did not work; the log carries the
+            // cause, host-side facts only, for the report a contributor sends.
+            tracing::warn!(
+                "Cannot take control of the session of {}: {why}",
+                shown_name(&watched.relay)
+            );
+            "The session did not answer."
+        })?;
     *control = Held::Yes(line, Instant::now());
     tauri::async_runtime::spawn(Watched::end_when_forgotten(
         Arc::downgrade(&watched),
@@ -323,16 +352,30 @@ pub async fn session_view(
         .as_deref()
         .map(|isolation| Session::of(&watched.relay, isolation));
     let (seen, snapshot) = match session {
-        None => (Seen::Stopped, None),
+        None => {
+            // A relay that runs again is a new run of asking.
+            watched.warned.store(false, Ordering::Relaxed);
+            (Seen::Stopped, None)
+        }
         Some(None) => (Seen::Closed, None),
         Some(Some(session)) => {
             if watch.is_none() {
-                *watch = Watch::start(session.watch_command()).ok();
+                match Watch::start(session.watch_command()) {
+                    Ok(started) => *watch = Some(started),
+                    Err(e) => say_once(&watched, &e.to_string()),
+                }
             }
             let snapshot = match watch.as_mut() {
                 Some(watch) => watch.snapshot(PATIENCE).await,
                 None => None,
             };
+            if snapshot.is_some() {
+                // The session answers again, so the next failure is another
+                // run and is said again.
+                watched.warned.store(false, Ordering::Relaxed);
+            } else if let Some(why) = watch.as_ref().and_then(Watch::failure) {
+                say_once(&watched, why);
+            }
             let seen = if snapshot.is_some() {
                 Seen::Live
             } else if watch.as_ref().is_some_and(Watch::no_screen) {
@@ -457,6 +500,7 @@ mod tests {
             relay: "bees".into(),
             watch: Default::default(),
             control: tokio::sync::Mutex::new(Held::Yes(line, Instant::now())),
+            warned: Default::default(),
         })
     }
 

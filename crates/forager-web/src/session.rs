@@ -7,7 +7,8 @@
 //! shows is decided here, by the cookie the server gave it when it was
 //! opened, never by the page: a session tab cannot reach another relay's
 //! session, nor any command of the pages, whatever may come to run in it.
-//! Nothing of a session is logged or saved.
+//! Nothing of a session is logged or saved: only whether its command could be
+//! read at all, never what it shows.
 //!
 //! The reading and controlling of a session is `forager-core`'s, as the
 //! window's `src-tauri/src/session.rs` uses it; only the window itself is
@@ -23,6 +24,7 @@ use forager_core::state::{ForagerState, RelayStatus, RelayView};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -95,6 +97,7 @@ impl Tabs {
                     control: Default::default(),
                     seen: std::sync::Mutex::new(Instant::now()),
                     minded: Default::default(),
+                    warned: Default::default(),
                 })
             })
             .clone()
@@ -135,6 +138,10 @@ pub struct Watched {
     seen: std::sync::Mutex<Instant>,
     /// Whether [`Watched::end_when_gone`] waits for the tab to go.
     minded: std::sync::atomic::AtomicBool,
+    /// Whether the run's one warning has been said: the tab asks for the
+    /// session again and again, and a session that stays unreadable must not
+    /// say why on every ask.
+    warned: std::sync::atomic::AtomicBool,
 }
 
 /// Whether a tab has control of its session.
@@ -190,7 +197,6 @@ impl Watched {
     /// Called with `watch` or `control` locked, so that it cannot miss the
     /// command [`Watched::end_when_gone`] would end.
     fn mind(this: &Arc<Watched>) {
-        use std::sync::atomic::Ordering;
         if !this.minded.swap(true, Ordering::SeqCst) {
             tokio::spawn(Watched::end_when_gone(Arc::downgrade(this), GONE));
         }
@@ -201,7 +207,6 @@ impl Watched {
     /// that comes back starts reading again; its control has ended, as when
     /// the session is lost.
     async fn end_when_gone(this: std::sync::Weak<Watched>, after: Duration) {
-        use std::sync::atomic::Ordering;
         loop {
             let Some(watched) = this.upgrade() else {
                 return;
@@ -315,6 +320,20 @@ pub async fn run(name: &str, args: Value, watched: &Arc<Watched>) -> Result<Valu
     }
 }
 
+/// Say why the session of `watched` cannot be read, once for a run of
+/// failures: the tab asks for the session again and again, and the log is
+/// what a contributor's report carries, so the first failure names the relay
+/// and the host-side cause — why the command could not be run or ended — and
+/// the rest of the run is quiet. Never anything of what the session shows.
+fn say_once(watched: &Watched, why: &str) {
+    if !watched.warned.swap(true, Ordering::Relaxed) {
+        tracing::warn!(
+            "Cannot read the session of {}: {why}",
+            shown_name(&watched.relay)
+        );
+    }
+}
+
 /// What the session of `watched`'s relay shows now.
 async fn view(watched: &Arc<Watched>) -> Result<SessionView, String> {
     let mut watch = watched.watch.lock().await;
@@ -325,11 +344,18 @@ async fn view(watched: &Arc<Watched>) -> Result<SessionView, String> {
         .as_deref()
         .map(|isolation| Session::of(&watched.relay, isolation));
     let (seen, snapshot) = match session {
-        None => (Seen::Stopped, None),
+        None => {
+            // A relay that runs again is a new run of asking.
+            watched.warned.store(false, Ordering::Relaxed);
+            (Seen::Stopped, None)
+        }
         Some(None) => (Seen::Closed, None),
         Some(Some(session)) => {
             if watch.is_none() {
-                *watch = Watch::start(session.watch_command()).ok();
+                match Watch::start(session.watch_command()) {
+                    Ok(started) => *watch = Some(started),
+                    Err(e) => say_once(watched, &e.to_string()),
+                }
             }
             if watch.is_some() {
                 Watched::mind(watched);
@@ -338,6 +364,13 @@ async fn view(watched: &Arc<Watched>) -> Result<SessionView, String> {
                 Some(watch) => watch.snapshot(PATIENCE).await,
                 None => None,
             };
+            if snapshot.is_some() {
+                // The session answers again, so the next failure is another
+                // run and is said again.
+                watched.warned.store(false, Ordering::Relaxed);
+            } else if let Some(why) = watch.as_ref().and_then(Watch::failure) {
+                say_once(watched, why);
+            }
             let seen = if snapshot.is_some() {
                 Seen::Live
             } else if watch.as_ref().is_some_and(Watch::no_screen) {
@@ -374,7 +407,15 @@ async fn take(watched: &Arc<Watched>) -> Result<Value, String> {
         .ok_or("Forager cannot open this session.")?;
     let line = Control::start(move || session.control_command(), RENEW)
         .await
-        .ok_or("The session did not answer.")?;
+        .map_err(|why| {
+            // The page says only that it did not work; the log carries the
+            // cause, host-side facts only, for the report a contributor sends.
+            tracing::warn!(
+                "Cannot take control of the session of {}: {why}",
+                shown_name(&watched.relay)
+            );
+            "The session did not answer."
+        })?;
     *control = Held::Yes(line, Instant::now());
     Watched::mind(watched);
     tokio::spawn(Watched::end_when_forgotten(

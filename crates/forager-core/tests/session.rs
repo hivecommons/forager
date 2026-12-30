@@ -137,6 +137,45 @@ async fn no_session_too_much_text_and_no_answer_are_no_snapshot() {
     assert!(watch.snapshot(PATIENCE).await.is_some());
 }
 
+/// A watch command run directly, as `docker exec` would run it, without the
+/// tmux stand-in: `script` is the whole command.
+fn watch_command(script: &str) -> Command {
+    let mut command = Command::new("sh");
+    command.args(["-c", script]);
+    command
+}
+
+#[tokio::test]
+async fn a_watch_that_gives_nothing_says_why() {
+    // A command that ends, one that never answers, and one that says more
+    // than a screen can hold: each leaves its own line, so the log tells a
+    // container that is gone from a session that is quiet.
+    for (script, part, patience) in [
+        ("read -r _; exit 3", "the command ended: exit status: 3", PATIENCE),
+        ("exec sleep 5", "no answer within", Duration::from_millis(300)),
+        ("yes", "more than a screen can hold", PATIENCE),
+    ] {
+        let mut watch = Watch::start(watch_command(script)).unwrap();
+        assert_eq!(watch.snapshot(patience).await, None, "{script}");
+        let why = watch.failure().unwrap_or_else(|| panic!("{script} says why"));
+        assert!(why.contains(part), "{script}: {why}");
+    }
+
+    // An answered screen, and a tool that works without one, say nothing.
+    let folder = tempfile::tempdir().unwrap();
+    let mut watch = Watch::start(with_tmux(&folder, "printf '1 1 0 0 0\\nx\\n'")).unwrap();
+    assert!(watch.snapshot(PATIENCE).await.is_some());
+    assert_eq!(watch.failure(), None);
+
+    let folder = tempfile::tempdir().unwrap();
+    let mut command = with_tmux(&folder, "exit 1");
+    command.env("AGENT_BACKEND", "cline");
+    let mut watch = Watch::start(command).unwrap();
+    assert_eq!(watch.snapshot(PATIENCE).await, None);
+    assert!(watch.no_screen());
+    assert_eq!(watch.failure(), None);
+}
+
 #[tokio::test]
 async fn a_tool_that_hive_runs_without_a_screen_is_told_from_no_answer() {
     let no_session = "echo 'no server running' >&2; exit 1";
@@ -201,6 +240,15 @@ fn control_attaches_to_the_session_and_leaves_its_size() {
             "-f", "no-output,ignore-size", "-t", "contributor",
         ]
     );
+}
+
+/// Why control could not be taken: `Control` is not `Debug`, so the result
+/// cannot be unwrapped the usual way.
+fn why_not(control: Result<Control, String>) -> String {
+    match control {
+        Err(why) => why,
+        Ok(_) => panic!("control was taken"),
+    }
 }
 
 /// A stand-in for tmux in control mode: it answers each command and keeps what
@@ -288,7 +336,19 @@ async fn control_that_cannot_be_had_or_is_lost_is_said() {
         }
     };
     let none = Control::start(with("echo 'no sessions'; exit 1"), RENEW).await;
-    assert!(none.is_none());
+    let why = why_not(none);
+    assert!(why.contains("the command ended: exit status: 1"), "{why}");
+
+    // A command that cannot be run at all says so.
+    let missing = Control::start(|| Command::new("forager-has-no-such-command"), RENEW).await;
+    let why = why_not(missing);
+    assert!(why.contains("could not run it"), "{why}");
+
+    // One that runs but never says the session is there says that instead.
+    // Its output ends at once, while it itself stays for its five seconds.
+    let quiet = Control::start(with("exec sleep 5 >&-"), RENEW).await;
+    let why = why_not(quiet);
+    assert!(why.contains("the session did not answer"), "{why}");
 
     let refuses = "echo '%session-changed $0 x'; read -r _; echo '%error 1 2 1'; sleep 5";
     let mut control = Control::start(with(refuses), RENEW).await.expect("control");

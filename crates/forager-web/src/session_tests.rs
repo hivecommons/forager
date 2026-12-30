@@ -126,6 +126,7 @@ async fn in_control() -> Arc<Watched> {
         control: tokio::sync::Mutex::new(Held::Yes(line, Instant::now())),
         seen: std::sync::Mutex::new(Instant::now()),
         minded: Default::default(),
+        warned: Default::default(),
     })
 }
 

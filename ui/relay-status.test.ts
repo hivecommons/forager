@@ -9,13 +9,31 @@ import {
   relayStatusLines,
   REASON_TEXT,
   roleLine,
+  startCancelled,
+  startFailure,
   withReleasesLink,
   RELEASES_PAGE,
 } from "./relay-status.ts";
 import type { Reason, RelayState, RelaysState, RelaySummary } from "./relay-status.ts";
+import { serviceError } from "./service-error.ts";
 
 // State as the service serializes it.
 const state = (json: string): RelayState => JSON.parse(json);
+
+test("a cancelled start is known by the service's code, not its words", () => {
+  assert.equal(startCancelled(serviceError("The start was cancelled. (START_CANCELLED)")), true);
+  // The words may change in any release; the code is what stays.
+  assert.equal(startCancelled(serviceError("The start was called off. (START_CANCELLED)")), true);
+  assert.equal(startCancelled(serviceError("The start was cancelled. (START_IN_PROGRESS)")), false);
+  assert.equal(
+    startFailure("Could not start", serviceError("The start was cancelled. (START_CANCELLED)")),
+    "The start was cancelled.",
+  );
+  assert.equal(
+    startFailure("Could not start", serviceError("The relay did not start. (RELAY_START_FAILED)")),
+    "Could not start: The relay did not start.",
+  );
+});
 
 test("the reason sentences agree with the shared Rust and TypeScript fixture", () => {
   const rows = JSON.parse(

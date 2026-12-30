@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import * as choice from "./hive-choice.ts";
+import { refusedForHttp } from "./hive-choice.ts";
+import { serviceError } from "./service-error.ts";
 
-// Read through a cast, so the test also runs where it does not exist yet.
-const { refusedForHttp } = choice as unknown as { refusedForHttp(failure: string): boolean };
 const SERVICE = "../crates/forager-core/src/service/state_machine.rs";
 
 test("the page knows the service's refusal of an unencrypted address", () => {
+  // The service still refuses with that code; the words beside it may change
+  // in any release, so the page decides on the code alone.
   const service = readFileSync(new URL(SERVICE, import.meta.url), "utf8");
-  const text = /"HTTP_NOT_ACCEPTED",\s*format!\("([^"]+)"\)/.exec(service)?.[1] ?? "";
-  assert.ok(text.startsWith("The address of {hive}"), text);
-  assert.equal(refusedForHttp(`Could not join home: ${text}`), true);
-  assert.equal(refusedForHttp("Could not join home: the hive is full"), false);
+  assert.match(service, /"HTTP_NOT_ACCEPTED"/);
+  assert.equal(
+    refusedForHttp(
+      serviceError(
+        "The address of home starts with http://, so the connection is not encrypted. Accept that on the Hives page first (HTTP_NOT_ACCEPTED)",
+      ),
+    ),
+    true,
+  );
+  assert.equal(refusedForHttp(serviceError("the hive is full (JOIN_FAILED)")), false);
+  assert.equal(refusedForHttp("the hive is full"), false);
 });

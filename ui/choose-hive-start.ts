@@ -250,6 +250,6 @@ export async function start(): Promise<void> {
     page.state = answer;
     // A failure the relay line already tells is not told again here.
     const text = failureText(err, answer);
-    startFailed(text === null ? "" : startFailure("Could not start", text), focused);
+    startFailed(text === null ? "" : startFailure("Could not start", err), focused);
   }
 }

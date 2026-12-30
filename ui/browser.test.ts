@@ -11,6 +11,7 @@ import {
   showQuit,
 } from "./browser.ts";
 import { invoke } from "./tauri.ts";
+import { errorCode } from "./service-error.ts";
 
 type Sent = { url: string; init: RequestInit };
 
@@ -37,11 +38,11 @@ test("browser: without the window, a command is a call to the server with Forage
   assert.equal(sent[0].init.body, JSON.stringify({ relay: "bees-review" }));
 });
 
-test("browser: a refusal is its text, without the service's code, as in the window", async () => {
+test("browser: a refusal keeps its text for the page and its code beside it", async () => {
   serve(422, "The relay could not be stopped (RELAY_STOP_FAILED)");
   await assert.rejects(
     invoke("quit", { finishFirst: false }),
-    (e) => e === "The relay could not be stopped",
+    (e) => String(e) === "The relay could not be stopped" && errorCode(e) === "RELAY_STOP_FAILED",
   );
 });
 

@@ -461,6 +461,16 @@ the window (and anything else that speaks it) may match on them. The text
 and action strings are presentation and may change in any release. New
 codes may be added; existing codes are not renamed or repurposed.
 
+The `code` of an `Error` event — a command the service refused — carries the
+same guarantee for the same reason: the code is the stable part, the `text`
+is presentation and may change in any release. The window process flattens a
+refusal into one string (`"<text> (<code>)"`); `ui/tauri.ts` takes the code
+back out of it and hands the page a `ServiceError` (`ui/service-error.ts`)
+that says only the text, as before, and carries the code beside it. A page
+that tells two refusals apart matches the code (`START_CANCELLED` on
+`ui/relay-status.ts`, `ACCESS_PENDING` and `HTTP_NOT_ACCEPTED` on
+`ui/hive-choice.ts`), never the wording.
+
 ## The service state machine
 
 The service's authority is `ServiceStateMachine`

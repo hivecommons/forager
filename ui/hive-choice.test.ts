@@ -23,6 +23,7 @@ import {
   STALE,
 } from "./hive-choice.ts";
 import type { HubHive, RulesCheck } from "./hive-choice.ts";
+import { serviceError } from "./service-error.ts";
 
 const hive = (name: string, extra: Partial<HubHive> = {}): HubHive => ({
   name,
@@ -100,12 +101,20 @@ test("a hive that needs access says how to ask for it until it is joined", () =>
 test("a join refused for access reads as waiting, not as a failure", () => {
   const waiting = joinFailureText(
     "bees",
-    "waiting for bees to approve your request to contribute (JOIN_FAILED)",
+    serviceError("waiting for bees to approve your request to contribute (ACCESS_PENDING)"),
   );
   assert.ok(waiting.startsWith("Waiting for bees to approve"));
   assert.equal(
-    joinFailureText("bees", "hub refused (JOIN_FAILED)"),
-    "Could not join bees: hub refused (JOIN_FAILED)",
+    joinFailureText("bees", serviceError("hub refused (JOIN_FAILED)")),
+    "Could not join bees: hub refused",
+  );
+  // The words may change in any release: only the code says it is a wait.
+  assert.equal(
+    joinFailureText(
+      "bees",
+      serviceError("waiting for bees to approve your request to contribute (JOIN_FAILED)"),
+    ),
+    "Could not join bees: waiting for bees to approve your request to contribute",
   );
 });
 

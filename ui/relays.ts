@@ -356,10 +356,12 @@ async function run(
   fail("");
   say(doing);
   let problem: string | null = null;
+  let cancelled = false;
   try {
     state = await request();
   } catch (err) {
     problem = startFailure(failed, err);
+    cancelled = startCancelled(err);
     // A request that failed may have changed the state too.
     state = await invoke<RelaysPageState>("get_state").catch(() => state);
   }
@@ -367,7 +369,6 @@ async function run(
   busy = null;
   render();
   // A cancelled start is no failure: the news line says it, not the alert.
-  const cancelled = problem !== null && startCancelled(problem);
   say(problem === null ? done : cancelled ? problem : "");
   if (problem !== null && !cancelled) fail(problem);
   // What a press was told meanwhile is no longer true.

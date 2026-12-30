@@ -1,7 +1,7 @@
 // The choose-hive screen's list of the hives hivectl has: which one is chosen,
 // and the button that chooses another.
 
-import { LOADING, refusedForHttp } from "./hive-choice.js";
+import { joinFailureText, LOADING, refusedForHttp } from "./hive-choice.js";
 import type { JoinedHive } from "./hive-choice.js";
 import { invoke } from "./tauri.js";
 import {
@@ -58,7 +58,7 @@ async function workFor({ name, hub }: JoinedHive): Promise<void> {
   if (failed === null) return;
   say("");
   // The service refuses before anything is sent to the hive.
-  if (!refusedForHttp(failed)) return note(failed, true);
+  if (!refusedForHttp(failed)) return note(joinFailureText(name, failed), true);
   const parts = document.createElement("div");
   parts.className = "hive-asks";
   parts.append(

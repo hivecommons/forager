@@ -27,7 +27,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Asks the session bus whether the desktop has a tray (status notifier
 # host), and the Background portal for the login entry inside the Flatpak.
-zbus = "6"
+zbus = "6.10"
 # Reads the Background portal's answer stream; zbus streams are futures
 # Streams.
 futures-util = "0.3"

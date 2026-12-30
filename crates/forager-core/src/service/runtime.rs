@@ -242,12 +242,14 @@ impl Shared {
         cmd: ServiceCommand,
         turn: Turn<'_>,
     ) -> Event {
-        // The arrival line. Only the variant name: the payload can hold keys.
+        let asked = turn.asked;
+        // The arrival line. Only the variant name and its number: the payload
+        // can hold keys. The number ties this line to the failure line and to
+        // the relay activity logged for the same command.
         // State polls are too frequent to log.
         if !matches!(cmd, ServiceCommand::GetState) {
-            info!("command {}", cmd.name());
+            info!(asked, "command {}", cmd.name());
         }
-        let asked = turn.asked;
         if stops_all(&cmd) {
             self.last_stop.fetch_max(asked, Ordering::Relaxed);
             self.state_machine.lock().await.give_up_all_copies();
@@ -332,7 +334,7 @@ impl Shared {
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
             Err(e) => {
-                error!("Command {name} failed: {e}");
+                error!(asked, "Command {name} failed: {e}");
                 return Event::Error {
                     code: "command_failed".into(),
                     text: e.to_string(),
@@ -1378,9 +1380,14 @@ pub async fn get_service_state() -> Result<ForagerState, String> {
 /// Send a command to the running service over its socket (window mode).
 /// Returns the service's state after the command.
 pub async fn send_command(cmd: Command) -> Result<ForagerState, String> {
+    // The variant name only: the payload can hold keys.
+    let name = ServiceCommand::from(cmd.clone()).name();
     client::send_command_in(&socket::default_dir(), cmd)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| {
+            warn!("Command {name} sent to the service failed: {e}");
+            e.to_string()
+        })
 }
 
 /// How long to wait for a replaced service to let go of its socket after

@@ -307,30 +307,12 @@ code {
   inline-size: 100%;
 }
 
-/* In a narrow window the tiles are one row that scrolls, so that Start stays
-   on the first screen; the tile with the focus scrolls into view. The padding
-   leaves room for the focus ring and the chosen tile's outline. */
-@media (max-width: 62.5rem) {
-  .tool-tiles {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: 9.5rem;
-    overflow-x: auto;
-    padding: 0.25rem;
-    scrollbar-width: thin;
-  }
-}
-
-/* A fixed height, in whole pixels, so that the page below the tiles does not
-   land on a fraction of a pixel. */
 .tool-tile {
   display: flex;
   align-items: center;
   gap: 0.625rem;
   min-inline-size: 0;
-  block-size: 3rem;
-  padding: 0.25rem 0.625rem;
-  overflow: hidden;
+  padding: 0.5rem 0.625rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   background-color: var(--surface);
@@ -387,8 +369,11 @@ code {
   min-inline-size: 0;
 }
 
+/* The heights of the lines are whole pixels, so that the page below the tiles
+   does not land on a part of a pixel. */
 .tool-tile-name {
   font-size: 0.875rem;
+  line-height: 1.1875rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -396,5 +381,6 @@ code {
 .tool-tile-line {
   color: var(--text-secondary);
   font-size: 0.75rem;
+  line-height: 1rem;
   overflow-wrap: anywhere;
 }

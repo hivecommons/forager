@@ -27,10 +27,18 @@ export const onTiles = (page: Page): boolean =>
 const list = (page: Page) => page.getByLabel("AI tool", { exact: true });
 const tiles = (page: Page) => page.getByRole("radiogroup", { name: /^AI tool/ });
 
+// A tile's name for a screen reader has its small line too, so a tile is found
+// by the name that it shows.
+const tile = (page: Page, name: string) =>
+  tiles(page)
+    .getByRole("radio")
+    .filter({
+      has: page.locator(".tool-tile-name", { hasText: new RegExp(`^${TILE_NAME[name]}$`) }),
+    });
+
 /// Choose the tool called `name` (the service's name for it).
 export async function pickTool(page: Page, name: string): Promise<void> {
-  if (onTiles(page))
-    await tiles(page).getByRole("radio", { name: TILE_NAME[name], exact: true }).click();
+  if (onTiles(page)) await tile(page, name).click();
   else await list(page).selectOption(name);
 }
 

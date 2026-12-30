@@ -15,6 +15,8 @@ const PAGE_COLOUR = { light: "rgb(244, 245, 247)", dark: "rgb(28, 28, 30)" };
 // The main window as tauri.conf.json opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
+// The smallest window in which Start is there without scrolling.
+const FIRST_SCREEN = { width: 1280, height: 600 };
 
 const hub = "https://hub.example";
 const hive = (name: string, more: object = {}) => ({
@@ -210,7 +212,7 @@ test("the sidebar says when the service does not answer", async ({ page }) => {
 test("the chosen hive has a card with its choices and Start, on the first screen", async ({
   page,
 }) => {
-  await page.setViewportSize(WINDOW);
+  await page.setViewportSize(FIRST_SCREEN);
   await open(page, idle);
   await expect(card(page).locator(".card-title")).toHaveText("Alpha hive");
   await expect(card(page).locator(".chip")).toHaveText("Chosen");

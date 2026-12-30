@@ -256,8 +256,8 @@ pub struct Control {
 impl Control {
     /// Attach with `command`, which gives [`Session::control_command`], and
     /// again after `renew`. `Err` says why it could not be done, as one line
-    /// of the host command's own facts for the log: it could not be run, or
-    /// the session never answered. Needs a Tokio runtime.
+    /// of the host command's own facts for the log: it could not be run, it
+    /// ended, or the session never answered. Needs a Tokio runtime.
     pub async fn start(
         command: impl Fn() -> Command + Send + Sync + 'static,
         renew: Duration,

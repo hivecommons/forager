@@ -38,6 +38,7 @@ state_dir=${XDG_STATE_HOME:-$HOME/.local/state}
 program=$bin_dir/forager-web
 desktop_file=$data_dir/applications/io.github.hivecommons.Forager.desktop
 autostart_file=$config_dir/autostart/io.github.hivecommons.Forager.desktop
+icon_file=$data_dir/icons/hicolor/scalable/apps/io.github.hivecommons.Forager.svg
 
 die() { echo "forager install: $*" >&2; exit 1; }
 
@@ -135,6 +136,36 @@ signature_holds() {
     --certificate-oidc-issuer "$issuer" "$2"
 }
 
+# The icon is carried in this script, so it needs no download and nothing
+# unchecked is fetched. It is the same drawing as src-tauri/icons/icon.svg. A
+# failure here never fails the install: the entry then shows a generic icon.
+write_icon() {
+  {
+    mkdir -p "$(dirname "$icon_file")" &&
+      cat >"$icon_file.new" <<'FORAGER_ICON_EOF' &&
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path d="M32 3 L57.5 17.5 V46.5 L32 61 L6.5 46.5 V17.5 Z" fill="#f59e0b" stroke="#f59e0b" stroke-width="3" stroke-linejoin="round"/><g transform="translate(31 35) scale(0.86) rotate(-8)"><path d="M-25 12 L-19 5 L-17 13 Z" fill="#14284b" stroke="#14284b" stroke-width="2" stroke-linejoin="round"/>
+  <ellipse cx="-13" cy="-15" rx="7.5" ry="12.5" transform="rotate(-32 -13 -15)" fill="#cfe8fb" stroke="#14284b" stroke-width="2.6"/>
+  <ellipse cx="-1" cy="-18" rx="7" ry="12" transform="rotate(4 -1 -18)" fill="#e6f3fd" stroke="#14284b" stroke-width="2.6"/>
+  <path d="M-21 6 C-21 -8 -9 -13 3 -11 C10 -10 13 -4 12 3 C11 13 2 18 -8 17 C-16 16 -21 13 -21 6 Z" fill="#ffc531"/><clipPath id="cb"><path d="M-21 6 C-21 -8 -9 -13 3 -11 C10 -10 13 -4 12 3 C11 13 2 18 -8 17 C-16 16 -21 13 -21 6 Z"/></clipPath>
+  <g clip-path="url(#cb)"><path d="M-16 -16 Q-12 4 -17 22 L-10 22 Q-5 4 -9 -16 Z M-3 -16 Q2 4 -4 22 L4 22 Q9 4 5 -16 Z" fill="#14284b"/></g>
+  <path d="M-21 6 C-21 -8 -9 -13 3 -11 C10 -10 13 -4 12 3 C11 13 2 18 -8 17 C-16 16 -21 13 -21 6 Z" fill="none" stroke="#14284b" stroke-width="2.6"/>
+  <path d="M13 -11 Q13 -19 18 -22 M20 -9 Q24 -16 29 -16" stroke="#14284b" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="18.6" cy="-22.6" r="2.4" fill="#14284b"/><circle cx="29.4" cy="-16.2" r="2.4" fill="#14284b"/>
+  <circle cx="15" cy="1" r="12" fill="#ffc531" stroke="#14284b" stroke-width="2.6"/>
+  <circle cx="13.5" cy="-1" r="2.1" fill="#14284b"/><circle cx="21" cy="0" r="2.1" fill="#14284b"/><path d="M12.5 5 Q16.5 9.5 20.5 5.6" stroke="#14284b" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>
+</svg>
+FORAGER_ICON_EOF
+      chmod 644 "$icon_file.new" && mv -f "$icon_file.new" "$icon_file"
+  } || {
+    rm -f "$icon_file.new"
+    echo "Could not install Forager's icon; the menu entry will show a plain one." >&2
+    return 0
+  }
+  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t "$data_dir/icons/hicolor" >/dev/null 2>&1 || true
+  fi
+}
+
 write_desktop_entry() {
   mkdir -p "$(dirname "$desktop_file")"
   cat >"$desktop_file" <<DESKTOP
@@ -183,6 +214,7 @@ install_forager() {
   mkdir -p "$bin_dir"
   install -m 755 "$work/$file" "$program.new"
   mv -f "$program.new" "$program"
+  write_icon
   write_desktop_entry
   echo "Forager is installed in $program."
   case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH to start it from a terminal." ;; esac
@@ -194,7 +226,7 @@ install_forager() {
 uninstall_forager() {
   local keep=$1
   refuse_while_running
-  rm -f "$program" "$program.new" "$desktop_file" "$autostart_file"
+  rm -f "$program" "$program.new" "$desktop_file" "$autostart_file" "$icon_file" "$icon_file.new"
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$(dirname "$desktop_file")" >/dev/null 2>&1 || true
   fi
@@ -244,12 +276,15 @@ COSIGN
   "${run[@]}" >/dev/null || fail=1
   check test -x "$t/home/.local/bin/forager-web"
   check grep -q 'x-scheme-handler/forager' "$desk"
+  local icon=$t/home/.local/share/icons/hicolor/scalable/apps/io.github.hivecommons.Forager.svg
+  check grep -q '<svg' "$icon"
   check grep -q "Exec=$t/home/.local/bin/forager-web %u" "$desk"
 
   # Running again updates; settings stay.
   mkdir -p "$t/home/.config/forager" && echo keep >"$t/home/.config/forager/settings.json"
   "${run[@]}" >/dev/null || fail=1
   check test -f "$t/home/.config/forager/settings.json"
+  check grep -q '<svg' "$icon"
 
   # A bad checksum installs nothing and leaves the old program in place.
   echo tampered >>"$t/rel/forager-web-$arch"
@@ -320,6 +355,7 @@ COSIGN
   "${run[@]}" --uninstall --keep-settings >/dev/null || fail=1
   check test ! -e "$t/home/.local/bin/forager-web"
   check test ! -e "$desk"
+  check test ! -e "$icon"
   check test ! -e "$t/home/.config/autostart/io.github.hivecommons.Forager.desktop"
   check test -f "$t/home/.config/forager/settings.json"
   "${run[@]}" --uninstall >/dev/null || fail=1

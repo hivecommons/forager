@@ -9,8 +9,9 @@ profile = "mutants"
 # nextest runs a mutant's tests in parallel and stops at the first failure,
 # so a mutant that a test catches costs that one test, not a whole suite
 # run: without it a diff of a hundred mutants does not fit the job's time
-# budget. CI's container (ci/Containerfile) installs nextest; run
-# `cargo install --locked cargo-nextest` to use this file locally.
+# budget. CI's mutation job builds ci/Containerfile with
+# INSTALL_NEXTEST=true; run `cargo install --locked cargo-nextest` to use
+# this file locally.
 test_tool = "nextest"
 
 # The advisory mutation job runs on a runner with four vCPUs, and nextest

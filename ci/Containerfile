@@ -24,14 +24,38 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
 
-# cargo-mutants runs each mutant's tests with nextest (`.cargo/mutants.toml`
-# says so): nextest stops at the first failing test, so a mutant that a test
-# catches costs that one test instead of a whole suite run, which keeps the
-# advisory mutation job inside its time budget.
-RUN cargo install --locked --version 0.9.154 cargo-nextest
+# The two cargo tools are prebuilt release binaries checked against pinned
+# SHA-256 sums, instead of `cargo install` source builds on every run.
+# cargo-nextest is only for the advisory mutation job: cargo-mutants runs
+# each mutant's tests with nextest (`.cargo/mutants.toml` says so), which stops
+# at the first failing test and keeps that job inside its time budget. The
+# per-PR test jobs leave INSTALL_NEXTEST at false and never fetch it.
+ARG INSTALL_NEXTEST=false
+RUN if [ "$INSTALL_NEXTEST" = true ]; then \
+      case "$(uname -m)" in \
+        x86_64) arch=x86_64; sum=4168dffaa1d41dd9490c7027e4f59fe654d0a139cebcc96bf418d42c7c4b0e31 ;; \
+        aarch64) arch=aarch64; sum=991bd6d0abb41769429936b95e3ae3f925e61a6098cc205d73aca3b1bffabe80 ;; \
+        *) echo "No cargo-nextest build for $(uname -m)" >&2; exit 1 ;; \
+      esac \
+      && curl -fsSL -o /tmp/nextest.tgz "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.154/cargo-nextest-0.9.154-$arch-unknown-linux-gnu.tar.gz" \
+      && echo "$sum  /tmp/nextest.tgz" | sha256sum -c - \
+      && tar -xzf /tmp/nextest.tgz -C /usr/local/cargo/bin cargo-nextest \
+      && rm /tmp/nextest.tgz; \
+    fi
 
+# Coverage is collected by the x86_64 CI job, but
+# scripts/build-linux.sh --coverage also builds this image locally on
+# whatever arch the contributor runs, so both Linux arches are pinned.
 ARG INSTALL_COVERAGE=false
 RUN if [ "$INSTALL_COVERAGE" = true ]; then \
       rustup component add llvm-tools-preview \
-      && cargo install --locked --version 0.9.4 cargo-llvm-cov; \
+      && case "$(uname -m)" in \
+        x86_64) arch=x86_64; sum=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482 ;; \
+        aarch64) arch=aarch64; sum=ec696360f94e7fca7ab941f4ac234edb5e6172c3132eff7fd6458b240f8d22b9 ;; \
+        *) echo "No cargo-llvm-cov build for $(uname -m)" >&2; exit 1 ;; \
+      esac \
+      && curl -fsSL -o /tmp/llvm-cov.tgz "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-$arch-unknown-linux-gnu.tar.gz" \
+      && echo "$sum  /tmp/llvm-cov.tgz" | sha256sum -c - \
+      && tar -xzf /tmp/llvm-cov.tgz -C /usr/local/cargo/bin cargo-llvm-cov \
+      && rm /tmp/llvm-cov.tgz; \
     fi

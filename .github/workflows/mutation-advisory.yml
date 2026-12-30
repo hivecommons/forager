@@ -36,7 +36,7 @@ jobs:
         run: |
           mkdir -p target
           git diff --merge-base "$BASE" HEAD > target/pr.diff
-          image=$(docker build --quiet --file ci/Containerfile ci)
+          image=$(docker build --quiet --build-arg INSTALL_NEXTEST=true --file ci/Containerfile ci)
           status=0
           docker run --rm --user "$(id -u):$(id -g)" \
             --cap-drop=ALL --security-opt=no-new-privileges \

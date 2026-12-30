@@ -164,12 +164,12 @@ run, and the HTML report lands in `playwright-report/`. As with the other
 test logs, CI scans `playwright-report/` and `test-results/` for
 credentials after the run.
 
-Linux CI also checks hive's signed release assets end to end. Besides the
-suites above, the container test run executes the ignored
-`the_latest_hive_release_verifies` test in
-`crates/forager-core/src/hive/hivectl/download.rs` (CI sets
-`FORAGER_E2E_HIVECTL=1`; plain `./scripts/build-linux.sh --test` leaves it
-out). It downloads the `hivectl-linux-<arch>` assets from hive's latest
+Linux CI also checks hive's signed release assets end to end. The container
+test run includes the `the_latest_hive_release_verifies` test in
+`crates/forager-core/src/hive/hivectl/download.rs`, which skips itself unless
+`FORAGER_E2E_HIVECTL=1` is set; CI sets it, while plain
+`./scripts/build-linux.sh --test` leaves it out, so local runs stay
+network-free. It downloads the `hivectl-linux-<arch>` assets from hive's latest
 release, for the architecture of the runner, and puts them through the same
 checksum and cosign-bundle verification the first-run download uses. When
 hive's latest release carries no such assets, or GitHub does not answer, the

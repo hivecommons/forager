@@ -202,6 +202,10 @@ computer. Other programs, and other users, can be on it too. So the server:
 - closes any connection whose other end belongs to another user of this
   computer, before reading anything from it. Linux reports the owner of every
   local TCP connection in `/proc/net/tcp`;
+- closes a connection that takes more than 10 seconds to send the headers
+  of a request, or that starts no new request for 10 seconds, so that
+  connections left half open do not pile up. An answer, and a tab's stream
+  of events, may last as long as they need;
 - answers a request only when it names the server as `127.0.0.1:<port>` for
   the pages, or `127.0.0.2:<port>` for the session tabs. Another host name is
   refused, even one that points at this computer;

@@ -93,17 +93,21 @@ pub async fn start(ui: Pages, browser: bool, hive: Option<String>) -> anyhow::Re
         ending.end();
         let _ = stop.send(());
     });
-    let pages = axum::serve(OwnUser(listener), server::router(app.clone()))
-        .with_graceful_shutdown(async move {
-            let _ = stopped_pages.changed().await;
-        });
-    let sessions = axum::serve(OwnUser(session_listener), server::router(app.clone()))
-        .with_graceful_shutdown(async move {
+    // Each origin bounds how long a connection may take to send its request
+    // headers (crate::serve).
+    let pages = crate::serve::serve(OwnUser(listener), server::router(app.clone()), async move {
+        let _ = stopped_pages.changed().await;
+    });
+    let sessions = crate::serve::serve(
+        OwnUser(session_listener),
+        server::router(app.clone()),
+        async move {
             let _ = stopped_sessions.changed().await;
-        });
-    let (result, _, _) = tokio::join!(pages, sessions, shutdown);
+        },
+    );
+    let ((), (), _) = tokio::join!(pages, sessions, shutdown);
     remove_running(&file);
-    result.map_err(Into::into)
+    Ok(())
 }
 
 /// Ask the Forager that `running` describes for the address of a new tab,

@@ -380,7 +380,10 @@ async fn invoke(
     let args = args.map(|Json(args)| args).unwrap_or(Value::Null);
     let answer = |result: Result<Value, String>| match result {
         Ok(value) => Json(value).into_response(),
-        Err(error) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!(error))).into_response(),
+        Err(error) => {
+            log_failed_command(&command, &error);
+            (StatusCode::UNPROCESSABLE_ENTITY, Json(json!(error))).into_response()
+        }
     };
     let own = session::OWN_COMMANDS.contains(&command.as_str());
     match side {
@@ -402,6 +405,13 @@ async fn invoke(
             answer(session::run(&command, args, &watched).await)
         }
     }
+}
+
+/// One line in the shared log for a command that failed. It names the command
+/// and the error text only, never the arguments: `set_tool_key` and
+/// `set_tool_address` carry literal keys and addresses.
+fn log_failed_command(command: &str, error: &str) {
+    tracing::warn!(command = %command, error = %error, "command failed");
 }
 
 /// The refusal for a command a tab may not call.

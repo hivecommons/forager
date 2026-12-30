@@ -89,7 +89,9 @@ The `install-script-check` job runs `shellcheck` and the self-test of
 `scripts/install.sh`, the script that installs, updates and removes Forager.
 The self-test installs from a local folder into a throwaway home, and checks
 the menu entry and link handler, an update that keeps settings, a refused
-bad checksum that leaves the old program in place, and both ways of removing:
+bad checksum that leaves the old program in place, a release the maintainers
+withdrew that is refused the same way, a withdrawn-release list that cannot
+be read and does not block the install, and both ways of removing:
 
 ```sh
 ./scripts/install.sh --self-test

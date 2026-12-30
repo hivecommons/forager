@@ -170,7 +170,7 @@ flatpak run io.github.hivecommons.Forager
 ```
 
 `scripts/install.sh`, the installer behind the [README](../README.md)'s
-install command, fetches two other assets: `forager-web-x86_64` and
+install steps, fetches two other assets: `forager-web-x86_64` and
 `forager-web-aarch64`, each with a `.sha256` file. The release workflow does
 not build them yet — publishing them is the release work still open in
 [#798](https://github.com/hivecommons/forager/issues/798) — so a release cut
@@ -219,7 +219,12 @@ running version is on the list every status surface says so — the window's
 Status page, the tray line and the window title — naming the `install`
 version to go back to, and a desktop notification raises the warning once,
 when a check first hears of the withdrawal, so contributors with the window
-closed learn of it too. A running app drops the warning at its next check
+closed learn of it too. `scripts/install.sh` reads the same list before
+installing: when the latest release is on it, the install stops and says
+which version to install instead, and a list the installer cannot fetch or
+read is skipped without saying so, like a running app's check.
+
+A running app drops the warning at its next check
 once its version is no longer listed, so an entry added by mistake can be
 taken back. Once the fix-forward release is out, point the
 entry's `install` at it; running apps on the withdrawn version raise the

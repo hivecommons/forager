@@ -6,13 +6,18 @@
 #   install.sh --self-test
 # FORAGER_RELEASE_URL overrides the folder the program and its checksum are
 # fetched from (tests use a file:// folder). FORAGER_ARCH overrides uname -m.
+# FORAGER_LATEST_URL and FORAGER_KNOWN_BAD_URL override where the latest
+# release's tag and the withdrawn-release list are read from (tests use
+# file:// files).
 # Exit status: 0 when the install, update, removal or self-test succeeds,
-# 1 when it fails (Forager still runs, the download or checksum failed), 2 on
-# usage errors.
+# 1 when it fails (Forager still runs, the download or checksum failed,
+# the latest release was withdrawn), 2 on usage errors.
 set -euo pipefail
 
 repo=hivecommons/forager
 base=${FORAGER_RELEASE_URL:-https://github.com/$repo/releases/latest/download}
+known_bad_url=${FORAGER_KNOWN_BAD_URL:-https://raw.githubusercontent.com/$repo/main/known-bad-releases.json}
+latest_url=${FORAGER_LATEST_URL:-https://api.github.com/repos/$repo/releases/latest}
 bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}
 config_dir=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -38,6 +43,41 @@ refuse_while_running() {
   if pgrep -u "$(id -u)" -f 'forager-web --service' >/dev/null 2>&1; then
     die "Forager is running. Choose Quit Forager in its page, then run this again."
   fi
+}
+
+# The core of a version: the part before a '-' or '+' suffix, so a test tag
+# such as v0.2.0-test.1 is the same release as the final v0.2.0, as the
+# program's own version comparison treats it.
+version_core() { local v=${1#v}; echo "${v%%[-+]*}"; }
+
+# The maintainers' list of releases that were withdrawn because of a fault,
+# the same list the program's own update check reads. The latest release is
+# not installed when the list names it. A list that cannot be fetched, or
+# that this script cannot read, is ignored rather than guessed at, so a
+# withdrawal is never claimed on a technicality.
+refuse_withdrawn_release() {
+  local list tag entry version install
+  # Both reads are silent on purpose, like the program's own update check:
+  # a list that cannot be read is skipped without saying so, and the
+  # install goes ahead.
+  list=$(curl --fail --silent --location --proto '=https,file' \
+    "$known_bad_url") || return 0
+  # Whitespace is dropped so the entries can be read whatever layout the
+  # file uses.
+  list=$(tr -d ' \t\n' <<<"$list")
+  [[ $(sed -n 's/.*"schema":\([0-9][0-9]*\).*/\1/p' <<<"$list") == 1 ]] || return 0
+  tag=$(curl --fail --silent --location --proto '=https,file' \
+    -H 'accept: application/vnd.github+json' -H 'user-agent: forager' \
+    "$latest_url" | sed -n 's/.*"tag_name":"\([^"]*\)".*/\1/p' | head -n1) ||
+    return 0
+  [[ -n $tag ]] || return 0
+  while IFS= read -r entry; do
+    version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' <<<"$entry")
+    install=$(sed -n 's/.*"install":"\([^"]*\)".*/\1/p' <<<"$entry")
+    if [[ -n $install && $(version_core "$version") == "$(version_core "$tag")" ]]; then
+      die "Forager release v${tag#v} was withdrawn by the maintainers. Install v${install#v} instead: https://github.com/$repo/releases/tag/v${install#v}"
+    fi
+  done < <(grep -o '{[^{}]*}' <<<"$list")
 }
 
 write_desktop_entry() {
@@ -69,6 +109,7 @@ install_forager() {
   arch=$(arch_name)
   file=forager-web-$arch
   refuse_while_running
+  refuse_withdrawn_release
   work=$(mktemp -d)
   # shellcheck disable=SC2064  # expanded now on purpose: the variable is local
   trap "rm -rf '$work'" EXIT
@@ -112,7 +153,13 @@ self_test() {
   mkdir -p "$t/rel" "$t/home"
   printf '#!/bin/sh\necho forager\n' >"$t/rel/forager-web-$arch"
   (cd "$t/rel" && sha256sum "forager-web-$arch" >"forager-web-$arch.sha256")
-  local run=(env -i PATH="$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" bash "$0")
+  # The withdrawn-release list the install checks: empty at first, filled in
+  # for the refusal below. The latest release answers v0.1.0.
+  printf '%s\n' '{"schema":1,"known_bad":[]}' >"$t/known-bad.json"
+  printf '%s\n' '{"tag_name":"v0.1.0"}' >"$t/latest.json"
+  local run=(env -i PATH="$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" \
+    FORAGER_KNOWN_BAD_URL="file://$t/known-bad.json" \
+    FORAGER_LATEST_URL="file://$t/latest.json" bash "$0")
   check() { if ! "$@"; then echo "FAIL: $*" >&2; fail=1; fi; }
   local desk=$t/home/.local/share/applications/io.github.hivecommons.Forager.desktop
 
@@ -134,6 +181,30 @@ self_test() {
   check grep -q 'checksum' <<<"$out"
   check grep -q forager "$t/home/.local/bin/forager-web"
   check test "$(grep -c tampered "$t/home/.local/bin/forager-web")" = 0
+
+  # A release the maintainers withdrew is not installed: the list names the
+  # latest release, the run fails saying what to install instead, and the
+  # old program stays in place.
+  (cd "$t/rel" && sha256sum "forager-web-$arch" >"forager-web-$arch.sha256")
+  printf '%s\n' '{"schema":1,"known_bad":[{"version":"0.1.0","install":"0.0.9"}]}' >"$t/known-bad.json"
+  status=0; out=$("${run[@]}" 2>&1) || status=$?
+  check test "$status" -eq 1
+  check grep -q 'withdrawn' <<<"$out"
+  check grep -q '0.0.9' <<<"$out"
+  check test -x "$t/home/.local/bin/forager-web"
+
+  # A list this script cannot read does not block the install: an unknown
+  # schema is ignored rather than guessed at.
+  printf '%s\n' '{"schema":2,"known_bad":[{"version":"0.1.0","install":"0.0.9"}]}' >"$t/known-bad.json"
+  "${run[@]}" >/dev/null || fail=1
+  check test -x "$t/home/.local/bin/forager-web"
+
+  # A list that cannot be fetched does not block the install either.
+  env -i PATH="$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" \
+    FORAGER_LATEST_URL="file://$t/latest.json" \
+    FORAGER_KNOWN_BAD_URL="file://$t/no-such-list.json" \
+    bash "$0" >/dev/null || fail=1
+  check test -x "$t/home/.local/bin/forager-web"
 
   # Removing keeps settings on request, and takes them otherwise.
   mkdir -p "$t/home/.config/autostart"

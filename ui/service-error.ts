@@ -43,3 +43,12 @@ export function serviceError(text: string): ServiceError {
 export function errorCode(error: unknown): string | null {
   return error instanceof ServiceError ? error.code : null;
 }
+
+/// The error's words for a page that shows them, or null when it has none: a
+/// ServiceError says them without its code, as the string it takes the place
+/// of did, and so does a plain string. Anything else is not the service
+/// talking, and the page says its own fallback.
+export function errorText(error: unknown): string | null {
+  if (typeof error === "string") return error;
+  return error instanceof ServiceError ? error.toString() : null;
+}

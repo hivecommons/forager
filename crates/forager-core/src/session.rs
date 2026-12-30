@@ -9,7 +9,7 @@
 use crate::{host, join::validate_hive_name};
 use serde::Serialize;
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
@@ -89,6 +89,21 @@ fn piped(command: Command) -> io::Result<(ChildStdin, BufReader<ChildStdout>, Ch
     let input = child.stdin.take().ok_or_else(gone)?;
     let output = BufReader::new(child.stdout.take().ok_or_else(gone)?);
     Ok((input, output, child))
+}
+
+/// The command's exit status, when the system has it soon. A child can close
+/// its pipes a moment before it can be waited for, so after its output ends
+/// the status is asked for again for a short while: saying the command ended
+/// tells a container that is gone from one that only closed its output.
+/// `None` when it still runs after that, which is all that is left to say.
+async fn exit_status(child: &mut Child) -> Option<ExitStatus> {
+    for _ in 0..50 {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    None
 }
 
 /// The screen of a session at one moment.
@@ -177,9 +192,9 @@ impl Watch {
                         // Its exit status, when the system has it, tells a
                         // container that is gone from one that only closed
                         // its output.
-                        match self.child.try_wait() {
-                            Ok(Some(status)) => format!("the command ended: {status}"),
-                            _ => "the command's output ended".to_string(),
+                        match exit_status(&mut self.child).await {
+                            Some(status) => format!("the command ended: {status}"),
+                            None => "the command's output ended".to_string(),
                         }
                     };
                     self.failure = Some(why);
@@ -317,9 +332,9 @@ impl Line {
             child,
         };
         if line.wait_for(&["%session-changed "]).await.is_none() {
-            return Err(match line.child.try_wait() {
-                Ok(Some(status)) => format!("the command ended: {status}"),
-                _ => "the session did not answer".into(),
+            return Err(match exit_status(&mut line.child).await {
+                Some(status) => format!("the command ended: {status}"),
+                None => "the session did not answer".into(),
             });
         }
         Ok(line)

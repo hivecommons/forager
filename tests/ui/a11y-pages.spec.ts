@@ -10,8 +10,8 @@ import AxeBuilder from "@axe-core/playwright";
 // actually sees (#806). What the scan asks of each page is what a
 // screen reader such as Orca relies on: names, roles, landmarks and live
 // regions; the keyboard test is the path a keyboard-only contributor takes
-// through the page. The Status page's dialog focus trap, and the keyboard's
-// way in and out of it, are gated by stop.spec.ts.
+// through the page. That each dialog keeps the keyboard inside it, and the way
+// in and out, is gated by the dialog's own spec, with dialog-keyboard.ts.
 
 // The windows the app opens its pages in: the main window, the Permissions
 // window, the Help window and the Session window.

@@ -40,9 +40,9 @@ summary page under Artifacts.
 
 ## Script checks on pull requests
 
-Two more jobs in `.github/workflows/ci.yml` run on every pull request
-without a container build. Both are plain Bash scripts, so you can run them
-from the checkout before you push.
+Three more jobs in `.github/workflows/ci.yml` run on every pull request
+without a container build. All of them are plain Bash scripts, so you can
+run them from the checkout before you push.
 
 The `flatpak-permissions-check` job ("Flatpak permissions documentation
 check") runs `scripts/check-flatpak-permissions.sh`. It compares every grant
@@ -85,6 +85,18 @@ the script breaks it. Run the same self-test with:
 ./scripts/check-release-version.sh --self-test
 ```
 
+The `install-script-check` job runs `shellcheck` and the self-test of
+`scripts/install.sh`, the script that installs, updates and removes Forager.
+The self-test installs from a local folder into a throwaway home, and checks
+the menu entry and link handler, an update that keeps settings, a refused
+bad checksum that leaves the old program in place, a release the maintainers
+withdrew that is refused the same way, a withdrawn-release list that cannot
+be read and does not block the install, and both ways of removing:
+
+```sh
+./scripts/install.sh --self-test
+```
+
 ## End-to-end tests
 
 Besides the suites above, Linux CI runs a Playwright suite against the
@@ -95,7 +107,8 @@ the files are functional tests of what the app's pages do, such as relay
 settings, sign-in and feedback. The accessibility gate itself covers every
 page of the app: `a11y-pages.spec.ts` runs the full axe scan per page in
 both colour schemes and the keyboard order per page (once — the scheme
-makes no difference to where the keyboard goes), the two contrast specs
+makes no difference to where the keyboard goes), the spec of each dialog
+checks that it keeps the keyboard inside it, the two contrast specs
 check colour contrast, and `a11y.spec.ts` keeps the prototype the gate was
 built on under test; the manual Orca pass that remains is tracked in
 [`docs/spikes/a11y-gate.md`](spikes/a11y-gate.md). A new `*.spec.ts` file

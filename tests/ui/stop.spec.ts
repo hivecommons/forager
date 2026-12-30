@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { keepsTheKeyboard } from "./dialog-keyboard";
 
 // serve redirects the .html URL and drops its query string.
 const simpleViewUrl = "/simple-view";
@@ -217,21 +218,8 @@ test("the open dialog keeps the keyboard inside it", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(choice(page, "Cancel")).toBeFocused();
 
-  // Tab goes round the dialog's own buttons and never reaches the page behind.
-  const focused: string[] = [];
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press("Tab");
-    focused.push(
-      await page.evaluate(() => {
-        const el = document.activeElement;
-        if (!el || el === document.body) return "nothing";
-        return el.closest("dialog") ? el.id : `outside the dialog: ${el.id || el.tagName}`;
-      }),
-    );
-  }
-  expect(focused.filter((where) => where.startsWith("outside"))).toEqual([]);
-  expect(focused).toContain("stop-finish");
-  expect(focused).toContain("stop-hand-back");
+  // Its own buttons, and never the page behind.
+  await keepsTheKeyboard(page, dialog(page));
 });
 
 test("a quit the service refuses is reported and can be tried again", async ({ page }) => {

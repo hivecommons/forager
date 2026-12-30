@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { keepsTheKeyboard } from "./dialog-keyboard";
 
 // "Quit Forager" in the sidebar: it ends the whole app, unlike "Stop
 // contributing" (stop.spec.ts). The question is on the Status page, wherever it
@@ -152,6 +153,25 @@ test("with a task, Forager can finish it first, says so, and can be kept", async
   await expect(choices(page)).toHaveText([handBack, "Cancel"]);
   expect(await calls(page)).toEqual(['quit_forager:{"finishFirst":true,"anyway":false}']);
 });
+
+test("the open dialog keeps the keyboard inside it", async ({ page }) => {
+  await open(page, working);
+  await expect(label(page)).toHaveText("Working");
+  await quitLink(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(choices(page)).toHaveText([finish, handBack, "Cancel"]);
+  await keepsTheKeyboard(page, dialog(page));
+});
+
+for (const colorScheme of ["light", "dark"] as const)
+  test(`the open dialog has no accessibility violations, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page, working);
+    await expect(label(page)).toHaveText("Working");
+    await quitLink(page).click();
+    await expect(dialog(page)).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
 
 test("a named relay's task is asked about too", async ({ page }) => {
   const row = { name: "docs", mode: "Working", relay, task, reason: null, quota: null };

@@ -44,6 +44,9 @@ Three more jobs in `.github/workflows/ci.yml` run on every pull request
 without a container build. All of them are plain Bash scripts, so you can
 run them from the checkout before you push.
 
+This section is the reference for these checks; CONTRIBUTING.md summarizes
+it, so update both when a job is added or removed.
+
 The `flatpak-permissions-check` job ("Flatpak permissions documentation
 check") runs `scripts/check-flatpak-permissions.sh`. It compares every grant
 in the `finish-args` of the Flatpak manifest,

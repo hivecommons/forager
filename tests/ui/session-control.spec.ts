@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { keepsTheKeyboard } from "./dialog-keyboard";
 
 // Taking control of a session in its window, and giving it up again.
 
@@ -106,6 +107,15 @@ test("Take control says first what it means, and can be left", async ({ page }) 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
   await expect(take(page)).toBeFocused();
+  expect((await app(page)).calls).toEqual([]);
+});
+
+test("the open dialog keeps the keyboard inside it", async ({ page }) => {
+  await open(page);
+  await take(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
+  await keepsTheKeyboard(page, dialog(page));
   expect((await app(page)).calls).toEqual([]);
 });
 

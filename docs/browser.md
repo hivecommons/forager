@@ -4,7 +4,8 @@ Forager is becoming a browser-first application
 ([#798](https://github.com/hivecommons/forager/issues/798)): its pages run in
 your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
-contributors. The way to install it comes later.
+contributors. `scripts/install.sh` installs, updates and removes it, but the
+one program file it fetches is not published yet.
 
 ## Trying it
 

@@ -13,10 +13,37 @@ not work, follow [Testing Forager](docs/testing.md).
 
 ## Install
 
-Forager is being changed to run in the browser, as one downloadable program.
-There is no release for general use yet; until the new way to install it
-lands, testers can follow [Testing Forager](docs/testing.md) to run the
-newest build.
+Forager runs in your browser, served by one program on your computer. There
+is no release for general use yet. When a release exists, download the
+installer, read it, then run it — nothing runs that you have not looked at:
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh
+less install.sh
+bash install.sh
+```
+
+The script installs Forager in your home folder, without root. It downloads
+the release archive and its checksum, and installs nothing unless the
+checksum matches.
+
+Run `bash install.sh` again to update; it also refuses a release the
+maintainers have withdrawn. Before an update, or before removing Forager,
+choose **Quit Forager** in its page: the command stops while the program it
+installed still runs, so that no old background service stays behind. A
+Forager from a Flatpak or a test build is a separate program with its own
+background service, which this command neither stops nor replaces;
+[Testing Forager](docs/testing.md) says how to quit and remove it. To remove
+the program, with or without your settings:
+
+```sh
+bash install.sh --uninstall
+bash install.sh --uninstall --keep-settings
+```
+
+The command adds Forager to the app menu and registers the `forager://` link
+([how it works](docs/browser.md)). Until a release exists, testers can follow
+[Testing Forager](docs/testing.md) to run the newest build.
 
 ## More
 

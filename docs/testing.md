@@ -9,6 +9,11 @@ the next. The steps below install the newest build instead. If you installed
 Forager with Homebrew earlier, remove it with
 `brew uninstall --cask hivecommons/hive/forager` first.
 
+If you also install the Forager program (see the README), quit the Flatpak
+and remove it first (`flatpak kill io.github.hivecommons.Forager`, then
+`flatpak uninstall io.github.hivecommons.Forager`), so that two Foragers never
+run the same relay.
+
 Forager lends your AI tool to a hive: a project that takes help from
 contributors' AI tools. An AI agent works on small tasks in a container on
 your computer. **Its pull requests and comments are public, under your GitHub
@@ -171,6 +176,15 @@ Choose **Quit Forager** first, then:
 ```sh
 flatpak uninstall --user --delete-data io.github.hivecommons.Forager
 rm -rf ~/.local/bin/forager-test ~/.local/state/forager-test ~/.cache/forager-test
+```
+
+If you also installed the Forager program (the README's install steps),
+remove it with its own uninstall after quitting it, from the folder you
+downloaded the installer to (the README says how to fetch it again). The
+uninstall takes the program's settings too; `--keep-settings` keeps them:
+
+```sh
+bash install.sh --uninstall
 ```
 
 This leaves hivectl in `~/.local/bin`, the hives you joined in

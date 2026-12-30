@@ -5,9 +5,9 @@ Forager is becoming a browser-first application
 your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
 contributors. `scripts/install.sh` installs, updates and removes it. The one
-program file it fetches is part of every release from now on; the releases so
-far do not have it. Every `forager-web` file is signed by the release
-workflow, and the script refuses to install one whose signature does not check.
+program file it fetches is part of every release from `v0.1.0-rc2` on. Every
+`forager-web` file is signed by the release workflow, and the script refuses
+to install one whose signature does not check.
 
 ## The program file
 

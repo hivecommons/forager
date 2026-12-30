@@ -34,8 +34,9 @@ do, and asks for your agreement, before anything runs.
 - **Podman** (recommended) or **Docker**, working for your own user.
 - `curl`. Most distributions have it installed or in their package manager.
 - A **GitHub account**, and the **GitHub CLI**, `gh`
-  ([how to install it](https://github.com/cli/cli#installation)). GitHub gives
-  test builds only to people who are signed in.
+  ([how to install it](https://github.com/cli/cli#installation)). Only the
+  Flatpak steps at the bottom of this page need them: GitHub gives test
+  builds only to people who are signed in.
 - An AI tool: **Claude Code**, installed on your computer, or a Google account
   that can use **agy** (Antigravity). agy itself needs no installation. Or
   **Codex**, installed on your computer and signed in with a ChatGPT account.
@@ -90,10 +91,11 @@ A newer test release is announced on the
 
 1. In Forager, choose **Quit Forager** and wait until it has quit. Closing the
    tab is not enough: Forager goes on in the background, and the install
-   command stops while it still runs, so that no old background service stays
-   behind.
+   command refuses to run while Forager still runs, so that no old background
+   service stays behind.
 2. Run the install command again, with the new release's tag in place of
-   `v0.1.0-rc2`. It refuses a release the maintainers have withdrawn.
+   `v0.1.0-rc2`. It cannot tell a release the maintainers have withdrawn, so
+   check the releases page for a withdrawn note before updating.
 3. Start Forager, use it as you would anyway, and look at what has changed.
 4. Report what you notice.
 

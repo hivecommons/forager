@@ -84,7 +84,18 @@ export function sentence(task: FinishedTask): (string | Link)[] {
   const why = task.why ? [`: ${task.why}`] : [];
   switch (task.result) {
     case "finished":
-      if (task.rework) return [task.pushed ? "Pushed a change to " : "Worked on ", ...links(task)];
+      // A repair that pushed nothing because no change was needed says that,
+      // with the reason; one that pushed says so; one that may have either
+      // says only that it was worked on.
+      if (task.rework) {
+        const start =
+          task.pushed === false
+            ? "No change was needed to "
+            : task.pushed
+              ? "Pushed a change to "
+              : "Worked on ";
+        return [start, ...links(task), ...(task.pushed === false ? why : [])];
+      }
       if (task.opened_pull_request) return ["Finished, and opened ", ...links(task)];
       if (task.pushed) return ["Finished, and pushed a change"];
       return ["Finished without a pull request", ...why];

@@ -124,6 +124,8 @@ async fn in_control() -> Arc<Watched> {
         relay: "bees".into(),
         watch: Default::default(),
         control: tokio::sync::Mutex::new(Held::Yes(line, Instant::now())),
+        seen: std::sync::Mutex::new(Instant::now()),
+        minded: Default::default(),
     })
 }
 
@@ -159,4 +161,31 @@ async fn control_ends_with_the_relay_and_with_the_tab() {
     drop(window);
     // Returns at once: it does not keep the tab's control.
     forgotten.await;
+}
+
+#[tokio::test]
+async fn a_tab_that_calls_nothing_ends_its_session_s_commands() {
+    let after = Duration::from_millis(300);
+    let tab = in_control().await;
+    let started = Instant::now();
+    tokio::join!(Watched::end_when_gone(Arc::downgrade(&tab), after), async {
+        tokio::time::sleep(after / 3).await;
+        tab.seen();
+    });
+    // A command while it waited made it wait longer.
+    assert!(
+        started.elapsed() >= after + after / 3,
+        "{:?}",
+        started.elapsed()
+    );
+    // Control has ended, and with it the command in the container.
+    assert!(matches!(*tab.control.lock().await, Held::Ended(End::Lost)));
+    assert!(tab.watch.lock().await.is_none());
+    assert!(!tab.minded.load(std::sync::atomic::Ordering::SeqCst));
+
+    let tab = in_control().await;
+    let gone = Watched::end_when_gone(Arc::downgrade(&tab), GONE);
+    drop(tab);
+    // Returns at once: it does not keep the tab.
+    gone.await;
 }

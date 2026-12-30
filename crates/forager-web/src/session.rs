@@ -35,6 +35,12 @@ pub const OWN_COMMANDS: [&str; 4] = ["session_view", "take_control", "session_ke
 /// relay leaves the AI's questions to the person who has it.
 const FORGOTTEN: Duration = Duration::from_secs(10 * 60);
 
+/// A tab that calls no command for this long is taken to be closed: a tab in
+/// sight looks at its session at least every ten seconds. A browser says
+/// nothing when a tab closes, as the window did, so this is what ends the
+/// commands that read and control the session, here and in the container.
+const GONE: Duration = Duration::from_secs(60);
+
 /// The key of a relay's session in [`Tabs`]. hivectl's names are the same in
 /// capitals and small letters; a key cannot have the "." of a name, and a
 /// name cannot have a ":".
@@ -87,6 +93,8 @@ impl Tabs {
                     relay: relay.to_string(),
                     watch: Default::default(),
                     control: Default::default(),
+                    seen: std::sync::Mutex::new(Instant::now()),
+                    minded: Default::default(),
                 })
             })
             .clone()
@@ -123,6 +131,10 @@ pub struct Watched {
     relay: String,
     watch: tokio::sync::Mutex<Option<Watch>>,
     control: tokio::sync::Mutex<Held>,
+    /// When the tab last called a command.
+    seen: std::sync::Mutex<Instant>,
+    /// Whether [`Watched::end_when_gone`] waits for the tab to go.
+    minded: std::sync::atomic::AtomicBool,
 }
 
 /// Whether a tab has control of its session.
@@ -164,6 +176,52 @@ impl Watched {
                 }
                 until
             };
+            drop(watched);
+            tokio::time::sleep_until(until).await;
+        }
+    }
+
+    /// The tab called a command now.
+    fn seen(&self) {
+        *self.seen.lock().unwrap() = Instant::now();
+    }
+
+    /// Wait for the tab to go, once a command reads or controls its session.
+    /// Called with `watch` or `control` locked, so that it cannot miss the
+    /// command [`Watched::end_when_gone`] would end.
+    fn mind(this: &Arc<Watched>) {
+        use std::sync::atomic::Ordering;
+        if !this.minded.swap(true, Ordering::SeqCst) {
+            tokio::spawn(Watched::end_when_gone(Arc::downgrade(this), GONE));
+        }
+    }
+
+    /// End the commands that read and control the session once the tab
+    /// called nothing for `after`: it was closed, or is out of sight. A tab
+    /// that comes back starts reading again; its control has ended, as when
+    /// the session is lost.
+    async fn end_when_gone(this: std::sync::Weak<Watched>, after: Duration) {
+        use std::sync::atomic::Ordering;
+        loop {
+            let Some(watched) = this.upgrade() else {
+                return;
+            };
+            let until = *watched.seen.lock().unwrap() + after;
+            if until <= Instant::now() {
+                // The same order as `view`, which holds `watch` then takes
+                // `control`.
+                let mut watch = watched.watch.lock().await;
+                let mut control = watched.control.lock().await;
+                if *watched.seen.lock().unwrap() + after <= Instant::now() {
+                    *watch = None;
+                    if matches!(*control, Held::Yes(..)) {
+                        *control = Held::Ended(End::Lost);
+                    }
+                    watched.minded.store(false, Ordering::SeqCst);
+                    return;
+                }
+                continue;
+            }
             drop(watched);
             tokio::time::sleep_until(until).await;
         }
@@ -236,6 +294,7 @@ pub async fn open(relay: Option<String>, app: &Arc<App>) -> Result<Value, String
 /// Run the command `name` of a session tab on the session `watched` shows.
 /// Which relay that is rests on the tab's cookie, not on the arguments.
 pub async fn run(name: &str, args: Value, watched: &Arc<Watched>) -> Result<Value, String> {
+    watched.seen();
     match name {
         "session_view" => Ok(json!(view(watched).await?)),
         "take_control" => take(watched).await,
@@ -271,6 +330,9 @@ async fn view(watched: &Arc<Watched>) -> Result<SessionView, String> {
         Some(Some(session)) => {
             if watch.is_none() {
                 *watch = Watch::start(session.watch_command()).ok();
+            }
+            if watch.is_some() {
+                Watched::mind(watched);
             }
             let snapshot = match watch.as_mut() {
                 Some(watch) => watch.snapshot(PATIENCE).await,
@@ -314,6 +376,7 @@ async fn take(watched: &Arc<Watched>) -> Result<Value, String> {
         .await
         .ok_or("The session did not answer.")?;
     *control = Held::Yes(line, Instant::now());
+    Watched::mind(watched);
     tokio::spawn(Watched::end_when_forgotten(
         Arc::downgrade(watched),
         FORGOTTEN,

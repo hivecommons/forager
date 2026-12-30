@@ -39,7 +39,7 @@ background service, and its relays.
 
 ### Watching and controlling a session
 
-The **Watch** choice of a relay opens a tab with that relay's session, on an
+**Open session** on a relay opens a tab with that relay's session, on an
 address of its own: `127.0.0.2`, not `127.0.0.1`. To a browser these are two
 origins, as two websites are, and that is the point: a session shows what an
 AI at work on other people's repositories writes, so its tab is kept apart
@@ -58,6 +58,11 @@ from everything else.
 - What the session shows, and what control of it does, is as in the window:
   the screen is read about once a second, keys go to the AI only while you
   have control, and control ends by itself after ten minutes without a key.
+- A browser does not tell Forager when a tab closes, as the window did. So
+  once a session tab has asked for nothing for a minute, Forager ends what
+  reads and controls that session, in the container too: the tab was closed,
+  or is out of sight. A tab that comes back shows the session again; its
+  control has ended, and **Take control** gives it back.
 
 ### What doesn't work in the browser yet
 

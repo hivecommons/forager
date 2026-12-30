@@ -793,11 +793,17 @@ session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
   the messages of channels come over one stream of server-sent events,
   `/api/events`. The server sends the last state first.
 - `crates/forager-web/src/commands.rs` answers each command as
-  `src-tauri/src/commands.rs` does. A command that opens a window, opens the
-  browser or moves the main window answers instead with what the tab does
-  (open a tab, move this one, close it). A test checks the commands against
+  `src-tauri/src/commands.rs` does: every command a page of the window can
+  call is answered, on one of the two origins. A command that opens a
+  window, opens the browser or moves the main window answers instead with
+  what the tab does (open a tab, move this one, close it); the ones that
+  open the person's browser outside Forager — a sign-in, a report on GitHub
+  — open it from here. A test checks the commands against
   the window's list in `src-tauri/src/main.rs`, and against what the pages
-  call. The ones the browser version doesn't answer yet are listed there.
+  call. The setup checks and sign-ins of the first-run page are
+  `setup.rs` and `signin.rs`, ported from the window; the Feedback page's
+  are `feedback.rs`. Both processes write the log under the XDG state dir
+  (`logging.rs`), where the Feedback page's diagnostics read it from.
 - `session.rs` shows a relay's live session in a tab, as
   `src-tauri/src/session.rs` does in a window: the same reading of the
   screen, the same control of it, the same rules. A session tab is served on

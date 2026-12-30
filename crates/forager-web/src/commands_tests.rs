@@ -3,30 +3,9 @@ use super::*;
 /// The window's commands that the browser version does not answer yet, each
 /// with what is still to come for it (hivecommons/forager#798). Every entry
 /// here is one a page of the window can call; take it out once the browser
-/// version answers it.
-const NOT_YET: &[(&str, &str)] = &[
-    (
-        "run_setup_checks_cmd",
-        "the setup checks of src-tauri/src/setup",
-    ),
-    ("install_hivectl", "the setup checks of src-tauri/src/setup"),
-    ("sign_in_github", "the GitHub sign-in and its progress"),
-    (
-        "cancel_github_sign_in",
-        "the GitHub sign-in and its progress",
-    ),
-    ("sign_in_claude_code", "the Claude Code sign-in"),
-    ("submit_claude_code", "the Claude Code sign-in"),
-    ("start_contributing", "runs the setup checks first"),
-    ("kept_feedback", "the Feedback page"),
-    ("keep_feedback", "the Feedback page"),
-    ("open_issues", "the Feedback page"),
-    ("feedback_account", "the Feedback page"),
-    ("feedback_report", "the Feedback page"),
-    ("send_feedback", "the Feedback page"),
-    ("look_for_feedback", "the Feedback page"),
-    ("finish_in_browser", "the Feedback page"),
-];
+/// version answers it. There are none left: every command a page of the
+/// window can call is answered in the browser, on one of its two origins.
+const NOT_YET: &[(&str, &str)] = &[];
 
 /// An app to run commands against. Nothing here reads its frontend
 /// directory.
@@ -153,13 +132,26 @@ fn every_command_a_page_calls_exists_in_the_window_and_the_browser() {
 #[tokio::test]
 async fn a_command_the_browser_does_not_answer_says_so() {
     let app = app();
-    let error = run("sign_in_github", json!({}), &app).await.unwrap_err();
-    assert_eq!(
-        error,
-        "Forager in the browser cannot do \"sign_in_github\" yet."
-    );
     let error = run("no_such_command", json!({}), &app).await.unwrap_err();
     assert!(error.contains("no_such_command"));
+}
+
+#[tokio::test]
+async fn the_sign_in_commands_ask_for_their_channel() {
+    let app = app();
+    for command in ["sign_in_github", "sign_in_claude_code"] {
+        let error = run(command, json!({}), &app).await.unwrap_err();
+        assert_eq!(error, "The argument progress is missing.", "{command}");
+    }
+}
+
+#[tokio::test]
+async fn a_claude_code_prompt_that_was_not_asked_for_is_expired() {
+    let app = app();
+    let error = run("submit_claude_code", json!({ "promptId": 1, "code": "x" }), &app)
+        .await
+        .unwrap_err();
+    assert_eq!(error, "The Claude Code prompt expired. Start sign-in again.");
 }
 
 #[tokio::test]

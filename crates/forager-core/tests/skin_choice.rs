@@ -36,9 +36,22 @@ async fn a_skin_is_kept_until_the_hives_is_chosen_again() {
     assert_eq!(saved(&file)["quota_reserve_percent"], json!(35));
     assert_eq!(machine(&file).current_state().skin.as_deref(), Some("nord"), "after a restart");
 
-    choose(&mut sm, "hive").await;
+    choose(&mut sm, "of-the-hive").await;
     assert_eq!(sm.current_state().skin, None);
     assert_eq!(saved(&file).get("skin"), None);
+}
+
+/// "Hive" is the name of a built-in skin, not the choice that follows the
+/// hive, so choosing it is kept (#888).
+#[tokio::test]
+async fn the_hive_skin_is_kept_as_a_choice_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    let mut sm = machine(&file);
+    choose(&mut sm, "hive").await;
+    assert_eq!(sm.current_state().skin.as_deref(), Some("hive"));
+    assert_eq!(saved(&file)["skin"], json!("hive"));
+    assert_eq!(machine(&file).current_state().skin.as_deref(), Some("hive"), "after a restart");
 }
 
 #[tokio::test]

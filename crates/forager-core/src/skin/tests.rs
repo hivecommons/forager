@@ -154,6 +154,29 @@ fn preferences_offers_every_skin_that_can_be_saved() {
     assert!(!is_choice("") && !is_choice("../nord") && !is_choice("hive-dark"));
 }
 
+/// The choice that follows the hive is not also the name of a skin, so that
+/// every skin the page offers can be chosen and kept: a choice that meant two
+/// things would be saved as the one the service keeps, `None`.
+#[test]
+fn the_skin_select_names_no_choice_twice() {
+    let page = include_str!("../../../../ui/preferences.html");
+    let select = page.split("<select id=\"skin\"").nth(1).unwrap();
+    let select = select.split("</select>").next().unwrap();
+    let mut named: Vec<&str> = select
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("<option value=\""))
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect();
+    let offered = named.len();
+    named.sort_unstable();
+    named.dedup();
+    assert_eq!(named.len(), offered, "two options of the skin select are one choice");
+    assert!(
+        !BUILT_IN.iter().any(|(name, _, _)| *name == OF_THE_HIVE),
+        "a skin is named {OF_THE_HIVE:?}, the choice that follows the hive"
+    );
+}
+
 /// The page tests put these on and look at them in a browser.
 #[test]
 fn the_page_tests_have_the_skins_as_they_are_written() {

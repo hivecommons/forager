@@ -12,10 +12,15 @@ export interface SkinState {
   http_unaccepted?: boolean;
 }
 
+/// The choice that means the skin of the hive Forager works for, the same word
+/// the service knows (`crates/forager-core/src/skin/mod.rs`). No skin is named
+/// this, so every built-in one can be chosen and kept.
+export const OF_THE_HIVE = "of-the-hive";
+
 /// What the skin depends on: skin.css is the same as long as this is.
 export function wornSkin(state: SkinState): string {
   if (state.skin !== undefined) return state.skin;
-  return state.http_unaccepted ? "hive" : `hive ${state.hive?.hub_url ?? ""}`;
+  return state.http_unaccepted ? OF_THE_HIVE : `${OF_THE_HIVE} ${state.hive?.hub_url ?? ""}`;
 }
 
 let worn: string | null = null;

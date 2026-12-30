@@ -4,7 +4,6 @@
 // two values are read when the button is pressed, so a page may change them
 // while it is open.
 
-import { followSkin } from "./skin.js";
 import { invoke } from "./tauri.js";
 
 // Says under the page's header that Help did not open. Leaving for the Help page
@@ -20,8 +19,6 @@ function showFailure(button: HTMLElement): HTMLElement {
   button.closest(".page-header")?.after(failure);
   return failure;
 }
-
-followSkin();
 
 document.addEventListener("DOMContentLoaded", () => {
   for (const button of document.querySelectorAll<HTMLElement>("[data-help-page]")) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { wornSkin } from "./skin.ts";
+import { OF_THE_HIVE, wornSkin } from "./skin.ts";
 
 test("the skin follows the hive until one is chosen for every hive", () => {
   const one = wornSkin({ hive: { hub_url: "wss://one.example/contribute" } });
@@ -13,7 +13,7 @@ test("the skin follows the hive until one is chosen for every hive", () => {
 
 test("a hive whose address was not accepted has no skin until it is", () => {
   const hive = { hub_url: "ws://one.example/contribute" };
-  assert.equal(wornSkin({ hive, http_unaccepted: true }), "hive");
+  assert.equal(wornSkin({ hive, http_unaccepted: true }), OF_THE_HIVE);
   assert.notEqual(wornSkin({ hive, http_unaccepted: true }), wornSkin({ hive }));
 });
 
@@ -25,5 +25,16 @@ test("every page loads the skin after Forager's own values", () => {
     const own = links.findIndex((link) => link.includes("./app.css"));
     const skin = links.findIndex((link) => link.includes("./skin.css"));
     assert.ok(own !== -1 && skin > own, page);
+  }
+});
+
+test("every page loads the module that keeps the skin current", () => {
+  const pages = readdirSync(".").filter((file) => file.endsWith(".html") && file !== "index.html");
+  for (const page of pages) {
+    const html = readFileSync(page, "utf8");
+    assert.ok(
+      html.includes('<script type="module" src="./wear-skin.js"></script>'),
+      `${page} does not load ./wear-skin.js`,
+    );
   }
 });

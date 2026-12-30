@@ -28,6 +28,7 @@ import { accessRows, addAccessRows } from "./tool-access.js";
 import type { AccessRows } from "./tool-access.js";
 import { otherAccess } from "./other-access.js";
 import type { OtherAccessState } from "./other-access.js";
+import { OF_THE_HIVE } from "./skin.js";
 import { inBrowser, invoke, listen } from "./tauri.js";
 
 interface PreferencesState extends RelayState, OtherAccessState {
@@ -183,13 +184,13 @@ async function saveTool(): Promise<void> {
   showChecks();
 }
 
-// The skin is put on by ui/skin.ts, as in every open tab.
+// The skin is put on by ui/wear-skin.ts, as in every open tab.
 
 function renderSkin(): void {
   byId("appearance").hidden = !inBrowser();
   if (saves.skin > 0 || state === null) return;
   const box = byId<HTMLSelectElement>("skin");
-  box.value = state.skin ?? "hive";
+  box.value = state.skin ?? OF_THE_HIVE;
   box.disabled = false;
 }
 

@@ -22,8 +22,9 @@ use std::fmt::Write;
 /// The saved choice that means Forager's own look, whatever the hive wears.
 pub const NORMAL: &str = "normal";
 /// The choice that means the skin of the hive Forager works for. It is the
-/// default, and saved as no choice.
-pub const OF_THE_HIVE: &str = "hive";
+/// default, and saved as no choice. No skin is named this, so that every
+/// built-in one can be chosen and kept.
+pub const OF_THE_HIVE: &str = "of-the-hive";
 
 /// The skins that can be chosen for every hive: the name a hive has for it,
 /// the name shown, and its values.

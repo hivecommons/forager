@@ -145,7 +145,7 @@ Where a hive is chosen and started. From the top:
 
 ### Preferences
 
-Four titled row lists:
+Five titled row lists:
 
 - **General**: Start Forager when I sign in (switch); Show the status icon
   (switch).
@@ -153,6 +153,10 @@ Four titled row lists:
   Effort (select); Role (text field); Run containers with (select).
 - **Setup and privacy**: Setup checks (Check again); Permissions (View,
   opens the Permissions window); Logs (Open folder).
+- **Appearance**: Skin (select), in the browser version only, for that is
+  where a skin is worn: the skin of the hive Forager works for (the
+  default), one skin for every hive, or Forager's own look. See "Skins" in
+  [app-window.md](app-window.md).
 - **About**: Forager with its version, and under it the commit it was built
   from with its date in the system's time zone (Check for updates).
 
@@ -348,6 +352,7 @@ it exists, the page leaves the control out.
 | Setup checks, "Check again"  | Exists (`run_setup_checks_cmd`), on the Welcome page only. New: the summary sentence ("All four are ready.") and what the row does when a check fails; see "Decisions".                                                                                                                                                                       |
 | Permissions, "View"          | Exists (`open_permissions`).                                                                                                                                                                                                                                                                                                                  |
 | Logs, "Open folder"          | New. Forager writes `forager.log.<date>` files, but no command opens their folder.                                                                                                                                                                                                                                                            |
+| Skin                         | Exists (#888), and is not in the mock-up: the page grew a row list of its own for it. The setting (`skin`, `of-the-hive` for the hive's own, which is saved as no choice) and the command (`update_settings`) exist; only the browser version shows the control, for the desktop window keeps Forager's own look.                              |
 | Forager, version             | New on a page. The version is known to the service (it sends it to the hive) but no page shows it.                                                                                                                                                                                                                                            |
 | Forager, "Check for updates" | Half exists. The service checks by itself and the state says when a newer version is out, when the running one was withdrawn and when the check keeps failing. New: a command to check now.                                                                                                                                                   |
 

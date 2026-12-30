@@ -70,8 +70,11 @@ async function tab(page: Page, file: string, worn: { name: string }, refuse = fa
     if (command === "update_settings" && refuse)
       return route.fulfill({ status: 422, json: "The settings could not be saved" });
     if (command === "update_settings") {
-      worn.name = args.skin === "normal" || args.skin === "hive" ? "" : (args.skin ?? "");
-      return route.fulfill({ json: { ...state, skin: args.skin } });
+      // The service keeps the choice that follows the hive as no choice, and
+      // the answer says so.
+      const skin = args.skin === "of-the-hive" ? undefined : args.skin;
+      worn.name = skin === "normal" ? "" : (skin ?? "");
+      return route.fulfill({ json: { ...state, skin } });
     }
     if (command === "get_state") return route.fulfill({ json: state });
     if (command === "tool_models") return route.fulfill({ json: ["claude-opus-5-5"] });
@@ -113,7 +116,7 @@ test.describe("Preferences", () => {
     await tab(page, "preferences.html", worn);
     const skin = page.getByLabel("Skin", { exact: true });
     await expect(skin).toBeEnabled();
-    await expect(skin).toHaveValue("hive");
+    await expect(skin).toHaveValue("of-the-hive");
     await expect(skin.locator("option:checked")).toHaveText("Same as the hive I work for");
 
     await page.evaluate(() => Object.assign(window, { samePage: true }));
@@ -132,7 +135,22 @@ test.describe("Preferences", () => {
     const skin = page.getByLabel("Skin", { exact: true });
     await skin.selectOption("terminal");
     await expect(page.locator("#skin-status")).toHaveText(/^Could not change the skin: .*saved/);
+    await expect(skin).toHaveValue("of-the-hive");
+  });
+
+  test("the Hive skin is a choice of its own, not the hive's", async ({ page }) => {
+    const worn = { name: "" };
+    await tab(page, "preferences.html", worn);
+    const skin = page.getByLabel("Skin", { exact: true });
+    await skin.selectOption({ label: "Hive" });
+    await expect(page.locator("#skin-status")).toHaveText("Saved.");
+    // Kept as the skin named "hive", not read as the choice that follows the
+    // hive and turned back into it.
     await expect(skin).toHaveValue("hive");
+    await expect(skin.locator("option:checked")).toHaveText("Hive");
+    expect(worn.name).toBe("hive");
+    await page.evaluate((next) => window.tellState?.(next), { ...state, skin: "hive" });
+    await expect(page.locator("body")).toHaveCSS("background-color", "rgb(20, 17, 11)");
   });
 
   test("another hive brings its own skin", async ({ page }) => {

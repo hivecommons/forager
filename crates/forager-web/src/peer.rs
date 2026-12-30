@@ -7,7 +7,11 @@
 //! is not this user's, or whose owner cannot be found, is closed before a
 //! byte of it is read.
 
+use std::future::Future;
 use std::net::SocketAddr;
+use std::time::Duration;
+
+use forager_core::logging::QuietRepeats;
 
 /// The owner of the socket that is at `local` and connected to `remote`, in
 /// the text of `/proc/net/tcp`. Only IPv4 sockets are listed there, which is
@@ -45,6 +49,33 @@ pub fn is_own(server: SocketAddr, peer: SocketAddr) -> bool {
     owner_in(&table, peer, server) == Some(unsafe { libc::getuid() })
 }
 
+/// How long the listener waits after a failed accept before trying again,
+/// so a persistent error cannot spin the loop. What a run of failures logs
+/// is bounded by [`LOG_QUIET`], below.
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+/// How long the accept loop stays quiet between lines about connections it
+/// refuses or cannot accept: another user of this computer chooses how
+/// often to knock, and the log — the last of which a contributor's report
+/// carries — is bounded here, not by their patience.
+const LOG_QUIET: Duration = Duration::from_secs(60);
+
+/// What one raw accept gives: the connection taken and the address of its
+/// other end, or the error that stopped one being taken.
+type Accepted = std::io::Result<(tokio::net::TcpStream, SocketAddr)>;
+
+/// One raw accept, as a trait so the accept loop below can be run against
+/// a make-believe listener in a test.
+trait RawAccept {
+    fn raw_accept(&mut self) -> impl Future<Output = Accepted>;
+}
+
+impl RawAccept for tokio::net::TcpListener {
+    fn raw_accept(&mut self) -> impl Future<Output = Accepted> {
+        self.accept()
+    }
+}
+
 /// A listener that hands on only the connections of this user.
 pub struct OwnUser(pub tokio::net::TcpListener);
 
@@ -53,25 +84,7 @@ impl axum::serve::Listener for OwnUser {
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-        loop {
-            match self.0.accept().await {
-                Ok((stream, peer)) => {
-                    let Ok(server) = stream.local_addr() else {
-                        continue;
-                    };
-                    if is_own(server, peer) {
-                        return (stream, peer);
-                    }
-                    tracing::warn!("Refused a connection from another user of this computer");
-                }
-                Err(e) => {
-                    // Out of file descriptors, most likely: wait, as axum's
-                    // own listener does.
-                    tracing::warn!("Cannot accept a connection: {e}");
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-            }
-        }
+        accept_from(&mut self.0).await
     }
 
     fn local_addr(&self) -> std::io::Result<Self::Addr> {
@@ -79,9 +92,58 @@ impl axum::serve::Listener for OwnUser {
     }
 }
 
+/// The accept loop behind `OwnUser`'s `accept`: hand on one connection of
+/// this user's own, keeping the log bounded while it refuses the rest. A
+/// connection of another user of this computer is closed before a byte of
+/// it is read, and the refusals say one line for the first of a run —
+/// their rate is chosen by whoever is knocking — and one a minute after,
+/// with the run's count said when a connection of this user's own ends it.
+/// A failed accept waits, as axum's own listener does, and its failures
+/// are bounded the same way.
+async fn accept_from(raw: &mut impl RawAccept) -> (tokio::net::TcpStream, SocketAddr) {
+    let mut refused = QuietRepeats::new(LOG_QUIET);
+    let mut failed = QuietRepeats::new(LOG_QUIET);
+    loop {
+        match raw.raw_accept().await {
+            Ok((stream, peer)) => {
+                let Ok(server) = stream.local_addr() else {
+                    continue;
+                };
+                if is_own(server, peer) {
+                    if let Some(held) = refused.run_ends() {
+                        tracing::info!(
+                            "A connection of this user's own is accepted again; {held} refusals held quiet"
+                        );
+                    }
+                    if let Some(held) = failed.run_ends() {
+                        tracing::info!(
+                            "Connections are accepted again; {held} failures held quiet"
+                        );
+                    }
+                    return (stream, peer);
+                }
+                if let Some(line) =
+                    refused.failure("Refused a connection from another user of this computer")
+                {
+                    tracing::warn!("{line}");
+                }
+            }
+            Err(e) => {
+                // Out of file descriptors, most likely: wait, as axum's
+                // own listener does.
+                if let Some(line) = failed.failure(&format!("Cannot accept a connection: {e}")) {
+                    tracing::warn!("{line}");
+                }
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
 
     fn addr(s: &str) -> SocketAddr {
         s.parse().unwrap()
@@ -114,5 +176,128 @@ mod tests {
         assert!(is_own(server, peer));
         // A connection the table does not have is not taken for this user's.
         assert!(!is_own(server, addr("127.0.0.1:1")));
+    }
+
+    /// A writer the subscriber below is pointed at, so the lines the
+    /// accept loop logs land somewhere a test can read.
+    #[derive(Clone)]
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Sink {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What this thread logs from now on, as text. `set_default` serves
+    /// this thread only — a `#[tokio::test]` runs on its own thread — so
+    /// tests running beside each other keep their lines apart. The guard
+    /// is kept for the thread's life, which ends with the test.
+    fn captured() -> Arc<Mutex<Vec<u8>>> {
+        let logged = Arc::new(Mutex::new(Vec::new()));
+        let buffer = logged.clone();
+        std::mem::forget(tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(move || Sink(buffer.clone()))
+                .finish(),
+        ));
+        logged
+    }
+
+    /// What one make-believe accept does: fail, or hand on a connection
+    /// whose peer address is reported as another user's (`Refuse`) or as
+    /// this user's own (`Own`).
+    enum Step {
+        Fail,
+        Refuse,
+        Own,
+    }
+
+    /// A make-believe listener, so the accept loop can be run against
+    /// refusals and errors a test chooses. Its connections are real, for
+    /// `is_own` reads them out of `/proc/net/tcp`, but their peer
+    /// addresses are what the step says they are.
+    struct Fake {
+        listener: tokio::net::TcpListener,
+        steps: Vec<Step>,
+    }
+
+    impl RawAccept for Fake {
+        fn raw_accept(&mut self) -> impl Future<Output = Accepted> {
+            async move {
+                match self.steps.remove(0) {
+                    Step::Fail => Err(std::io::Error::new(
+                        std::io::ErrorKind::ConnectionAborted,
+                        "simulated aborted connection",
+                    )),
+                    // A peer address the table does not have is not this
+                    // user's, which is how a refusal is made to happen.
+                    Step::Refuse => Ok(self
+                        .listener
+                        .accept()
+                        .await
+                        .map(|(stream, _)| (stream, addr("127.0.0.1:1")))?),
+                    Step::Own => self.listener.accept().await,
+                }
+            }
+        }
+    }
+
+    /// A run of refusals and accept failures says one line each, not one a
+    /// knock or a retry: another user of this computer chooses how often
+    /// to knock, and the log is what a contributor's report carries. The
+    /// run's count is said once, when a connection of this user's own ends
+    /// it.
+    #[tokio::test]
+    async fn refusals_and_failures_log_one_line_then_the_count() {
+        let logged = captured();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = listener.local_addr().unwrap();
+
+        // The connections the steps hand on, made first so a step's accept
+        // finds them waiting, and held so their sockets stay in the table
+        // for `is_own` to find.
+        let _held: Vec<_> = (0..3)
+            .map(|_| tokio::net::TcpStream::connect(server).await.unwrap())
+            .collect();
+        let mut fake = Fake {
+            listener,
+            steps: vec![Step::Fail, Step::Fail, Step::Refuse, Step::Refuse, Step::Own],
+        };
+
+        let (_stream, peer) = accept_from(&mut fake).await;
+        assert!(is_own(server, peer), "the own connection is handed on");
+
+        let logged = String::from_utf8(std::mem::take(&mut *logged.lock().unwrap())).unwrap();
+        let said: Vec<&str> = logged
+            .lines()
+            .filter(|line| {
+                line.contains("Cannot accept") || line.contains("Refused") || line.contains("again")
+            })
+            .collect();
+        assert_eq!(said.len(), 4, "the lines said, was: {logged}");
+        assert!(
+            said[0].contains("WARN") && said[0].contains("Cannot accept a connection"),
+            "one line for the first failure, was: {said:?}"
+        );
+        assert!(
+            said[1].contains("WARN") && said[1].contains("Refused a connection"),
+            "one line for the first refusal, was: {said:?}"
+        );
+        assert!(
+            said[2].contains("INFO") && said[2].contains("1 refusals held quiet"),
+            "the refusals' count, was: {said:?}"
+        );
+        assert!(
+            said[3].contains("INFO") && said[3].contains("1 failures held quiet"),
+            "the failures' count, was: {said:?}"
+        );
     }
 }

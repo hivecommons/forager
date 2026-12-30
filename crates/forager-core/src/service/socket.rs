@@ -12,6 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tracing::{debug, error, info, warn};
 
+use crate::logging::QuietRepeats;
 use crate::service::Shared;
 use std::sync::Arc;
 
@@ -377,8 +378,16 @@ async fn gone(lines: &mut tokio::io::Lines<BufReader<tokio::net::unix::OwnedRead
 }
 
 /// How long the listener waits after a failed accept before trying again,
-/// so a persistent error can neither spin the loop nor flood the log.
+/// so a persistent error cannot spin the loop. What a run of failures logs
+/// is bounded by [`ACCEPT_LOG_QUIET`], below.
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+/// How long the accept loop stays quiet between lines about a failure it
+/// keeps retrying: the first line names the failure, a line a minute later
+/// says it is still there, and the retries between leave the log — the
+/// last of which a contributor's report carries — room for the story
+/// around the failure.
+const ACCEPT_LOG_QUIET: Duration = Duration::from_secs(60);
 
 /// Accept clients until `shutdown_rx` fires.
 pub async fn run_listener(
@@ -401,7 +410,11 @@ pub async fn run_listener(
 /// `ECONNABORTED`), and a listener that returned would leave the service
 /// running and its relay supervised with nobody able to reach the socket.
 /// So the error is logged and, after a brief wait, the next client is
-/// accepted. Shutdown stays answered throughout, through the `select!`.
+/// accepted. What is logged is bounded: a persistent failure says one line
+/// for the first of a run and one a minute after, with the run's count
+/// said when an accept works again, so the log a contributor's report
+/// carries keeps room for the story around the failure. Shutdown stays
+/// answered throughout, through the `select!`.
 pub(crate) async fn accept_clients<A, F>(
     config: SocketConfig,
     service: Arc<Shared>,
@@ -412,6 +425,7 @@ where
     A: FnMut() -> F,
     F: std::future::Future<Output = std::io::Result<UnixStream>>,
 {
+    let mut quiet = QuietRepeats::new(ACCEPT_LOG_QUIET);
     loop {
         tokio::select! {
             _ = shutdown_rx.recv() => {
@@ -421,6 +435,9 @@ where
             accepted = accept() => {
                 match accepted {
                     Ok(stream) => {
+                        if let Some(held) = quiet.run_ends() {
+                            info!("Socket accepts work again; {held} failures were held quiet");
+                        }
                         let token = config.auth_token().clone();
                         let service = service.clone();
                         tokio::spawn(async move {
@@ -434,7 +451,9 @@ where
                         });
                     }
                     Err(e) => {
-                        error!("Socket accept error: {}", e);
+                        if let Some(line) = quiet.failure(&format!("Socket accept error: {e}")) {
+                            error!("{line}");
+                        }
                         tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
                     }
                 }

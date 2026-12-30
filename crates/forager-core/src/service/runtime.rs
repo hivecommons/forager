@@ -2762,6 +2762,93 @@ pub(super) mod tests {
         assert!(!dir.path().join("socket").exists());
     }
 
+    /// A run of accept failures says one line, not one a retry: the log is
+    /// what a contributor's report carries, and a persistent failure — out
+    /// of file descriptors, say — would otherwise crowd it with the noise
+    /// of its own symptom at ten lines a second. The run's count is said
+    /// once, when an accept works again.
+    #[tokio::test]
+    async fn a_run_of_accept_failures_logs_one_line_then_the_count() {
+        crate::captured_log::start();
+        let dir = tempdir().unwrap();
+        let config = SocketConfig::in_dir(dir.path(), AuthToken::new());
+        let socket = ServiceSocket::new(config.clone()).await.unwrap();
+        let (shutdown_tx, _) = broadcast::channel::<()>(16);
+        let (events, _) = broadcast::channel(256);
+        let shared = Arc::new(Shared {
+            state_machine: Mutex::new(ServiceStateMachine::new(
+                config.auth_token().clone(),
+                shutdown_tx.clone(),
+            )),
+            events,
+            logged: Default::default(),
+            shutdown_tx: shutdown_tx.clone(),
+            stopped: Notify::new(),
+            joining: Mutex::new(()),
+            starting: Default::default(),
+            startup: watch::channel(()).1,
+            running_start: Default::default(),
+            asked: Default::default(),
+            last_stop: Default::default(),
+            copies: Default::default(),
+            polling: Mutex::new(()),
+            leaving: AtomicBool::new(false),
+        });
+
+        // Three accepts fail the way a passing EMFILE or ECONNABORTED
+        // does; every later one goes to the real socket. The first failure
+        // says the line, the two after it are held quiet, and the accept
+        // that works ends the run by saying their count.
+        let failures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = failures.clone();
+        let accepting = Arc::new(socket);
+        let listener = tokio::spawn(socket::accept_clients(
+            config.clone(),
+            shared,
+            shutdown_tx.subscribe(),
+            move || {
+                let fail = counted.fetch_add(1, Ordering::SeqCst) < 3;
+                let socket = accepting.clone();
+                async move {
+                    if fail {
+                        Err(std::io::Error::new(
+                            std::io::ErrorKind::ConnectionAborted,
+                            "simulated aborted connection",
+                        ))
+                    } else {
+                        socket.accept().await
+                    }
+                }
+            },
+        ));
+
+        // Wait for the run of failures before the client ends it, so the
+        // shutdown below cannot cut the run short.
+        while failures.load(Ordering::SeqCst) < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        // The client's accept ends the run of failures: Hello is answered.
+        ServiceClient::connect(dir.path()).await.unwrap();
+
+        shutdown_tx.send(()).unwrap();
+        timeout(Duration::from_secs(2), listener)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+
+        let lines = crate::captured_log::take(&["Socket accept"]);
+        assert_eq!(
+            lines,
+            [
+                "ERROR Socket accept error: simulated aborted connection",
+                "INFO Socket accepts work again; 2 failures were held quiet",
+            ],
+            "one line for the run, one for its count"
+        );
+    }
+
     #[tokio::test]
     async fn window_command_changes_the_running_service() {
         let dir = tempdir().unwrap();

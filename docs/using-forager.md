@@ -425,7 +425,10 @@ machine, except the last 200 lines when you send them with a report from the
 The background service runs with its stderr discarded, so these files are the
 only readable record of service-side failures — service startup errors, socket
 accept errors, the lost-connection warnings behind a tray or title that says
-"Not connected", and update-check failures. If the directory cannot be
+"Not connected", and update-check failures. A failure that keeps recurring —
+an accept error the service keeps retrying, say — is logged once for the first
+of a run and once a minute after, not once a retry, so the last 200 lines keep
+room for more than one symptom. If the directory cannot be
 written, say on a read-only home, logs go to stderr instead. The
 **Feedback** page puts the newest lines in a report. When you write one
 yourself, attach the log file for the day it happened; the bug report template

@@ -16,6 +16,7 @@
 //! its [`EnvFilter`] to [`init`].
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
@@ -115,6 +116,70 @@ pub fn log_dir() -> Option<PathBuf> {
     dirs::state_dir().map(|dir| dir.join("forager"))
 }
 
+/// Bounds what a retry loop logs about a failure it keeps retrying: the
+/// loop's own wait keeps it from spinning, but a persistent failure — out
+/// of file descriptors, say — would otherwise log every retry, ten lines a
+/// second, and the log is what a contributor's report carries, so a run of
+/// failures would crowd the report's window with the noise of its own
+/// symptom. The first failure of a run speaks, the repeats stay quiet
+/// until the message changes or the given interval passes, and the run's
+/// end is a chance to say how many were held back. Only the logging is
+/// bounded; the loop itself is not slowed.
+pub struct QuietRepeats {
+    /// How long a like failure stays quiet after the last line about it.
+    interval: Duration,
+    /// The message of the last line said, and when it was said.
+    last: Option<(String, Instant)>,
+    /// Failures held back since the last line.
+    held: u32,
+}
+
+impl QuietRepeats {
+    /// A gate that lets a failure speak again once `interval` has passed
+    /// since the last line about it, or once the failure changes.
+    pub fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            last: None,
+            held: 0,
+        }
+    }
+
+    /// One more failure, `message` wording the line to log. `Some(line)`
+    /// when this failure may speak — the first of a run, one whose message
+    /// changed, or the first after the interval — carrying how many
+    /// failures were held back since the last line; `None` when this
+    /// repeat stays quiet.
+    pub fn failure(&mut self, message: &str) -> Option<String> {
+        let now = Instant::now();
+        let speaks = match &self.last {
+            None => true,
+            Some((last, at)) => last != message || now.duration_since(*at) >= self.interval,
+        };
+        if !speaks {
+            self.held += 1;
+            return None;
+        }
+        let line = if self.held == 0 {
+            message.to_string()
+        } else {
+            format!("{message} (and {} more held quiet)", self.held)
+        };
+        self.last = Some((message.to_string(), now));
+        self.held = 0;
+        Some(line)
+    }
+
+    /// The run of failures ended — the retry worked, or whatever was
+    /// retried stopped. `Some(count)` when failures were held back without
+    /// a word since the last line, so their number can be said before it
+    /// is lost; the next run starts clean either way.
+    pub fn run_ends(&mut self) -> Option<u32> {
+        self.last = None;
+        (self.held > 0).then(|| std::mem::take(&mut self.held))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +221,50 @@ mod tests {
         std::fs::write(&file, b"not a directory").unwrap();
         assert!(appender_in(&file).is_none());
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// A run of like failures says one line, holds the repeats quiet, and
+    /// gives up their count when the run ends. The loop's wait bounds its
+    /// speed; this is what bounds the log's.
+    #[test]
+    fn a_run_of_failures_says_one_line_and_keeps_the_count() {
+        let mut gate = QuietRepeats::new(Duration::from_secs(60));
+        assert_eq!(
+            gate.failure("Cannot accept: no more files"),
+            Some("Cannot accept: no more files".into())
+        );
+        assert_eq!(gate.failure("Cannot accept: no more files"), None);
+        assert_eq!(gate.failure("Cannot accept: no more files"), None);
+        assert_eq!(gate.run_ends(), Some(2), "the repeats are counted");
+        assert_eq!(gate.run_ends(), None, "the count is given up once");
+        assert_eq!(
+            gate.failure("Cannot accept: no more files"),
+            Some("Cannot accept: no more files".into()),
+            "the next run speaks afresh"
+        );
+    }
+
+    /// A failure that changes, or that repeats while the interval passes,
+    /// speaks again — with how many failures were held back since the last
+    /// line, whichever failure they were of.
+    #[test]
+    fn a_changed_failure_or_a_passed_interval_speaks_again() {
+        let mut gate = QuietRepeats::new(Duration::from_millis(10));
+        assert_eq!(gate.failure("no more files"), Some("no more files".into()));
+        assert_eq!(gate.failure("no more files"), None);
+        assert_eq!(
+            gate.failure("the socket is gone"),
+            Some("the socket is gone (and 1 more held quiet)".into())
+        );
+        assert_eq!(gate.failure("the socket is gone"), None);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(
+            gate.failure("the socket is gone"),
+            Some("the socket is gone (and 1 more held quiet)".into())
+        );
+        // Nothing was held back since the last line, so the run's end has
+        // no count to give up.
+        assert_eq!(gate.run_ends(), None);
     }
 
     /// A panic reaches the log as one ERROR line naming the thread, the

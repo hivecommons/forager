@@ -140,11 +140,7 @@ const openConsent = async (
   await page.addInitScript(
     ({ answers }) => {
       const calls: Call[] = [];
-      const all: Record<string, unknown> = {
-        consent_statement: STATEMENT,
-        get_state: consentState(MISSING),
-        ...answers,
-      };
+      const all: Record<string, unknown> = answers;
       Object.assign(window, {
         calls,
         __TAURI__: {
@@ -160,7 +156,7 @@ const openConsent = async (
         },
       });
     },
-    { answers },
+    { answers: { consent_statement: STATEMENT, get_state: consentState(MISSING), ...answers } },
   );
   await page.goto(address);
 };
@@ -180,21 +176,17 @@ test("the statement comes first, and the hive is still named after it", async ({
 
   await page.getByRole("checkbox", { name: CONFIRMATION, exact: true }).check();
   await bar.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect
-    .poll(() => opened)
-    .toContain(`/choose-hive.html?hive=${encodeURIComponent(BEES)}`);
+  await expect.poll(() => opened).toContain(`/choose-hive.html?hive=${encodeURIComponent(BEES)}`);
 
   // Back, without agreeing, leads to Welcome with the hive still named.
   await page.goto(`/consent?from=welcome&hive=${encodeURIComponent(BEES)}`);
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect
-    .poll(() => opened)
-    .toContain(`/first-run.html?hive=${encodeURIComponent(BEES)}`);
+  await expect.poll(() => opened).toContain(`/first-run.html?hive=${encodeURIComponent(BEES)}`);
 });
 
 // The Welcome page with a scripted service whose checks all pass.
 const openWelcome = async (page: Page, address: string) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((initial) => {
     const calls: Call[] = [];
     Object.assign(window, {
       calls,
@@ -204,7 +196,7 @@ const openWelcome = async (page: Page, address: string) => {
             calls.push([command, args]);
             switch (command) {
               case "get_state":
-                return state(null);
+                return initial;
               case "run_setup_checks_cmd":
                 return {
                   container_runtime: "Ok",
@@ -222,7 +214,7 @@ const openWelcome = async (page: Page, address: string) => {
         event: { listen: async () => () => {} },
       },
     });
-  });
+  }, state(null));
   await page.goto(address);
 };
 
@@ -243,7 +235,5 @@ test("Welcome without a link asks for the page as it did before", async ({ page 
   await expect(goOn).toBeEnabled();
 
   await goOn.click();
-  await expect
-    .poll(() => calls(page, "proceed_to_consent"))
-    .toEqual([["proceed_to_consent", undefined]]);
+  await expect.poll(() => calls(page, "proceed_to_consent")).toEqual([["proceed_to_consent", {}]]);
 });

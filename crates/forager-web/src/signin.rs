@@ -13,6 +13,7 @@
 //! sign-in ends with the device code GitHub gave, whose life GitHub bounds.
 
 use crate::setup::{self, GITHUB_FALLBACK, CLAUDE_FALLBACK};
+use forager_core::hive::Hive;
 use forager_core::hive::hivectl::{HivectlClient, auth::{self, AuthCapabilities}};
 use forager_core::settings::hivectl_path;
 use forager_core::signin::github;

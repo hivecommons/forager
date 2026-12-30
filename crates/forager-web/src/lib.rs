@@ -11,6 +11,7 @@ pub mod logging;
 pub mod pages;
 pub mod peer;
 pub mod secret;
+pub mod serve;
 pub mod server;
 pub mod service;
 pub mod session;

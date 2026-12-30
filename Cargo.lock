@@ -1202,6 +1202,8 @@ dependencies = [
  "forager-core",
  "futures-util",
  "hex",
+ "hyper",
+ "hyper-util",
  "libc",
  "rand",
  "reqwest 0.12.28",

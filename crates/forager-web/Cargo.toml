@@ -18,6 +18,10 @@ embed-ui = []
 [dependencies]
 forager-core = { path = "../forager-core" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+# Serves each connection with a bound on reading its request headers, which
+# axum::serve leaves out (crate::serve).
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "service"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "process", "sync", "time", "signal", "io-util"] }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }

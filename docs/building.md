@@ -75,7 +75,9 @@ job. To see the same message locally:
 The `release-version-check` job ("Release version check self-test") runs the
 self-test of `scripts/check-release-version.sh`, which the
 [release workflow](releasing.md) uses to check that a tag matches the version
-in `Cargo.toml`, `package.json` and the metainfo file. The job checks only
+in `Cargo.toml`, `package.json` and the metainfo file, and that the
+metainfo's screenshot link names a tag whose tree contains the image. The
+job checks only
 the script, not the versions in the checkout, so it fails when a change to
 the script breaks it. Run the same self-test with:
 

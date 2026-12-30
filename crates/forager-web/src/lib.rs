@@ -9,4 +9,5 @@ pub mod peer;
 pub mod secret;
 pub mod server;
 pub mod service;
+pub mod session;
 pub mod watch;

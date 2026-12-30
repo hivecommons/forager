@@ -19,6 +19,7 @@ const ACTIONS = new Set([
   "proceed_to_consent",
   "show_settings",
   "close_permissions_window",
+  "open_session",
 ]);
 
 /// What the tab does for a command of [`ACTIONS`].

@@ -143,6 +143,10 @@ changed since it was captured, refresh it before tagging. Run the
 `npm run build && node scripts/capture-screenshot.mjs`. Commit the file at that
 path, and point the metainfo's screenshot link at the release tag that first
 carries it: the link must always name a tag whose tree contains the image.
+The release workflow's `version` job enforces this:
+`scripts/check-release-version.sh` fails the release when the link names a
+tag that does not exist or whose tree lacks the image. The link may name the
+tag being released only when that tree contains the image.
 
 ```sh
 git switch main

@@ -4,20 +4,33 @@
 #   install.sh --uninstall           remove Forager, and its settings
 #   install.sh --uninstall --keep-settings
 #   install.sh --self-test
-# FORAGER_RELEASE_URL overrides the folder the program and its checksum are
-# fetched from (tests use a file:// folder). FORAGER_ARCH overrides uname -m.
+#   install.sh --self-test-signature   (downloads cosign; run in a checkout)
+# FORAGER_RELEASE_URL overrides the folder the program, its checksum and its
+# signature are fetched from (tests use a file:// folder). FORAGER_COSIGN_URL
+# does the same for cosign, whose checksum is pinned below. FORAGER_ARCH
+# overrides uname -m.
 # FORAGER_LATEST_URL and FORAGER_KNOWN_BAD_URL override where the latest
 # release's tag and the withdrawn-release list are read from (tests use
 # file:// files).
 # Exit status: 0 when the install, update, removal or self-test succeeds,
-# 1 when it fails (Forager still runs, the download or checksum failed,
-# the latest release was withdrawn), 2 on usage errors.
+# 1 when it fails (Forager still runs, the download, checksum or
+# signature failed, the latest release was withdrawn), 2 on usage errors.
 set -euo pipefail
 
 repo=hivecommons/forager
 base=${FORAGER_RELEASE_URL:-https://github.com/$repo/releases/latest/download}
 known_bad_url=${FORAGER_KNOWN_BAD_URL:-https://raw.githubusercontent.com/$repo/main/known-bad-releases.json}
 latest_url=${FORAGER_LATEST_URL:-https://api.github.com/repos/$repo/releases/latest}
+# Who must have signed the program: this repository's release workflow, run for
+# a version tag, with a certificate issued for a GitHub Actions run.
+signer='^https://github\.com/hivecommons/forager/\.github/workflows/release\.yml@refs/tags/v'
+issuer=https://token.actions.githubusercontent.com
+# The cosign that checks the signature on a computer without cosign 3. To move
+# to another version, change all three, from its cosign_checksums.txt.
+cosign_version=v3.1.7
+cosign_sha256_x86_64=51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
+cosign_sha256_aarch64=c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977
+cosign_url=${FORAGER_COSIGN_URL:-https://github.com/sigstore/cosign/releases/download/$cosign_version}
 bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}
 config_dir=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -80,6 +93,48 @@ refuse_withdrawn_release() {
   done < <(grep -o '{[^{}]*}' <<<"$list")
 }
 
+fetch() {
+  curl --fail --silent --show-error --location --proto '=https,file' \
+    --output "$1" "$2/$(basename "$1")" || die "could not download $(basename "$1")."
+}
+
+# Download the pinned cosign for architecture $2 into folder $1. It is made
+# executable only when it is the file whose checksum this script carries.
+fetch_cosign() {
+  local file sum
+  case $2 in
+    x86_64) file=cosign-linux-amd64 sum=$cosign_sha256_x86_64 ;;
+    aarch64) file=cosign-linux-arm64 sum=$cosign_sha256_aarch64 ;;
+  esac
+  fetch "$1/$file" "$cosign_url"
+  sha256sum --check --status <<<"$sum  $1/$file" ||
+    die "the checksum of $file, which checks Forager's signature, does not match. Nothing was installed."
+  chmod 700 "$1/$file"
+  cosign=$1/$file
+}
+
+# Set $cosign to the person's own cosign when it is version 3 or later, which
+# reads the release's bundles, and otherwise to the pinned one, kept in $1.
+find_cosign() {
+  local major
+  major=$(cosign version --json 2>/dev/null |
+    sed -n 's/.*"gitVersion": *"v\([0-9][0-9]*\)\..*/\1/p') || major=
+  if [[ -n $major && $major -ge 3 ]]; then
+    cosign=cosign
+  else
+    echo "Downloading cosign (about 140 MB, not kept) to check Forager's signature."
+    fetch_cosign "$1" "$(arch_name)"
+  fi
+}
+
+# Whether file $2 is signed by $signer, as its bundle $3 says. $1 is a folder
+# for cosign's own files, so that nothing is left in the home folder.
+signature_holds() {
+  TUF_ROOT=$1/sigstore "$cosign" verify-blob --bundle "$3" \
+    --certificate-identity-regexp "$signer" \
+    --certificate-oidc-issuer "$issuer" "$2"
+}
+
 write_desktop_entry() {
   mkdir -p "$(dirname "$desktop_file")"
   cat >"$desktop_file" <<DESKTOP
@@ -105,7 +160,7 @@ DESKTOP
 }
 
 install_forager() {
-  local arch file work
+  local arch file work cosign out
   arch=$(arch_name)
   file=forager-web-$arch
   refuse_while_running
@@ -113,12 +168,18 @@ install_forager() {
   work=$(mktemp -d)
   # shellcheck disable=SC2064  # expanded now on purpose: the variable is local
   trap "rm -rf '$work'" EXIT
-  curl --fail --silent --show-error --location --proto '=https,file' \
-    --output "$work/$file" "$base/$file" || die "could not download $file."
-  curl --fail --silent --show-error --location --proto '=https,file' \
-    --output "$work/$file.sha256" "$base/$file.sha256" || die "could not download $file.sha256."
+  fetch "$work/$file" "$base"
+  fetch "$work/$file.sha256" "$base"
+  fetch "$work/$file.sigstore.json" "$base"
   (cd "$work" && sha256sum --check --status "$file.sha256") ||
     die "the checksum of $file does not match. Nothing was installed."
+  # The checksum comes from the same place as the program, so it only shows
+  # that the download is whole. The signature shows who built it.
+  find_cosign "$work"
+  out=$(signature_holds "$work" "$work/$file" "$work/$file.sigstore.json" 2>&1) || {
+    echo "$out" >&2
+    die "could not verify that Forager's release workflow signed $file. Nothing was installed."
+  }
   mkdir -p "$bin_dir"
   install -m 755 "$work/$file" "$program.new"
   mv -f "$program.new" "$program"
@@ -150,14 +211,31 @@ self_test() {
   # shellcheck disable=SC2064  # expanded now on purpose: the variable is local
   trap "rm -rf '$t'" EXIT
   arch=$(arch_name)
-  mkdir -p "$t/rel" "$t/home"
+  mkdir -p "$t/rel" "$t/home" "$t/bin" "$t/cosign"
   printf '#!/bin/sh\necho forager\n' >"$t/rel/forager-web-$arch"
-  (cd "$t/rel" && sha256sum "forager-web-$arch" >"forager-web-$arch.sha256")
+  # A stand-in for cosign: a bundle here is the signed file's checksum and its
+  # signer. --self-test-signature runs the real one.
+  cat >"$t/bin/cosign" <<'COSIGN'
+#!/usr/bin/env bash
+if [[ $1 == version ]]; then echo '{ "gitVersion": "v3.0.0" }'; exit; fi
+[[ $# == 8 && "$1 $2 $4 $6" == "verify-blob --bundle --certificate-identity-regexp --certificate-oidc-issuer" ]] || exit 9
+[[ $7 == https://token.actions.githubusercontent.com ]] || exit 9
+read -r sum by <"$3"
+[[ $sum == "$(sha256sum <"$8" | cut -d' ' -f1)" && $by =~ $5 ]]
+COSIGN
+  chmod 755 "$t/bin/cosign"
+  local workflow=https://github.com/hivecommons/forager/.github/workflows/release.yml
+  sign() {
+    (cd "$t/rel" && sha256sum "forager-web-$arch" >"forager-web-$arch.sha256" &&
+      echo "$(cut -d' ' -f1 "forager-web-$arch.sha256") $1" >"forager-web-$arch.sigstore.json")
+  }
+  sign "$workflow@refs/tags/v0.1.0"
   # The withdrawn-release list the install checks: empty at first, filled in
   # for the refusal below. The latest release answers v0.1.0.
   printf '%s\n' '{"schema":1,"known_bad":[]}' >"$t/known-bad.json"
   printf '%s\n' '{"tag_name":"v0.1.0"}' >"$t/latest.json"
-  local run=(env -i PATH="$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" \
+  local run=(env -i PATH="$t/bin:$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" \
+    FORAGER_COSIGN_URL="file://$t/cosign" \
     FORAGER_KNOWN_BAD_URL="file://$t/known-bad.json" \
     FORAGER_LATEST_URL="file://$t/latest.json" bash "$0")
   check() { if ! "$@"; then echo "FAIL: $*" >&2; fail=1; fi; }
@@ -182,10 +260,40 @@ self_test() {
   check grep -q forager "$t/home/.local/bin/forager-web"
   check test "$(grep -c tampered "$t/home/.local/bin/forager-web")" = 0
 
+  # Nor does a file with a matching checksum that this repository's release
+  # workflow did not sign for a version tag, or that has no signature.
+  refused() {
+    status=0; out=$("${run[@]}" 2>&1) || status=$?
+    check test "$status" -eq 1
+    check grep -q "$1" <<<"$out"
+    check test "$(grep -c tampered "$t/home/.local/bin/forager-web")" = 0
+  }
+  local other
+  for other in "$workflow@refs/heads/main" \
+    "${workflow/release.yml/ci.yml}@refs/tags/v0.1.0" \
+    "${workflow/hivecommons/evil}@refs/tags/v0.1.0" \
+    "https://evil.example/$workflow@refs/tags/v0.1.0"; do
+    sign "$other"
+    refused 'release workflow signed'
+  done
+  sign "$workflow@refs/tags/v0.1.0"
+  echo "0000 $workflow@refs/tags/v0.1.0" >"$t/rel/forager-web-$arch.sigstore.json"
+  refused 'release workflow signed'
+  rm "$t/rel/forager-web-$arch.sigstore.json"
+  refused 'could not download forager-web-.*sigstore.json'
+
+  # Without cosign 3, a downloaded cosign that is not the pinned one never
+  # runs, and nothing is installed.
+  sign "$workflow@refs/tags/v0.1.0"
+  sed -i 's/v3\.0\.0/v2.6.0/' "$t/bin/cosign"
+  printf '#!/bin/sh\n: >"%s"\n' "$t/cosign-ran" | tee "$t/cosign/cosign-linux-amd64" >"$t/cosign/cosign-linux-arm64"
+  refused 'the checksum of cosign-linux-'
+  check test ! -e "$t/cosign-ran"
+  sed -i 's/v2\.6\.0/v3.0.0/' "$t/bin/cosign"
+
   # A release the maintainers withdrew is not installed: the list names the
   # latest release, the run fails saying what to install instead, and the
   # old program stays in place.
-  (cd "$t/rel" && sha256sum "forager-web-$arch" >"forager-web-$arch.sha256")
   printf '%s\n' '{"schema":1,"known_bad":[{"version":"0.1.0","install":"0.0.9"}]}' >"$t/known-bad.json"
   status=0; out=$("${run[@]}" 2>&1) || status=$?
   check test "$status" -eq 1
@@ -200,7 +308,7 @@ self_test() {
   check test -x "$t/home/.local/bin/forager-web"
 
   # A list that cannot be fetched does not block the install either.
-  env -i PATH="$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" \
+  env -i PATH="$t/bin:$PATH" HOME="$t/home" FORAGER_RELEASE_URL="file://$t/rel" \
     FORAGER_LATEST_URL="file://$t/latest.json" \
     FORAGER_KNOWN_BAD_URL="file://$t/no-such-list.json" \
     bash "$0" >/dev/null || fail=1
@@ -229,10 +337,32 @@ self_test() {
   return "$fail"
 }
 
-usage() { echo "Usage: $0 [--uninstall [--keep-settings]] | --self-test" >&2; }
+# The real cosign, on the bundle the forager-core tests use, which a person
+# signed: both pinned checksums hold, a right signature is accepted, and one
+# that is not from the release workflow is refused.
+self_test_signature() {
+  local t cosign bundle
+  bundle=$(dirname "$0")/../crates/forager-core/tests/hive_fixtures/cosign_v3_blob.sigstore.json
+  t=$(mktemp -d)
+  # shellcheck disable=SC2064  # expanded now on purpose: the variable is local
+  trap "rm -rf '$t'" EXIT
+  fetch_cosign "$t" x86_64
+  fetch_cosign "$t" aarch64
+  fetch_cosign "$t" "$(arch_name)"
+  echo 'test content for cosign' >"$t/signed"
+  echo 'another file' >"$t/other"
+  if signature_holds "$t" "$t/signed" "$bundle"; then die "a person's signature was accepted."; fi
+  local signer='@' issuer=https://github.com/login/oauth
+  signature_holds "$t" "$t/signed" "$bundle" || die "a right signature was refused."
+  if signature_holds "$t" "$t/other" "$bundle"; then die "another file's signature was accepted."; fi
+  echo "install.sh signature self-test passed"
+}
+
+usage() { echo "Usage: $0 [--uninstall [--keep-settings]] | --self-test | --self-test-signature" >&2; }
 
 case ${1:-} in
   --self-test) [[ $# -eq 1 ]] || { usage; exit 2; }; self_test ;;
+  --self-test-signature) [[ $# -eq 1 ]] || { usage; exit 2; }; self_test_signature ;;
   --uninstall)
     case ${2:-} in
       '') [[ $# -eq 1 ]] || { usage; exit 2; }; uninstall_forager remove ;;

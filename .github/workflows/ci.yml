@@ -103,6 +103,7 @@ jobs:
       - run: |
           shellcheck scripts/install.sh
           ./scripts/install.sh --self-test
+          ./scripts/install.sh --self-test-signature
 
   flatpak-permissions-check:
     name: Flatpak permissions documentation check

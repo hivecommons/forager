@@ -471,6 +471,14 @@ const PAGES: Place[] = [
         any_model: true,
       },
     },
+    // The memory and CPU limits sit in a disclosure the page keeps closed
+    // unless the copies do not fit; open it, as the Permissions page and the
+    // Session window do, so the scan and the keyboard cover them.
+    prepare: async (page) => {
+      await page.evaluate(() => {
+        for (const details of document.querySelectorAll("details")) details.open = true;
+      });
+    },
     ready: async (page) => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings for docs");
       // The model list is the last thing the hive answers for.

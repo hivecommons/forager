@@ -17,6 +17,7 @@ import {
   relay,
   rows,
   send,
+  task,
   tasks,
   working,
 } from "./activity-app.ts";

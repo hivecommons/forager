@@ -77,10 +77,13 @@ fn a_hives_address_in_a_parameter_cannot_end_it_or_name_another_page() {
         encode_query("a b&c=d?e#f%g/h\\i"),
         "a%20b%26c%3Dd%3Fe%23f%25g%2Fh%5Ci"
     );
-    for ender in ['&', '=', '#', '?', '%', '/', '\\', ' '] {
+    for ender in ['&', '=', '#', '?', '/', '\\', ' '] {
         let encoded = encode_query(&format!("a{ender}b"));
         assert!(!encoded.contains(ender), "{encoded}");
     }
+    // A `%` is escaped too, as `%25`, so a reader of the parameter cannot
+    // take it for the start of an escape of the bytes after it.
+    assert_eq!(encode_query("a%b"), "a%25b");
 }
 
 #[test]
@@ -89,8 +92,10 @@ fn decoding_reads_what_encoding_wrote_and_leaves_the_rest_alone() {
     assert_eq!(decode("https://hub.example/bees"), "https://hub.example/bees");
     // A `%` that names no byte is a `%`, not the start of an escape.
     assert_eq!(decode("100%"), "100%");
-    assert_eq!(decode("a%2b"), "a+b");
-    assert_eq!(decode("a%2B"), "a+b");
+    // Hex digits are read without regard to case, and the byte after an
+    // escape is left alone.
+    assert_eq!(decode("a%2bb"), "a+b");
+    assert_eq!(decode("a%2Bb"), "a+b");
     assert_eq!(decode("a%zz"), "a%zz");
     assert_eq!(decode("a%2"), "a%2");
     // What encoding wrote, decoding reads back.

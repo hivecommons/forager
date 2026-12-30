@@ -4,18 +4,20 @@ import AxeBuilder from "@axe-core/playwright";
 
 // The accessibility gate over the app's own pages, ui/*.html. The gate was
 // built on a hand-made prototype (ui/prototype/a11y-gate.html, scanned by
-// a11y.spec.ts); this file runs what that gate runs — the full axe scan and
-// the keyboard checks — against every page a contributor actually sees, in
-// both colour schemes (#806). What the scan asks of each page is what a
+// a11y.spec.ts); this file runs what that gate runs — the full axe scan (in
+// both colour schemes) and the keyboard checks (once; the scheme makes no
+// difference to where the keyboard goes) — against every page a contributor
+// actually sees (#806). What the scan asks of each page is what a
 // screen reader such as Orca relies on: names, roles, landmarks and live
 // regions; the keyboard test is the path a keyboard-only contributor takes
 // through the page. The Status page's dialog focus trap, and the keyboard's
 // way in and out of it, are gated by stop.spec.ts.
 
 // The windows the app opens its pages in: the main window, the Permissions
-// window and the Session window.
+// window, the Help window and the Session window.
 const MAIN = { width: 800, height: 600 };
 const PERMISSIONS = { width: 700, height: 600 };
+const HELP = { width: 760, height: 640 };
 const SESSION = { width: 1200, height: 720 };
 
 const hub = "https://hub.example";
@@ -271,6 +273,14 @@ const session = {
   snapshot: screen(["\x1b[31mReading\x1b[39m the issue", "> "]),
 };
 
+// What the Help page asks the app on opening, as its own spec has it
+// (help-page.spec.ts). The Help window's pages carry no script, so they ask
+// nothing.
+const helpState = {
+  ...idle,
+  hive: { hub_url: "https://alpha.example", hive_name: "alpha" },
+};
+
 // Every page of the app: the answers it needs to finish loading, what shows
 // it has finished, and anything to open first. To put a new page under the
 // gate, add its entry at the end of this list; nothing else changes.
@@ -286,6 +296,58 @@ interface Place {
   keyboard?: boolean;
   ready: (page: Page) => Promise<void>;
 }
+
+// The Status page on its own, which the standalone tests at the foot of this
+// file open as well: looking it up by its name in PAGES would break them the
+// moment that name is reworded.
+const statusPage: Place = {
+  name: "the Status page",
+  url: "/simple-view",
+  answers: { get_state: working, finished_tasks: activity, open_help: null },
+  ready: async (page) => {
+    await expect(page.locator("#state-label")).toHaveText("Working");
+    await expect(page.locator("#btn-stop")).toBeEnabled();
+    // The recent work is asked for by itself, and adds links when it lands.
+    await expect(page.locator("#recent-work")).toContainText("#482");
+  },
+};
+
+// The help articles, which scripts/build-help.mjs builds from docs/ into two
+// pages each: the Help page of the app window, and the page of the same
+// document in the Help window, whose links name the files that window shows.
+// A contributor reads the articles like any other page, so the gate walks
+// them too; help-page.spec.ts checks the design of the Help windows apart
+// from this gate.
+const HELP_ARTICLES = [
+  { file: "help", topic: "getting-started", title: "Getting started: what Forager asks of you" },
+  { file: "help-troubleshooting", topic: "troubleshooting", title: "Troubleshooting" },
+  { file: "help-permissions", topic: "permissions", title: "Forager Permissions" },
+  { file: "help-what-you-agreed-to", topic: "what-you-agreed-to", title: "What you agreed to" },
+];
+
+const helpArticles = (): Place[] =>
+  HELP_ARTICLES.flatMap(({ file, topic, title }) => [
+    {
+      name: `the Help page's ${title} article`,
+      url: `/${file}`,
+      answers: { get_state: helpState, open_help: null },
+      ready: async (page: Page) => {
+        await expect(page.getByRole("navigation", { name: "Help topics" })).toBeVisible();
+        await expect(page.locator("#sidebar-state")).not.toHaveText("Connecting…");
+        await expect(page.locator(`article[data-topic="${topic}"] h2`).first()).toHaveText(title);
+      },
+    },
+    {
+      name: `the Help window's ${title} article`,
+      url: `/help/${topic}`,
+      answers: {},
+      size: HELP,
+      ready: async (page: Page) => {
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Help");
+        await expect(page.locator(`article[data-topic="${topic}"] h2`).first()).toHaveText(title);
+      },
+    },
+  ]);
 
 const PAGES: Place[] = [
   {
@@ -378,17 +440,7 @@ const PAGES: Place[] = [
       await expect(page.locator("#rules")).toContainText("This hive accepts:");
     },
   },
-  {
-    name: "the Status page",
-    url: "/simple-view",
-    answers: { get_state: working, finished_tasks: activity, open_help: null },
-    ready: async (page) => {
-      await expect(page.locator("#state-label")).toHaveText("Working");
-      await expect(page.locator("#btn-stop")).toBeEnabled();
-      // The recent work is asked for by itself, and adds links when it lands.
-      await expect(page.locator("#recent-work")).toContainText("#482");
-    },
-  },
+  statusPage,
   {
     name: "the Status page with its stop dialog open",
     url: "/simple-view",
@@ -510,21 +562,6 @@ const PAGES: Place[] = [
     },
   },
   {
-    name: "the Help page",
-    url: "/help",
-    answers: {
-      get_state: {
-        ...idle,
-        hive: { hub_url: "https://alpha.example", hive_name: "alpha" },
-      },
-      open_help: null,
-    },
-    ready: async (page) => {
-      await expect(page.getByRole("navigation", { name: "Help topics" })).toBeVisible();
-      await expect(page.locator("#sidebar-state")).not.toHaveText("Connecting…");
-    },
-  },
-  {
     name: "the Feedback page",
     url: "/feedback",
     answers: {
@@ -565,6 +602,7 @@ const PAGES: Place[] = [
       await expect(page.getByRole("heading", { name: "Forager" })).toBeVisible();
     },
   },
+  ...helpArticles(),
 ];
 
 // Open one of the places above: what it shows when it has finished loading,
@@ -609,8 +647,7 @@ test.describe("the keyboard", () => {
 });
 
 test("the gate fails on an unlabelled control on a real page", async ({ page }) => {
-  const status = PAGES.find((place) => place.name === "the Status page")!;
-  await visit(page, status);
+  await visit(page, statusPage);
   // Inject an unlabelled button (no accessible name) to prove the gate over
   // the real pages catches what the prototype gate catches (a11y.spec.ts).
   await page.evaluate(() => {
@@ -625,8 +662,7 @@ test("the gate fails on an unlabelled control on a real page", async ({ page }) 
 });
 
 test("the Status page announces its changes to a screen reader", async ({ page }) => {
-  const status = PAGES.find((place) => place.name === "the Status page")!;
-  await visit(page, status);
+  await visit(page, statusPage);
   // The words the page says are in a live region, and what went wrong is an
   // alert: what Orca reads out as the page changes.
   const announce = page.locator("#announce");

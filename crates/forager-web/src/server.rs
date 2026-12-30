@@ -207,6 +207,12 @@ async fn guard_layer(State(app): State<Arc<App>>, mut request: Request, next: Ne
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
+    // The window's policy (`tauri.conf.json`) without the `ipc:` hosts, which
+    // do not exist in a browser, plus `frame-ancestors` (Tauri has no frames).
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+    );
     h.insert(
         "cross-origin-resource-policy",
         HeaderValue::from_static("same-origin"),
@@ -217,6 +223,12 @@ async fn guard_layer(State(app): State<Arc<App>>, mut request: Request, next: Ne
     );
     response
 }
+
+/// Pages carry no inline script or style, so `script-src` and `style-src`
+/// fall back to `default-src 'self'`.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; \
+    connect-src 'self' https://github.com https://api.github.com https://claude.ai; \
+    object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn refused(kind: Kind, refusal: Refusal) -> Response {
     let status = match refusal {
@@ -289,12 +301,15 @@ async fn open(
 }
 
 /// The page that moves a tab that has just redeemed a ticket on to `next`:
-/// `location.replace` also keeps the ticket's address out of the tab's
-/// history, so going back and reloading start from `next`.
+/// an immediate refresh replaces the ticket's address in the tab's history,
+/// so going back and reloading start from `next`. It is not a script, which
+/// [`CONTENT_SECURITY_POLICY`] would block. `next` is written as it is, so it
+/// must be one of Forager's own addresses.
 fn leading_page(next: &str) -> String {
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>Forager</title></head><body><script>location.replace({next:?})</script></body></html>"
+         <meta http-equiv=\"refresh\" content=\"0;url={next}\">\
+         <title>Forager</title></head><body></body></html>"
     )
 }
 

@@ -616,8 +616,9 @@ contributor did it in a terminal.
 hive's hivectl profile — the machine supervises any number of named
 relays (`hivectl hives add <hive> --relay <name>`, saved and started
 through `AddRelay` and a `Start` naming the relay), each with its own
-AI tool, the one it was added with, and its own `Relay` supervision, poll crash backup, pause hand-back timer, drain and
-quit state, kept in one entry per relay name. A name that is a joined
+AI tool, the one it was added with, and its own `Relay` supervision,
+poll crash backup, pause hand-back timer, drain and quit state, kept
+in one entry per relay name. A name that is a joined
 hive's profile is refused — hivectl resolves the profiles before relay
 names, so it would command that hive instead of the relay — on the add,
 the start and the removal alike, covering relays saved with hivectl in a

@@ -102,5 +102,8 @@ fn a_panic_is_logged_and_chained_to_the_previous_hook() {
         logged.contains("a_panic_is_logged_and_chained_to_the_previous_hook"),
         "the thread name, was: {logged}"
     );
-    assert!(logged.contains("logging.rs"), "the source location, was: {logged}");
+    // The panic is raised a few lines up in this file, so the place the
+    // hook logs is the one `file!` names here; in the window's logging.rs
+    // the same assertion read "logging.rs", where the test lived then.
+    assert!(logged.contains(file!()), "the source location, was: {logged}");
 }

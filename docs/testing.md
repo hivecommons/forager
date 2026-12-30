@@ -33,9 +33,10 @@ do, and asks for your agreement, before anything runs.
   Firefox.
 - **Podman** (recommended) or **Docker**, working for your own user.
 - `curl`. Most distributions have it installed or in their package manager.
-- A **GitHub account**, and the **GitHub CLI**, `gh`
-  ([how to install it](https://github.com/cli/cli#installation)). Only the
-  Flatpak steps at the bottom of this page need them: GitHub gives test
+- A **GitHub account**: Forager signs you in with it when it first starts.
+  The **GitHub CLI**, `gh`
+  ([how to install it](https://github.com/cli/cli#installation)), is needed
+  only by the Flatpak steps at the bottom of this page: GitHub gives test
   builds only to people who are signed in.
 - An AI tool: **Claude Code**, installed on your computer, or a Google account
   that can use **agy** (Antigravity). agy itself needs no installation. Or
@@ -53,11 +54,10 @@ do, and asks for your agreement, before anything runs.
 
 ## Set it up, once
 
-1. Sign in to GitHub, if you have not done so with `gh` before:
-
-   ```sh
-   gh auth login
-   ```
+1. Sign in to GitHub when Forager first starts, unless `gh` has signed you
+   in already: its Welcome page shows a short code to type at
+   `github.com/login/device`
+   ([the sign-in step](getting-started.md#1-setup-checks)).
 
 2. Install the newest test release. The command installs Forager in your
    home folder, without root, and installs nothing unless the program's
@@ -151,7 +151,8 @@ For questions, use the [Discord](https://hivecommons.dev/discord).
 
 ## When something goes wrong
 
-- **"gh is not signed in"**: run `gh auth login`.
+- **"gh is not signed in"**, from `forager-test` (the Flatpak tester): run
+  `gh auth login`.
 - **"Forager is running"** from the install command: choose **Quit Forager**
   in its page, then run the command again.
 - **The install command says the signature or checksum does not match**:

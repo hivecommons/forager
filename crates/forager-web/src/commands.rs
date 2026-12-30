@@ -8,13 +8,15 @@
 //! the page does instead (an [`Action`]), which `ui/tauri.ts` carries out in
 //! the browser: there is no window to move from here.
 
-use forager_core::reason::refusal_code;
 use forager_core::{
     feedback::{github::Message, Draft},
     hive::{Hive, activity, descriptions, hivectl::{HivectlClient, download}, http},
     join::{self, HubHive, ModelChoice},
     protocol::Command,
-    service::{client::send_command_after, end_service, get_service_state, send_command, socket},
+    service::{
+        client::{refusal_code, send_command_after},
+        end_service, get_service_state, send_command, socket,
+    },
     settings::{RelayLimits, hivectl_path},
     state::{CheckResult, ForagerState},
 };

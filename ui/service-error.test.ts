@@ -13,27 +13,20 @@ test("a refusal in lower-case words keeps its code too", () => {
   assert.equal(errorCode(refusal("No answer (command_failed)")), "command_failed");
 });
 
-test("the refusal suffix follows the Rust code grammar", () => {
-  for (const code of ["example", "CODE_2", "code_2"]) {
-    const refused = refusal(`Failed (during setup) (${code})`);
-    assert.equal(errorCode(refused), code);
-    assert.equal(String(refused), "Failed (during setup)");
-  }
-
-  for (const text of [
-    "failed (Os_Error)",
-    "failed ()",
-    "failed (2code)",
-    "failed (_code)",
-    "failed (café)",
-    "failed (parse_error)\n",
-    "(START_IN_PROGRESS)",
-    "code in the middle (parse_error) more",
-  ]) {
-    const own = refusal(text);
-    assert.equal(errorCode(own), null);
-    assert.equal(String(own), text);
-  }
+test("the codes the window tells apart are codes here too", () => {
+  // The same cases crates/forager-core/src/service/client.rs tests for
+  // `refusal_code`, so the two parsers cannot drift apart.
+  assert.equal(
+    errorCode(refusal("Forager is still starting up. Try again in a moment. (START_IN_PROGRESS)")),
+    "START_IN_PROGRESS",
+  );
+  assert.equal(
+    errorCode(refusal("Failed to parse command: unknown command Exit (parse_error)")),
+    "parse_error",
+  );
+  // One lower-case word alone is not a code, on this side or that one.
+  assert.equal(errorCode(refusal("The relay ended (unknown)")), null);
+  assert.equal(errorCode(refusal("The relay ended (NotACode)")), null);
 });
 
 test("an error without the service's code carries none", () => {

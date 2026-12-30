@@ -17,8 +17,10 @@ use forager_core::{
         hivectl::{auth, download, HivectlClient},
         http, Hive,
     },
-    reason::refusal_code,
-    service::{client::send_command_after, socket::default_dir},
+    service::{
+        client::{refusal_code, send_command_after},
+        socket::default_dir,
+    },
     signin::github,
 };
 use std::sync::Mutex;

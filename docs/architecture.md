@@ -317,6 +317,18 @@ request (`ACCESS_PENDING`), a hive whose unencrypted address is not
 accepted yet (`HTTP_NOT_ACCEPTED`). The words are presentation and may
 change in any release; the codes are stable, as the reason codes below are.
 
+A refusal reaches code outside the service as one string — its words, then
+the code in brackets at the end, as in
+`Forager is still starting up. Try again in a moment. (START_IN_PROGRESS)`
+— written by `forager_core::service::client::refusal_string`. A consumer
+that has to tell two refusals apart reads the code back with the one
+grammar that owns it, `forager_core::service::client::refusal_code`:
+capitals, or lower-case words joined by `_` — at least two of them, so a
+bracketed ending that is the words' own, such as `(os error 2)` or
+`(unknown)`, is not taken for a code. `ui/service-error.ts` follows the
+same grammar for the pages, and the tests on both keep the parsers in
+agreement.
+
 ### Reply timeouts
 
 The window waits 5 s for an ordinary reply, but longer for commands that

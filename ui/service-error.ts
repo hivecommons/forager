@@ -6,8 +6,15 @@
 // part a page may match on when it has to tell two refusals apart; the words
 // are presentation and may change in any release.
 
-// Keep this suffix grammar in sync with forager_core::reason::refusal_code.
-const CODE = / \(([A-Z][A-Z0-9_]*|[a-z][a-z0-9_]*)\)$/;
+// The service's code for a command it refused, in brackets at the end of the
+// error the window process gives the page. The grammar is not this file's
+// own: it is the one crates/forager-core/src/service/client.rs owns as
+// `refusal_code` and docs/architecture.md documents — capitals
+// ("JOIN_FAILED"), or lower-case words joined by "_" ("command_failed"), at
+// least two of them. Any other words in brackets, such as "(os error 2)",
+// are the error's own. The tests beside this one keep the two parsers in
+// agreement.
+const CODE = / \((?:[A-Z][A-Z_]*|[a-z]+(?:_[a-z]+)+)\)$/;
 
 /// The error of a command the service refused, with the service's stable
 /// `code` kept beside its words. `String` of it is the words alone, without
@@ -32,8 +39,8 @@ export class ServiceError extends Error {
 export function refusal(error: string): ServiceError {
   const end = error.match(CODE);
   return new ServiceError(
-    end === null ? error : error.slice(0, end.index),
-    end === null ? null : end[1],
+    end === null ? error : error.slice(0, error.length - end[0].length),
+    end === null ? null : end[0].slice(2, -1),
   );
 }
 

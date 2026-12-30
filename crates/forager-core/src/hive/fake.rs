@@ -385,11 +385,6 @@ impl FakeHiveClient {
         self.inner.lock().unwrap().relay_paused = paused;
     }
 
-    /// Set GitHub signed in state.
-    pub fn set_github_signed_in(&self, signed_in: bool) {
-        self.inner.lock().unwrap().github_signed_in = signed_in;
-    }
-
     /// Make an operation fail with a specific error.
     pub fn set_fail(&self, operation: &str, error: HiveError) {
         self.inner.lock().unwrap().should_fail.insert(operation.to_string(), error);
@@ -624,6 +619,11 @@ impl FakeHiveClient {
     /// Check if relay is paused.
     pub fn is_relay_paused(&self) -> bool {
         self.inner.lock().unwrap().relay_paused
+    }
+
+    /// Check if a GitHub sign-in succeeded.
+    pub fn is_github_signed_in(&self) -> bool {
+        self.inner.lock().unwrap().github_signed_in
     }
 }
 
@@ -1191,8 +1191,22 @@ mod tests {
     #[test]
     fn fake_client_github_signin() {
         let client = FakeHiveClient::new();
+        assert!(!client.is_github_signed_in());
         client.github_sign_in("fake-token").unwrap();
-        // No direct getter, but no error means success
+        assert!(client.is_github_signed_in());
+    }
+
+    #[test]
+    fn fake_client_failed_github_signin_stays_signed_out() {
+        let client = FakeHiveClient::new();
+        client.set_fail("github_sign_in", HiveError::HivectlFailed {
+            command: "auth login".to_string(),
+            code: 1,
+            stderr: "simulated failure".to_string(),
+        });
+
+        assert!(client.github_sign_in("fake-token").is_err());
+        assert!(!client.is_github_signed_in());
     }
 
     #[test]

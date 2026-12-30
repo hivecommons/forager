@@ -641,10 +641,14 @@ first line of a stop says whether the task is finished first or handed back. A
 stop Forager makes by itself says `by Forager`.
 
 Each command leaves one INFO line when the service takes it up,
-`command <Name>`: the name alone, because what a command carries is not safe
-to log, and the frequent `GetState` polls are left out. A command the service
-cannot carry out leaves `Command <Name> failed: …` at ERROR, and a join whose
-task dies before it finishes leaves `Command JoinHive failed: …` at WARN.
+`command <Name>` with the command's number (`asked=<n>`): the name and number
+alone, because what a command carries is not safe to log, and the frequent
+`GetState` polls are left out. A command the service cannot carry out leaves
+`Command <Name> failed: …` at ERROR, with the same number, except for a stop
+the service makes by itself, which has none. A join whose task dies before it
+finishes leaves `Command JoinHive failed: …` at WARN. When the window cannot
+reach the service, the window writes `Command <Name> sent to the service
+failed: …` at WARN, without a number.
 
 The **Feedback** page, in the sidebar, writes a report with the last 200 of
 these lines and takes private things out of them first (see

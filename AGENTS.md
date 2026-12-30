@@ -1,8 +1,14 @@
 # Forager agent instructions
 
 Forager is a Linux desktop app. Shared Rust code lives in
-`crates/forager-core`, the Tauri app in `src-tauri`, and the TypeScript
-frontend in `ui`.
+`crates/forager-core`, the Tauri app in `src-tauri`, the local web server
+in `crates/forager-web`, and the TypeScript frontend in `ui`.
+
+`crates/forager-web` is the browser-first way into the same background
+service (#798). Every command the window registers in `src-tauri` must also
+be answered in `crates/forager-web/src/commands.rs`; a test in
+`crates/forager-web/src/commands_tests.rs` fails when one is missing. To
+build and run it, see [docs/browser.md](docs/browser.md).
 
 Forager is split into a window process and a background service that talk
 over a Unix socket; see [docs/architecture.md](docs/architecture.md) for

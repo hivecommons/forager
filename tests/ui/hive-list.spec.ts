@@ -131,8 +131,13 @@ const hubBox = (page: Page) => page.locator("#hives");
 const ownBox = (page: Page) => page.locator("#joined");
 const status = (page: Page) => page.getByRole("status");
 const line = (page: Page, index: number) => page.locator("#hives .row-desc").nth(index);
+// The buttons' places in the page, not in the window: focusing a button of a
+// card below the edge of the window scrolls the window to that card, and the
+// rows must not be blamed for where the window then is.
 const places = (page: Page) =>
-  page.locator("#hives button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().y));
+  page
+    .locator("#hives button")
+    .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().y + window.scrollY));
 
 test("both boxes say that they load, and your hives do not wait for the hub", async ({ page }) => {
   await open(page);

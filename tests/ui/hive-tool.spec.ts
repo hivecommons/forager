@@ -297,7 +297,7 @@ test("Preferences keeps the default tool while a relay runs with it", async ({ p
 
 test("Welcome has the default tool too", async ({ page }) => {
   await open(page, "/first-run", state("codex"));
-  await expect(picked(page)).toHaveText("Claude Code");
+  await expect(tool(page).locator("option:checked")).toHaveText("Claude Code");
 });
 
 const codex = { defaults: { tool: "codex", model: NONE } };

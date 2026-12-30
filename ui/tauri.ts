@@ -28,6 +28,13 @@ function app(): NonNullable<Window["__TAURI__"]> {
   );
 }
 
+/// Whether this page runs in a browser tab served by Forager's program for
+/// the browser, not in Forager's own window: there is a tab, and no window
+/// or status icon, and closing it stops nothing.
+export function inBrowser(): boolean {
+  return !window.__TAURI__;
+}
+
 // The service's code for a command it refused, in brackets at the end of the
 // error the window process gives the page: capitals ("JOIN_FAILED") or
 // lower-case words joined by "_" ("command_failed"). Any other words in

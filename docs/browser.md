@@ -95,8 +95,9 @@ background service, and its relays.
   already runs. It doesn't start a second one.
 - Closing a tab stops nothing, just as closing the window doesn't.
 - Every open tab shows a change of state without a reload.
-- A tab left open after Forager has quit, or crashed, says so at the top of
-  the page.
+- A tab left open after Forager has quit says only that, over the whole page:
+  nothing on it can be used. One left open after a crash says so at the top of
+  the page, and offers to restart the service.
 - Desktop notifications (a sign-in that ended, a task handed back, a
   withdrawn release) come from the background service, whether a tab is open
   or not.

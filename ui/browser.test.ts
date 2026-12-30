@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { act, Channel, invoke as browserInvoke, listen, NOT_RUNNING } from "./browser.ts";
+import {
+  act,
+  Channel,
+  invoke as browserInvoke,
+  listen,
+  NOT_RUNNING,
+  QUIT,
+  showEnded,
+  showQuit,
+} from "./browser.ts";
 import { invoke } from "./tauri.ts";
 
 type Sent = { url: string; init: RequestInit };
@@ -109,22 +118,137 @@ test("browser: each channel has an id of its own, which is all the server is sen
   assert.deepEqual(JSON.parse(JSON.stringify({ found: a })), { found: { __channel: a.__channel } });
 });
 
+/// A page faked for the notices of a tab Forager no longer answers: an
+/// element the notices are put in, a dialog that may be open, and a body with
+/// children that can be made unusable.
+function fakePage() {
+  const element = (id = ""): Record<string, unknown> => ({
+    id,
+    className: "",
+    textContent: "",
+    inert: false,
+    setAttribute(name: string, value: string) {
+      this[name] = value;
+    },
+  });
+  let made: Record<string, unknown> | null = null;
+  const dialogs = [
+    {
+      open: true,
+      close() {
+        this.open = false;
+      },
+    },
+  ];
+  const body = {
+    children: [element("sidebar"), element("main")],
+    prepend(el: Record<string, unknown>) {
+      this.children = [el, ...this.children];
+    },
+  };
+  const doc = {
+    getElementById: (id: string) => (made?.id === id ? made : null),
+    createElement: () => ((made = element()), made),
+    querySelectorAll: (selector: string) => (selector === "dialog[open]" ? [dialogs[0]] : []),
+    body,
+  };
+  return {
+    doc,
+    body,
+    dialogs,
+    notice: () => made,
+  };
+}
+
+/// The stream of events, faked. It is opened once, so the first test that
+/// listens owns the one source there is; the tests after it fire their events
+/// through this map all the same.
+const stream = new Map<string, (event: { data: string }) => void>();
+const sources: { onerror: (() => void) | null }[] = [];
+let streamClosed = false;
+
+class FakeEventSource {
+  onopen = () => {};
+  onerror: (() => void) | null = null;
+  constructor() {
+    sources.push(this);
+  }
+  addEventListener(name: string, fn: (event: { data: string }) => void) {
+    stream.set(name, fn);
+  }
+  close() {
+    streamClosed = true;
+  }
+}
+
+// This test ends Forager on purpose, after which this module answers nothing
+// any more, so it runs before the tests that listen for less final events.
+test("browser: when Forager has quit the tab says only that, and hears no more", async () => {
+  const page = fakePage();
+  Object.assign(globalThis, { document: page.doc, EventSource: FakeEventSource });
+  // A quit is not a lost connection: the pages are not told the service is
+  // gone, which would offer a restart that cannot work.
+  let losses = 0;
+  await listen<null>("forager://disconnected", () => {
+    losses++;
+  });
+  stream.get("forager://exited")!({ data: "null" });
+
+  assert.ok(streamClosed, "the stream of events is closed");
+  assert.equal(losses, 0);
+  assert.equal(page.dialogs[0].open, false);
+  const notice = page.notice()!;
+  assert.equal(notice.textContent, QUIT);
+  assert.equal(notice.className, "forager-quit");
+
+  // The connection dropping afterwards, and a command that cannot run, tell
+  // the tab nothing new: it keeps saying that Forager has quit.
+  sources[0].onerror?.();
+  Object.assign(globalThis, {
+    fetch: async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  await assert.rejects(browserInvoke("get_state"), (e) => e === NOT_RUNNING);
+  assert.equal(notice.textContent, QUIT);
+  assert.equal(notice.className, "forager-quit");
+  assert.equal(losses, 0);
+});
+
 test("browser: a tab hears the service disconnect while the server answers", async () => {
   // The server sends `forager://disconnected` on the stream of events when
   // the background service is gone but the server itself still answers:
   // the tab must hear it there, not only when the server is gone.
-  const listeners = new Map<string, (event: { data: string }) => void>();
-  Object.assign(globalThis, {
-    EventSource: class {
-      addEventListener(name: string, fn: (event: { data: string }) => void) {
-        listeners.set(name, fn);
-      }
-      close() {}
-    },
-  });
+  Object.assign(globalThis, { EventSource: FakeEventSource });
   const heard: unknown[] = [];
   const stop = await listen<null>("forager://disconnected", ({ payload }) => heard.push(payload));
-  listeners.get("forager://disconnected")!({ data: "null" });
+  stream.get("forager://disconnected")!({ data: "null" });
   assert.deepEqual(heard, [null]);
   stop();
+});
+
+test("browser: a Forager that is not running is said so at the top, once, as an error", () => {
+  const page = fakePage();
+  showEnded(NOT_RUNNING, page.doc as unknown as Document);
+  showEnded(NOT_RUNNING, page.doc as unknown as Document);
+  const notice = page.notice()!;
+  // One notice, first in the page, that says why as an error.
+  assert.equal(page.body.children[0], notice);
+  assert.equal(page.body.children.length, 3);
+  assert.equal(notice.textContent, NOT_RUNNING);
+  assert.equal(notice.className, "page-alert text-danger");
+  assert.equal(notice.role, "alert");
+});
+
+test("browser: a quit that worked closes the dialogs and covers the page", () => {
+  const page = fakePage();
+  showQuit(QUIT, page.doc as unknown as Document);
+  // An open dialog does not stay over the message.
+  assert.equal(page.dialogs[0].open, false);
+  const notice = page.notice()!;
+  assert.equal(notice.textContent, QUIT);
+  // Not an error, and nothing on the page can be used.
+  assert.equal(notice.className, "forager-quit");
+  for (const child of page.body.children)
+    assert.equal(child.inert, child !== notice, `the ${child.id} can still be used`);
 });

@@ -385,3 +385,22 @@ for (const colorScheme of SCHEMES) {
     }
   });
 }
+
+test("the lists of hives are grids of cards that fit the width of the page", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page, { ...idle, hive: { hub_url: chosenHive.hub_url, hive_name: "alpha" } });
+  const grid = page.locator("#hives");
+  await expect(grid).toHaveCSS("display", "grid");
+  const cards = grid.locator("li.hive-card");
+  await expect(cards).toHaveCount(others.length + 1);
+  // Several cards side by side on a wide page.
+  const first = await cards.nth(0).boundingBox();
+  const second = await cards.nth(1).boundingBox();
+  expect(second!.y).toBeCloseTo(first!.y, 0);
+  expect(second!.x).toBeGreaterThan(first!.x + first!.width - 1);
+  await expect(cards.first()).toHaveCSS("border-top-width", "1px");
+  // One column on a narrow page, and nothing wider than the page.
+  await page.setViewportSize(SMALLEST);
+  const narrow = await cards.nth(1).boundingBox();
+  expect(narrow!.x + narrow!.width).toBeLessThanOrEqual(SMALLEST.width);
+});

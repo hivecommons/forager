@@ -138,7 +138,7 @@ tasks of a relay share it, and what goes on after Pause and "No new tasks".
 
 The **Choose a hive** screen lists the hives on a hub, by default
 `https://hive.hivecommons.dev`. You can type another hub address and choose
-**Show hives**. Each hive shows its description, how much open work it has,
+**Show hives**. Hives are cards in a grid that fits the page. Each card shows its description, how much open work it has,
 and whether it is online.
 
 - **Join** a hive to work for it. Some hives ask contributors to request
@@ -161,7 +161,7 @@ and whether it is online.
   temporary GitHub key for them.
   Forager warns you and connects only after you accept that. It remembers
   this for the hive, until its address changes.
-- **Your hives** lists the hives you have already joined, including any you
+- **Your hives** shows the hives you have already joined, each as a card, including any you
   joined with hivectl directly. One that hivectl has at `localhost` cannot be
   started: the message says how to join it by another address. Choose **Work for** a hive to change to it.
   A hive that says "Taking no new work" is turned off in hivectl and gives

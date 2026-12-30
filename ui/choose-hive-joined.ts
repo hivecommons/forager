@@ -114,7 +114,7 @@ export function renderJoined(): void {
     ...rows.map((row) => {
       const { hive } = row;
       const item = document.createElement("li");
-      item.className = "row hive-row";
+      item.className = "row hive-row hive-card";
       item.dataset.hive = hive.name;
       const name = document.createElement("h3");
       name.className = "row-label row-label-strong";

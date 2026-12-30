@@ -248,7 +248,7 @@ pub fn check(
 }
 
 /// The value of the `cookie` cookie in a `Cookie` header.
-pub fn cookie_value(header: &str, cookie: &str) -> Option<&str> {
+pub fn cookie_value<'a>(header: &'a str, cookie: &str) -> Option<&'a str> {
     header.split(';').find_map(|pair| {
         let (name, value) = pair.trim().split_once('=')?;
         (name == cookie).then_some(value)

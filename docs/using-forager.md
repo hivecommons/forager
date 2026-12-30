@@ -406,8 +406,9 @@ install instead, and a desktop notification says it once, when the daily
 check first hears of the withdrawal, and again if the version to install
 changes — so you learn of it with the window closed.
 Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
-desktop that has one. Forager checks for a tray once, when the window
-process starts.
+desktop that has one; only `1` hides the icon. `0` and an empty value
+leave it on silently; any other value is logged and ignored. Forager
+checks for a tray once, when the window process starts.
 
 ## Logs
 

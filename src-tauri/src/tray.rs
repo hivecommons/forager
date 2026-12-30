@@ -20,7 +20,8 @@ use tracing::{info, warn};
 /// specification). GNOME without an AppIndicator extension has none.
 const STATUS_NOTIFIER_WATCHER: &str = "org.kde.StatusNotifierWatcher";
 
-/// Set to any value to behave as if the desktop had no tray.
+/// `FORAGER_NO_TRAY=1` behaves as if the desktop had no tray; any other
+/// value is ignored.
 const NO_TRAY_ENV: &str = "FORAGER_NO_TRAY";
 
 const MENU_STATUS: &str = "status";
@@ -81,9 +82,6 @@ pub async fn start(app: &AppHandle) {
         return;
     }
     if !tray_available().await {
-        info!(
-            "No status notifier on this desktop; showing state in the window title and notifications"
-        );
         return;
     }
     match build_tray(app) {
@@ -175,13 +173,23 @@ fn put_on_surfaces(
     (tray, previous_connected)
 }
 
-/// Whether the desktop has a status notifier host for a tray icon.
+/// Whether the desktop has a status notifier host for a tray icon: hidden
+/// with `FORAGER_NO_TRAY=1`, and absent when no host answers. Says why in
+/// the log either way, so a missing icon never has to be guessed at.
 async fn tray_available() -> bool {
-    if std::env::var_os(NO_TRAY_ENV).is_some() {
+    if no_tray_requested() {
+        info!("{}=1: showing state in the window title and notifications", NO_TRAY_ENV);
         return false;
     }
     match tokio::time::timeout(Duration::from_secs(2), status_notifier_present()).await {
-        Ok(Ok(present)) => present,
+        Ok(Ok(present)) => {
+            if !present {
+                info!(
+                    "No status notifier on this desktop; showing state in the window title and notifications"
+                );
+            }
+            present
+        }
         Ok(Err(e)) => {
             warn!("Could not ask the session bus for a tray: {}", e);
             false
@@ -190,6 +198,32 @@ async fn tray_available() -> bool {
             warn!("The session bus did not say whether there is a tray");
             false
         }
+    }
+}
+
+/// Whether `FORAGER_NO_TRAY` asks for the tray icon to be hidden: only `=1`
+/// does, as `docs/using-forager.md` documents. `0`, empty and unset leave
+/// the tray on; any other value is ignored with a warning, so an operator
+/// who missets the variable learns why the icon is still there instead of
+/// guessing.
+fn no_tray_requested() -> bool {
+    no_tray_from(std::env::var_os(NO_TRAY_ENV))
+}
+
+fn no_tray_from(value: Option<std::ffi::OsString>) -> bool {
+    match value {
+        Some(value) if value == "1" => true,
+        Some(value) if value.is_empty() || value == "0" => false,
+        Some(value) => {
+            warn!(
+                "Ignoring {}={:?}: only {}=1 hides the tray icon",
+                NO_TRAY_ENV,
+                value,
+                NO_TRAY_ENV
+            );
+            false
+        }
+        None => false,
     }
 }
 
@@ -330,5 +364,14 @@ mod tests {
             .map(|(_, text, _)| text)
             .collect();
         assert_eq!(usable, ["Open Forager", "Hide status icon", "Quit Forager"]);
+    }
+
+    #[test]
+    fn only_one_hides_the_tray() {
+        assert!(!no_tray_from(None));
+        assert!(!no_tray_from(Some(std::ffi::OsString::new())));
+        assert!(!no_tray_from(Some("0".into())));
+        assert!(no_tray_from(Some("1".into())));
+        assert!(!no_tray_from(Some("yes".into())));
     }
 }

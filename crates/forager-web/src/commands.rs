@@ -559,6 +559,23 @@ async fn tool_or_chosen(tool: Option<String>) -> Result<String, String> {
     }
 }
 
+/// What ending a service that refused the quit returns.
+type EndFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>>;
+
+/// End a service that refused the quit, the program's way: by the signal a
+/// logout sends it.
+fn end_by_signal() -> EndFuture {
+    Box::pin(async { end_service().await.map_err(|e| e.to_string()) })
+}
+
+/// How a service that refused the quit is ended: [`end_by_signal`] in the
+/// program, and whatever a test puts here in its place. A test cannot take
+/// the real path — its signal aims at whatever answers on the service
+/// socket, which in a test is the scripted service of this very process.
+static END_SERVICE: std::sync::RwLock<fn() -> EndFuture> =
+    std::sync::RwLock::new(end_by_signal as fn() -> EndFuture);
+
 /// Quit Forager, as the window does: the service stops every relay and ends,
 /// and this server ends once it has (`crate::server` sees it go). A refusal
 /// leaves everything running, unless the contributor quits `anyway`: then a
@@ -576,7 +593,9 @@ async fn quit_forager(finish_first: bool, anyway: bool) -> Result<Value, String>
     let starting = refused.is_some_and(|e| e.ends_with("(START_IN_PROGRESS)"));
     if refused.is_some() && anyway && !starting {
         crate::watch::leave();
-        if let Err(e) = end_service().await {
+        // A copy of the pointer, so no lock is held over the await.
+        let end = *END_SERVICE.read().unwrap();
+        if let Err(e) = end().await {
             tracing::warn!("Quitting without the background service: {e}");
         }
     }

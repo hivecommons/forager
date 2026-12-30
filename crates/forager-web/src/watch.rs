@@ -43,6 +43,19 @@ pub fn leave() {
     LEAVING.store(true, Ordering::Relaxed);
 }
 
+/// Take [`leave`] back, so a test can watch a quit from its start. Only for
+/// the tests, which hold [`TEST_TURN`] while they do.
+#[cfg(test)]
+pub(crate) fn stay() {
+    LEAVING.store(false, Ordering::Relaxed);
+}
+
+/// Runs the tests that change whether Forager is quitting one at a time:
+/// this crate's tests run in parallel, and each needs the quit state to
+/// itself for the turns it takes.
+#[cfg(test)]
+pub(crate) static TEST_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Start the service again, as the `restart_service` command asks: the
 /// count of consecutive starts begins again, so this loop keeps trying
 /// after that attempt too. Nothing is started once Forager is quitting.

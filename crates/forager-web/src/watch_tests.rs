@@ -4,6 +4,8 @@ use super::*;
 /// decides, so the refusal comes before anything is started.
 #[tokio::test]
 async fn nothing_starts_the_service_again_once_forager_is_quitting() {
+    let _turn = TEST_TURN.lock().unwrap();
+    stay();
     assert!(!leaving());
     leave();
     assert!(leaving());

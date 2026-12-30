@@ -1,4 +1,6 @@
 use super::*;
+use forager_core::protocol::{CommandExt, Event, EventExt};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 /// The window's commands that the browser version does not answer yet, each
 /// with what is still to come for it (hivecommons/forager#798). Every entry
@@ -227,4 +229,198 @@ fn the_consent_page_leads_on_until_consent_is_given() {
     state.setup.consent = CheckResult::Ok;
     assert_eq!(after_welcome(&Ok(state)), "choose-hive.html");
     assert_eq!(after_welcome(&Err("no answer".into())), "choose-hive.html");
+}
+
+/// A temporary `XDG_RUNTIME_DIR` for one scripted service, put back once the
+/// test is done with it. Only the commands these tests run read the
+/// variable, through `forager_core::service::socket::default_dir`.
+struct RuntimeDir {
+    was: Option<String>,
+}
+
+impl RuntimeDir {
+    fn at(dir: &std::path::Path) -> Self {
+        let was = std::env::var("XDG_RUNTIME_DIR").ok();
+        // SAFETY: nothing that runs beside this test reads the variable.
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", dir) };
+        Self { was }
+    }
+}
+
+impl Drop for RuntimeDir {
+    fn drop(&mut self) {
+        // SAFETY: as where it was set.
+        match self.was.as_deref() {
+            Some(was) => unsafe { std::env::set_var("XDG_RUNTIME_DIR", was) },
+            None => unsafe { std::env::remove_var("XDG_RUNTIME_DIR") },
+        }
+    }
+}
+
+/// Answer one call of `quit_forager` with a scripted background service, as
+/// the forager-core tests talk to a real one: it listens on a Unix socket of
+/// a temporary `XDG_RUNTIME_DIR`, which the command reaches through
+/// `forager_core::service::socket::default_dir`, says Hello back with its
+/// state and then answers the command the page's call became with `answer`.
+/// Returns the page's answer, and that command.
+async fn quit_answered_by(answer: Event, anyway: bool) -> (Result<Value, String>, Command) {
+    let runtime = tempfile::tempdir().unwrap();
+    let dir = runtime.path().join("forager");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("token"), "a scripted service's token").unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.join("socket")).unwrap();
+    let scripted = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let (rd, mut wr) = stream.into_split();
+        let mut lines = BufReader::new(rd).lines();
+        let hello = lines.next_line().await.unwrap().unwrap();
+        assert!(
+            matches!(Command::from_line(&hello), Ok(Command::Hello { .. })),
+            "the client said {hello:?} before Hello"
+        );
+        let state = forager_core::service::state_machine::ServiceStateMachine::initial_state();
+        wr.write_all(Event::Reply(state).to_line().unwrap().as_bytes())
+            .await
+            .unwrap();
+        let command = lines.next_line().await.unwrap().unwrap();
+        wr.write_all(answer.to_line().unwrap().as_bytes()).await.unwrap();
+        Command::from_line(&command).unwrap()
+    });
+    let _runtime_dir = RuntimeDir::at(runtime.path());
+    let app = app();
+    let page = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        run(
+            "quit_forager",
+            json!({ "finishFirst": false, "anyway": anyway }),
+            &app,
+        ),
+    )
+    .await
+    .expect("the scripted service did not answer the quit");
+    let command = scripted.await.unwrap();
+    (page, command)
+}
+
+/// The ends of the service the scripted quits bring: one reading of
+/// [`crate::watch::leaving`] per end, taken where the program ends the
+/// service, so the tests can see that the watcher was told to leave first.
+static ENDED: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
+
+/// The tests' stand-in for ending a service that refused the quit: it ends
+/// nothing, and records that it ran and whether Forager was already
+/// quitting. The real end aims a signal at whatever answers on the service
+/// socket, which here is the scripted service of this very process.
+fn note_the_end() -> EndFuture {
+    Box::pin(async {
+        ENDED.lock().unwrap().push(crate::watch::leaving());
+        Ok(())
+    })
+}
+
+/// A refusal the contributor takes `anyway`: the service is ended once, and
+/// only after the watcher was told to leave — a service ended by a signal
+/// goes without the `Exiting` event, so the watcher would read its end as a
+/// crash and start it again, contributing once more after the contributor
+/// quit. The same refusal without `anyway` leaves everything running.
+#[tokio::test]
+async fn a_quit_taken_anyway_ends_the_service_after_the_watcher_leaves() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
+    *END_SERVICE.write().unwrap() = note_the_end;
+    let refused = Event::Error {
+        code: "RELAY_STOP_FAILED".into(),
+        text: "The relay could not be stopped; it may still take work".into(),
+    };
+
+    crate::watch::stay();
+    ENDED.lock().unwrap().clear();
+    let (answer, command) = quit_answered_by(refused.clone(), true).await;
+    assert_eq!(
+        command,
+        Command::Exit {
+            finish_first: false,
+            anyway: true
+        },
+        "the page's quit reaches the service as the Exit it takes anyway"
+    );
+    assert_eq!(
+        answer.unwrap_err(),
+        "The relay could not be stopped; it may still take work (RELAY_STOP_FAILED)"
+    );
+    assert_eq!(
+        *ENDED.lock().unwrap(),
+        vec![true],
+        "the service is ended once, with the watcher already told to leave"
+    );
+    assert!(crate::watch::leaving());
+
+    // The same refusal without `anyway` leaves the service running.
+    crate::watch::stay();
+    ENDED.lock().unwrap().clear();
+    let (answer, _) = quit_answered_by(refused, false).await;
+    assert_eq!(
+        answer.unwrap_err(),
+        "The relay could not be stopped; it may still take work (RELAY_STOP_FAILED)"
+    );
+    assert!(
+        ENDED.lock().unwrap().is_empty(),
+        "nothing ends a service the contributor did not quit anyway"
+    );
+    assert!(!crate::watch::leaving());
+
+    *END_SERVICE.write().unwrap() = end_by_signal;
+    crate::watch::stay();
+}
+
+/// A start under way keeps the service, even when the contributor quits
+/// `anyway`: the relay it is bringing up would be left unsupervised by an
+/// end mid-start.
+#[tokio::test]
+async fn a_quit_while_the_service_is_starting_keeps_it() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
+    *END_SERVICE.write().unwrap() = note_the_end;
+    crate::watch::stay();
+    ENDED.lock().unwrap().clear();
+    let starting = Event::Error {
+        code: "START_IN_PROGRESS".into(),
+        text: "Forager is still starting up. Try again in a moment.".into(),
+    };
+    let (answer, _) = quit_answered_by(starting, true).await;
+    assert_eq!(
+        answer.unwrap_err(),
+        "Forager is still starting up. Try again in a moment. (START_IN_PROGRESS)"
+    );
+    assert!(
+        ENDED.lock().unwrap().is_empty(),
+        "the service is not ended while it is still starting"
+    );
+    assert!(!crate::watch::leaving());
+    *END_SERVICE.write().unwrap() = end_by_signal;
+}
+
+/// A service from an older Forager cannot take the quit: the page is told so
+/// in words, not the raw parse error, and quitting `anyway` ends it all the
+/// same, with the watcher told to leave first.
+#[tokio::test]
+async fn a_quit_an_older_service_cannot_take_is_said_in_words() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
+    *END_SERVICE.write().unwrap() = note_the_end;
+    crate::watch::stay();
+    ENDED.lock().unwrap().clear();
+    let older = Event::Error {
+        code: "parse_error".into(),
+        text: "Failed to parse command: unknown command Exit".into(),
+    };
+    let (answer, _) = quit_answered_by(older, true).await;
+    assert_eq!(
+        answer.unwrap_err(),
+        "The background service is from an older Forager and cannot quit by itself."
+    );
+    assert_eq!(
+        *ENDED.lock().unwrap(),
+        vec![true],
+        "an older service is ended by the signal, with the watcher told to leave first"
+    );
+    *END_SERVICE.write().unwrap() = end_by_signal;
+    crate::watch::stay();
 }

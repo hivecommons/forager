@@ -43,12 +43,19 @@ RUN if [ "$INSTALL_NEXTEST" = true ]; then \
       && rm /tmp/nextest.tgz; \
     fi
 
-# Coverage is x86_64 only (the --coverage job), so only that build is pinned.
+# Coverage is collected by the x86_64 CI job, but
+# scripts/build-linux.sh --coverage also builds this image locally on
+# whatever arch the contributor runs, so both Linux arches are pinned.
 ARG INSTALL_COVERAGE=false
 RUN if [ "$INSTALL_COVERAGE" = true ]; then \
       rustup component add llvm-tools-preview \
-      && curl -fsSL -o /tmp/llvm-cov.tgz "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz" \
-      && echo "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  /tmp/llvm-cov.tgz" | sha256sum -c - \
+      && case "$(uname -m)" in \
+        x86_64) arch=x86_64; sum=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482 ;; \
+        aarch64) arch=aarch64; sum=ec696360f94e7fca7ab941f4ac234edb5e6172c3132eff7fd6458b240f8d22b9 ;; \
+        *) echo "No cargo-llvm-cov build for $(uname -m)" >&2; exit 1 ;; \
+      esac \
+      && curl -fsSL -o /tmp/llvm-cov.tgz "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-$arch-unknown-linux-gnu.tar.gz" \
+      && echo "$sum  /tmp/llvm-cov.tgz" | sha256sum -c - \
       && tar -xzf /tmp/llvm-cov.tgz -C /usr/local/cargo/bin cargo-llvm-cov \
       && rm /tmp/llvm-cov.tgz; \
     fi

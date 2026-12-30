@@ -240,6 +240,32 @@ summary:focus-visible {
   overflow: hidden;
 }
 
+/* What `ui/browser.ts` shows when the program behind a browser tab is gone:
+   a line over the top of the page. It is fixed, so it is not one of the
+   shell's grid children and the page below keeps its shape. */
+#forager-ended {
+  position: fixed;
+  z-index: 100;
+  inset-block-start: 0;
+  inset-inline: 0;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-block-end: 1px solid var(--border);
+  background-color: var(--page);
+}
+
+/* After a quit that worked the line is all the tab says: it covers the page,
+   centred, so nothing on it looks usable. It is no error, and says only that
+   Forager has quit and how to start it again. */
+#forager-ended.forager-quit {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  border: none;
+  text-align: center;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;

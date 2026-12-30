@@ -49,3 +49,17 @@ test("the line for the last day counts only that day", () => {
   );
   assert.equal(lastDay([older], NOW), "No task ended in the last 24 hours.");
 });
+
+test("a repair that needed no change counts as finished", () => {
+  const repair = task({
+    ended_at: at(24, 9, 30),
+    rework: true,
+    pushed: false,
+    pull_requests: [{ repository: "example-org/app", number: 7 }],
+    why: "the pull request was green and mergeable",
+  });
+  assert.equal(
+    lastDay([repair], NOW),
+    "In the last 24 hours: 1 finished, 0 pull requests opened, 0 handed back, 0 failed.",
+  );
+});

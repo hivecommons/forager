@@ -8,6 +8,7 @@ import {
   modeLabel,
   pauseControl,
   quitProblem,
+  quitWhat,
   quotaText,
   statusKind,
   whyLine,
@@ -264,4 +265,18 @@ test("the command after a quit that failed is for the relays that still run", ()
     says(relay("example-hive"), relay("docs"), relay("scan")),
     '"hivectl relay stop example-hive", "hivectl relay stop docs" and "hivectl relay stop scan" in a terminal stop them.',
   );
+});
+
+test("the quit dialog speaks of a window and its icon, or of the tab it is in", () => {
+  const inWindow = quitWhat(false);
+  // In Forager's own window there is a window and a status icon to close.
+  assert.match(inWindow, /this window, the status icon and the background service/);
+  assert.match(inWindow, /only close the window instead/);
+  // In a browser tab there is a tab and no icon, and the program behind it
+  // is what ends.
+  const inTab = quitWhat(true);
+  assert.match(inTab, /the program behind this tab/);
+  assert.match(inTab, /only close this tab instead/);
+  assert.ok(!inTab.includes("status icon"), inTab);
+  assert.ok(!inTab.includes("this window"), inTab);
 });

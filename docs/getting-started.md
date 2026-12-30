@@ -613,7 +613,9 @@ What you can do here:
 - **Open session** shows the AI at work: see
   [Watching the AI at work](#watching-the-ai-at-work).
 - **Quit Forager**, in the sidebar, stops every relay and closes Forager.
-  Closing the window does not: the relay goes on without it.
+  Closing the window does not: the relay goes on without it. In a browser tab,
+  quitting ends the program behind every tab; a tab left open then says only
+  that Forager has quit, and closing a tab stops nothing.
 
 What else is on the page:
 
@@ -674,6 +676,8 @@ A link opens in your browser.
 - **Handed back**: the task went back to the hive before it was done, for
   another contributor to take. A task that ended without anything to show for
   it is in the list, and in none of the numbers.
+- **No change was needed**: a repair of one of your pull requests that found
+  nothing to change. It says why, and counts as finished.
 
 The **Status** page has the last three tasks under **Recent work**, and a line
 for the last 24 hours.

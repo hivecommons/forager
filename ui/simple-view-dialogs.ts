@@ -1,12 +1,12 @@
 // The Status page's two questions: stop contributing, and quit Forager.
 
-import { quitProblem, taskRunning } from "./simple-view-model.ts";
+import { quitProblem, quitWhat, taskRunning } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
 import { quitBlocked, works } from "./relay-status.ts";
 import { relayAddress } from "./all-relays.ts";
 import { knownNames } from "./relay-copies.ts";
 import { relayNames, stopQuestion } from "./several-relays.ts";
-import { invoke } from "./tauri.ts";
+import { inBrowser, invoke } from "./tauri.ts";
 import { byId, several, page } from "./simple-view-cards.ts";
 import { allRowsNow } from "./simple-view-relays.ts";
 import { receive, send } from "./simple-view.ts";
@@ -116,6 +116,9 @@ async function quitForager(finishFirst: boolean, anyway: boolean): Promise<void>
 
 // The controls of both dialogs, and what opens them.
 export function wireDialogs(): void {
+  // In a browser tab the dialog speaks of the tab: there is no window or
+  // status icon there.
+  byId("quit-what").textContent = quitWhat(inBrowser());
   // Stop asks first. The dialog is modal: the browser keeps the keyboard
   // inside it, Escape cancels it, and closing it returns to the button.
   const stopDialog = byId<HTMLDialogElement>("stop-dialog");

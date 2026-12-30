@@ -202,6 +202,10 @@ fn finished_task(run: &Value, login: &str) -> Option<FinishedTask> {
         _ => None,
     };
     let result = match text("outcome") {
+        // A repair that the verdict ended without a change: the pull request
+        // was fine as it was, which is a task finished, not one without a
+        // result.
+        "completed" if rework && no_change_needed(run) => TaskResult::Finished,
         "completed" if is("no_result") || (rework && pushed == Some(false)) => TaskResult::NoResult,
         "completed" => TaskResult::Finished,
         "abandoned" => TaskResult::HandedBack,
@@ -219,7 +223,11 @@ fn finished_task(run: &Value, login: &str) -> Option<FinishedTask> {
         Vec::new()
     };
     let why = match result {
-        TaskResult::Finished if !rework && !opened => no_pull_request(run),
+        // A task that finished without a pull request, and a repair that
+        // finished without a change, both say why the hive's verdict tells.
+        TaskResult::Finished if !opened && (!rework || pushed == Some(false)) => {
+            no_pull_request(run)
+        }
         TaskResult::HandedBack => match text("abandon_cause") {
             "handback" => Some("the relay asked for other work".into()),
             "disconnect" => Some("the relay lost its connection".into()),
@@ -250,7 +258,16 @@ fn finished_task(run: &Value, login: &str) -> Option<FinishedTask> {
     })
 }
 
-/// Why a finished task has no pull request, when the hive says.
+/// Whether a repair ended with the verdict that no change was needed: it
+/// pushed nothing because the pull request was fine as it was. A push that
+/// was refused is a failure instead, not this.
+fn no_change_needed(run: &Value) -> bool {
+    let text = |key: &str| run.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    text("verdict") == "no_work_needed" && text("fix_push") == "not_pushed"
+}
+
+/// Why a task that finished with nothing to show says it did, when the hive
+/// says: one without a pull request, or a repair without a change.
 fn no_pull_request(run: &Value) -> Option<String> {
     let text = |key: &str| run.get(key).and_then(Value::as_str).unwrap_or("").trim();
     match text("verdict") {

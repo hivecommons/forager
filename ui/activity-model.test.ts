@@ -61,6 +61,19 @@ test("each task says how it ended", () => {
       { ...rework, pushed: true, pull_requests: [pull(7), pull(8, "other/app")] },
       "Pushed a change to pull requests #7, other/app#8",
     ],
+    // A repair that needed no change says so, with the reason the relay gave.
+    [
+      {
+        ...rework,
+        pushed: false,
+        why: "the pull request was green and mergeable",
+      },
+      "No change was needed to pull request #7: the pull request was green and mergeable",
+    ],
+    [
+      { ...rework, pushed: false, why: "already fixed" },
+      "No change was needed to pull request #7: already fixed",
+    ],
     [{ result: "no_result" }, "Ended without a result"],
     [
       { ...rework, result: "no_result", pushed: false },
@@ -108,13 +121,16 @@ test("the totals count each task once, and one without a result not at all", () 
     opened(9),
     task(),
     task({ rework: true, pushed: true, pull_requests: [pull(7)] }),
+    // A repair that needed no change counts as finished.
+    task({ rework: true, pushed: false, pull_requests: [pull(7)], why: "already fixed" }),
     task({ result: "handed_back" }),
     task({ result: "failed" }),
     task({ result: "no_result" }),
     task({ result: "unknown" }),
   ];
-  assert.deepEqual(tasks.map(kindOf), ["done", "done", "done", "back", "failed", "other", "other"]);
-  assert.deepEqual(totals(tasks), { finished: 3, opened: 1, back: 1, failed: 1 });
+  const kinds = tasks.map(kindOf);
+  assert.deepEqual(kinds, ["done", "done", "done", "done", "back", "failed", "other", "other"]);
+  assert.deepEqual(totals(tasks), { finished: 4, opened: 1, back: 1, failed: 1 });
 });
 
 test("the days are those of this computer's clock, in the order of the tasks", () => {

@@ -242,12 +242,14 @@ impl Shared {
         cmd: ServiceCommand,
         turn: Turn<'_>,
     ) -> Event {
-        // The arrival line. Only the variant name: the payload can hold keys.
+        let asked = turn.asked;
+        // The arrival line. Only the variant name and its number: the payload
+        // can hold keys. The number ties this line to the failure line of the
+        // same command.
         // State polls are too frequent to log.
         if !matches!(cmd, ServiceCommand::GetState) {
-            info!("command {}", cmd.name());
+            info!(asked, "command {}", cmd.name());
         }
-        let asked = turn.asked;
         if stops_all(&cmd) {
             self.last_stop.fetch_max(asked, Ordering::Relaxed);
             self.state_machine.lock().await.give_up_all_copies();
@@ -281,7 +283,7 @@ impl Shared {
             ServiceCommand::EditRelay { ref name, .. } => {
                 let name = name.clone();
                 let before = self.state_machine.lock().await.copies(&name);
-                let reply = self.handle_now(cmd).await;
+                let reply = self.handle_now(cmd, Some(asked)).await;
                 // Only a higher number brings back a copy that was stopped or
                 // took its tasks. One that is missing by itself still waits.
                 if self.state_machine.lock().await.copies(&name) > before {
@@ -310,13 +312,15 @@ impl Shared {
             }
             other => other,
         };
-        let reply = self.handle_now(cmd).await;
+        let reply = self.handle_now(cmd, Some(asked)).await;
         self.follow_no_new_tasks(&reply, asked).await;
         reply
     }
 
-    /// Handle a command that the state machine answers by itself.
-    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+    /// Handle a command that the state machine answers by itself. `asked` is
+    /// the number of the command that was asked for, or `None` for one the
+    /// service made up itself, which has no number of its own.
+    async fn handle_now(self: &Arc<Self>, cmd: ServiceCommand, asked: Option<u64>) -> Event {
         let (_not_while_polling, mut sm) = loop {
             if let Some(answer) = self.cancel_start(&cmd).await {
                 return answer;
@@ -332,7 +336,7 @@ impl Shared {
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
             Err(e) => {
-                error!("Command {name} failed: {e}");
+                error!(asked, "Command {name} failed: {e}");
                 return Event::Error {
                     code: "command_failed".into(),
                     text: e.to_string(),
@@ -557,7 +561,7 @@ impl Shared {
                             if held {
                                 last = before;
                                 let stop = ServiceCommand::QuitNamed { name, finish_first: true };
-                                shared.handle_now(stop).await;
+                                shared.handle_now(stop, None).await;
                                 shared.state_machine.lock().await.want_copy(relay, number);
                             }
                         }
@@ -1378,9 +1382,14 @@ pub async fn get_service_state() -> Result<ForagerState, String> {
 /// Send a command to the running service over its socket (window mode).
 /// Returns the service's state after the command.
 pub async fn send_command(cmd: Command) -> Result<ForagerState, String> {
+    // The variant name only: the payload can hold keys.
+    let name = ServiceCommand::from(cmd.clone()).name();
     client::send_command_in(&socket::default_dir(), cmd)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| {
+            warn!("Command {name} sent to the service failed: {e}");
+            e.to_string()
+        })
 }
 
 /// How long to wait for a replaced service to let go of its socket after

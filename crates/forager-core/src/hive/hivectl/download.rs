@@ -535,10 +535,26 @@ mod tests {
         assert_eq!(left, 0);
     }
 
+    /// Whether `FORAGER_E2E_HIVECTL` asks for the network test. Only the exact
+    /// value `1` does, as in `scripts/build-linux.sh` and `docs/building.md`;
+    /// `0`, `false` and an empty value leave it off.
+    fn e2e_enabled(value: Option<&std::ffi::OsStr>) -> bool {
+        value == Some(std::ffi::OsStr::new("1"))
+    }
+
+    #[test]
+    fn the_e2e_gate_is_on_only_for_one() {
+        use std::ffi::OsStr;
+        assert!(e2e_enabled(Some(OsStr::new("1"))));
+        for off in [None, Some(""), Some("0"), Some("false"), Some("true"), Some("11")] {
+            assert!(!e2e_enabled(off.map(OsStr::new)), "{off:?}");
+        }
+    }
+
     /// The end-to-end check against hive's real latest release (#469): the
     /// signed assets the offer would use, downloaded and put through the
     /// same verification [`install`] does. It reads GitHub, so it returns
-    /// early unless `FORAGER_E2E_HIVECTL` is set, which only CI does (see
+    /// early unless `FORAGER_E2E_HIVECTL` is `1`, which only CI sets (see
     /// `scripts/build-linux.sh`); that keeps every other run network-free
     /// while still compiling the test with the workspace suite, whose one
     /// invocation then covers it with no extra build (#863). A latest
@@ -548,8 +564,8 @@ mod tests {
     /// fail, because that is the contract with hive's release workflow.
     #[tokio::test]
     async fn the_latest_hive_release_verifies() {
-        if std::env::var_os("FORAGER_E2E_HIVECTL").is_none() {
-            eprintln!("skipped: FORAGER_E2E_HIVECTL is not set.");
+        if !e2e_enabled(std::env::var_os("FORAGER_E2E_HIVECTL").as_deref()) {
+            eprintln!("skipped: FORAGER_E2E_HIVECTL is not 1.");
             return;
         }
         let assets = match latest_assets().await {

@@ -68,8 +68,7 @@ export function renderHives(): void {
     name.textContent = title;
     name.tabIndex = -1;
     const description = document.createElement("p");
-    // One line; the pointer over it shows the whole text.
-    description.className = "row-desc truncate";
+    description.className = "row-desc";
     description.textContent = describeHive(hive);
     description.title = describeHive(hive);
     const work = document.createElement("p");

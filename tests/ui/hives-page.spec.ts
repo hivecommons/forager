@@ -404,3 +404,27 @@ test("the lists of hives are grids of cards that fit the width of the page", asy
   const narrow = await cards.nth(1).boundingBox();
   expect(narrow!.x + narrow!.width).toBeLessThanOrEqual(SMALLEST.width);
 });
+
+test("long text wraps inside its card and the page is never wider than the window", async ({
+  page,
+}) => {
+  await open(page, long, longHives);
+  for (const size of [{ width: 1280, height: 900 }, SMALLEST]) {
+    await page.setViewportSize(size);
+    const cards = page.locator("#hives li.hive-card, #joined li.hive-card");
+    expect(await cards.count()).toBeGreaterThan(0);
+    const overflow = await page.evaluate(() => {
+      const bad: string[] = [];
+      for (const card of document.querySelectorAll<HTMLElement>("li.hive-card")) {
+        const edge = card.getBoundingClientRect().right;
+        for (const el of card.querySelectorAll<HTMLElement>("*")) {
+          if (el.getBoundingClientRect().right > edge + 0.5) bad.push(el.className || el.tagName);
+        }
+      }
+      const root = document.documentElement;
+      return { bad, wide: root.scrollWidth > root.clientWidth };
+    });
+    expect(overflow.bad).toEqual([]);
+    expect(overflow.wide).toBe(false);
+  }
+});

@@ -11,7 +11,7 @@ import { invoke } from "./tauri.ts";
 const DOWNLOADING =
   "Each task runs in a container, and its files are being downloaded. The first time that is about 2 GB, which can take many minutes. Later starts only download what changed.";
 const UNPACKING = "Everything is downloaded. It is now being unpacked, which can take a minute.";
-const STARTING = "The relay is taking longer than usual to start.";
+const STARTING = "The relay is still starting. This can take a minute or more.";
 
 const timeText = (start: SlowStart): string => {
   const time = `Time so far: ${formatElapsed(Date.now() / 1000 - start.since)}.`;

@@ -144,7 +144,7 @@ test("a download is announced once, not each time the clock moves", async ({ pag
 
   await sendState(page, slow);
   await expect(card(page, "Starting the relay")).toContainText(
-    "The relay is taking longer than usual to start.",
+    "The relay is still starting. This can take a minute or more.",
   );
   await expect(card(page, "Starting the relay")).not.toContainText("How much is left");
 });

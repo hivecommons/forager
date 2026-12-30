@@ -17,6 +17,7 @@ import {
   relay,
   rows,
   send,
+  task,
   tasks,
   working,
 } from "./activity-app.ts";
@@ -72,6 +73,24 @@ test("Show keeps the tasks of one kind, and the totals stay", async ({ page }) =
   await expect(totals(page)).toHaveText(["2", "1", "1", "0"]);
   // The hive is not asked for what is here already.
   expect(await asked(page)).toEqual([7]);
+});
+
+test("a repair that needed no change says so, with its reason, and counts", async ({ page }) => {
+  const repair = task({
+    number: 471,
+    rework: true,
+    pushed: false,
+    pull_requests: [{ repository: "example-org/garden-app", number: 471 }],
+    why: "the pull request was green and mergeable",
+  });
+  await open(page, "/activity", list([repair]));
+  await expect(rows(page)).toHaveCount(1);
+  // What the relay wrote is text, and the pull request is a link.
+  await expect(rows(page)).toContainText(
+    "No change was needed to pull request #471: the pull request was green and mergeable",
+  );
+  await expect(rows(page).getByRole("img", { name: "Finished" })).toBeVisible();
+  await expect(totals(page)).toHaveText(["1", "0", "0", "0"]);
 });
 
 test("Period asks again, and a late answer for the last period is not shown", async ({ page }) => {

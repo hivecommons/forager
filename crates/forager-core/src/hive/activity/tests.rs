@@ -229,6 +229,40 @@ async fn each_outcome_is_told_apart() {
             vec![7],
             None,
         ),
+        // A repair that the verdict ended without a change: finished, with
+        // the reason, and counted — not one without a result.
+        (
+            fix(json!({ "fix_push": "not_pushed", "verdict": "no_work_needed" })),
+            Finished,
+            vec![7],
+            Some("no change was needed"),
+        ),
+        (
+            fix(json!({
+                "fix_push": "not_pushed", "verdict": "no_work_needed",
+                "verdict_reason": "The pull request\nis green."
+            })),
+            Finished,
+            vec![7],
+            Some("The pull request is green."),
+        ),
+        (
+            fix(json!({
+                "fix_push": "not_pushed", "verdict": "no_work_needed",
+                "verdict_reason_kind": "already_done"
+            })),
+            Finished,
+            vec![7],
+            Some("already fixed"),
+        ),
+        // A push that was refused is a failure, not a change that was not
+        // needed.
+        (
+            fix(json!({ "fix_push": "refused", "verdict": "no_work_needed" })),
+            NoResult,
+            vec![7],
+            None,
+        ),
         (
             fix(json!({ "outcome": "blocked", "fix_push": "refused" })),
             Failed,

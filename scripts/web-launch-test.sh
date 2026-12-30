@@ -90,7 +90,7 @@ start() {
 # Open the address $1 as a browser does, and check that it leads to the page
 # $2, which is served. The cookie it gives is in $cookie.
 opens_at() {
-  local page
+  local page whole
   ask GET "/open?${1#*\?}"
   [[ $status == 303 ]] || fail "the printed address got $status, not 303."
   cookie=$(sed -n 's/^set-cookie: \([^;]*\);.*/\1/Ip' "$work/answer")
@@ -99,7 +99,12 @@ opens_at() {
   [[ $page == "$2" ]] || fail "the start opened $page, not $2."
   ask GET "$page" "Cookie: $cookie"
   [[ $status == 200 ]] || fail "$page got $status."
-  content | grep -q '<title>' || fail "$page is not a page."
+  # The page is kept whole before it is searched: `grep -q` ends at its
+  # match, and the sed inside `content`, still writing the page, would be
+  # killed by the closed pipe, which `pipefail` would read as this check
+  # having failed.
+  whole=$(content)
+  [[ $whole == *'<title>'* ]] || fail "$page is not a page."
 }
 
 # Run the command $1 with the arguments in $body, as a page does.

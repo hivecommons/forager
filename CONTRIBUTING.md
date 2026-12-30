@@ -1,7 +1,11 @@
 # Contributing to Forager
 
-Thanks for helping improve Forager, a Linux desktop application built with
-Rust (Tauri) and a TypeScript frontend.
+Thanks for helping improve Forager. Its pages run in your browser, served by
+one program on your Linux computer; the desktop window is the other
+front-end over the same background service, and it is being retired
+(#798, #805). Shared Rust code lives in `crates/forager-core`, the window
+in `src-tauri` and the local web server in `crates/forager-web`; the
+frontend in `ui` is TypeScript.
 
 ## Getting started
 

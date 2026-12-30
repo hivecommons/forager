@@ -409,6 +409,15 @@ export function taskRunning(state: SimpleState): boolean {
   return [state, ...(state.relays ?? [])].some(works);
 }
 
+/// What the quit dialog explains it ends, for where it is read: Forager's own
+/// window (a window and a status icon to close), or a browser tab (a tab, no
+/// icon, and the program behind it that ends with Forager).
+export function quitWhat(inTab: boolean): string {
+  return inTab
+    ? "Forager stops every relay and then ends completely: the background service and the program behind this tab. A tab left open then says that Forager has quit. Nothing runs until you open Forager again. To keep contributing in the background, only close this tab instead."
+    : "Forager stops every relay and then closes completely: this window, the status icon and the background service. Nothing runs until you open Forager again. To keep contributing in the background, only close the window instead.";
+}
+
 /// What the quit dialog says when Forager cannot quit as asked, for `problem`.
 export function quitProblem(problem: string, state: SimpleState | null): string {
   // The names are hivectl's, "docs.2" for a copy: they are typed in a terminal.

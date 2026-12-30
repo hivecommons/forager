@@ -46,18 +46,40 @@ function deliver(event: string, payload: unknown): void {
   for (const handler of handlers.get(event) ?? []) handler(payload);
 }
 
-/// Show `text` at the top of the page, once, for a tab Forager no longer
-/// answers.
-export function showEnded(text: string, doc: Document | undefined = globalThis.document): void {
-  if (!doc) return;
+/// The element that says Forager no longer answers this tab, made once and
+/// kept as the first thing in the page. It is taken out of the page's layout
+/// (see `#forager-ended` in app.css), so the page keeps its shape.
+function endedNotice(doc: Document): HTMLElement {
   let notice = doc.getElementById("forager-ended");
   if (!notice) {
     notice = doc.createElement("p");
     notice.id = "forager-ended";
-    notice.className = "page-alert text-danger";
     notice.setAttribute("role", "alert");
     doc.body.prepend(notice);
   }
+  return notice;
+}
+
+/// Show `text` at the top of the page, once, for a tab whose Forager is not
+/// running: an error, while the page keeps its shape.
+export function showEnded(text: string, doc: Document | undefined = globalThis.document): void {
+  if (!doc) return;
+  const notice = endedNotice(doc);
+  notice.className = "page-alert text-danger";
+  notice.textContent = text;
+}
+
+/// Forager has quit: close what is open, cover the page and make nothing on
+/// it usable, so the tab says one thing — Forager has quit, and how to start
+/// it again — and no control looks usable. A quit that worked is no error,
+/// and no lost connection.
+export function showQuit(text = QUIT, doc: Document | undefined = globalThis.document): void {
+  if (!doc) return;
+  for (const dialog of doc.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
+  const notice = endedNotice(doc);
+  for (const child of [...doc.body.children])
+    if (child !== notice) (child as HTMLElement).inert = true;
+  notice.className = "forager-quit";
   notice.textContent = text;
 }
 
@@ -70,8 +92,10 @@ function connect(): Promise<void> {
     source.onerror = () => {
       // The server is gone, or answers no more: the pages say the service
       // does not answer, and the tab says why. `EventSource` tries again.
+      // After Forager has quit there is nothing left to say or to hear.
+      if (ended) return;
       deliver("forager://disconnected", null);
-      if (!ended) showEnded(NOT_RUNNING);
+      showEnded(NOT_RUNNING);
       resolve();
     };
     source.addEventListener(CHANNEL_EVENT, (event) => {
@@ -79,10 +103,12 @@ function connect(): Promise<void> {
       channels.get(id)?.(message);
     });
     source.addEventListener(EXITED_EVENT, () => {
+      // A quit that worked. The tab says only that, over the whole page: it
+      // is not a lost connection, so the pages are not told the service is
+      // gone, which would show a restart they cannot use.
       ended = true;
       source?.close();
-      deliver("forager://disconnected", null);
-      showEnded(QUIT);
+      showQuit();
     });
   });
   return opened;
@@ -126,7 +152,8 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
       credentials: "same-origin",
     });
   } catch {
-    showEnded(NOT_RUNNING);
+    // After a quit that worked the tab already says so: that stays.
+    if (!ended) showEnded(NOT_RUNNING);
     throw NOT_RUNNING;
   }
   const answer = await response.json().catch(() => null);

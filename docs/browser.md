@@ -5,9 +5,14 @@ Forager is becoming a browser-first application
 your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
 contributors. `scripts/install.sh` installs, updates and removes it. The one
-program file it fetches is part of every release from now on; the releases so
-far do not have it. Every `forager-web` file is signed by the release
-workflow, and the script refuses to install one whose signature does not check.
+program file it fetches is part of every release from
+[v0.1.0-rc2](https://github.com/hivecommons/forager/releases/tag/v0.1.0-rc2)
+on. Until a release for general use exists, the command installs nothing: it
+asks the latest release, which on GitHub is never a pre-release, and only
+pre-releases exist so far — download the file by hand instead, as
+[Installing it by hand](#installing-it-by-hand) describes. Every
+`forager-web` file is signed by the release workflow, and the script refuses
+to install one whose signature does not check.
 
 ## The program file
 
@@ -95,8 +100,9 @@ background service, and its relays.
   already runs. It doesn't start a second one.
 - Closing a tab stops nothing, just as closing the window doesn't.
 - Every open tab shows a change of state without a reload.
-- A tab left open after Forager has quit, or crashed, says so at the top of
-  the page.
+- A tab left open after Forager has quit says only that, over the whole page:
+  nothing on it can be used. One left open after a crash says so at the top of
+  the page, and offers to restart the service.
 - Desktop notifications (a sign-in that ended, a task handed back, a
   withdrawn release) come from the background service, whether a tab is open
   or not.

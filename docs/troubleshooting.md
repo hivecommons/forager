@@ -79,6 +79,12 @@ WARN line saying so — `stopping the relay <name>: QUOTA_UNMEASURABLE
 reason's code and the reading that was judged; other reason codes appear
 in the same line (see [diagnostics](#diagnostics)).
 
+Forager starts hivectl in your home folder and does not hand on hive's
+settings for relays started by hand, such as `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`,
+so the folder or shell Forager was started from does not change how a relay
+measures quota. `HIVE_JUSTFILE` is still used when you set it; if that
+checkout is behind, the message names its folder and how to update it.
+
 *What to do:* use an AI tool with measurable quota, or check your
 subscription — a lapsed or changed subscription can make the quota
 unreadable. Codex says how much is left only for a ChatGPT sign-in, not for
@@ -641,10 +647,14 @@ first line of a stop says whether the task is finished first or handed back. A
 stop Forager makes by itself says `by Forager`.
 
 Each command leaves one INFO line when the service takes it up,
-`command <Name>`: the name alone, because what a command carries is not safe
-to log, and the frequent `GetState` polls are left out. A command the service
-cannot carry out leaves `Command <Name> failed: …` at ERROR, and a join whose
-task dies before it finishes leaves `Command JoinHive failed: …` at WARN.
+`command <Name>` with the command's number (`asked=<n>`): the name and number
+alone, because what a command carries is not safe to log, and the frequent
+`GetState` polls are left out. A command the service cannot carry out leaves
+`Command <Name> failed: …` at ERROR, with the same number, except for a stop
+the service makes by itself, which has none. A join whose task dies before it
+finishes leaves `Command JoinHive failed: …` at WARN. When the window cannot
+reach the service, the window writes `Command <Name> sent to the service
+failed: …` at WARN, without a number.
 
 The **Feedback** page, in the sidebar, writes a report with the last 200 of
 these lines and takes private things out of them first (see

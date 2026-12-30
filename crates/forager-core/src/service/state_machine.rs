@@ -4818,7 +4818,7 @@ impl ServiceStateMachine {
             }
             Ok(Some(name)) => return Some(name),
             Ok(None) => "A relay name is required".to_string(),
-            Err(text) => text,
+            Err(_) => refused_relay_name(name),
         };
         self.outbox.push(Event::Error {
             code: "INVALID_RELAY_NAME".to_string(),
@@ -5208,6 +5208,27 @@ impl ServiceStateMachine {
             if reason_says_it { Vec::new() } else { self.with_copies(self.offered()) };
         self.save_named_running();
     }
+}
+
+/// Why `name` is not a relay name, in words about the name.
+fn refused_relay_name(name: &str) -> String {
+    let mut odd: Vec<char> = Vec::new();
+    for c in name.trim().chars() {
+        let fine = c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        if !fine && !odd.contains(&c) {
+            odd.push(c);
+        }
+    }
+    if odd.is_empty() {
+        return format!(
+            "A relay name is at most {} characters",
+            crate::settings::MAX_ROLE_LENGTH
+        );
+    }
+    let shown = odd.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(" ");
+    format!(
+        "A relay name can have only letters, digits, \"-\" and \"_\". It cannot have {shown}"
+    )
 }
 
 #[cfg(test)]
@@ -8845,6 +8866,18 @@ mod tests {
             matches!(&events[..], [Event::Error { code, .. }] if code == "INVALID_RELAY_NAME"),
             "{events:?}"
         );
+        let events = sm
+            .handle_command(add_relay("Kuckle-Claude-Sonnet-5.6-High", None))
+            .await
+            .unwrap();
+        match &events[..] {
+            [Event::Error { code, text }] => {
+                assert_eq!(code, "INVALID_RELAY_NAME");
+                assert!(text.starts_with("A relay name can have only"), "{text}");
+                assert!(text.contains("\".\"") && !text.contains("role"), "{text}");
+            }
+            other => panic!("{other:?}"),
+        }
         let events = sm
             .handle_command(add_relay("-scan", None))
             .await

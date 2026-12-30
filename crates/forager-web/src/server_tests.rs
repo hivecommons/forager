@@ -329,7 +329,12 @@ async fn a_session_tab_is_opened_on_an_origin_of_its_own() {
     // The ticket buys a page of Forager's own that moves the tab on to the
     // session page itself: the tab makes that navigation, same-origin and
     // with its cookie, where a redirect would be a cross-site one.
-    assert!(text.contains("location.replace(\"/session.html\")"), "{text}");
+    // It does so without a script, which the policy of every answer blocks.
+    let refresh = "<meta http-equiv=\"refresh\" content=\"0;url=/session.html\">";
+    assert!(text.contains(refresh), "{text}");
+    assert!(!text.contains("<script"), "{text}");
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(csp.starts_with("default-src 'self'"), "{csp}");
     let cookie = headers[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.starts_with("forager-session="));
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));

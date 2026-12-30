@@ -301,12 +301,15 @@ async fn open(
 }
 
 /// The page that moves a tab that has just redeemed a ticket on to `next`:
-/// `location.replace` also keeps the ticket's address out of the tab's
-/// history, so going back and reloading start from `next`.
+/// an immediate refresh replaces the ticket's address in the tab's history,
+/// so going back and reloading start from `next`. It is not a script, which
+/// [`CONTENT_SECURITY_POLICY`] would block. `next` is written as it is, so it
+/// must be one of Forager's own addresses.
 fn leading_page(next: &str) -> String {
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>Forager</title></head><body><script>location.replace({next:?})</script></body></html>"
+         <meta http-equiv=\"refresh\" content=\"0;url={next}\">\
+         <title>Forager</title></head><body></body></html>"
     )
 }
 

@@ -159,9 +159,15 @@ async fn control_ends_with_the_relay_and_with_the_tab() {
 
     let window = in_control().await;
     let forgotten = Watched::end_when_forgotten(Arc::downgrade(&window), FORGOTTEN);
+    let dropped = Instant::now();
     drop(window);
     // Returns at once: it does not keep the tab's control.
     forgotten.await;
+    assert!(
+        dropped.elapsed() < Duration::from_secs(2),
+        "the ender kept the window: {:?}",
+        dropped.elapsed()
+    );
 }
 
 #[tokio::test]
@@ -186,7 +192,13 @@ async fn a_tab_that_calls_nothing_ends_its_session_s_commands() {
 
     let tab = in_control().await;
     let gone = Watched::end_when_gone(Arc::downgrade(&tab), GONE);
+    let dropped = Instant::now();
     drop(tab);
     // Returns at once: it does not keep the tab.
     gone.await;
+    assert!(
+        dropped.elapsed() < Duration::from_secs(2),
+        "the ender kept the tab: {:?}",
+        dropped.elapsed()
+    );
 }

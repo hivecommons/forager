@@ -529,8 +529,14 @@ mod tests {
 
         let window = in_control().await;
         let forgotten = Watched::end_when_forgotten(Arc::downgrade(&window), FORGOTTEN);
+        let dropped = Instant::now();
         drop(window);
         // Returns at once: it does not keep the window's control.
         forgotten.await;
+        assert!(
+            dropped.elapsed() < Duration::from_secs(2),
+            "the ender kept the window: {:?}",
+            dropped.elapsed()
+        );
     }
 }

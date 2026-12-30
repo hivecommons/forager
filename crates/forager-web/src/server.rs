@@ -326,19 +326,36 @@ fn see_other(next: String, cookie: &str) -> Response {
 #[derive(Deserialize, Default)]
 struct LaunchAsk {
     next: Option<String>,
+    /// The hive a link names (`crate::link`), which decides the page the
+    /// tab opens at, as this Forager's own state knows it.
+    hive: Option<String>,
 }
 
 async fn launch_ticket(State(app): State<Arc<App>>, ask: Option<Json<LaunchAsk>>) -> Response {
-    let next = ask
-        .and_then(|Json(ask)| ask.next)
-        .unwrap_or_else(|| "/".into());
-    if !is_own_page(&next) {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!("Not a page of Forager.")),
-        )
-            .into_response();
-    }
+    // A link's hive is this Forager's to answer for: the page is built here,
+    // from the address alone and with the address encoded into it, so
+    // nothing the caller says names a page — unlike `next`, which is only
+    // taken once it is one of Forager's own.
+    let next = match ask.map(|Json(ask)| ask) {
+        Some(LaunchAsk {
+            hive: Some(hive), ..
+        }) => crate::link::landing(
+            Some(&hive),
+            &forager_core::service::get_service_state().await,
+        ),
+        Some(LaunchAsk { next, .. }) => {
+            let next = next.unwrap_or_else(|| "/".into());
+            if !is_own_page(&next) {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!("Not a page of Forager.")),
+                )
+                    .into_response();
+            }
+            next
+        }
+        None => "/".into(),
+    };
     Json(json!({ "address": app.tab_address(&next) })).into_response()
 }
 

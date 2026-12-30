@@ -4,8 +4,7 @@ Forager is becoming a browser-first application
 ([#798](https://github.com/hivecommons/forager/issues/798)): its pages run in
 your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
-contributors. The way to install it, and the link that opens Forager at a
-hive, come later.
+contributors. The way to install it comes later.
 
 ## Trying it
 
@@ -85,6 +84,41 @@ does beyond the page is the program's, not the page's:
   include the log, which both `forager-web` processes write under the XDG
   state dir (`~/.local/state/forager` by default) — the same files the
   window's processes write, so a report from either tells the same story.
+
+## A link that opens Forager at a hive
+
+A web page — a hive's contributor page, one day — can open Forager at a
+hive with a link of Forager's own scheme, which names the hive by its
+address:
+
+```text
+forager://hive/<the hive's address, percent-encoded>
+```
+
+For example, `forager://hive/https%3A%2F%2Fhub.example%2Fbees` opens Forager
+at `https://hub.example/bees`. The desktop has to know the scheme, which the
+installed program registers; until then, from a checkout, the program takes
+the link as its argument:
+
+```sh
+FORAGER_UI_DIR=dist target/debug/forager-web \
+  'forager://hive/https%3A%2F%2Fhub.example%2Fbees'
+```
+
+- It works whether Forager runs or not: a running Forager opens the tab, and
+  one that doesn't run starts, as a plain start does.
+- The link only points at the hive. The tab lands on the Hives page with the
+  hive asked and shown, as when its address is typed there; joining it stays
+  the contributor's own act, and nothing is joined, agreed, started or
+  changed by the link itself.
+- The first time, the Welcome page and the consent statement come first, and
+  the hive is still named after them, so the person the link brought lands
+  on it.
+- A link whose hive is not valid, or that does not answer, gets the Hives
+  page's message for it, and nothing else happens.
+
+The link is read in `crates/forager-web/src/link.rs`, and the address it
+names is carried through the pages in `ui/linked-hive.ts`.
 
 ## How it is kept safe
 

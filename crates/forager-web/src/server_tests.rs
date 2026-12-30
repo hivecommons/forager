@@ -242,6 +242,61 @@ async fn a_second_start_gets_a_ticket_and_a_page_does_not() {
 }
 
 #[tokio::test]
+async fn a_link_names_the_page_a_second_starts_tab_opens_at() {
+    let f = fixture();
+    // The hive a link named decides the page, and only the address's own
+    // page is named: nothing the caller says picks another one.
+    let ask = |hive: &str| {
+        HttpRequest::post("/launch/ticket")
+            .header("host", HOST)
+            .header(guard::SECRET_HEADER, f.app.secret.clone())
+            .header("content-type", "application/json")
+            .body(body(json!({ "hive": hive })))
+            .unwrap()
+    };
+    for (hive, page) in [
+        ("https://hub.example/bees", "choose-hive.html"),
+        // A service that does not answer decides nothing: the Hives page.
+        // (No service runs here, which is that case.)
+        (
+            "https://hub.example/bees/../../other/page.html",
+            "choose-hive.html",
+        ),
+    ] {
+        let (status, _, text) = f.send(ask(hive)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let address = serde_json::from_str::<Value>(&text).unwrap()["address"]
+            .as_str()
+            .unwrap()
+            .strip_prefix(&format!("http://{HOST}"))
+            .unwrap()
+            .to_string();
+        let open = HttpRequest::get(address.as_str())
+            .header("host", HOST)
+            .header("sec-fetch-site", "none")
+            .body(Body::empty())
+            .unwrap();
+        let (status, headers, _) = f.send(open).await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "{hive}");
+        assert_eq!(
+            headers[header::LOCATION],
+            format!("/{page}?hive={}", crate::link::encode_query(hive)).as_str(),
+            "{hive}"
+        );
+    }
+    // An ask that names no hive and no page opens where it always did.
+    let plain = HttpRequest::post("/launch/ticket")
+        .header("host", HOST)
+        .header(guard::SECRET_HEADER, f.app.secret.clone())
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let (status, _, text) = f.send(plain).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(text.contains("/open?ticket="));
+}
+
+#[tokio::test]
 async fn files_outside_the_frontend_are_not_served() {
     let f = fixture();
     for path in [

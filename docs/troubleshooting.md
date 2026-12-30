@@ -486,18 +486,20 @@ after "Finish the current task, then quit". A failed start moves
 Forager to needs attention with the failure's reason (`RELAY_START_FAILED`,
 `ROLE_REFUSED`, `HIVE_TOO_OLD` and so on, depending on the cause). A failed
 pause only shows the notice and leaves the state unchanged. A failed resume
-may briefly show Working until the next poll reports the pause again:
+may briefly show Working until the next poll reports the pause again. A
+failed add or remove of a named relay only shows the notice as well:
+nothing is saved, and nothing is forgotten:
 
 | The window says | The log says | Code | What it means and what to do |
 | --- | --- | --- | --- |
+| "Could not add \<name\>: …" | "could not add the relay \<name\>: …" | `ADD_RELAY_FAILED` | The relay could not be added. Nothing is saved; try again, and check that the hive is reachable and the AI tool is installed. |
 | "The relay could not be started" | "could not start the relay: …" | `RELAY_START_FAILED` | Start could not launch the relay; see [its section above](#relay_start_failed--the-relay-could-not-be-started). |
 | "The relay's task could not be paused and is still running: …" | "Cannot pause the relay: …" | `RELAY_PAUSE_FAILED` | Pause could not pause the relay. The task keeps running; try Pause again, or stop the relay instead. |
 | "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done, and a repair it is working on. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
 | "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows; for a copy such as "docs 2", `docs.2`) says what hivectl itself sees. |
-| "Could not add <name>: …" | "could not add the relay <name>: …" | `ADD_RELAY_FAILED` | The relay could not be added. The notice and the log name what hivectl said; check the hive is reachable and the relay's AI tool is installed, then add it again. |
-| "Could not remove <name>: …" | "could not remove the relay <name>: …" | `REMOVE_RELAY_FAILED` | The relay could not be removed. A relay Forager supervises is stopped first, and a stop that fails refuses the removal (see the stop row above); otherwise check the hive is reachable, then remove it again. |
+| "Could not remove \<name\>: …" | "could not remove the relay \<name\>: …" | `REMOVE_RELAY_FAILED` | The relay could not be removed. Nothing is forgotten: it stays saved with its role, model and effort. A relay Forager runs is stopped for the removal first, and a stop that fails refuses the removal before this code (see the stop row above). Try again, and check that the hive is reachable. |
 
 The "…" stands for what hivectl said. The window does not show the code:
 look a failure up by the words, in the window or in the log (see

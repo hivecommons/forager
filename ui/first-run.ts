@@ -15,6 +15,7 @@ import { CHECK_ORDER, claudeFor, claudeForOthers, failingChecks, fixHint } from 
 import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
 import type { Help, SetupHelp, Step } from "./setup-steps.js";
+import { linkedHive } from "./linked-hive.js";
 import { channel, invoke, listen } from "./tauri.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
@@ -451,8 +452,11 @@ async function handleContinue(): Promise<void> {
   btn.disabled = true;
   btn.textContent = "Loading…";
 
+  // A link that named a hive is passed on, so that the hive is still named
+  // on the page that comes after the statement.
+  const hive = linkedHive(window.location.search);
   try {
-    await invoke("proceed_to_consent");
+    await invoke("proceed_to_consent", hive === null ? undefined : { hive });
   } catch (err) {
     console.error("Failed to proceed:", err);
     btn.disabled = false;

@@ -6,7 +6,7 @@ use crate::secret::{
     Running, random_hex, read_running, remove_running, running_file, write_running,
 };
 use crate::server::{self, App};
-use forager_core::service::{ensure_service_running, socket};
+use forager_core::service::{ensure_service_running, get_service_state, socket};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,11 +16,12 @@ use tracing::{info, warn};
 /// open finds the next Forager there, and says that it must be opened again.
 pub const PORT: u16 = 47837;
 
-/// Start Forager, or open a tab on the one that runs.
-pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
+/// Start Forager, or open a tab on the one that runs. A link that names a
+/// hive (`crate::link`) decides the page the tab opens at.
+pub async fn start(ui: PathBuf, browser: bool, hive: Option<String>) -> anyhow::Result<()> {
     let file = running_file(&socket::default_dir());
     if let Some(running) = read_running(&file) {
-        match ask_for_tab(&running).await {
+        match ask_for_tab(&running, hive.as_deref()).await {
             Ok(address) => {
                 info!("Forager already runs; opening a tab on it");
                 show(&address, browser);
@@ -31,6 +32,7 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
     }
 
     ensure_service_running().await?;
+    let state = get_service_state().await;
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).await {
         Ok(listener) => listener,
         Err(_) => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
@@ -62,7 +64,8 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
     info!("Forager listens on http://127.0.0.1:{port}/");
 
     let watcher = tokio::spawn(crate::watch::watch(app.clone()));
-    show(&app.tab_address("/"), browser);
+    let next = crate::link::landing(hive.as_deref(), &state);
+    show(&app.tab_address(&next), browser);
 
     // Both origins end together: whichever of the quit, the signals or the
     // watcher's end comes first lets each server finish its answers.
@@ -103,11 +106,12 @@ pub async fn start(ui: PathBuf, browser: bool) -> anyhow::Result<()> {
     result.map_err(Into::into)
 }
 
-/// Ask the Forager that `running` describes for the address of a new tab.
-/// Only that Forager's own tab address is taken for an answer: the port is
-/// public once the Forager that wrote `running` is gone, and whatever else
-/// may be listening on it must not have the browser opened where it chose.
-async fn ask_for_tab(running: &Running) -> anyhow::Result<String> {
+/// Ask the Forager that `running` describes for the address of a new tab,
+/// at the hive a link names when there is one. Only that Forager's own tab
+/// address is taken for an answer: the port is public once the Forager that
+/// wrote `running` is gone, and whatever else may be listening on it must
+/// not have the browser opened where it chose.
+async fn ask_for_tab(running: &Running, hive: Option<&str>) -> anyhow::Result<String> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(5))
@@ -116,10 +120,14 @@ async fn ask_for_tab(running: &Running) -> anyhow::Result<String> {
         "http://{}/launch/ticket",
         SocketAddr::from((Ipv4Addr::LOCALHOST, running.port))
     );
+    let mut ask = serde_json::json!({});
+    if let Some(hive) = hive {
+        ask["hive"] = serde_json::Value::String(hive.to_string());
+    }
     let answer: serde_json::Value = client
         .post(url)
         .header(crate::guard::SECRET_HEADER, &running.secret)
-        .json(&serde_json::json!({}))
+        .json(&ask)
         .send()
         .await?
         .error_for_status()?

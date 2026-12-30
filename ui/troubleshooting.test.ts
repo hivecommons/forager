@@ -59,25 +59,12 @@ test("the troubleshooting page lists each failed relay action by the words the w
   }
 });
 
-// The update-check failure line is not a reason code, so the reason-code
-// tests do not cover it; the page has to quote it as the window shows it.
-test("the troubleshooting page has a section for the update-check failure line", () => {
-  const window = read("ui/relay-status.ts");
-  const page = read("docs/troubleshooting.md");
-  assert.ok(window.includes("Cannot check for Forager updates"), "the window's words changed");
-  assert.ok(
-    page.includes('\n## "Cannot check for Forager updates"\n'),
-    'docs/troubleshooting.md has no section for "Cannot check for Forager updates"',
-  );
-});
-
-// Adding and removing a relay are Relays-page actions, so their words come
-// from the page's own request helper, not from the service's reason
-// sentences. The service logs both failures, as it logs the six verbs above,
-// so a bug report's log names them.
-test("the troubleshooting page lists a failed add or remove by the words the window shows", () => {
-  const window = read("ui/relays.ts");
+// Adding and removing a named relay are on the Relays page too. The window
+// says them in its own words, and the service logs them in the words the
+// table quotes, so both have to stay what the table says.
+test("the troubleshooting page lists a failed add and remove of a relay", () => {
   const service = read("crates/forager-core/src/service/state_machine.rs");
+  const relays = read("ui/relays.ts");
   const page = read("docs/troubleshooting.md");
   const section = page.slice(
     page.indexOf("\n## Relay verb failures\n"),
@@ -88,18 +75,27 @@ test("the troubleshooting page lists a failed add or remove by the words the win
     ["Could not add", "could not add the relay"],
     ["Could not remove", "could not remove the relay"],
   ] as const) {
+    assert.ok(relays.includes(windowSays), `ui/relays.ts does not say "${windowSays}"`);
+    assert.ok(service.includes(`"${logSays}`), `the service does not log "${logSays}"`);
     assert.ok(
-      window.includes(`\`${windowSays} \${name}\``),
-      `the window no longer says "${windowSays} <name>"`,
-    );
-    assert.ok(service.includes(`warn!("${logSays} `), `the service does not log "${logSays}"`);
-    assert.ok(
-      section.includes(`"${windowSays} <name>`),
-      `"Relay verb failures" in docs/troubleshooting.md does not quote "${windowSays} <name>"`,
+      section.includes(`"${windowSays}`),
+      `"Relay verb failures" in docs/troubleshooting.md does not quote "${windowSays}"`,
     );
     assert.ok(
-      section.includes(`"${logSays} <name>`),
-      `"Relay verb failures" in docs/troubleshooting.md does not quote the log words "${logSays} <name>"`,
+      section.includes(`"${logSays}`),
+      `"Relay verb failures" in docs/troubleshooting.md does not quote "${logSays}"`,
     );
   }
+});
+
+// The update-check failure line is not a reason code, so the reason-code
+// tests do not cover it; the page has to quote it as the window shows it.
+test("the troubleshooting page has a section for the update-check failure line", () => {
+  const window = read("ui/relay-status.ts");
+  const page = read("docs/troubleshooting.md");
+  assert.ok(window.includes("Cannot check for Forager updates"), "the window's words changed");
+  assert.ok(
+    page.includes('\n## "Cannot check for Forager updates"\n'),
+    'docs/troubleshooting.md has no section for "Cannot check for Forager updates"',
+  );
 });

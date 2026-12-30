@@ -165,8 +165,9 @@ pub enum ServiceCommand {
 }
 
 impl ServiceCommand {
-    /// The variant name, for log lines. Never the payload: `Hello` carries
-    /// the auth token and keys are entered through here too.
+    /// The variant name, for the log lines the service writes at INFO and
+    /// above. The payload is not safe to log there: `Hello` carries the auth
+    /// token and keys are entered through here too.
     pub fn name(&self) -> &'static str {
         match self {
             Self::Hello { .. } => "Hello",
@@ -339,7 +340,7 @@ impl From<Command> for ServiceCommand {
 }
 
 #[cfg(test)]
-mod command_name_tests {
+mod tests {
     use super::ServiceCommand;
 
     #[test]

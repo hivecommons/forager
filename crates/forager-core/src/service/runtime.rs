@@ -148,11 +148,6 @@ impl Shared {
     /// requester's terminal reply. Hold the lock through publication to keep
     /// observers in command order.
     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
-        // Only the variant name: the payload can hold keys. State polls are
-        // too frequent to log.
-        if !matches!(cmd, ServiceCommand::GetState) {
-            info!("command {}", cmd.name());
-        }
         match self.turn_after_startup(&cmd, self.next_number()).await {
             Ok(turn) => self.handle_in_turn(cmd, turn).await,
             Err(refusal) => refusal,
@@ -240,11 +235,18 @@ impl Shared {
     }
 
     /// [`Self::handle`] for a command that has waited for the startup work.
+    /// The socket dispatches here without going through [`Self::handle`], so
+    /// it is the one path every command takes.
     pub(super) async fn handle_in_turn(
         self: &Arc<Self>,
         cmd: ServiceCommand,
         turn: Turn<'_>,
     ) -> Event {
+        // The arrival line. Only the variant name: the payload can hold keys.
+        // State polls are too frequent to log.
+        if !matches!(cmd, ServiceCommand::GetState) {
+            info!("command {}", cmd.name());
+        }
         let asked = turn.asked;
         if stops_all(&cmd) {
             self.last_stop.fetch_max(asked, Ordering::Relaxed);
@@ -740,7 +742,6 @@ impl Shared {
         let result = match client {
             Some(client) => {
                 let hive = hive.clone();
-                let hive_name = hive.clone();
                 match tokio::task::spawn_blocking(move || {
                     crate::join::join_hive_at(client.as_ref(), &hub, address.as_deref(), &hive)
                 })
@@ -748,7 +749,10 @@ impl Shared {
                 {
                     Ok(result) => Some(result),
                     Err(e) => {
-                        warn!("Command JoinHive failed: join of {hive_name} did not finish: {e}");
+                        // No hive name in the line: a join that dies this
+                        // early never reaches the state, so the Feedback
+                        // report would not know the name to take out.
+                        warn!("Command JoinHive failed: the join task did not finish: {e}");
                         return Event::Error {
                             code: "command_failed".into(),
                             text: e.to_string(),

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { refusal } from "./service-error.ts";
 import {
   afterTaskText,
   FEATURE_TEXT,
@@ -9,6 +10,8 @@ import {
   relayStatusLines,
   REASON_TEXT,
   roleLine,
+  startCancelled,
+  startFailure,
   withReleasesLink,
   RELEASES_PAGE,
 } from "./relay-status.ts";
@@ -426,5 +429,20 @@ test("a stop of some relays is not said to be the end of contributing", () => {
   assert.equal(
     afterTaskText(state("Stop", "Stop", "Stop")),
     "Forager stops contributing when the current task is done.",
+  );
+});
+
+test("a cancelled start is known by its code, not by its words", () => {
+  assert.equal(startCancelled(refusal("However the service words it. (START_CANCELLED)")), true);
+  assert.equal(
+    startFailure("Could not start", refusal("However the service words it. (START_CANCELLED)")),
+    "However the service words it.",
+  );
+  // The words alone, as a page that matched them used to know them, say
+  // nothing: they may change in any release.
+  assert.equal(startCancelled(refusal("The start was cancelled.")), false);
+  assert.equal(
+    startFailure("Could not start", refusal("hub refused (JOIN_FAILED)")),
+    "Could not start: hub refused",
   );
 });

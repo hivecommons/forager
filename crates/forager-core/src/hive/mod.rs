@@ -549,6 +549,18 @@ pub enum HiveError {
 }
 
 impl HiveError {
+    /// The service's stable code when a join fails with this error: a hive
+    /// that has not approved the request yet is waiting, not failing, so it
+    /// has a code of its own for the window to tell it from a refusal. The
+    /// words of the error are presentation and may change in any release;
+    /// this code is the part the window may match on.
+    pub fn join_refusal_code(&self) -> &'static str {
+        match self {
+            HiveError::AccessPending { .. } => "ACCESS_PENDING",
+            _ => "JOIN_FAILED",
+        }
+    }
+
     /// Convert to a user-facing Reason.
     pub fn to_reason(&self) -> Reason {
         match self {

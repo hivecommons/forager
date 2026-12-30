@@ -309,6 +309,14 @@ cached state from any `State` seen along the way. `Reply` and `Error` are
 sent only to the requester; every connected window also sees the `State`
 events a command produced, in command order.
 
+The window keeps the code of an `Error` beside its words at the boundary
+the pages see (`ui/service-error.ts`), so a page that has to tell two
+refusals apart matches the code, not the words: a start the contributor
+cancelled (`START_CANCELLED`), a join waiting for the hive to approve the
+request (`ACCESS_PENDING`), a hive whose unencrypted address is not
+accepted yet (`HTTP_NOT_ACCEPTED`). The words are presentation and may
+change in any release; the codes are stable, as the reason codes below are.
+
 ### Reply timeouts
 
 The window waits 5 s for an ordinary reply, but longer for commands that

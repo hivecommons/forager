@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { refusal } from "./service-error.ts";
 import {
   accessNote,
   canJoin,
@@ -100,12 +101,12 @@ test("a hive that needs access says how to ask for it until it is joined", () =>
 test("a join refused for access reads as waiting, not as a failure", () => {
   const waiting = joinFailureText(
     "bees",
-    "waiting for bees to approve your request to contribute (JOIN_FAILED)",
+    refusal("waiting for bees to approve your request to contribute (ACCESS_PENDING)"),
   );
   assert.ok(waiting.startsWith("Waiting for bees to approve"));
   assert.equal(
-    joinFailureText("bees", "hub refused (JOIN_FAILED)"),
-    "Could not join bees: hub refused (JOIN_FAILED)",
+    joinFailureText("bees", refusal("hub refused (JOIN_FAILED)")),
+    "Could not join bees: hub refused",
   );
 });
 

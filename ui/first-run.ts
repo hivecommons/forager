@@ -16,6 +16,7 @@ import type { CheckName, SetupChecks } from "./setup-checks.js";
 import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-steps.js";
 import type { Help, SetupHelp, Step } from "./setup-steps.js";
 import { linkedHive } from "./linked-hive.js";
+import { errorText } from "./service-error.ts";
 import { channel, invoke, listen } from "./tauri.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
@@ -334,7 +335,7 @@ function submitClaudeCode(code: string | null): void {
   claudeInput.value = "";
   if (promptId !== undefined) {
     void invoke("submit_claude_code", { promptId, code }).catch((error: unknown) => {
-      signInStatus.textContent = typeof error === "string" ? error : "Could not submit the code.";
+      signInStatus.textContent = errorText(error) ?? "Could not submit the code.";
     });
   }
 }
@@ -392,7 +393,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
     await runChecks();
   } catch (error) {
     continueButton.disabled = continueWasDisabled;
-    signInStatus.textContent = typeof error === "string" ? error : "Sign-in failed. Try again.";
+    signInStatus.textContent = errorText(error) ?? "Sign-in failed. Try again.";
     if (provider === "claude") {
       // It can have worked all the same, when only its answer did not come.
       claudePromptId = undefined;
@@ -429,8 +430,7 @@ async function handleInstallHivectl(): Promise<void> {
     signInStatus.textContent = "";
     await runChecks();
   } catch (error) {
-    signInStatus.textContent =
-      typeof error === "string" ? error : "Could not install hivectl. Try again.";
+    signInStatus.textContent = errorText(error) ?? "Could not install hivectl. Try again.";
   } finally {
     for (const button of buttons) button.disabled = false;
     signingIn = false;

@@ -212,7 +212,7 @@ In the browser every page loads `skin.css` after `app.css`. The server writes
 it (`crates/forager-core/src/skin`): new values for the colours above except
 the permission chips and `--brand`, and for `--font-ui`, `--radius-card` and
 `--radius-control`. The skin is the one of the hive Forager works for, or the
-one chosen in Preferences. Without one the file is empty, and the page has the
+one chosen in Preferences. Without one the file sets nothing, and the page has the
 values of `app.css`.
 
 - Only plain colours, font names and corner sizes are read from a hive, and the

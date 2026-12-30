@@ -1,6 +1,5 @@
 //! Tauri command handlers for the Forager window.
 
-use forager_core::reason::refusal_code;
 use crate::core::{
     hive::JoinedHive,
     join::{self, FoundHive, HubHive, ModelChoice, ModelOffer, RulesCheck},
@@ -18,6 +17,7 @@ use forager_core::{
         hivectl::{auth, download, HivectlClient},
         http, Hive,
     },
+    reason::refusal_code,
     service::{client::send_command_after, socket::default_dir},
     signin::github,
 };

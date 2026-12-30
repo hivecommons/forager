@@ -633,11 +633,12 @@ impl Reason {
 /// The stable code a service refusal carries, read back out of the display
 /// string `"{text} ({code})"` that the client builds from `Event::Error`.
 ///
-/// One grammar owns the convention: the string ends in a space and a
-/// bracketed code, and a code is non-empty and made of ASCII letters,
-/// digits and `_`, in one case only (`START_IN_PROGRESS`, `parse_error`,
-/// `timeout`). Any other bracketed ending, such as `(os error 2)`, is
-/// prose and gives `None`.
+/// The suffix is ` ({code})` at the very end of the string. The code
+/// starts with an ASCII letter, followed by zero or more ASCII letters
+/// of the same case, digits or underscores. For example, the service emits
+/// `START_IN_PROGRESS` and `parse_error`. An ending such as `(os error 2)`
+/// gives `None`. The TypeScript parser in `ui/service-error.ts` follows
+/// this grammar for errors passed to the page.
 pub fn refusal_code(error: &str) -> Option<&str> {
     let inner = error.strip_suffix(')')?;
     let (_, code) = inner.rsplit_once(" (")?;
@@ -659,7 +660,7 @@ pub fn refusal_code(error: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod refusal_code_tests {
+mod tests {
     use super::refusal_code;
 
     #[test]
@@ -669,7 +670,14 @@ mod refusal_code_tests {
             Some("START_IN_PROGRESS")
         );
         assert_eq!(refusal_code("bad command (parse_error)"), Some("parse_error"));
-        assert_eq!(refusal_code("too slow (timeout)"), Some("timeout"));
+    }
+
+    #[test]
+    fn accepts_the_full_code_grammar() {
+        // Synthetic codes exercise syntax beyond the codes emitted today.
+        assert_eq!(refusal_code("failed (example)"), Some("example"));
+        assert_eq!(refusal_code("failed (CODE_2)"), Some("CODE_2"));
+        assert_eq!(refusal_code("failed (code_2)"), Some("code_2"));
     }
 
     #[test]
@@ -677,6 +685,10 @@ mod refusal_code_tests {
         assert_eq!(refusal_code("No such file (os error 2)"), None);
         assert_eq!(refusal_code("failed (Os_Error)"), None);
         assert_eq!(refusal_code("failed ()"), None);
+        assert_eq!(refusal_code("failed (2code)"), None);
+        assert_eq!(refusal_code("failed (_code)"), None);
+        assert_eq!(refusal_code("failed (café)"), None);
+        assert_eq!(refusal_code("failed (parse_error)\n"), None);
         assert_eq!(refusal_code("(START_IN_PROGRESS)"), None);
         assert_eq!(refusal_code("no brackets"), None);
         assert_eq!(refusal_code("code in the middle (parse_error) more"), None);

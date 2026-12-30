@@ -13,6 +13,29 @@ test("a refusal in lower-case words keeps its code too", () => {
   assert.equal(errorCode(refusal("No answer (command_failed)")), "command_failed");
 });
 
+test("the refusal suffix follows the Rust code grammar", () => {
+  for (const code of ["example", "CODE_2", "code_2"]) {
+    const refused = refusal(`Failed (during setup) (${code})`);
+    assert.equal(errorCode(refused), code);
+    assert.equal(String(refused), "Failed (during setup)");
+  }
+
+  for (const text of [
+    "failed (Os_Error)",
+    "failed ()",
+    "failed (2code)",
+    "failed (_code)",
+    "failed (café)",
+    "failed (parse_error)\n",
+    "(START_IN_PROGRESS)",
+    "code in the middle (parse_error) more",
+  ]) {
+    const own = refusal(text);
+    assert.equal(errorCode(own), null);
+    assert.equal(String(own), text);
+  }
+});
+
 test("an error without the service's code carries none", () => {
   const own = refusal("Could not run the command (os error 2)");
   assert.equal(String(own), "Could not run the command (os error 2)");

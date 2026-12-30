@@ -6,11 +6,8 @@
 // part a page may match on when it has to tell two refusals apart; the words
 // are presentation and may change in any release.
 
-// The service's code for a command it refused, in brackets at the end of the
-// error the window process gives the page: capitals ("JOIN_FAILED") or
-// lower-case words joined by "_" ("command_failed"). Any other words in
-// brackets, such as "(os error 2)", are the error's own.
-const CODE = / \((?:[A-Z][A-Z_]*|[a-z]+(?:_[a-z]+)+)\)$/;
+// Keep this suffix grammar in sync with forager_core::reason::refusal_code.
+const CODE = / \(([A-Z][A-Z0-9_]*|[a-z][a-z0-9_]*)\)$/;
 
 /// The error of a command the service refused, with the service's stable
 /// `code` kept beside its words. `String` of it is the words alone, without
@@ -35,8 +32,8 @@ export class ServiceError extends Error {
 export function refusal(error: string): ServiceError {
   const end = error.match(CODE);
   return new ServiceError(
-    end === null ? error : error.slice(0, error.length - end[0].length),
-    end === null ? null : end[0].slice(2, -1),
+    end === null ? error : error.slice(0, end.index),
+    end === null ? null : end[1],
   );
 }
 

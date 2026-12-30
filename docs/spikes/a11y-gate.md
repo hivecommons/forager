@@ -66,19 +66,24 @@
 `tests/ui/a11y-pages.spec.ts` runs the same gate over every page of the
 running app — Welcome, Consent, Permissions, Choose a hive, Status (with and
 without its stop dialog open), Activity, Your relays, Relay settings,
-Preferences, Help, Feedback, the Session window, and the page a browser tab
-gets when Forager is not running — with the scripted-app pattern
-(`__TAURI__` stub plus `page.goto`) that the contrast specs use. Per page, in
-both colour schemes:
+Preferences, the four help articles (each as the app window's Help page and
+as the Help window's own page of it), Feedback, the Session window, and the
+page a browser tab gets when Forager is not running — with the scripted-app
+pattern (`__TAURI__` stub plus `page.goto`) that the contrast specs use.
+Per page, in both colour schemes:
 
 - the full axe scan, with colour contrast measured apart from it exactly as
   `light-contrast.spec.ts` and `dark-contrast.spec.ts` measure it (buttons
   left out of that one rule, because the browser paints them with its own
   face and axe reads their `background-color` instead);
-- the keyboard order: every control the page shows is reached by Tab, in the
-  order the DOM gives;
 - the Status page's announcements are live regions (`role="status"`,
   `aria-live`), and its open dialog scans clean.
+
+The keyboard order — every control the page shows is reached by Tab, in the
+order the DOM gives — is checked once per page, in the light scheme: the
+scheme changes the colours, not where the keyboard goes. The help articles
+are scanned by `help-page.spec.ts` as well, which checks the design of the
+Help windows apart from this gate.
 
 The Status page's dialog focus trap, and the keyboard's way in and out of it,
 were already gated by `tests/ui/stop.spec.ts`; the gate test
@@ -107,12 +112,17 @@ the dialog focus trap — is already gated in CI (see above).
 
 **Test Plan**:
 1. Use Fedora Workstation 41 (Orca default) with Orca running.
-2. Build and serve the pages: `npm run build && npx serve dist -l 5173`. Or
-   run the app itself, whose window is WebKitGTK.
+2. Build and serve the pages: `npm run build && npx serve dist -l 5173`. The
+   app's own windows show these same pages and are WebKitGTK as well, so
+   walking the app instead of the served copy is as good; the addresses
+   below are the served copy's, which the app's built-in server for browser
+   tabs does not use — it serves the pages as files, at a one-time address.
 3. Open the pages one by one in a WebKitGTK browser (e.g. GNOME Web /
    Epiphany) at `http://localhost:5173/first-run`, `/consent`,
    `/permissions`, `/choose-hive`, `/simple-view`, `/activity`, `/relays`,
-   `/relay-settings`, `/preferences`, `/help`, `/feedback` and `/session`.
+   `/relay-settings`, `/preferences`, `/help` (and its other articles,
+   `/help-troubleshooting`, `/help-permissions` and
+   `/help-what-you-agreed-to`), `/feedback` and `/session`.
 4. Navigate each page entirely by keyboard.
 5. Verify Orca announces:
    - Each page by its title and headings, and the sidebar's sections;

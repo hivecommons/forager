@@ -124,6 +124,12 @@ computer. Other programs, and other users, can be on it too. So the server:
   wrote it still runs, so that starting Forager again can ask the running one
   for a ticket — and opens a tab only at the address that Forager itself
   names;
+- sends a `Content-Security-Policy` with every answer: the window's policy
+  from `tauri.conf.json` without the `ipc:` hosts, which exist only in the
+  window, plus `frame-ancestors 'none'` (the window has no frames). It
+  bounds what a script that came to run in a page can do — load nothing and
+  reach nothing but Forager's own pages, GitHub and Claude — and keeps
+  another site from showing a Forager page inside itself;
 - limits a session tab to watching and controlling the one session its own
   `HttpOnly` cookie names, on the origin of `127.0.0.2` — a different origin
   to a browser, whose cookie the pages' origin cannot read and whose requests
@@ -133,4 +139,5 @@ computer. Other programs, and other users, can be on it too. So the server:
 
 As in the window, API keys go from a page to the service, and never from the
 service to a page. The code is in `crates/forager-web/src/guard.rs`,
-`peer.rs`, `secret.rs` and `session.rs`, and each point has a test there.
+`peer.rs`, `secret.rs`, `session.rs` and `server.rs`, and each point has a
+test there.

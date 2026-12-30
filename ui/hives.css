@@ -265,7 +265,10 @@ code {
 .hive-card {
   min-inline-size: 0;
   overflow-wrap: anywhere;
+  /* One column, never wrapped: a wrapping column in a stretched grid item
+     would put the card's parts side by side, outside the card. */
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
   padding: 0.75rem 0.875rem;
   border: 1px solid var(--border);
@@ -283,13 +286,6 @@ code {
 }
 
 .hive-card .row-meta {
-  white-space: normal;
-}
-
-/* Text wraps inside its card: no single line, however long the description. */
-.hive-card .row-desc {
-  overflow: visible;
-  text-overflow: clip;
   white-space: normal;
 }
 

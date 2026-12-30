@@ -68,7 +68,9 @@ export function renderHives(): void {
     name.textContent = title;
     name.tabIndex = -1;
     const description = document.createElement("p");
-    description.className = "row-desc";
+    // One line; the pointer over it shows the whole text. A description that
+    // arrives later then moves no other card.
+    description.className = "row-desc truncate";
     description.textContent = describeHive(hive);
     description.title = describeHive(hive);
     const work = document.createElement("p");

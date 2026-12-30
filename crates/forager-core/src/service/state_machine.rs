@@ -898,7 +898,10 @@ impl ServiceStateMachine {
     /// Handle a command from a client. Returns the events the command
     /// produced, in order.
     pub async fn handle_command(&mut self, cmd: ServiceCommand) -> Result<Vec<Event>> {
-        debug!("Handling command: {:?}", cmd);
+        // Only the variant name, like the arrival line: the payload can
+        // hold addresses and names a contributor chose, and this line is
+        // written to the shared log the Feedback page sends.
+        debug!("Handling command: {}", cmd.name());
         self.outbox.clear();
         // A service that ends while the hive's own relay waits to be stopped
         // does not interrupt the contributor: they chose it.

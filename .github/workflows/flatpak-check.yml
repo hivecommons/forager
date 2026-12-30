@@ -25,6 +25,14 @@ on:
 permissions:
   contents: read
 
+# One build per pull request, and one per ref on main: a newer push cancels
+# the build still running for an older commit, so the bundle that finishes
+# last is always the newest. A push during the Monday scheduled run cancels
+# it too; the newer build downloads the same dependencies.
+concurrency:
+  group: flatpak-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   flatpak:
     name: Build Flatpak (x86_64)

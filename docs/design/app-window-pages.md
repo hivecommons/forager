@@ -323,9 +323,10 @@ These were open questions while the prototype was made. They are decided.
    and a hive is chosen; otherwise Welcome. This is step 10.
 6. **"Idle" becomes "Waiting for work"** in the banner, the window title
    and the status icon. This is step 9, a change of its own.
-7. **The dark scheme's colours.** The values in the token table of
-   [app-window.md](app-window.md) stay, including the three that are
-   lighter than the mock-up's because those missed 3:1.
+7. **The colours, the font and the corners.** Those of the mock-up are
+   replaced by those of a hive's own pages (#888). The token table of
+   [app-window.md](app-window.md) has the values, and says which are
+   stronger than the hive's and why.
 
 ## Later
 

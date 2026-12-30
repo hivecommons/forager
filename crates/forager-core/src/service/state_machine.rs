@@ -3824,6 +3824,7 @@ impl ServiceStateMachine {
             }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => {
+                warn!("could not add the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "ADD_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -3831,6 +3832,7 @@ impl ServiceStateMachine {
                 return Ok(());
             }
             Err(e) => {
+                warn!("could not add the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "ADD_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -3845,6 +3847,7 @@ impl ServiceStateMachine {
         match tokio::task::spawn_blocking(move || list_client.joined_hives()).await {
             Ok(Ok(profiles)) => self.follow_address(&profiles),
             Ok(Err(e)) => {
+                warn!("could not add the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "ADD_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -3852,6 +3855,7 @@ impl ServiceStateMachine {
                 return Ok(());
             }
             Err(e) => {
+                warn!("could not add the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "ADD_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -3871,6 +3875,9 @@ impl ServiceStateMachine {
             return Ok(());
         }
         let added_with = tool.clone();
+        // The name goes with the closure and comes back only when the add
+        // works; the log of a failed add still needs it.
+        let wanted = name.clone();
         let added = tokio::task::spawn_blocking(move || {
             let given = crate::hive::RelayModel {
                 model: &model.model,
@@ -3888,15 +3895,19 @@ impl ServiceStateMachine {
                 self.broadcast_state().await;
             }
             Ok(Err(e)) => {
+                warn!("could not add the relay {wanted}: {e}");
                 self.outbox.push(Event::Error {
                     code: "ADD_RELAY_FAILED".to_string(),
                     text: e.to_string(),
                 });
             }
-            Err(e) => self.outbox.push(Event::Error {
-                code: "ADD_RELAY_FAILED".to_string(),
-                text: e.to_string(),
-            }),
+            Err(e) => {
+                warn!("could not add the relay {wanted}: {e}");
+                self.outbox.push(Event::Error {
+                    code: "ADD_RELAY_FAILED".to_string(),
+                    text: e.to_string(),
+                });
+            }
         }
         Ok(())
     }
@@ -4312,6 +4323,7 @@ impl ServiceStateMachine {
             }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => {
+                warn!("could not remove the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "REMOVE_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -4319,6 +4331,7 @@ impl ServiceStateMachine {
                 return Ok(());
             }
             Err(e) => {
+                warn!("could not remove the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "REMOVE_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -4374,6 +4387,7 @@ impl ServiceStateMachine {
                     return Ok(());
                 }
                 Ok(Err(e)) => {
+                    warn!("could not remove the relay {name}: {e}");
                     self.outbox.push(Event::Error {
                         code: "REMOVE_RELAY_FAILED".to_string(),
                         text: e.to_string(),
@@ -4381,6 +4395,7 @@ impl ServiceStateMachine {
                     return Ok(());
                 }
                 Err(e) => {
+                    warn!("could not remove the relay {name}: {e}");
                     self.outbox.push(Event::Error {
                         code: "REMOVE_RELAY_FAILED".to_string(),
                         text: e.to_string(),
@@ -4420,6 +4435,7 @@ impl ServiceStateMachine {
             Ok(Err(e)) => {
                 // It may have been stopped for this.
                 self.broadcast_state().await;
+                warn!("could not remove the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "REMOVE_RELAY_FAILED".to_string(),
                     text: e.to_string(),
@@ -4427,6 +4443,7 @@ impl ServiceStateMachine {
             }
             Err(e) => {
                 self.broadcast_state().await;
+                warn!("could not remove the relay {name}: {e}");
                 self.outbox.push(Event::Error {
                     code: "REMOVE_RELAY_FAILED".to_string(),
                     text: e.to_string(),

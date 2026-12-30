@@ -358,9 +358,9 @@ export async function send(
     const text = failureText(err, about);
     // A cancelled start is no failure: the line that announces a change says
     // it, not the alert.
-    const cancelled = text !== null && startCancelled(text);
+    const cancelled = text !== null && startCancelled(err);
     if (cancelled) byId("announce").textContent = text;
-    byId("error").textContent = text === null || cancelled ? "" : startFailure(failed, text);
+    byId("error").textContent = text === null || cancelled ? "" : startFailure(failed, err);
     // The button may be far below it.
     if (byId("error").textContent) byId("error").scrollIntoView({ block: "nearest" });
   }

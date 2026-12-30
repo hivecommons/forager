@@ -291,7 +291,7 @@ test("a slow start shows its card, which keeps the focus, and Cancel brings the 
   await page.keyboard.press("Enter");
   expect(await calls(page, "quit")).toEqual([["quit", { finishFirst: false, relay: "bees" }]]);
   await sendState(page, stopped);
-  await answerStart(page, "The start was cancelled.");
+  await answerStart(page, "The start was cancelled. (START_CANCELLED)");
   await expect(cardTitle(page)).toHaveCount(0);
   await expect(announced(page)).toHaveText("The start was cancelled.");
   await expect(error(page)).toHaveText("");

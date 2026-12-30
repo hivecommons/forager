@@ -2,6 +2,7 @@
 // it can be tested without a window.
 
 import { TOOLS, toolInfo, toolOf } from "./ai-tool.ts";
+import { errorCode } from "./service-error.ts";
 import { newTasks } from "./relay-status.ts";
 
 export { EFFORT_LEVELS } from "./ai-tool.ts";
@@ -134,19 +135,22 @@ export function accessNote(hive: HubHive): string | null {
 }
 
 // What to say when joining failed. A hive that has not approved the request
-// yet is waiting, not failing.
+// yet is waiting, not failing: the service's code for that refusal,
+// ACCESS_PENDING, says so; the words are presentation and may change in any
+// release.
 export function joinFailureText(hive: string, error: unknown): string {
   const text = String(error);
-  if (text.includes("to approve your request")) {
+  if (errorCode(error) === "ACCESS_PENDING") {
     return `Waiting for ${hive} to approve your request. Joining works once it is approved.`;
   }
   return `Could not join ${hive}: ${text}`;
 }
 
 // Whether the service refused a hive because its address is without encryption
-// and that is not accepted yet. It says so before anything is sent.
-export function refusedForHttp(failure: string): boolean {
-  return failure.includes("so the connection is not encrypted");
+// and that is not accepted yet. It says so before anything is sent, with the
+// code HTTP_NOT_ACCEPTED.
+export function refusedForHttp(failure: unknown): boolean {
+  return errorCode(failure) === "HTTP_NOT_ACCEPTED";
 }
 
 export function openWorkText(count: number | null): string {

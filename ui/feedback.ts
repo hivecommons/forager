@@ -8,6 +8,7 @@ import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view
 import type { Mode } from "./simple-view-model.js";
 import { works } from "./relay-status.js";
 import type { SlowStart } from "./relay-status.js";
+import { errorText } from "./service-error.ts";
 import { invoke, listen } from "./tauri.js";
 
 interface AppState {
@@ -220,7 +221,7 @@ async function press(status: string, doing: string, work: () => Promise<string>)
   try {
     said = await work();
   } catch (error) {
-    said = typeof error === "string" ? error : "That did not work. Your text is still here.";
+    said = errorText(error) ?? "That did not work. Your text is still here.";
   } finally {
     busy = false;
     for (const each of buttons) each.removeAttribute("aria-disabled");

@@ -4879,7 +4879,7 @@ impl ServiceStateMachine {
                     warn!("could not join the hive: {e}");
                 }
                 self.outbox.push(Event::Error {
-                    code: "JOIN_FAILED".to_string(),
+                    code: e.join_refusal_code().to_string(),
                     text: e.to_string(),
                 });
                 return std::mem::take(&mut self.outbox);
@@ -5529,6 +5529,23 @@ mod tests {
         let events = sm.handle_command(join("test-hive")).await.unwrap();
         assert!(has_error(&events, "JOIN_FAILED"));
         assert!(sm.state.hive.is_none());
+    }
+
+    /// A hive that has not approved the request is waiting, not failing, and
+    /// its own code says so whatever words the error carries.
+    #[tokio::test]
+    async fn a_join_waiting_for_access_has_its_own_code() {
+        let fake = Arc::new(FakeHiveClient::new());
+        fake.set_fail(
+            "join",
+            HiveError::AccessPending {
+                hive: "test-hive".into(),
+            },
+        );
+        let mut sm = ready_machine().with_hive(fake);
+        let events = sm.handle_command(join("test-hive")).await.unwrap();
+        assert!(has_error(&events, "ACCESS_PENDING"));
+        assert!(!has_error(&events, "JOIN_FAILED"));
     }
 
     #[tokio::test]

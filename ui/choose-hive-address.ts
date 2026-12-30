@@ -2,7 +2,7 @@
 // not on the hub: asking what answers there, and joining it. Also what the
 // chosen hive's card says about such a hive.
 
-import { foundNotes, latestOnly, openWorkText, STALE } from "./hive-choice.js";
+import { foundNotes, joinFailureText, latestOnly, openWorkText, STALE } from "./hive-choice.js";
 import type { FoundHive } from "./hive-choice.js";
 import { HTTP_REMEMBERED, httpWarning } from "./http-warning.js";
 import { linkedHive } from "./linked-hive.js";
@@ -70,7 +70,10 @@ export function joinParts(wanted: Wanted): HTMLElement[] {
       await invoke<ForagerState>("accept_http", { hive: name, address }).catch((err) => {
         failed = `Could not save that you accept this connection: ${err}`;
       });
-    failed ??= await join(address, address, name);
+    if (failed === null) {
+      const error = await join(address, address, name);
+      if (error !== null) failed = joinFailureText(name, error);
+    }
     if (failed === null) return wanted.done();
     say("");
     note(failed, true);

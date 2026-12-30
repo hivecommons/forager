@@ -91,7 +91,7 @@ export function renderHives(): void {
     button.disabled = chosen || !canJoin(hive);
     button.addEventListener("click", async () => {
       const failed = await join(hub, address, hive.name);
-      if (failed !== null) say(failed);
+      if (failed !== null) say(joinFailureText(hive.name, failed));
     });
     const restoreFocus = focusedHive === item.dataset.hiveKey;
     if (restoreFocus) focusTarget = focusedAction === "join" && !button.disabled ? button : name;
@@ -203,9 +203,10 @@ function showDescription(index: number): void {
   window.scrollBy(0, top() - before);
 }
 
-// Join a hive and make it the chosen one. Answers why it could not be joined,
-// or null.
-export async function join(hub: string, address: string, hive: string): Promise<string | null> {
+// Join a hive and make it the chosen one. Answers the error it failed with,
+// or null; `joinFailureText` puts that error in words, and its code — kept
+// beside the words — tells a waiting hive from a refused one.
+export async function join(hub: string, address: string, hive: string): Promise<unknown> {
   showNewsAfter("hub-form");
   byId("rules").hidden = false;
   say(`Joining ${hive}…`);
@@ -236,7 +237,7 @@ export async function join(hub: string, address: string, hive: string): Promise<
     }
     return null;
   } catch (err) {
-    return joinFailureText(hive, err);
+    return err;
   }
 }
 

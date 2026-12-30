@@ -3,6 +3,7 @@
 // the same calls to the server instead.
 
 import * as browser from "./browser.ts";
+import { refusal } from "./service-error.ts";
 
 declare global {
   interface Window {
@@ -35,19 +36,14 @@ export function inBrowser(): boolean {
   return !window.__TAURI__;
 }
 
-// The service's code for a command it refused, in brackets at the end of the
-// error the window process gives the page: capitals ("JOIN_FAILED") or
-// lower-case words joined by "_" ("command_failed"). Any other words in
-// brackets, such as "(os error 2)", are the error's own.
-const CODE = / \((?:[A-Z][A-Z_]*|[a-z]+(?:_[a-z]+)+)\)$/;
-
 /// Run the app's command `command`. The error of a command that failed is
-/// passed on without the service's code, so no page shows one.
+/// passed on as its words, so no page shows a code, and the words carry the
+/// service's code for a page that has to tell two refusals apart.
 export function invoke<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {
   return app()
     .core.invoke<T>(command, args)
     .catch((error: unknown) => {
-      throw typeof error === "string" ? error.replace(CODE, "") : error;
+      throw typeof error === "string" ? refusal(error) : error;
     });
 }
 

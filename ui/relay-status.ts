@@ -1,6 +1,8 @@
 // What the window says about the relay: why no task is running, where tasks
 // run, and whether a newer Forager is out. Kept free of the DOM for tests.
 
+import { errorCode } from "./service-error.ts";
+
 /// A reason as the service sends it: `{ "<Code>": { "action": "…" } }`.
 export type Reason = Record<
   string,
@@ -214,17 +216,18 @@ export function failureText(error: unknown, state: RelayState | null): string | 
   return text;
 }
 
-/// Whether `text` says only that the contributor cancelled the start: that is
-/// news, not a failure.
-export function startCancelled(text: string): boolean {
-  return text === "The start was cancelled.";
+/// Whether `error` says only that the contributor cancelled the start: that
+/// is news, not a failure. The service's stable code says so; the words are
+/// presentation and may change in any release.
+export function startCancelled(error: unknown): boolean {
+  return errorCode(error) === "START_CANCELLED";
 }
 
 /// What a page says when a start failed: `failed` and the error, or only that
 /// the contributor cancelled it, in the service's words.
 export function startFailure(failed: string, error: unknown): string {
   const text = String(error);
-  return startCancelled(text) ? text : `${failed}: ${text}`;
+  return startCancelled(error) ? text : `${failed}: ${text}`;
 }
 
 /// Whether the relay in `state` has stopped: after a quit, after another

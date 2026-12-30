@@ -801,10 +801,12 @@ session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
   open the person's browser outside Forager — a sign-in, a report on GitHub
   — open it from here. A test checks the commands against
   the window's list in `src-tauri/src/main.rs`, and against what the pages
-  call. The setup checks and sign-ins of the first-run page are
-  `setup.rs` and `signin.rs`, ported from the window; the Feedback page's
-  are `feedback.rs`. Both processes write the log under the XDG state dir
-  (`logging.rs`), where the Feedback page's diagnostics read it from.
+  call. The setup checks of the first-run page are `forager-core`'s
+  (`crates/forager-core/src/setup/`), which the window answers its pages
+  from too; the sign-ins around them are `signin.rs`, the browser
+  version's own; the Feedback page's are `feedback.rs`. Both processes
+  write the log under the XDG state dir, in `forager-core`'s
+  `logging.rs`, where the Feedback page's diagnostics read it from.
 - `session.rs` shows a relay's live session in a tab, as
   `src-tauri/src/session.rs` does in a window: the same reading of the
   screen, the same control of it, the same rules. A session tab is served on
@@ -851,6 +853,8 @@ Every request passes `guard.rs` first, and every connection passes `peer.rs`.
 | `crates/forager-core/src/service/notify.rs` | Login-expiry, AI-tool sign-in, hand-back and withdrawn-release notices. |
 | `crates/forager-core/src/service/update_check.rs` | Newer-release check. |
 | `crates/forager-core/src/session.rs` | Snapshots of a relay's live tmux session, and typing in it. |
+| `crates/forager-core/src/setup/` | First-run prerequisite and sign-in checks, and the help that goes with them. |
+| `crates/forager-core/src/logging.rs` | The rolling log file under the XDG state dir every process writes. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |
 | `src-tauri/src/main.rs` | Entry point; `--service` mode split. |
 | `src-tauri/src/service/mod.rs` | Window side: `watch_state`, `run_service`. |

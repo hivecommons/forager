@@ -21,6 +21,10 @@ dirs = "7"
 toml = "1.2"
 anyhow = "1"
 tracing = "0.1"
+# The rolling log file under the XDG state dir every frontend's processes
+# write, which the Feedback page's diagnostics read from.
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
 # Finds what must not be in a feedback report.
 regex = "1"
 # Checks the cosign bundle beside hive's hivectl download in this process: the

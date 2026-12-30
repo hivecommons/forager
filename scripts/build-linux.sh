@@ -54,9 +54,10 @@ if commit=$(git -C "$root" rev-parse --verify --quiet HEAD) &&
   run_args+=(--env "FORAGER_COMMIT=$commit" --env "FORAGER_COMMIT_TIME=$commit_time")
 fi
 
-# The end-to-end check of hive's signed release assets (the ignored test in
-# crates/forager-core/src/hive/hivectl/download.rs) reads GitHub, so it runs
-# only when CI asks for it with FORAGER_E2E_HIVECTL=1.
+# The end-to-end check of hive's signed release assets (the test in
+# crates/forager-core/src/hive/hivectl/download.rs) reads GitHub, so it skips
+# itself unless CI asks for it with FORAGER_E2E_HIVECTL=1; it then runs as
+# part of the single workspace test invocation below, with no extra compile.
 if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
   run_args+=(--env FORAGER_E2E_HIVECTL=1)
 fi
@@ -103,10 +104,6 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
         --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
     else
       cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
-    fi
-    if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
-      cargo test --locked --release -p forager-core --lib \
-        the_latest_hive_release_verifies -- --ignored --nocapture 2>&1 | tee "$logs/hivectl-release.log"
     fi
     npm test 2>&1 | tee "$logs/npm-test.log"
     FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"

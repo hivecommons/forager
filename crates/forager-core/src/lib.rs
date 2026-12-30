@@ -3,9 +3,11 @@
 pub mod computer;
 pub mod error;
 pub mod feedback;
+pub mod logging;
 pub mod protocol;
 pub mod reason;
 pub mod settings;
+pub mod setup;
 pub mod state;
 pub mod status;
 pub mod hive;

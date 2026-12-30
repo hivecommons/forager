@@ -4,8 +4,7 @@ Forager is becoming a browser-first application
 ([#798](https://github.com/hivecommons/forager/issues/798)): its pages run in
 your own browser, served by a small program on your computer, instead of in
 a desktop window. This page is about the work so far. It is for testers and
-contributors. The way to install it, and the link that opens Forager at a
-hive, come later.
+contributors. The way to install it comes later.
 
 ## Trying it
 
@@ -86,6 +85,41 @@ does beyond the page is the program's, not the page's:
   state dir (`~/.local/state/forager` by default) — the same files the
   window's processes write, so a report from either tells the same story.
 
+## A link that opens Forager at a hive
+
+A web page — a hive's contributor page, one day — can open Forager at a
+hive with a link of Forager's own scheme, which names the hive by its
+address:
+
+```text
+forager://hive/<the hive's address, percent-encoded>
+```
+
+For example, `forager://hive/https%3A%2F%2Fhub.example%2Fbees` opens Forager
+at `https://hub.example/bees`. The desktop has to know the scheme, which the
+installed program registers; until then, from a checkout, the program takes
+the link as its argument:
+
+```sh
+FORAGER_UI_DIR=dist target/debug/forager-web \
+  'forager://hive/https%3A%2F%2Fhub.example%2Fbees'
+```
+
+- It works whether Forager runs or not: a running Forager opens the tab, and
+  one that doesn't run starts, as a plain start does.
+- The link only points at the hive. The tab lands on the Hives page with the
+  hive asked and shown, as when its address is typed there; joining it stays
+  the contributor's own act, and nothing is joined, agreed, started or
+  changed by the link itself.
+- The first time, the Welcome page and the consent statement come first, and
+  the hive is still named after them, so the person the link brought lands
+  on it.
+- A link whose hive is not valid, or that does not answer, gets the Hives
+  page's message for it, and nothing else happens.
+
+The link is read in `crates/forager-web/src/link.rs`, and the address it
+names is carried through the pages in `ui/linked-hive.ts`.
+
 ## How it is kept safe
 
 Any website you visit can make your browser send requests to your own
@@ -124,6 +158,12 @@ computer. Other programs, and other users, can be on it too. So the server:
   wrote it still runs, so that starting Forager again can ask the running one
   for a ticket — and opens a tab only at the address that Forager itself
   names;
+- sends a `Content-Security-Policy` with every answer: the window's policy
+  from `tauri.conf.json` without the `ipc:` hosts, which exist only in the
+  window, plus `frame-ancestors 'none'` (the window has no frames). It
+  bounds what a script that came to run in a page can do — load nothing and
+  reach nothing but Forager's own pages, GitHub and Claude — and keeps
+  another site from showing a Forager page inside itself;
 - limits a session tab to watching and controlling the one session its own
   `HttpOnly` cookie names, on the origin of `127.0.0.2` — a different origin
   to a browser, whose cookie the pages' origin cannot read and whose requests
@@ -133,4 +173,5 @@ computer. Other programs, and other users, can be on it too. So the server:
 
 As in the window, API keys go from a page to the service, and never from the
 service to a page. The code is in `crates/forager-web/src/guard.rs`,
-`peer.rs`, `secret.rs` and `session.rs`, and each point has a test there.
+`peer.rs`, `secret.rs`, `session.rs` and `server.rs`, and each point has a
+test there.

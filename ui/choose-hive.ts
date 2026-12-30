@@ -19,7 +19,7 @@ import { toolOf } from "./ai-tool.js";
 import type { ToolState } from "./ai-tool.js";
 import { invoke, listen } from "./tauri.js";
 import { keepInPlace } from "./keep-in-place.js";
-import { wireAddress } from "./choose-hive-address.js";
+import { openLinkedHive, wireAddress } from "./choose-hive-address.js";
 import { refreshJoined, renderJoined } from "./choose-hive-joined.js";
 import { loadHives, renderHives } from "./choose-hive-list.js";
 import {
@@ -256,4 +256,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Neither list waits for the other.
   void refreshJoined().then(render);
   await loadHives();
+  // A link that opened Forager at a hive names it here, once the hub's list
+  // is there to say whether the hive is on it.
+  openLinkedHive();
 });

@@ -221,10 +221,30 @@ fn the_consent_page_leads_on_until_consent_is_given() {
     use forager_core::service::state_machine::ServiceStateMachine;
     let mut state = ServiceStateMachine::initial_state();
     assert_eq!(
-        after_welcome(&Ok(state.clone())),
+        after_welcome(&Ok(state.clone()), None),
         "consent.html?from=welcome"
     );
     state.setup.consent = CheckResult::Ok;
-    assert_eq!(after_welcome(&Ok(state)), "choose-hive.html");
-    assert_eq!(after_welcome(&Err("no answer".into())), "choose-hive.html");
+    assert_eq!(after_welcome(&Ok(state), None), "choose-hive.html");
+    assert_eq!(after_welcome(&Err("no answer".into()), None), "choose-hive.html");
+}
+
+#[test]
+fn the_hive_a_link_named_is_still_named_after_the_statement() {
+    use forager_core::service::state_machine::ServiceStateMachine;
+    let hive = Some("https://hub.example/bees");
+    let mut state = ServiceStateMachine::initial_state();
+    assert_eq!(
+        after_welcome(&Ok(state.clone()), hive),
+        "consent.html?from=welcome&hive=https%3A%2F%2Fhub.example%2Fbees"
+    );
+    state.setup.consent = CheckResult::Ok;
+    assert_eq!(
+        after_welcome(&Ok(state), hive),
+        "choose-hive.html?hive=https%3A%2F%2Fhub.example%2Fbees"
+    );
+    assert_eq!(
+        after_welcome(&Err("no answer".into()), hive),
+        "choose-hive.html?hive=https%3A%2F%2Fhub.example%2Fbees"
+    );
 }

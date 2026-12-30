@@ -126,8 +126,10 @@ export interface RelaysState extends RelayState {
   ended?: RelaySummary[];
 }
 
-// The same sentences as Reason::text in forager-core.
-const REASON_TEXT: Record<string, string> = {
+// The same sentences as Reason::text in forager-core, pinned row by row by
+// tests/fixtures/reason-text.json, which the Rust and TypeScript tests both
+// read.
+export const REASON_TEXT: Record<string, string> = {
   Paused: "Paused by you",
   NoWork: "No work available from the hive",
   HandedBack: "Paused too long; the task was handed back to the hive",
@@ -161,7 +163,8 @@ const REASON_TEXT: Record<string, string> = {
 
 // FeatureMissing says which feature is missing: one sentence for each `what`,
 // as in Reason::text. Any other `what` gets the FeatureMissing sentence above.
-const FEATURE_TEXT: Record<string, string> = {
+// The shared fixture pins these too, one row per `what`.
+export const FEATURE_TEXT: Record<string, string> = {
   relay_control: "This hivectl cannot start or control relays yet",
   relay_pause: "This hivectl cannot pause a running relay yet",
   paused_state: "Hive cannot hold paused tasks; long pauses will hand back early",

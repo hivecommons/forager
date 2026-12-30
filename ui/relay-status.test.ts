@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import {
   afterTaskText,
+  FEATURE_TEXT,
   reasonText,
   relayLine,
   relayStatusLines,
+  REASON_TEXT,
   roleLine,
   withReleasesLink,
   RELEASES_PAGE,
@@ -13,6 +16,35 @@ import type { Reason, RelayState, RelaysState, RelaySummary } from "./relay-stat
 
 // State as the service serializes it.
 const state = (json: string): RelayState => JSON.parse(json);
+
+test("the reason sentences agree with the shared Rust and TypeScript fixture", () => {
+  const rows = JSON.parse(
+    readFileSync(new URL("../tests/fixtures/reason-text.json", import.meta.url), "utf8"),
+  );
+  assert.ok(rows.length > 30, "the fixture carries every reason form");
+  for (const { code, reason, text } of rows) {
+    // The sentence is the part of reasonText before the action it appends.
+    assert.ok(reasonText(reason).startsWith(`${text}.`), `${code}: ${reasonText(reason)}`);
+  }
+  // The table that reasonText looks codes up in carries every code the fixture
+  // does, except the two it builds its own sentence for, and no extra one.
+  const tableCodes = [
+    ...new Set(rows.map((row: { reason: Reason }) => Object.keys(row.reason)[0])),
+  ].filter((code: string) => code !== "TasksTaken" && code !== "LoginExpired");
+  assert.deepEqual(Object.keys(REASON_TEXT).sort(), tableCodes.sort());
+  // The same one-to-one for the sentences FeatureMissing picks by `what`. The
+  // row whose `what` is none of them keeps the general sentence, so it is the
+  // fallback, not a table entry.
+  const whats = [
+    ...new Set(
+      rows.flatMap((row: { reason: Reason; text: string }) => {
+        const detail = row.reason.FeatureMissing;
+        return detail && row.text !== REASON_TEXT.FeatureMissing ? [detail.what] : [];
+      }),
+    ),
+  ];
+  assert.deepEqual(Object.keys(FEATURE_TEXT).sort(), whats.sort());
+});
 
 test("at the reserve the window says quota reserve reached", () => {
   const held = state(
@@ -204,23 +236,8 @@ test("a missing feature is named by what is missing", () => {
     }),
     "This hivectl cannot pause a running relay yet. Update hivectl to a release with relay pause, or stop the relay instead.",
   );
-  // The same sentences as Reason::text in forager-core, one for each `what`.
-  const sentences: Record<string, string> = {
-    relay_control: "This hivectl cannot start or control relays yet",
-    relay_pause: "This hivectl cannot pause a running relay yet",
-    paused_state: "Hive cannot hold paused tasks; long pauses will hand back early",
-    hand_back: "Hive cannot hand back tasks immediately; will wait for lease expiry",
-    login_hold: "Hive does not report expired logins; may not notify promptly",
-    quota_hold: "Hive admits tools with unmeasurable quota; Forager will not use them",
-    hub_descriptions: "Hub does not provide hive descriptions",
-  };
-  for (const [what, sentence] of Object.entries(sentences)) {
-    assert.equal(
-      reasonText({ FeatureMissing: { what, action: "Read the notes" } }),
-      `${sentence}. Read the notes.`,
-    );
-  }
-  // A `what` this page does not know keeps the general sentence.
+  // A `what` this page does not know keeps the general sentence. The sentence
+  // for each known `what` is pinned row by row by the shared fixture above.
   assert.equal(
     reasonText({
       FeatureMissing: {

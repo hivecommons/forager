@@ -1,0 +1,290 @@
+[
+  {
+    "code": "PAUSED",
+    "reason": { "Paused": { "action": "Click Resume to continue" } },
+    "text": "Paused by you"
+  },
+  {
+    "code": "NO_WORK",
+    "reason": { "NoWork": { "action": "Wait for work to become available" } },
+    "text": "No work available from the hive"
+  },
+  {
+    "code": "HANDED_BACK",
+    "reason": { "HandedBack": { "action": "Click Start to take a new task" } },
+    "text": "Paused too long; the task was handed back to the hive"
+  },
+  {
+    "code": "AGY_NOT_SIGNED_IN",
+    "reason": { "AgyNotSignedIn": { "action": "Follow the steps on the Status page" } },
+    "text": "agy is not signed in"
+  },
+  {
+    "code": "FIRST_READING_AWAITED",
+    "reason": { "FirstReadingAwaited": { "action": "There is nothing to do" } },
+    "text": "Waiting for agy's first usage reading, which can take about six minutes"
+  },
+  {
+    "code": "MODEL_USAGE_UNREADABLE",
+    "reason": { "ModelUsageUnreadable": { "action": "Choose a Gemini model for this relay" } },
+    "text": "Forager cannot read how much of this model's usage is left, so the relay takes no tasks"
+  },
+  {
+    "code": "QUOTA_RESERVE_REACHED",
+    "reason": { "QuotaReserveReached": { "action": "Work will resume after your quota resets" } },
+    "text": "Quota reserve reached; waiting for reset"
+  },
+  {
+    "code": "SPENDING_CAP_REACHED",
+    "reason": {
+      "SpendingCapReached": {
+        "action": "It takes new tasks again next month. To go on now, raise the cap with hivectl, then stop the relay and start it again"
+      }
+    },
+    "text": "The relay reached its monthly spending cap"
+  },
+  {
+    "code": "QUOTA_UNMEASURABLE",
+    "reason": {
+      "QuotaUnmeasurable": {
+        "action": "Use an AI tool with measurable quota, or check your subscription"
+      }
+    },
+    "text": "Cannot measure quota; not starting work"
+  },
+  {
+    "code": "AGY_SIGN_IN_NEEDED",
+    "reason": { "AgySignInNeeded": { "action": "Follow the steps on the Status page" } },
+    "text": "Waiting for agy: its sign-in, or its first usage reading"
+  },
+  {
+    "code": "TOOL_SIGN_IN_NEEDED",
+    "reason": { "ToolSignInNeeded": { "action": "Run claude in a terminal, then start again" } },
+    "text": "The AI tool is not signed in"
+  },
+  {
+    "code": "TOOL_KEY_REFUSED",
+    "reason": {
+      "ToolKeyRefused": {
+        "action": "Enter a working one in Preferences, then stop the relay and start it again"
+      }
+    },
+    "text": "The AI server refused the API key"
+  },
+  {
+    "code": "KEY_LIMIT_REACHED",
+    "reason": {
+      "KeyLimitReached": {
+        "action": "Raise the key's limit at openrouter.ai or save another key in Preferences, then start again"
+      }
+    },
+    "text": "The OpenRouter key has nothing left of its limit"
+  },
+  {
+    "code": "TASKS_TAKEN",
+    "reason": {
+      "TasksTaken": { "tasks": 1, "action": "Choose Start contributing to let a relay take more" }
+    },
+    "text": "Took its 1 new task"
+  },
+  {
+    "code": "TASKS_TAKEN",
+    "reason": {
+      "TasksTaken": {
+        "tasks": 3,
+        "action": "It still works on its own pull requests, then ends by itself. For more tasks, stop it and start again"
+      }
+    },
+    "text": "Took its 3 new tasks"
+  },
+  {
+    "code": "LOGIN_EXPIRED",
+    "reason": {
+      "LoginExpired": { "which": "github", "action": "Sign in to GitHub again from the app" }
+    },
+    "text": "GitHub login expired"
+  },
+  {
+    "code": "LOGIN_EXPIRED",
+    "reason": {
+      "LoginExpired": { "which": "claude", "action": "Sign in to Claude Code again from the app" }
+    },
+    "text": "Claude Code login expired"
+  },
+  {
+    "code": "MODEL_NOT_ACCEPTED",
+    "reason": { "ModelNotAccepted": { "action": "Choose an accepted model from the hive's list" } },
+    "text": "Chosen model not accepted by this hive"
+  },
+  {
+    "code": "HIVE_TOO_OLD",
+    "reason": { "HiveTooOld": { "action": "Ask the hive operator to upgrade, or choose a different hive" } },
+    "text": "Hive version too old for Forager"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "relay_control",
+        "action": "Update hivectl to a release with relay control (hivecommons/hive#24535)"
+      }
+    },
+    "text": "This hivectl cannot start or control relays yet"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "relay_pause",
+        "action": "Update hivectl to a release with relay pause, or stop the relay instead"
+      }
+    },
+    "text": "This hivectl cannot pause a running relay yet"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "paused_state",
+        "action": "Long pauses will hand the task back after ~25 minutes"
+      }
+    },
+    "text": "Hive cannot hold paused tasks; long pauses will hand back early"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "hand_back",
+        "action": "Tasks will be handed back when their lease expires"
+      }
+    },
+    "text": "Hive cannot hand back tasks immediately; will wait for lease expiry"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "login_hold",
+        "action": "Check manually if work has stopped due to expired login"
+      }
+    },
+    "text": "Hive does not report expired logins; may not notify promptly"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "quota_hold",
+        "action": "Forager will not use tools with unmeasurable quota"
+      }
+    },
+    "text": "Hive admits tools with unmeasurable quota; Forager will not use them"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": { "what": "hub_descriptions", "action": "Hive list will show names only" }
+    },
+    "text": "Hub does not provide hive descriptions"
+  },
+  {
+    "code": "FEATURE_MISSING",
+    "reason": {
+      "FeatureMissing": {
+        "what": "not_a_known_feature",
+        "action": "Feature unavailable; some behaviour may differ"
+      }
+    },
+    "text": "Hive is missing an optional feature"
+  },
+  {
+    "code": "RUNTIME_MISSING",
+    "reason": { "RuntimeMissing": { "action": "Install Podman or Docker and restart Forager" } },
+    "text": "Container runtime (Podman or Docker) not found"
+  },
+  {
+    "code": "CONSENT_NEEDED",
+    "reason": { "ConsentNeeded": { "action": "Review and confirm the consent statement" } },
+    "text": "Consent required before starting work"
+  },
+  {
+    "code": "SETUP_INCOMPLETE",
+    "reason": { "SetupIncomplete": { "action": "Complete the missing items in the setup checklist" } },
+    "text": "Setup incomplete; see checklist"
+  },
+  {
+    "code": "HIVE_UNREACHABLE",
+    "reason": { "HiveUnreachable": { "action": "The hive may be down or restarting; try Start again shortly" } },
+    "text": "Could not reach the hive"
+  },
+  {
+    "code": "RELAY_STATUS_UNREADABLE",
+    "reason": {
+      "RelayStatusUnreadable": {
+        "action": "Check that hivectl and the hive are reachable; the display recovers once the status can be read"
+      }
+    },
+    "text": "Cannot read the relay's status; the display may be stale"
+  },
+  {
+    "code": "RELAY_STOPPED",
+    "reason": { "RelayStopped": { "action": "Click Start to run it again" } },
+    "text": "The relay stopped"
+  },
+  {
+    "code": "RELAY_STOP_FAILED",
+    "reason": { "RelayStopFailed": { "action": "Choose Stop relay to try again" } },
+    "text": "The relay could not be stopped; it may still take work"
+  },
+  {
+    "code": "RELAY_SUPERVISION_CRASHED",
+    "reason": {
+      "RelaySupervisionCrashed": {
+        "action": "The display recovers once a check succeeds; restart Forager if it keeps happening"
+      }
+    },
+    "text": "Checking the relay crashed; the display may be stale"
+  },
+  {
+    "code": "RELAY_START_FAILED",
+    "reason": { "RelayStartFailed": { "action": "Try Start again" } },
+    "text": "The relay could not be started"
+  },
+  {
+    "code": "ROLE_REFUSED",
+    "reason": {
+      "RoleRefused": {
+        "role": "reviewer",
+        "action": "This hive allows the role \"reviewer\", but your GitHub login has no grant for it. Ask the hive's owner to grant \"reviewer\" to your login, or clear the role to take general work"
+      }
+    },
+    "text": "The hive refused this relay's agent role"
+  },
+  {
+    "code": "LENDING_PAUSED_AFTER_RESTART",
+    "reason": {
+      "LendingPausedAfterRestart": { "action": "Choose Start again on the Status page" }
+    },
+    "text": "Your relay has not started again"
+  },
+  {
+    "code": "LENDING_PAUSED_AFTER_RESTART",
+    "reason": {
+      "LendingPausedAfterRestart": {
+        "action": "Choose Start again on the Status page",
+        "several": true
+      }
+    },
+    "text": "Your relays have not started again"
+  },
+  {
+    "code": "UPDATE_AVAILABLE",
+    "reason": {
+      "UpdateAvailable": {
+        "action": "Download it from Forager's releases page and install it over this one"
+      }
+    },
+    "text": "A newer Forager version is available"
+  }
+]

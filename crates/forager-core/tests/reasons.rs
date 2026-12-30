@@ -2,88 +2,38 @@
 
 use forager_core::reason::{LoginType, Reason, RoleRefusal};
 
-#[test]
-fn every_idle_cause_has_reason_code() {
-    let reasons = vec![
-        Reason::paused(),
-        Reason::no_work(),
-        Reason::handed_back(),
-        Reason::quota_reserve_reached(),
-        Reason::spending_cap_reached(),
-        Reason::quota_unmeasurable(),
-        Reason::tasks_taken(3, false),
-        Reason::tasks_taken(3, true),
-        Reason::login_expired(LoginType::Github),
-        Reason::login_expired(LoginType::Claude),
-        Reason::model_not_accepted(),
-        Reason::hive_too_old(),
-        Reason::feature_missing("paused_state"),
-        Reason::feature_missing("hand_back"),
-        Reason::feature_missing("login_hold"),
-        Reason::feature_missing("quota_hold"),
-        Reason::feature_missing("hub_descriptions"),
-        Reason::runtime_missing(),
-        Reason::consent_needed(),
-        Reason::setup_incomplete(),
-        Reason::relay_start_failed("Error: no such host"),
-        Reason::role_refused("reviewer", RoleRefusal::NotAllowed),
-        Reason::role_refused("reviewer", RoleRefusal::NoGrant),
-        Reason::role_refused("reviewer", RoleRefusal::RunnerCap),
-        Reason::role_refused("reviewer", RoleRefusal::TrustTooLow),
-        Reason::role_refused("reviewer", RoleRefusal::UnknownRole),
-        Reason::update_available(),
-        Reason::relay_status_unreadable(),
-        Reason::relay_stopped(),
-        Reason::relay_supervision_crashed(),
-        Reason::lending_paused_after_restart(),
-    ];
-
-    for reason in reasons {
-        // Every reason has a non-empty stable code
-        assert!(!reason.code().is_empty(), "Reason {:?} has empty code", reason);
-        // Every reason has non-empty plain-language text
-        assert!(!reason.text().is_empty(), "Reason {:?} has empty text", reason);
-        // Every reason has an action (may be None for some, but spec says where possible)
-        // The spec says "where possible, an action" - all our reasons have actions
-        assert!(reason.action().is_some(), "Reason {:?} has no action", reason);
-        assert!(!reason.action().unwrap().is_empty(), "Reason {:?} has empty action", reason);
-    }
+/// One row of the reason fixture shared with the window's TypeScript tests
+/// (`ui/relay-status.test.ts` reads the same file): the stable code, the
+/// reason as the service sends it over the socket, and the sentence both
+/// sides show for it. This fixture is the single list to extend when a
+/// reason variant is added: a row here checks the Rust sentence, and the
+/// same row checks the TypeScript one.
+#[derive(serde::Deserialize)]
+struct Row {
+    code: String,
+    reason: Reason,
+    text: String,
 }
 
+fn rows() -> Vec<Row> {
+    serde_json::from_str(include_str!("../../../tests/fixtures/reason-text.json"))
+        .expect("the shared reason fixture parses")
+}
+
+/// Every reason form the service can send is pinned by the shared fixture:
+/// the code is the stable one, the sentence is what `Reason::text` says, and
+/// an action is always there. LOGIN_EXPIRED appears once per `which` and
+/// FEATURE_MISSING once per missing feature, each with its own sentence.
 #[test]
-fn reason_codes_are_stable() {
-    let reasons = vec![
-        (Reason::paused(), "PAUSED"),
-        (Reason::no_work(), "NO_WORK"),
-        (Reason::handed_back(), "HANDED_BACK"),
-        (Reason::quota_reserve_reached(), "QUOTA_RESERVE_REACHED"),
-        (Reason::spending_cap_reached(), "SPENDING_CAP_REACHED"),
-        (Reason::quota_unmeasurable(), "QUOTA_UNMEASURABLE"),
-        (Reason::tasks_taken(3, true), "TASKS_TAKEN"),
-        (Reason::login_expired(LoginType::Github), "LOGIN_EXPIRED"),
-        (Reason::login_expired(LoginType::Claude), "LOGIN_EXPIRED"),
-        (Reason::model_not_accepted(), "MODEL_NOT_ACCEPTED"),
-        (Reason::hive_too_old(), "HIVE_TOO_OLD"),
-        (Reason::feature_missing("paused_state"), "FEATURE_MISSING"),
-        (Reason::runtime_missing(), "RUNTIME_MISSING"),
-        (Reason::consent_needed(), "CONSENT_NEEDED"),
-        (Reason::setup_incomplete(), "SETUP_INCOMPLETE"),
-        (Reason::relay_start_failed(""), "RELAY_START_FAILED"),
-        (Reason::role_refused("reviewer", RoleRefusal::NoGrant), "ROLE_REFUSED"),
-        (Reason::update_available(), "UPDATE_AVAILABLE"),
-        (Reason::relay_status_unreadable(), "RELAY_STATUS_UNREADABLE"),
-        (Reason::relay_stopped(), "RELAY_STOPPED"),
-        (Reason::relay_supervision_crashed(), "RELAY_SUPERVISION_CRASHED"),
-        (Reason::lending_paused_after_restart(), "LENDING_PAUSED_AFTER_RESTART"),
-    ];
-
-    for (reason, expected_code) in reasons {
-        assert_eq!(reason.code(), expected_code, "Code mismatch for {:?}", reason);
+fn reasons_match_the_shared_fixture() {
+    let rows = rows();
+    assert!(rows.len() > 30, "the fixture carries every reason form");
+    for row in rows {
+        assert_eq!(row.reason.code(), row.code, "stable code of {:?}", row.reason);
+        assert_eq!(row.reason.text(), row.text, "sentence of {:?}", row.reason);
+        let action = row.reason.action().unwrap_or_default();
+        assert!(!action.is_empty(), "action of {:?}", row.reason);
     }
-
-    // LOGIN_EXPIRED is shared between GitHub and Claude (distinguished by text/action)
-    // FEATURE_MISSING is shared across different missing features (distinguished by 'what' field)
-    // All other codes are unique per variant.
 }
 
 #[test]

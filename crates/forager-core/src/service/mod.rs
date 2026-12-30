@@ -164,6 +164,53 @@ pub enum ServiceCommand {
     Shutdown,
 }
 
+impl ServiceCommand {
+    /// The variant name, for log lines. Never the payload: `Hello` carries
+    /// the auth token and keys are entered through here too.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Hello { .. } => "Hello",
+            Self::GetState { .. } => "GetState",
+            Self::Start { .. } => "Start",
+            Self::ResumeLending { .. } => "ResumeLending",
+            Self::Pause { .. } => "Pause",
+            Self::Resume { .. } => "Resume",
+            Self::SetNoNewTasks { .. } => "SetNoNewTasks",
+            Self::Quit { .. } => "Quit",
+            Self::Dismiss { .. } => "Dismiss",
+            Self::DismissNotStartedAgain { .. } => "DismissNotStartedAgain",
+            Self::KeepContributing { .. } => "KeepContributing",
+            Self::Exit { .. } => "Exit",
+            Self::StopForShutdown { .. } => "StopForShutdown",
+            Self::UpdateSettings { .. } => "UpdateSettings",
+            Self::SetRole { .. } => "SetRole",
+            Self::SetModel { .. } => "SetModel",
+            Self::SetDefaultModel { .. } => "SetDefaultModel",
+            Self::SetTool { .. } => "SetTool",
+            Self::SetLimits { .. } => "SetLimits",
+            Self::SetTaskLimit { .. } => "SetTaskLimit",
+            Self::SetToolKey { .. } => "SetToolKey",
+            Self::RemoveToolKey { .. } => "RemoveToolKey",
+            Self::SetToolAddress { .. } => "SetToolAddress",
+            Self::JoinHive { .. } => "JoinHive",
+            Self::AcceptHttp { .. } => "AcceptHttp",
+            Self::GiveConsent { .. } => "GiveConsent",
+            Self::UpdateSetup { .. } => "UpdateSetup",
+            Self::StartNamed { .. } => "StartNamed",
+            Self::PauseNamed { .. } => "PauseNamed",
+            Self::ResumeNamed { .. } => "ResumeNamed",
+            Self::SetNoNewTasksNamed { .. } => "SetNoNewTasksNamed",
+            Self::QuitNamed { .. } => "QuitNamed",
+            Self::KeepContributingNamed { .. } => "KeepContributingNamed",
+            Self::SetRoleNamed { .. } => "SetRoleNamed",
+            Self::AddRelay { .. } => "AddRelay",
+            Self::EditRelay { .. } => "EditRelay",
+            Self::RemoveRelay { .. } => "RemoveRelay",
+            Self::Shutdown { .. } => "Shutdown",
+        }
+    }
+}
+
 /// Convert from protocol Command to ServiceCommand.
 impl From<Command> for ServiceCommand {
     fn from(cmd: Command) -> Self {
@@ -288,5 +335,25 @@ impl From<Command> for ServiceCommand {
                 }, // handled separately
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod command_name_tests {
+    use super::ServiceCommand;
+
+    #[test]
+    fn name_is_the_variant_and_never_the_payload() {
+        let hello = ServiceCommand::Hello { version: 1, token: "secret-value".into() };
+        assert_eq!(hello.name(), "Hello");
+        assert_eq!(ServiceCommand::Start.name(), "Start");
+        let add = ServiceCommand::AddRelay {
+            name: "second".into(),
+            role: None,
+            model: "m".into(),
+            effort: "e".into(),
+            tool: None,
+        };
+        assert_eq!(add.name(), "AddRelay");
     }
 }

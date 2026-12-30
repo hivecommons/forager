@@ -148,6 +148,11 @@ impl Shared {
     /// requester's terminal reply. Hold the lock through publication to keep
     /// observers in command order.
     pub async fn handle(self: &Arc<Self>, cmd: ServiceCommand) -> Event {
+        // Only the variant name: the payload can hold keys. State polls are
+        // too frequent to log.
+        if !matches!(cmd, ServiceCommand::GetState) {
+            info!("command {}", cmd.name());
+        }
         match self.turn_after_startup(&cmd, self.next_number()).await {
             Ok(turn) => self.handle_in_turn(cmd, turn).await,
             Err(refusal) => refusal,
@@ -321,10 +326,11 @@ impl Shared {
                 break (not_while_polling, sm);
             }
         };
+        let name = cmd.name();
         let events = match sm.handle_command(cmd).await {
             Ok(events) => events,
             Err(e) => {
-                error!("Command handling error: {}", e);
+                error!("Command {name} failed: {e}");
                 return Event::Error {
                     code: "command_failed".into(),
                     text: e.to_string(),
@@ -734,6 +740,7 @@ impl Shared {
         let result = match client {
             Some(client) => {
                 let hive = hive.clone();
+                let hive_name = hive.clone();
                 match tokio::task::spawn_blocking(move || {
                     crate::join::join_hive_at(client.as_ref(), &hub, address.as_deref(), &hive)
                 })
@@ -741,6 +748,7 @@ impl Shared {
                 {
                     Ok(result) => Some(result),
                     Err(e) => {
+                        warn!("Command JoinHive failed: join of {hive_name} did not finish: {e}");
                         return Event::Error {
                             code: "command_failed".into(),
                             text: e.to_string(),

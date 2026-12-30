@@ -153,20 +153,33 @@ fn show(address: &str, browser: bool) {
     let desktop =
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
     if browser && desktop {
-        let opened = std::process::Command::new("xdg-open")
-            .arg(address)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match opened {
-            Ok(_) => return,
-            Err(e) => warn!("Cannot open the browser: {e}"),
+        if open_browser(address) {
+            return;
         }
     }
     // For the person at the terminal, not the log: the address holds a ticket.
     println!("Forager runs. Open this address in your browser within a minute:\n\n  {address}\n");
     println!("Start Forager again for a new address.");
+}
+
+/// Open `url` in the person's browser, as the window's opener did: the
+/// sign-ins and the Feedback page open pages on the web with it. Says
+/// whether it could; the cause is logged, not passed on, so a report's text
+/// or a sign-in's fixed error wording never carries it.
+pub fn open_browser(url: &str) -> bool {
+    let opened = std::process::Command::new("xdg-open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match opened {
+        Ok(_) => true,
+        Err(e) => {
+            warn!("Cannot open the browser: {e}");
+            false
+        }
+    }
 }
 
 #[cfg(test)]

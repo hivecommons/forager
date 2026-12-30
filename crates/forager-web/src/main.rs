@@ -9,16 +9,13 @@
 //!   form starts.
 //!
 //! `FORAGER_UI_DIR` names the built frontend (`dist/`); by default it is
-//! `dist` in the current directory.
+//! `dist` in the current directory. Both processes write the log under the
+//! XDG state dir (`crate::logging`), where the Feedback page reads it from.
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    // Before anything else, so both this server process and the `--service`
+    // process it spawns log somewhere a desktop launch can read.
+    forager_web::logging::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--service") {
         return forager_web::service::run();

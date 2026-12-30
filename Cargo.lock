@@ -1198,6 +1198,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "dirs",
  "forager-core",
  "futures-util",
  "hex",
@@ -1210,6 +1211,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-appender",
  "tracing-subscriber",
  "zbus 6.8.0",
 ]

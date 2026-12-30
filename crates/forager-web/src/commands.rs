@@ -9,10 +9,11 @@
 //! the browser: there is no window to move from here.
 
 use forager_core::{
-    hive::{Hive, activity, descriptions, hivectl::HivectlClient, http},
+    feedback::{github::Message, Draft},
+    hive::{Hive, activity, descriptions, hivectl::{HivectlClient, download}, http},
     join::{self, HubHive, ModelChoice},
     protocol::Command,
-    service::{end_service, get_service_state, send_command},
+    service::{client::send_command_after, end_service, get_service_state, send_command, socket},
     settings::{RelayLimits, hivectl_path},
     state::{CheckResult, ForagerState},
 };
@@ -38,6 +39,13 @@ const HELP_PAGES: [&str; 4] = [
 pub const COMMANDS: &[&str] = &[
     "get_state",
     "restart_service",
+    "run_setup_checks_cmd",
+    "install_hivectl",
+    "sign_in_github",
+    "cancel_github_sign_in",
+    "sign_in_claude_code",
+    "submit_claude_code",
+    "start_contributing",
     "pause",
     "resume",
     "set_no_new_tasks",
@@ -86,6 +94,14 @@ pub const COMMANDS: &[&str] = &[
     "take_control",
     "session_keys",
     "let_go",
+    "kept_feedback",
+    "keep_feedback",
+    "open_issues",
+    "feedback_account",
+    "feedback_report",
+    "send_feedback",
+    "look_for_feedback",
+    "finish_in_browser",
 ];
 
 /// What the page does with a command's answer, in place of what the window
@@ -123,6 +139,59 @@ pub async fn run(
             // Forager is quitting.
             crate::watch::restart_service().await?;
             Ok(Value::Null)
+        }
+        "run_setup_checks_cmd" => {
+            // One run of the checks at a time, and no run beside a sign-in,
+            // as the window's `checking` lock kept them.
+            let _checking = crate::signin::CHECKING.lock().await;
+            let view = crate::setup::run_setup_checks_with(hivectl_path().as_deref()).await;
+            crate::watch::ensure_service().await?;
+            service(Command::UpdateSetup {
+                checks: view.checks.clone(),
+            })
+            .await?;
+            Ok(json!(view))
+        }
+        "install_hivectl" => {
+            let _checking = crate::signin::CHECKING.lock().await;
+            download::install().await.map(|_| Value::Null)
+        }
+        "sign_in_github" => {
+            let progress = progress(&a, app)?;
+            Ok(json!(crate::signin::github(progress).await?))
+        }
+        "cancel_github_sign_in" => {
+            crate::signin::cancel_github(a.get("attemptId")?);
+            Ok(Value::Null)
+        }
+        "sign_in_claude_code" => {
+            let progress = progress(&a, app)?;
+            crate::signin::claude(progress).await.map(|_| Value::Null)
+        }
+        "submit_claude_code" => crate::signin::submit_code(a.get("promptId")?, a.opt("code")?)
+            .map(|_| Value::Null)
+            .map_err(|e| e.to_string()),
+        "start_contributing" => {
+            // The setup checks run first, as the window's Start does: a hive
+            // is not asked for work before the computer can do it.
+            let relay = a.opt("relay")?;
+            let resume = a.opt::<bool>("resume")?.unwrap_or(false);
+            let checks = async {
+                let _checking = crate::signin::CHECKING.lock().await;
+                let view = crate::setup::run_setup_checks_with(hivectl_path().as_deref()).await;
+                crate::watch::ensure_service().await?;
+                send_command(Command::UpdateSetup {
+                    checks: view.checks.clone(),
+                })
+                .await
+                .map(|_| ())
+            };
+            let start = if resume {
+                Command::ResumeLending
+            } else {
+                Command::Start { relay }
+            };
+            state(send_command_after(&socket::default_dir(), checks, start).await)
         }
         "pause" => {
             service(Command::Pause {
@@ -389,8 +458,38 @@ pub async fn run(
         }),
         "close_permissions_window" => action(Action::Close),
         "open_session" => crate::session::open(a.opt("relay")?, app).await,
+        "kept_feedback" => Ok(json!(crate::feedback::kept_feedback())),
+        "keep_feedback" => {
+            crate::feedback::keep_feedback(a.opt("page")?);
+            Ok(Value::Null)
+        }
+        "open_issues" => crate::feedback::open_issues().await.map(|issues| json!(issues)),
+        "feedback_account" => Ok(json!(crate::feedback::feedback_account().await)),
+        "feedback_report" => Ok(json!(
+            crate::feedback::feedback_report(a.get::<String>("title")?, a.get::<Draft>("draft")?)
+                .await
+        )),
+        "send_feedback" => Ok(json!(
+            crate::feedback::send_feedback(a.get::<Message>("message")?).await
+        )),
+        "look_for_feedback" => Ok(json!(crate::feedback::look_for_feedback().await)),
+        "finish_in_browser" => crate::feedback::finish_in_browser(a.get("title")?, a.get("text")?)
+            .map(|whole| json!(whole)),
         _ => Err(format!("Forager in the browser cannot do {name:?} yet.")),
     }
+}
+
+/// The channel the page gave as `progress` with a sign-in command, for
+/// `crate::signin` to tell what happens.
+fn progress(
+    a: &Args,
+    app: &std::sync::Arc<crate::server::App>,
+) -> Result<crate::signin::Progress, String> {
+    let id = a.channel("progress")?;
+    let to_tabs = app.clone();
+    Ok(std::sync::Arc::new(move |event| {
+        to_tabs.publish("forager://channel", json!({ "id": id, "message": event }));
+    }))
 }
 
 /// The arguments of one call.

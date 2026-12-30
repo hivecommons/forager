@@ -64,16 +64,27 @@ from everything else.
   or is out of sight. A tab that comes back shows the session again; its
   control has ended, and **Take control** gives it back.
 
-### What doesn't work in the browser yet
+### The first run, and the Feedback page
 
-These pages and steps still need the desktop window. Each is listed in
-`crates/forager-web/src/commands_tests.rs` until the browser version can do
-it:
+Every page works in the browser now: the setup checks, installing hivectl,
+the GitHub and Claude Code sign-ins, **Start** (which runs the setup checks
+first), and the Feedback page, each answering as the window does. What each
+does beyond the page is the program's, not the page's:
 
-- the setup checks, installing hivectl, and the GitHub and Claude Code
-  sign-ins on the first-run page, and **Start** on the Status page, which
-  runs the setup checks first;
-- the Feedback page.
+- The setup checks read the computer as the window's did: the container
+  runtime, hivectl and its abilities, the stored sign-ins. **Install
+  hivectl** downloads, verifies and installs it the same way.
+- A sign-in opens your browser itself, at GitHub's device-code page or
+  Claude Code's sign-in page, and the page shows the code to type there. The
+  GitHub sign-in can be cancelled while it waits for you. A browser does not
+  tell Forager when the page that began a sign-in is closed or reloaded, as
+  the window did, so the ask for Claude Code's code ends by itself after
+  five minutes, and the GitHub sign-in ends with the device code GitHub
+  gave, whose life GitHub bounds.
+- The Feedback page sends a report as the window does, and its diagnostics
+  include the log, which both `forager-web` processes write under the XDG
+  state dir (`~/.local/state/forager` by default) — the same files the
+  window's processes write, so a report from either tells the same story.
 
 ## How it is kept safe
 

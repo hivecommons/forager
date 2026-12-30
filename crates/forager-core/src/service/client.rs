@@ -69,6 +69,49 @@ fn reply_timeout(cmd: &Command) -> Duration {
     }
 }
 
+/// Write a refusal the service answered with `Event::Error` the way every
+/// consumer outside the service receives it: its words, then its stable
+/// code in brackets at the end.
+pub fn refusal_string(text: &str, code: &str) -> String {
+    format!("{text} ({code})")
+}
+
+/// The service's stable code for the refusal `error` carries, or `None`
+/// when it carries none: the bracketed ending [`refusal_string`] writes.
+///
+/// The code is the contract — the words are presentation and may change in
+/// any release, the codes are stable (docs/architecture.md) — so this is
+/// the one grammar a consumer may read the code back with: capitals
+/// ("START_IN_PROGRESS"), or lower-case words joined by "_", at least two
+/// of them ("parse_error"). Any other bracketed ending is the words' own:
+/// "(os error 2)" ends in a digit, and one lower-case word alone
+/// ("(unknown)") is not told apart from the words' own. `ui/service-error.ts`
+/// follows the same grammar for the pages; the tests below keep the two in
+/// agreement.
+pub fn refusal_code(error: &str) -> Option<&str> {
+    if !error.ends_with(')') {
+        return None;
+    }
+    let code = error.get(error.rfind(" (")? + 2..error.len() - 1)?;
+    is_code(code).then_some(code)
+}
+
+/// Whether `code` is shaped like a service code.
+fn is_code(code: &str) -> bool {
+    // Capitals, as in "START_IN_PROGRESS".
+    if code.starts_with(|c: char| c.is_ascii_uppercase())
+        && code.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+    {
+        return true;
+    }
+    // Lower-case words joined by "_", at least two, as in "parse_error";
+    // one word alone is not told apart from the words' own.
+    code.contains('_')
+        && code
+            .split('_')
+            .all(|word| !word.is_empty() && word.chars().all(|c| c.is_ascii_lowercase()))
+}
+
 /// A connection to the running service.
 pub struct ServiceClient {
     reader: BufReader<OwnedReadHalf>,
@@ -147,7 +190,9 @@ impl ServiceClient {
             match self.next_event().await? {
                 None => return Err(anyhow!("The Forager service closed the connection")),
                 Some(Event::Reply(state)) => return Ok(state),
-                Some(Event::Error { code, text }) => return Err(anyhow!("{text} ({code})")),
+                Some(Event::Error { code, text }) => {
+                    return Err(anyhow!("{}", refusal_string(&text, &code)));
+                }
                 Some(Event::VersionMismatch {
                     min_version,
                     max_version,
@@ -323,7 +368,7 @@ async fn say_hello_as(dir: &Path, version: u32, limit: Duration) -> HelloOutcome
                 }
                 Event::Reply(_) | Event::State(_) => return Ok(HelloOutcome::Running),
                 Event::Error { code, text } => {
-                    return Ok(HelloOutcome::Unusable(format!("{text} ({code})")));
+                    return Ok(HelloOutcome::Unusable(refusal_string(&text, &code)));
                 }
                 // Notices can come first; the answer follows.
                 Event::Notice { .. } | Event::Exiting => {}
@@ -353,6 +398,43 @@ mod tests {
         socket::SocketConfig, state_machine::ServiceStateMachine,
     };
     use tokio::time::{Duration, timeout};
+
+    #[test]
+    fn the_code_is_read_back_as_it_is_written() {
+        // The codes the front-ends tell apart, as the flattening writes them.
+        for (text, code) in [
+            (
+                "Forager is still starting up. Try again in a moment.",
+                "START_IN_PROGRESS",
+            ),
+            (
+                "Failed to parse command: unknown command Exit",
+                "parse_error",
+            ),
+            (
+                "The relay could not be stopped; it may still take work",
+                "RELAY_STOP_FAILED",
+            ),
+            ("No answer", "command_failed"),
+        ] {
+            let refused = refusal_string(text, code);
+            assert_eq!(refused, format!("{text} ({code})"));
+            assert_eq!(refusal_code(&refused), Some(code));
+        }
+    }
+
+    #[test]
+    fn a_bracketed_ending_that_is_no_code_is_the_words_own() {
+        // Ends in a digit, and holds a space: the words' own.
+        assert_eq!(refusal_code("Could not run the command (os error 2)"), None);
+        // One lower-case word alone is not a code.
+        assert_eq!(refusal_code("The relay ended (unknown)"), None);
+        // Mixed case, and brackets without the space before them.
+        assert_eq!(refusal_code("The relay ended (NotACode)"), None);
+        assert_eq!(refusal_code("The words end in brackets)"), None);
+        assert_eq!(refusal_code("No brackets at all"), None);
+        assert_eq!(refusal_code(""), None);
+    }
 
     #[tokio::test]
     async fn concurrent_commands_get_their_own_replies() {

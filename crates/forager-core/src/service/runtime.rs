@@ -1315,7 +1315,9 @@ impl ForagerService {
     /// Send a command to the service from inside its own process.
     pub async fn send_command(&self, cmd: ServiceCommand) -> Result<()> {
         match self.shared.handle(cmd).await {
-            Event::Error { text, code } => Err(anyhow::anyhow!("{text} ({code})")),
+            Event::Error { text, code } => {
+                Err(anyhow::anyhow!("{}", client::refusal_string(&text, &code)))
+            }
             _ => Ok(()),
         }
     }

@@ -13,7 +13,10 @@ use forager_core::{
     hive::{Hive, activity, descriptions, hivectl::{HivectlClient, download}, http},
     join::{self, HubHive, ModelChoice},
     protocol::Command,
-    service::{client::send_command_after, end_service, get_service_state, send_command, socket},
+    service::{
+        client::{refusal_code, send_command_after},
+        end_service, get_service_state, send_command, socket,
+    },
     settings::{RelayLimits, hivectl_path},
     state::{CheckResult, ForagerState},
 };
@@ -603,7 +606,7 @@ async fn quit_forager(finish_first: bool, anyway: bool) -> Result<Value, String>
     })
     .await;
     let refused = answer.as_ref().err();
-    let starting = refused.is_some_and(|e| e.ends_with("(START_IN_PROGRESS)"));
+    let starting = refused.is_some_and(|e| refusal_code(e) == Some("START_IN_PROGRESS"));
     if refused.is_some() && anyway && !starting {
         crate::watch::leave();
         // A copy of the pointer, so no lock is held over the await.
@@ -613,7 +616,7 @@ async fn quit_forager(finish_first: bool, anyway: bool) -> Result<Value, String>
         }
     }
     answer.map(|state| json!(state)).map_err(|e| {
-        if e.ends_with("(parse_error)") {
+        if refusal_code(&e) == Some("parse_error") {
             "The background service is from an older Forager and cannot quit by itself.".into()
         } else {
             e

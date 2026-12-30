@@ -7,9 +7,13 @@
 // are presentation and may change in any release.
 
 // The service's code for a command it refused, in brackets at the end of the
-// error the window process gives the page: capitals ("JOIN_FAILED") or
-// lower-case words joined by "_" ("command_failed"). Any other words in
-// brackets, such as "(os error 2)", are the error's own.
+// error the window process gives the page. The grammar is not this file's
+// own: it is the one crates/forager-core/src/service/client.rs owns as
+// `refusal_code` and docs/architecture.md documents — capitals
+// ("JOIN_FAILED"), or lower-case words joined by "_" ("command_failed"), at
+// least two of them. Any other words in brackets, such as "(os error 2)",
+// are the error's own. The tests beside this one keep the two parsers in
+// agreement.
 const CODE = / \((?:[A-Z][A-Z_]*|[a-z]+(?:_[a-z]+)+)\)$/;
 
 /// The error of a command the service refused, with the service's stable

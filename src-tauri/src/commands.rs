@@ -17,7 +17,10 @@ use forager_core::{
         hivectl::{auth, download, HivectlClient},
         http, Hive,
     },
-    service::{client::send_command_after, socket::default_dir},
+    service::{
+        client::{refusal_code, send_command_after},
+        socket::default_dir,
+    },
     signin::github,
 };
 use std::sync::Mutex;
@@ -762,7 +765,7 @@ pub async fn quit_forager(
         }
     }
     answer.map_err(|e| {
-        if e.ends_with("(parse_error)") {
+        if refusal_code(&e) == Some("parse_error") {
             "The background service is from an older Forager and cannot quit by itself.".into()
         } else {
             e
@@ -786,7 +789,7 @@ fn exit_step(answer: &Result<ForagerState, String>, anyway: bool) -> ExitStep {
         Ok(state) if state.after_task.is_some() => ExitStep::Stay,
         Ok(_) => ExitStep::Leave,
         // The relay about to start would outlive the service.
-        Err(e) if e.ends_with("(START_IN_PROGRESS)") => ExitStep::Stay,
+        Err(e) if refusal_code(e) == Some("START_IN_PROGRESS") => ExitStep::Stay,
         Err(_) if anyway => ExitStep::EndService,
         Err(_) => ExitStep::Stay,
     }

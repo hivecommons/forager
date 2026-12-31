@@ -180,17 +180,20 @@ FORAGER_UI_DIR=dist target/debug/forager-web \
 - It works whether Forager runs or not: a running Forager opens the tab, and
   one that doesn't run starts, as a plain start does.
 - The link only points at the hive. The tab lands on the Hives page with the
-  hive asked and shown, as when its address is typed there; joining it stays
-  the contributor's own act, and nothing is joined, agreed, started or
-  changed by the link itself.
+  hive asked and shown in its own card under "Before you start", marked
+  "Opened from its page"; the hive chosen before stays chosen until the
+  contributor joins or starts the linked one. Joining it stays the
+  contributor's own act, and nothing is joined, agreed, started or changed
+  by the link itself.
 - The first time, the Welcome page and the consent statement come first, and
   the hive is still named after them, so the person the link brought lands
   on it.
 - A link whose hive is not valid, or that does not answer, gets the Hives
   page's message for it, which the page scrolls to, and nothing else happens.
 
-The link is read in `crates/forager-web/src/link.rs`, and the address it
-names is carried through the pages in `ui/linked-hive.ts`.
+The link is read in `crates/forager-web/src/link.rs`, the address it names
+is carried through the pages in `ui/linked-hive.ts`, and the hive it opened
+is shown by `ui/choose-hive-linked.ts`.
 
 ## How it is kept safe
 

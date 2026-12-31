@@ -5,48 +5,24 @@ import { relayInAddress, relayMenu } from "./all-relays.ts";
 import { copyOf, knownNames, shownName } from "./relay-copies.ts";
 import { relayCards, summaryText } from "./relay-cards-model.ts";
 import type { CardAction } from "./relay-cards-model.ts";
-import { relayCardList } from "./relay-cards.ts";
+import { openCardWork, relayCardList } from "./relay-cards.ts";
 import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { allRows, canKeep, relayNames, viewOf } from "./several-relays.ts";
 import { invoke } from "./tauri.ts";
-import { byId, openTask, page } from "./simple-view-cards.ts";
+import { byId, page } from "./simple-view-cards.ts";
 import { firstStep } from "./simple-view-model.ts";
-import { afterTaskText } from "./relay-status.ts";
+import { afterTaskText, relayStopped } from "./relay-status.ts";
 import { askStop } from "./simple-view-dialogs.ts";
 import { render, resumeLending, send, startContributing } from "./simple-view.ts";
 
-// A relay whose ended notice was dismissed on this page is not brought back as
-// one hivectl has saved until it runs or ends again: the service takes it off
-// its list of relays that ended, and what hivectl saved would show the card
-// again. Names are kept in lower case, for the service and hivectl may write
-// them differently.
-const dismissed = new Set<string>();
-const withoutDismissed = (joined: JoinedHive[]): JoinedHive[] =>
-  dismissed.size === 0
-    ? joined
-    : joined.map((hive) => ({
-        ...hive,
-        relays: (hive.relays ?? []).filter((name) => !dismissed.has(name.toLowerCase())),
-      }));
-
 export const showCards = relayCardList(byId("relay-rows"), {
   act: (action, name) => actOn(action, name),
-  open: (event, work) =>
-    void openTask(event, {
-      repository: work.repository,
-      number: work.number,
-      address: work.address,
-    }),
+  open: (event, work) => void openCardWork(event, work, byId("error")),
   session: (name) => void openSessionNamed(name),
-  dismiss: (name) => {
-    dismissed.add(name.toLowerCase());
-    void send("dismiss_relay", { relay: name });
-  },
+  dismiss: (name) => void send("dismiss_relay", { relay: name }),
   linkName: true,
   signInPage: "",
-  // The page's own question asks whether to finish the task first.
-  stopAsks: true,
 });
 const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
 
@@ -55,7 +31,7 @@ export const cardsNow = () =>
   page.all
     ? relayCards(
         pressedStart(page.all),
-        withoutDismissed(page.joined ?? []),
+        page.joined ?? [],
         Math.floor((Date.now() - page.receivedAt) / 1000),
         false,
       )
@@ -92,13 +68,9 @@ export function renderAll(): void {
   const names = relayNames(page.all);
   const rows = allRowsNow();
   const focused = document.activeElement;
-  // The cards are the page whenever it is about no one relay and the hive has
-  // a relay beside its own, running or not: also before a start. With only
-  // the hive's own relay, the banner is its card, as it always was.
-  const saved =
-    page.joined?.find((hive) => hive.name === page.all?.hive?.hive_name)?.relays?.length ?? 0;
-  const beside = names.length > 0 || saved > 0;
-  const overview = page.relay === null && (page.all?.hive ?? null) !== null && beside;
+  const cards = page.relay === null ? cardsNow() : [];
+  const overview = cards.length > 1;
+  renderNoNewTasks(overview);
   byId("page-title").textContent =
     names.length === 0 || page.relay === null
       ? "Status"
@@ -128,9 +100,11 @@ export function renderAll(): void {
     // The card at the top: how many work, which relay that is, and the one
     // stop of them all. While a stop waits for tasks to be done, the line
     // under the count says that instead.
-    const said = summaryText(page.all, withoutDismissed(page.joined ?? []));
+    const said = summaryText(cards, page.all.hive?.hive_name ?? "");
     const waiting = afterTaskText(page.all);
-    byId("all-summary-title").textContent = said.count;
+    const title = byId("all-summary-title");
+    title.textContent = said.count;
+    title.classList.toggle("relays-working", said.active);
     byId("all-summary-working").textContent = waiting ?? said.working;
     const kept = canKeep(page.all);
     const keep = byId<HTMLButtonElement>("btn-keep-all");
@@ -153,12 +127,60 @@ export function renderAll(): void {
     quiet = kept || step !== null || restart;
   }
 
-  showCards(overview ? cardsNow() : [], {}, quiet);
+  showCards(overview ? cards : [], {}, quiet);
   showMenu(rows, page.relay);
   // What had the keyboard focus belongs to the part that is gone.
   const now = document.activeElement;
   if (focused !== document.body && (now === document.body || !now?.checkVisibility()))
     byId("page-title").focus();
+}
+
+// The overview switch applies to each running relay that can change its intake.
+let changingIntake = false;
+
+function intakeRelays() {
+  const state = page.all;
+  const own = state?.hive?.hive_name;
+  if (!state || !own) return [];
+  const rows = state.relays ?? [];
+  const relays = rows.some((row) => row.name === own) ? rows : [{ ...state, name: own }, ...rows];
+  return relays.filter(
+    (row) => row.relay && !relayStopped(row) && row.mode !== "Paused" && !row.after_task,
+  );
+}
+
+function renderNoNewTasks(overview: boolean): void {
+  byId("no-new-tasks-hint").textContent = overview
+    ? "Every relay finishes its task, then takes no more."
+    : "Finish the current task, then take no more.";
+  if (!overview) return;
+  const relays = intakeRelays();
+  const checkbox = byId<HTMLInputElement>("no-new-tasks");
+  checkbox.disabled = changingIntake || relays.length === 0;
+  checkbox.checked = relays.length > 0 && relays.every((row) => row.mode === "Draining");
+}
+
+export async function allNoNewTasks(enabled: boolean): Promise<void> {
+  if (changingIntake) return;
+  changingIntake = true;
+  renderNoNewTasks(true);
+  try {
+    const errors: string[] = [];
+    for (const row of intakeRelays()) {
+      if ((row.mode === "Draining") === enabled) continue;
+      await send(
+        "set_no_new_tasks",
+        { enabled, ...forRelay(row.name) },
+        `Forager could not change No new tasks for ${row.name}`,
+      );
+      const error = byId("error").textContent;
+      if (error) errors.push(error);
+    }
+    byId("error").textContent = errors.join(" ");
+  } finally {
+    changingIntake = false;
+    render();
+  }
 }
 
 // The way to the settings of the relay shown, and its limits.
@@ -204,14 +226,16 @@ export function choose(): void {
   if (needed && page.joined === null) void askJoined();
 }
 
-// Which AI tool a named relay has is hivectl's to say.
-async function askJoined(): Promise<void> {
-  page.joined = [];
-  // A service that does not know the command answers with nothing rather
-  // than refusing: that is an empty list, not "never asked".
-  const answer = await invoke<JoinedHive[] | null>("joined_hives").catch(() => []);
-  // Anything but a list is no answer about the hives either.
-  page.joined = Array.isArray(answer) ? answer : [];
+// hivectl knows which relays and tools are saved, including changes made
+// from another tab or a terminal while this page was in the background.
+let askingJoined = false;
+export async function askJoined(): Promise<void> {
+  if (askingJoined) return;
+  askingJoined = true;
+  page.joined ??= [];
+  const answer = await invoke<JoinedHive[] | null>("joined_hives").catch(() => null);
+  askingJoined = false;
+  if (Array.isArray(answer)) page.joined = answer;
   choose();
   render();
 }
@@ -230,9 +254,7 @@ function actOn(action: CardAction, name: string): void {
     if (page.all?.not_started_again?.includes(name) || (own && afterRestart))
       void resumeLending(name);
     else void startContributing(name);
-  } else if (action === "finish")
-    void send("quit", { finishFirst: true, ...forRelay(name) }, `Could not stop ${shown}`);
-  else void send(action, forRelay(name), `Could not ${action} ${shown}`);
+  } else void send(action, forRelay(name), `Could not ${action} ${shown}`);
 }
 
 // The relay a command of this page is for. The hive's own relay has no name to

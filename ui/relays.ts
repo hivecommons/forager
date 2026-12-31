@@ -3,7 +3,7 @@
 
 import { knownNames, shownName } from "./relay-copies.js";
 import { relayCards } from "./relay-cards-model.js";
-import { relayCardList } from "./relay-cards.js";
+import { openCardWork, relayCardList } from "./relay-cards.js";
 import type { CardAction, CardHandlers } from "./relay-cards.js";
 import {
   ANOTHER_MODEL,
@@ -23,7 +23,8 @@ import { takePrefill } from "./relay-prefill.js";
 import type { RelayPrefill } from "./relay-prefill.js";
 import { takeSaved } from "./saved-news.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
-import { startCancelled, startFailure } from "./relay-status.js";
+import { relayStopped, startCancelled, startFailure, works } from "./relay-status.js";
+import { stopQuestion } from "./several-relays.js";
 import { slowStartCard } from "./slow-start.js";
 import {
   effortInName,
@@ -47,6 +48,7 @@ let state: RelaysPageState | null = null;
 // Whether the background service answers: then `state` is what it is doing.
 let connected = false;
 let joined: JoinedHive[] = [];
+let stopping: string | null = null;
 const known = (): string[] => knownNames(state?.hive?.hive_name, joined);
 // One request at a time: a start takes a while, and the service refuses
 // other changes meanwhile. Buttons stay enabled, so none loses the focus.
@@ -101,21 +103,9 @@ function renderSidebar(): void {
 // relay is on its card only, so the presses that fail say it there.
 const cardErrors: Record<string, string> = {};
 
-// Open a task of a relay's card on GitHub. The app checks and builds the
-// address itself.
-async function openTask(event: Event, repository: string, number: string, address: string) {
-  event.preventDefault();
-  fail("");
-  try {
-    await invoke("open_on_github", { repository, number });
-  } catch (err) {
-    fail(`Forager could not open your browser. The task is at this address: ${address}`);
-  }
-}
-
 const cardHandlers: CardHandlers = {
   act,
-  open: (event, work) => void openTask(event, work.repository, work.number, work.address),
+  open: (event, work) => void openCardWork(event, work, byId("error")),
   session: (name) => void openSession(name),
   linkName: false,
   signInPage: "simple-view.html",
@@ -126,6 +116,7 @@ const showCards = relayCardList(byId("relays"), cardHandlers);
 function renderList(): void {
   if (!state) return;
   showCards(relayCards(state, joined, 0, true), cardErrors);
+  if (stopping !== null) renderStop(stopping);
 }
 
 function render(): void {
@@ -328,6 +319,13 @@ function act(action: CardAction, relay: string): void {
     if (!mustWait()) askRemove(relay);
     return;
   }
+  if (action === "stop") {
+    if (!mustWait() && renderStop(relay)) {
+      stopping = relay;
+      byId<HTMLDialogElement>("stop-dialog").showModal();
+    }
+    return;
+  }
   // The service knows the hive's own relay as the one without a name.
   const own = relay === state?.hive?.hive_name;
   const send = (command: string, args = {}) =>
@@ -361,25 +359,40 @@ function act(action: CardAction, relay: string): void {
         relay,
       );
       break;
-    case "finish":
-      void run(
-        `Asking ${shown} to finish…`,
-        `${shown} stops when its task is done.`,
-        `Could not stop ${shown}`,
-        () => send("quit", { finishFirst: true }),
-        relay,
-      );
-      break;
-    case "stop":
-      void run(
-        `Stopping ${shown}…`,
-        `Stopped ${shown}.`,
-        `Could not stop ${shown}`,
-        () => send("quit", { finishFirst: false }),
-        relay,
-      );
-      break;
   }
+}
+
+function renderStop(name: string): boolean {
+  const row =
+    state?.relays?.find((row) => row.name === name) ??
+    (name === state?.hive?.hive_name ? state : null);
+  if (!row || relayStopped(row)) {
+    byId<HTMLDialogElement>("stop-dialog").close();
+    return false;
+  }
+  const busy = works(row);
+  const words = stopQuestion(name, Number(busy), false, known());
+  byId("stop-heading").textContent = words.heading;
+  byId("stop-what").textContent = words.what;
+  byId("stop-task-note").textContent = words.note;
+  byId("stop-finish").textContent = words.finish;
+  byId("stop-hand-back").textContent = words.handBack;
+  byId("stop-task-note").hidden = !busy;
+  byId("stop-finish").hidden = !busy;
+  byId("stop-hand-back").hidden = !busy;
+  byId("stop-now").hidden = busy;
+  return true;
+}
+
+function stopRelay(relay: string, finishFirst: boolean): void {
+  const shown = shownName(relay, known());
+  void run(
+    finishFirst ? `Asking ${shown} to finish…` : `Stopping ${shown}…`,
+    finishFirst ? `${shown} stops when its task is done.` : `Stopped ${shown}.`,
+    `Could not stop ${shown}`,
+    () => invoke<RelaysPageState>("quit", { relay, finishFirst }),
+    relay,
+  );
 }
 
 // Open the window with the session of `relay`. It changes nothing, so it need
@@ -452,6 +465,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     event.preventDefault();
     void add();
   });
+  const stopDialog = byId<HTMLDialogElement>("stop-dialog");
+  byId("stop-cancel").addEventListener("click", () => stopDialog.close());
+  stopDialog.addEventListener("close", () => {
+    const trigger = [...byId("relays").querySelectorAll<HTMLElement>("[data-relay]")]
+      .find((card) => card.dataset.relay === stopping)
+      ?.querySelector<HTMLElement>('[data-control="stop"]');
+    stopping = null;
+    if (document.activeElement === document.body) (trigger ?? byId("list-heading")).focus();
+  });
+  for (const id of ["stop-finish", "stop-hand-back", "stop-now"]) {
+    byId(id).addEventListener("click", () => {
+      const relay = stopping;
+      stopDialog.close();
+      if (relay !== null) stopRelay(relay, id === "stop-finish");
+    });
+  }
+
   const dialog = byId<HTMLDialogElement>("remove-dialog");
   byId("remove-cancel").addEventListener("click", () => dialog.close());
   byId("remove-confirm").addEventListener("click", () => {

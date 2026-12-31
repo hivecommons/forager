@@ -149,17 +149,3 @@
     display: none;
   }
 }
-
-.ask-dialog {
-  max-inline-size: 30rem;
-  padding: 1.25rem;
-}
-
-/* The lines that say how a quit goes take no room while they are empty. */
-.ask-dialog p:empty {
-  display: none;
-}
-
-.ask-dialog::backdrop {
-  background-color: rgb(0 0 0 / 0.5);
-}

@@ -50,43 +50,52 @@ type State = typeof state;
 
 type Scripted = { calls: [string, unknown][]; push(state: unknown): void; drop(): void };
 
-const open = async (page: Page, first: object = state, url = "/simple-view") => {
-  await page.addInitScript((first) => {
-    let current: unknown = first;
-    const calls: [string, unknown][] = [];
-    const handlers = new Map<string, (event: { payload: unknown }) => void>();
-    Object.assign(window, {
-      calls,
-      push(next: unknown) {
-        current = next;
-        handlers.get("forager://state")?.({ payload: next });
-      },
-      drop: () => handlers.get("forager://disconnected")?.({ payload: null }),
-      __TAURI__: {
-        core: {
-          async invoke(command: string, args?: unknown) {
-            if (command === "joined_hives")
-              return [
-                {
-                  name: "bees",
-                  active: true,
-                  relay_tools: { "docs-scan": "claude", "docs-review": "codex" },
-                },
-              ];
-            if (command === "finished_tasks") throw "Not running";
-            if (command !== "get_state") calls.push([command, args ?? null]);
-            return current;
+const open = async (
+  page: Page,
+  first: object = state,
+  url = "/simple-view",
+  profile: object = {},
+) => {
+  await page.addInitScript(
+    ({ first, profile }) => {
+      let current: unknown = first;
+      const calls: [string, unknown][] = [];
+      const handlers = new Map<string, (event: { payload: unknown }) => void>();
+      Object.assign(window, {
+        calls,
+        push(next: unknown) {
+          current = next;
+          handlers.get("forager://state")?.({ payload: next });
+        },
+        drop: () => handlers.get("forager://disconnected")?.({ payload: null }),
+        __TAURI__: {
+          core: {
+            async invoke(command: string, args?: unknown) {
+              if (command === "joined_hives")
+                return [
+                  {
+                    name: "bees",
+                    active: true,
+                    relay_tools: { "docs-scan": "claude", "docs-review": "codex" },
+                    ...profile,
+                  },
+                ];
+              if (command === "finished_tasks") throw "Not running";
+              if (command !== "get_state") calls.push([command, args ?? null]);
+              return current;
+            },
+          },
+          event: {
+            async listen(event: string, handler: (event: { payload: unknown }) => void) {
+              handlers.set(event, handler);
+              return () => {};
+            },
           },
         },
-        event: {
-          async listen(event: string, handler: (event: { payload: unknown }) => void) {
-            handlers.set(event, handler);
-            return () => {};
-          },
-        },
-      },
-    });
-  }, first);
+      });
+    },
+    { first, profile },
+  );
   await page.goto(url);
 };
 const push = (page: Page, next: object) =>
@@ -249,6 +258,63 @@ test("the service gets no name for the hive's own relay, but for a stop", async 
     ["set_no_new_tasks", { enabled: true }],
     ["quit", { finishFirst: false, relay: "bees" }],
   ]);
+});
+
+test("a saved relay brings up the overview even when hivectl capitalizes the hive name", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const idle = { ...state, mode: "Idle", relay: null, task: null, relays: [] };
+  await open(page, idle, "/simple-view", {
+    name: "Bees",
+    relays: ["docs-scan"],
+    own_tools: ["omp"],
+  });
+
+  const own = item(page, "bees");
+  const scan = item(page, "docs-scan");
+  await expect(own).toContainText("Oh My Pi (saved for this hive)");
+  await expect(own).not.toContainText("claude-opus-5-5");
+  await expect(scan).toBeVisible();
+
+  const first = (await own.boundingBox())!;
+  const second = (await scan.boundingBox())!;
+  const grid = (await page.locator("#relay-rows").boundingBox())!;
+  expect(first.y).toBe(second.y);
+  expect(second.x + second.width).toBeCloseTo(grid.x + grid.width, 0);
+
+  await page.evaluate(() => {
+    const core = window.__TAURI__.core;
+    const invoke = core.invoke;
+    core.invoke = (command, args) =>
+      command === "start_contributing" ? new Promise(() => {}) : invoke(command, args);
+  });
+  await scan.getByRole("button", { name: "Start: docs-scan" }).click();
+  await expect(scan.locator(".relay-card-state")).toHaveText("Starting…");
+  await expect(page.locator("#all-summary-title")).toHaveText("1 of 2 relays is working");
+  await expect(page.locator("#all-summary-title")).toHaveClass(/relays-working/);
+});
+
+test("the overview switch works with only added relays running", async ({ page }) => {
+  await open(page, {
+    ...state,
+    mode: "Idle",
+    relay: null,
+    task: null,
+    relays: [scan, review, row("paused", { mode: "Paused" })],
+  });
+  const toggle = page.getByRole("switch", { name: "No new tasks" });
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAccessibleDescription(
+    "Every relay finishes its task, then takes no more.",
+  );
+  await toggle.click();
+  await expect
+    .poll(() => calls(page))
+    .toEqual([
+      ["set_no_new_tasks", { enabled: true, relay: "docs-scan" }],
+      ["set_no_new_tasks", { enabled: true, relay: "docs-review" }],
+    ]);
 });
 
 test("the question before a stop is about the relays that still run", async ({ page }) => {

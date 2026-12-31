@@ -2,7 +2,7 @@
 // hive. Kept free of the DOM for tests.
 
 import type { JoinedHive, ToolRelay } from "./hive-choice.ts";
-import { copyOf, knownNames } from "./relay-copies.ts";
+import { copyOf, knownNames, sameName } from "./relay-copies.ts";
 import { works } from "./relay-status.ts";
 import type { RelaysState } from "./relay-status.ts";
 
@@ -12,8 +12,6 @@ export interface RelaysPageState extends RelaysState {
   /// The AI tool of a relay, where hivectl's own record does not say it.
   relay_tools?: Record<string, string>;
 }
-
-const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /// The AI tool of the relay `name`, when hivectl says so. Two tools can have one
 /// name there: `added`, by relay in lower case, has the one Forager added such a

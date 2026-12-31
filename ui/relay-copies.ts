@@ -4,6 +4,9 @@
 /// The most copies hivectl runs.
 export const MAX_COPIES = 32;
 
+/// The service and hivectl may use different casing for the same name.
+export const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
 /// The relay `name` is, or is a copy of, and which copy it is. hivectl names
 /// the copies of "docs" "docs.2", "docs.3" and so on. No relay Forager saves has
 /// a "." in its name, but a hive can: a name in `known` is no copy.
@@ -11,8 +14,7 @@ export function copyOf(
   name: string,
   known: readonly string[] = [],
 ): { relay: string; number: number } {
-  if (known.some((each) => each.toLowerCase() === name.toLowerCase()))
-    return { relay: name, number: 1 };
+  if (known.some((each) => sameName(each, name))) return { relay: name, number: 1 };
   const [, relay, digits] = /^(.+)\.([1-9]\d?)$/.exec(name) ?? [];
   const number = Number(digits);
   return relay !== undefined && number > 1 && number <= MAX_COPIES

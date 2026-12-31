@@ -5,6 +5,8 @@
 
 import { TOOL_ICONS } from "./tool-icons.ts";
 import { toolInfo } from "./ai-tool.ts";
+import { capital } from "./relay-status.ts";
+import { invoke } from "./tauri.ts";
 import type { CardAction, RelayCard } from "./relay-cards-model.ts";
 
 export type { CardAction } from "./relay-cards-model.ts";
@@ -14,6 +16,21 @@ export interface CardWork {
   address: string;
   repository: string;
   number: string;
+}
+
+/// Open a task or repair using the app's validated GitHub address.
+export async function openCardWork(
+  event: Event,
+  work: CardWork,
+  error: HTMLElement,
+): Promise<void> {
+  event.preventDefault();
+  error.textContent = "";
+  try {
+    await invoke("open_on_github", { repository: work.repository, number: work.number });
+  } catch {
+    error.textContent = `Forager could not open your browser. The task is at this address: ${work.address}`;
+  }
 }
 
 /// What a page does with a card's controls. `open` opens a task or a repair
@@ -27,29 +44,6 @@ export interface CardHandlers {
   dismiss?: (relay: string) => void;
   linkName: boolean;
   signInPage: string;
-  /// Stop asks whether to finish the task first, in a question of the page's
-  /// own (Status), so the card has one Stop and no Finish beside it. On Your
-  /// relays the two buttons are the question.
-  stopAsks?: boolean;
-}
-
-/// The words on an action's button. "Stop" and "Finish" say what happens to
-/// the task when there is one to choose about.
-export function cardLabel(action: CardAction, taskRunning: boolean): string {
-  switch (action) {
-    case "start":
-      return "Start";
-    case "pause":
-      return "Pause";
-    case "resume":
-      return "Resume";
-    case "finish":
-      return "Finish the task, then stop";
-    case "stop":
-      return taskRunning ? "Hand the task back and stop" : "Stop";
-    case "remove":
-      return "Remove";
-  }
 }
 
 /// Returns what fills `list`: one card per relay. The list is rebuilt only
@@ -244,10 +238,7 @@ export function relayCardList(
           actions.append(link);
         }
         for (const action of card.actions) {
-          if (handlers.stopAsks && action === "finish") continue;
-          const words =
-            handlers.stopAsks && action === "stop" ? "Stop" : cardLabel(action, card.task !== null);
-          button(words, action, action === "start" && card.wait);
+          button(capital(action), action, action === "start" && card.wait);
         }
         // A relay that runs has a session to look at, also while it is paused
         // or finishes its last task.

@@ -387,7 +387,7 @@ relay does not run, its card has **Start** and **Settings**; while it runs,
 there as long as the relay runs, also while it is paused or finishes its
 last task. While a relay has a task or repairs one of your pull requests,
 which its card names, **Stop** asks whether to
-**Finish the task, then stop** or **Hand the task back and stop**. An error
+**Finish the current task, then stop** or **Hand the task back and stop now**. An error
 of one relay is on that relay's card only. **Remove** is on a card of a
 relay you added, and only while neither it nor a copy of it runs; the
 hive's own relay has none, because removing it would mean leaving the hive.
@@ -688,7 +688,9 @@ What else is on the page:
   [Activity](#seeing-what-you-have-done).
 - **Details**: the role, the container and the quota in words.
 
-While a hive is chosen, the page is about all of its relays, running or not:
+When the hive has another relay beside its own, the Status overview shows all
+of its relays, running or not. A hive with only its own relay uses the
+single-relay view above.
 
 - A card at the top says how many relays work, such as "1 of 2 relays is
   working", and which relay that is. **Stop all** stops every relay, and
@@ -704,15 +706,16 @@ While a hive is chosen, the page is about all of its relays, running or not:
 - A relay's name leads to its own page, on its card and under **Status** in
   the sidebar. Its state, task, **Details** and controls are there for that relay
   alone, **Open session** too. **No new tasks** is on the page of all of them
-  as well, where it is the hive's own relay's. **Usage** and **Recent work**
+  as well, where it applies to every relay that can change whether it takes new
+  tasks. **Usage** and **Recent work**
   are not: they are only on the page of all of them. **Stop this relay** leaves the others
   running. **Keep contributing** on a relay's page keeps only that relay; on
   the page of all of them it keeps all of them. If Forager was going to quit, it then
   stays open, and the other relays still stop after their tasks.
 - A relay that you added and that stopped by itself, or in a terminal, stays
   on its card and says why. **Start** starts it again. **Dismiss** takes the
-  note away; the card stays. A relay that
-  took all its new tasks is listed as not running again, and a
+  note away. If the relay is still saved, its card stays with **Not running**,
+  **Start** and **Settings**. A relay that took all its new tasks is listed as not running again, and a
   [copy](#settings-for-one-relay) of a relay has a card of its own, behind its
   relay with a number, such as "docs 2".
 - The foot of the sidebar counts them, such as "2 of 3 working". It is red when

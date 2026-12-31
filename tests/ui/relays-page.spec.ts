@@ -79,6 +79,7 @@ const open = async (page: Page, state: object, saved: string[], url = "/relays")
           all_answered: true,
         },
         open_help: null,
+        quit: state,
       };
       Object.assign(window, {
         calls,
@@ -222,20 +223,35 @@ test("each relay is a card of one list, with its buttons at its foot", async ({ 
 });
 
 test("the hive's own relay is a card with the same buttons as the others", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, working, saved);
   const own = relayRow(page, "example-hive");
   await expect(own).toContainText("The hive's own relay");
-  // It runs with a task: Pause, the two ways to stop, Open session and
-  // Settings, and no Remove.
-  for (const name of [
-    "Pause",
-    "Finish the task, then stop",
-    "Hand the task back and stop",
-    "Open session",
-  ])
+  // The working card has one Stop button and no Remove.
+  for (const name of ["Pause", "Stop", "Open session"])
     await expect(own.getByRole("button", { name: new RegExp(`^${name}:`) })).toBeVisible();
   await expect(own.getByRole("link", { name: "Settings: example-hive" })).toBeVisible();
   await expect(own.getByRole("button", { name: /^Remove:/ })).toHaveCount(0);
+  const actions = await own
+    .locator(".relay-card-actions > :is(button, a)")
+    .evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().top));
+  expect(actions).toHaveLength(4);
+  expect(new Set(actions).size).toBe(1);
+  await own.getByRole("button", { name: "Stop: example-hive" }).click();
+  const question = page.getByRole("dialog", { name: "Stop example-hive?" });
+  await expect(
+    question.getByRole("button", { name: "Hand the task back and stop now" }),
+  ).toBeVisible();
+  await question.getByRole("button", { name: "Finish the current task, then stop" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { calls: [string, unknown][] }).calls.filter(
+          ([command]) => command === "quit",
+        ),
+      ),
+    )
+    .toEqual([["quit", { relay: "example-hive", finishFirst: true }]]);
   // It does not run: Start and Settings, and the model it would run with.
   await send(page, "forager://state", {
     ...working,

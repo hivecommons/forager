@@ -2,6 +2,7 @@
 // details, the usage, the AI tool and the sign-in to agy. This part imports
 // no other part of the page, so it also holds what they all share.
 
+import { openCardWork } from "./relay-cards.ts";
 import { signInCommand } from "./ai-tool.ts";
 import {
   KIND_ICON,
@@ -17,7 +18,6 @@ import { linkToGitHub } from "./all-relays.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { relayNames } from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
-import { invoke } from "./tauri.ts";
 
 export const byId = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -148,18 +148,7 @@ export async function openTask(
   event: Event,
   task = page.state?.task && taskOnGitHub(page.state.task),
 ) {
-  const found = task;
-  if (!found) return;
-  event.preventDefault();
-  byId("error").textContent = "";
-  const { repository, number, address } = found;
-  try {
-    await invoke("open_on_github", { repository, number });
-  } catch (err) {
-    console.error("Failed to open the task:", err);
-    byId("error").textContent =
-      `Forager could not open your browser. The task is at this address: ${address}`;
-  }
+  if (task) await openCardWork(event, task, byId("error"));
 }
 
 // The usage card. It is there only once the service has measured the quota.

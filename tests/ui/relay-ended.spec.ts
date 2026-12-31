@@ -93,7 +93,11 @@ test("a relay that ended by itself stays in the list, and can be started or dism
   await expect(page.locator("#all-summary-title")).toHaveText("2 of 3 relays are working");
   await scan.getByRole("button", { name: "Start: docs-scan" }).click();
   await scan.getByRole("button", { name: "Dismiss: docs-scan" }).click();
-  await expect(scan).toHaveCount(0);
+  await expect(scan.locator(".relay-card-state")).toHaveText("Not running");
+  await expect(scan).not.toContainText(WHY);
+  await expect(scan.getByRole("button")).toHaveText(["Start"]);
+  await expect(scan.getByRole("link", { name: "Settings: docs-scan" })).toBeVisible();
+  await expect(page.locator("#all-summary-title")).toHaveText("2 of 3 relays are working");
   expect(await calls(page)).toEqual([
     ["start_contributing", { relay: "docs-scan" }],
     ["dismiss_relay", { relay: "docs-scan" }],

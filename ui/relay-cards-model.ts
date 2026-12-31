@@ -4,7 +4,7 @@
 
 import { toolInfo, toolOf } from "./ai-tool.ts";
 import type { JoinedHive } from "./hive-choice.ts";
-import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
+import { copyOf, knownNames, sameName, shownName, withCopies } from "./relay-copies.ts";
 import { savedTool } from "./relays-model.ts";
 import { endedText, reasonText, relayStopped, rowReasonText, works } from "./relay-status.ts";
 import type { RelaySummary, RelaysState } from "./relay-status.ts";
@@ -22,7 +22,7 @@ import type { SimpleState, StatusKind, TaskView } from "./simple-view-model.ts";
 /// "dismiss" are links and pages of their own, decided where the card is
 /// shown; the model only names what both pages ask the service for in the
 /// same words.
-export type CardAction = "start" | "pause" | "resume" | "finish" | "stop" | "remove";
+export type CardAction = "start" | "pause" | "resume" | "stop" | "remove";
 
 /// One relay's card, as both pages show it.
 export interface RelayCard {
@@ -110,24 +110,16 @@ export interface CardsState extends RelaysState {
 /// The AI tool the hive's own relay will really run: the one the hive has of
 /// its own, or else the one of every hive without its own. The same tool the
 /// Hives page shows for the hive, so the two agree.
-export function ownTool(state: CardsState): string {
-  return state.hive_tool ?? state.defaults?.tool ?? toolOf(state);
+export function ownTool(state: CardsState, profile?: JoinedHive): string {
+  const preferred = state.hive_tool ?? state.defaults?.tool ?? toolOf(state);
+  const saved = profile?.own_tools ?? [];
+  return saved.includes(preferred) ? preferred : (saved[0] ?? preferred);
 }
 
 /// The model and effort in the card's words, or null when the tool chooses
-/// them itself or nothing is saved.
-function modelLine(
-  state: CardsState,
-  profile: JoinedHive | undefined,
-  relay: string,
-  own: boolean,
-): string | null {
-  const tool = own
-    ? ownTool(state)
-    : (savedTool(relay, profile, state.relay_tools) ?? toolOf(state));
-  if (toolInfo(tool).choosesModel) return null;
-  const saved = own ? state.relay_model : (profile?.relay_models?.[relay] ?? null);
-  if (!saved) return null;
+/// them itself or nothing is saved for that tool.
+function modelLine(tool: string, saved?: { model: string; effort: string } | null): string | null {
+  if (toolInfo(tool).choosesModel || !saved) return null;
   return toolInfo(tool).ownEffort ? saved.model : `${saved.model} · effort ${saved.effort}`;
 }
 
@@ -170,6 +162,7 @@ function taskLine(
 function ownCard(
   state: CardsState,
   row: RelaySummary | undefined,
+  profile: JoinedHive | undefined,
   sinceSnapshot: number,
 ): RelayCard {
   const hive = state.hive!.hive_name;
@@ -178,11 +171,11 @@ function ownCard(
   // container once it runs.
   const runs = !starts && !relayStopped(state) && (state.relay !== null || row !== undefined);
   const about = row ?? state;
+  const tool = ownTool(state, profile);
   const attention = !runs && !starts && state.mode === "NeedsAttention";
   const actions: CardAction[] = [];
   if (runs || starts) {
     actions.push(state.mode === "Paused" ? "resume" : "pause");
-    if (works(about) && state.mode !== "Draining") actions.push("finish");
     actions.push("stop");
   } else {
     // A start that is refused says why, so the button is always there.
@@ -200,9 +193,9 @@ function ownCard(
         : runs
           ? modeLabel(state.mode)
           : "Not running",
-    tool: ownTool(state),
-    savedForHive: state.hive_tool !== undefined,
-    model: modelLine(state, undefined, "", true),
+    tool,
+    savedForHive: Boolean(profile?.own_tools?.length) || state.hive_tool !== undefined,
+    model: modelLine(tool, tool === toolOf(state) ? state.relay_model : null),
     role: state.relay_role ?? null,
     task: works(about) ? taskLine(about, sinceSnapshot) : null,
     beside: besideOf(
@@ -272,7 +265,6 @@ function namedCard(
   const actions: CardAction[] = [];
   if (runs) {
     actions.push(row!.mode === "Paused" ? "resume" : "pause");
-    if (works(row!) && row!.mode !== "Draining") actions.push("finish");
     actions.push("stop");
   } else {
     actions.push("start");
@@ -305,7 +297,7 @@ function namedCard(
           : "Not running",
     tool,
     savedForHive: false,
-    model: modelLine(state, profile, relay, false),
+    model: modelLine(tool, profile?.relay_models?.[relay]),
     role: row?.role ?? state.relay_roles?.[relay.toLowerCase()] ?? null,
     task: runs && works(row!) ? taskLine(row!, sinceSnapshot) : null,
     beside: runs
@@ -354,7 +346,7 @@ export function relayCards(
 ): RelayCard[] {
   const hive = state.hive?.hive_name;
   if (!hive) return [];
-  const profile = joined.find((candidate) => candidate.name.toLowerCase() === hive.toLowerCase());
+  const profile = joined.find((candidate) => sameName(candidate.name, hive));
   const known = knownNames(hive, joined);
 
   const supervised = withCopies(
@@ -368,7 +360,6 @@ export function relayCards(
   // hivectl and the service may write one relay's name in different cases, so
   // a saved name is compared without regard to case, as the rows the cards
   // replaced did: a running relay must not get a second, "not started" card.
-  const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
   const has = (name: string): boolean =>
     supervised.some((row) => sameName(row.name, name)) ||
     ended.some((row) => sameName(row.name, name)) ||
@@ -378,6 +369,7 @@ export function relayCards(
     ownCard(
       state,
       (state.relays ?? []).find((row) => row.name === hive),
+      profile,
       sinceSnapshot,
     ),
   ];
@@ -407,18 +399,21 @@ export function relayCards(
 /// What the Status page says above the cards while the page is about all the
 /// relays: how many work, and which relay that is.
 export function summaryText(
-  state: CardsState,
-  joined: JoinedHive[] = [],
-): { count: string; working: string } {
-  const cards = relayCards(state, joined);
+  cards: RelayCard[],
+  hive: string,
+): { count: string; working: string; active: boolean } {
   const working = cards.filter((card) => card.kind === "working");
   const total = cards.length;
   const count = `${working.length} of ${total} relay${total === 1 ? "" : "s"} ${
     working.length === 1 ? "is" : "are"
   } working`;
-  const hive = state.hive?.hive_name ?? "";
   if (working.length === 1)
-    return { count, working: `${working[0].shown} is working for ${hive}.` };
-  if (working.length > 1) return { count, working: `They work for ${hive}.` };
-  return { count, working: `None of them works for ${hive}.` };
+    return {
+      count,
+      active: working.length > 0,
+      working: `${working[0].shown} is working for ${hive}.`,
+    };
+  if (working.length > 1)
+    return { count, active: working.length > 0, working: `They work for ${hive}.` };
+  return { count, active: false, working: `None of them works for ${hive}.` };
 }

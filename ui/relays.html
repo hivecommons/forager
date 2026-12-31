@@ -228,6 +228,27 @@
       </div>
 
       <dialog
+        class="card ask-dialog"
+        id="stop-dialog"
+        aria-labelledby="stop-heading"
+        aria-describedby="stop-what"
+      >
+        <div class="card-stack">
+          <h2 class="card-title" id="stop-heading">Stop contributing?</h2>
+          <p id="stop-what"></p>
+          <p id="stop-task-note" hidden></p>
+          <button class="btn btn-medium" id="stop-finish" type="button" hidden>
+            Finish the current task, then stop
+          </button>
+          <button class="btn btn-medium" id="stop-hand-back" type="button" hidden>
+            Hand the task back and stop now
+          </button>
+          <button class="btn btn-medium" id="stop-now" type="button">Stop</button>
+          <button class="btn btn-medium" id="stop-cancel" type="button" autofocus>Cancel</button>
+        </div>
+      </dialog>
+
+      <dialog
         class="card remove-dialog"
         id="remove-dialog"
         aria-labelledby="remove-heading"

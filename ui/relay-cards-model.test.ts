@@ -76,6 +76,11 @@ test("the hive's own card names the tool the relay will really run", () => {
   assert.equal(own.tool, "omp");
   assert.equal(own.savedForHive, true);
   assert.equal(ownTool(saved), "omp");
+  const profile = joined([], { name: "Bluefin", own_tools: ["omp"] });
+  const [fromHivectl] = relayCards({ ...before, hive_tool: "claude" }, profile);
+  assert.equal(fromHivectl.tool, "omp");
+  assert.equal(fromHivectl.savedForHive, true);
+  assert.equal(fromHivectl.model, null);
   // A tool that chooses its model and effort itself has no Model line.
   const chooses = {
     ...saved,
@@ -91,11 +96,11 @@ test("a role is on the card, and none is said to be general work", () => {
   assert.equal(relayCards(before, joined())[0].role, null);
 });
 
-test("while it works, the hive's own relay has Pause, Finish and Stop", () => {
+test("while it works, the hive's own relay has Pause and Stop", () => {
   const [own, added] = relayCards(working, joined());
   assert.equal(own.state, "Working");
   assert.equal(own.kind, "working");
-  assert.deepEqual(own.actions, ["pause", "finish", "stop"]);
+  assert.deepEqual(own.actions, ["pause", "stop"]);
   assert.equal(own.task?.words, "org/app #5");
   assert.equal(own.task?.time, "Running for 10 min");
   // Open session is there as long as the relay runs: the page offers it
@@ -112,7 +117,7 @@ test("a paused relay resumes, and one that finishes has no Pause", () => {
       row.name === "bluefin" ? { ...row, mode: "Paused" } : row,
     ),
   } as CardsState;
-  assert.deepEqual(relayCards(paused, joined())[0].actions, ["resume", "finish", "stop"]);
+  assert.deepEqual(relayCards(paused, joined())[0].actions, ["resume", "stop"]);
   // A paused task does not go on: its time stands still between snapshots.
   assert.equal(relayCards(paused, joined(), 90)[0].task?.time, "Running for 10 min");
   const draining = {
@@ -285,7 +290,7 @@ test("a relay whose key was refused leads to the boxes of its tool", () => {
 });
 
 test("the summary card counts the relays that work", () => {
-  const said = summaryText(working, joined());
+  const said = summaryText(relayCards(working, joined()), "bluefin");
   assert.equal(said.count, "2 of 2 relays are working");
   assert.equal(said.working, "They work for bluefin.");
   const one = {
@@ -295,10 +300,10 @@ test("the summary card counts the relays that work", () => {
       { ...working.relays![1], mode: "Idle", task: null, reason: noWork },
     ],
   } as CardsState;
-  const saidOne = summaryText(one, joined());
+  const saidOne = summaryText(relayCards(one, joined()), "bluefin");
   assert.equal(saidOne.count, "1 of 2 relays is working");
   assert.equal(saidOne.working, "bluefin is working for bluefin.");
-  const none = summaryText(before, joined());
+  const none = summaryText(relayCards(before, joined()), "bluefin");
   assert.equal(none.count, "0 of 1 relay are working");
   assert.equal(none.working, "None of them works for bluefin.");
 });

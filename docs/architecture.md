@@ -340,10 +340,10 @@ asked for and given back at every sixth look; plus two hours for the
 download of the relay's container image, see [below](#a-relay-start-that-takes-long)), 180 s for `Quit`, `Exit` and `KeepContributing`
 (hivectl's own 60 s limit for each relay asked), 30 s for `Pause` (stopping the
 task's agent within its ten-second limit), and 120 s for `AddRelay`,
-`EditRelay` and `RemoveRelay` (hivectl's own 60 s limit, plus stopping a running relay
+`EditRelay`, `RemoveRelay` and `SetSavedHiveTool` (hivectl's own 60 s limit, plus stopping a running relay
 first when removing). `JoinHive` and `Start` run off the service's state
 lock (below), so other windows keep getting answers meanwhile. `AddRelay`,
-`EditRelay` and `RemoveRelay` do not: they run under it, so polls and other windows'
+`EditRelay`, `RemoveRelay` and `SetSavedHiveTool` do not: they run under it, so polls and other windows'
 commands wait until hivectl answers.
 
 The window waits 70 s for `SetToolKey`, `RemoveToolKey` and `SetToolAddress`: the

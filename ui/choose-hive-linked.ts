@@ -1,13 +1,36 @@
 // The top card for a hive opened from its page. Only its explicit actions
 // can change the hive selection, agree to HTTP or start work.
-import { foundNotes, hubOrigin, openWorkText } from "./hive-choice.js";
+//
+// The choices on the card of a joined hive (AI tool, model, effort, limits and
+// role) are kept in this page only, as a draft, until Start is pressed: then
+// they are saved for that hive, once it is chosen, and the relay starts with
+// them. "Back to ..." and leaving the page drop the draft, so that a link
+// never saves anything by itself.
+import { cleanRole, EFFORT_LEVELS, foundNotes, hubOrigin, openWorkText } from "./hive-choice.js";
 import type { FoundHive } from "./hive-choice.js";
 import { linkedHive, linkedProfile } from "./linked-hive.js";
 import { invoke } from "./tauri.js";
-import { showToolTiles } from "./tool-tiles.js";
-import { toolInfo } from "./ai-tool.js";
-import { HIVECTL_LIMITS } from "./limits.js";
-import type { RelayLimits } from "./limits.js";
+import { onToolPick, showToolTiles, TILES } from "./tool-tiles.js";
+import { effortInName, toolInfo } from "./ai-tool.js";
+import { fillList, HIVECTL_LIMITS, limitOptions, limitText } from "./limits.js";
+import type { Limit, RelayLimits } from "./limits.js";
+import {
+  accessHub,
+  byId,
+  chip,
+  isListed,
+  joinParts,
+  joinedHives,
+  newTool,
+  openHiveList,
+  page,
+  pushButton,
+  render,
+  renderSetup,
+  say,
+  start,
+  textLine,
+} from "./choose-hive.js";
 
 interface LinkedHiveSetup {
   tool: string;
@@ -17,23 +40,22 @@ interface LinkedHiveSetup {
   role: string | null;
 }
 
-import {
-  accessHub,
-  byId,
-  chip,
-  isListed,
-  joinParts,
-  joinedHives,
-  openHiveList,
-  page,
-  pushButton,
-  renderSetup,
-  start,
-  textLine,
-} from "./choose-hive.js";
+// What the card of a joined hive shows. `tool` is "" for the default tool;
+// a limit is "" for hivectl's own.
+interface Choices {
+  tool: string;
+  model: string;
+  effort: string;
+  memory_gb: string;
+  cpus: string;
+  role: string;
+}
 
 let opened: FoundHive | null = null;
 let linkedCardKey = "";
+// The hive the card's choices are for, what was saved for it when the card
+// was drawn, and what the card shows now.
+let draft: { hive: string; setup: LinkedHiveSetup; saved: Choices; shown: Choices } | null = null;
 
 export async function openLinkedHive(): Promise<void> {
   const hive = linkedHive(window.location.search);
@@ -59,6 +81,7 @@ export function clearLinkedHive(): void {
   if (!opened) return;
   opened = null;
   linkedCardKey = "";
+  draft = null;
   byId("linked-card").replaceChildren();
   byId("linked-note").textContent = "";
   const url = new URL(window.location.href);
@@ -74,44 +97,221 @@ function backToHives(): void {
   heading.focus();
 }
 
-async function showLinkedSettings(
+const toolOfChoices = (choices: Choices, setup: LinkedHiveSetup): string =>
+  choices.tool || setup.default_tool;
+
+// What the card's choices still lack before Start, or null.
+function missing(choices: Choices, setup: LinkedHiveSetup): string | null {
+  const tool = toolOfChoices(choices, setup);
+  if (toolInfo(tool).choosesModel || choices.model.trim() !== "") return null;
+  return `Choose a model for ${TILES[tool]?.name ?? toolInfo(tool).label} first.`;
+}
+
+function savedChoices(setup: LinkedHiveSetup): Choices {
+  const limit = (value: number | undefined) => (value === undefined ? "" : String(value));
+  return {
+    tool: setup.tool === setup.default_tool ? "" : setup.tool,
+    model: setup.model?.model ?? "",
+    effort: setup.model?.effort ?? "",
+    memory_gb: limit(setup.limits.memory_gb),
+    cpus: limit(setup.limits.cpus),
+    role: setup.role ?? "",
+  };
+}
+
+// A labelled control for the card, with an id of its own.
+function labelled(text: string, control: HTMLElement, select = false): HTMLElement {
+  const field = document.createElement("div");
+  field.className = "labelled";
+  const label = Object.assign(document.createElement("label"), { textContent: text });
+  label.htmlFor = control.id;
+  let shown = control;
+  if (select) {
+    shown = Object.assign(document.createElement("span"), { className: "select" });
+    shown.append(control);
+  }
+  field.append(label, shown);
+  return field;
+}
+
+function textBox(id: string): HTMLInputElement {
+  const box = Object.assign(document.createElement("input"), {
+    className: "field",
+    id,
+    autocomplete: "off",
+    spellcheck: false,
+  });
+  box.setAttribute("autocapitalize", "none");
+  return box;
+}
+
+// The card's AI tool, model, effort, limits and role, ready to change. What is
+// changed is kept in `draft` until Start.
+async function showLinkedChoices(
   target: HTMLElement,
   name: string,
   saved?: string[],
 ): Promise<void> {
-  const setup = await invoke<LinkedHiveSetup>("linked_hive_setup", { hive: name }).catch(
-    () => null,
-  );
-  if (!setup || !target.isConnected) return;
+  if (draft?.hive !== name) {
+    const setup = await invoke<LinkedHiveSetup>("linked_hive_setup", { hive: name }).catch(
+      () => null,
+    );
+    if (!setup || !target.isConnected) return;
+    const choices = savedChoices(setup);
+    draft = { hive: name, setup, saved: choices, shown: { ...choices } };
+  }
+  if (!target.isConnected) return;
+  const { setup, shown } = draft;
+
+  const toolLabel = Object.assign(document.createElement("span"), {
+    className: "label",
+    id: "linked-tool-label",
+    textContent: "AI tool",
+  });
   const tiles = document.createElement("div");
   tiles.className = "tool-tiles";
+  tiles.id = "linked-tool";
   tiles.setAttribute("role", "radiogroup");
-  tiles.setAttribute("aria-label", "AI tool");
-  showToolTiles(tiles, {
-    chosen: setup.tool,
-    defaultTool: setup.default_tool,
-    locked: true,
-    saved,
-  });
-  const details = document.createElement("dl");
-  details.className = "linked-settings";
-  const { choosesModel, ownEffort } = toolInfo(setup.tool);
-  const fields = [
-    ["Model", setup.model?.model || (choosesModel ? "Chosen by the AI tool" : "Choose a model")],
-    ["Effort", ownEffort ? "Chosen by the AI tool" : setup.model?.effort || "Default"],
-    ["Memory limit", `${setup.limits.memory_gb ?? HIVECTL_LIMITS.memory_gb} GB`],
-    ["CPU limit", String(setup.limits.cpus ?? HIVECTL_LIMITS.cpus)],
-    ["Agent role", setup.role || "General work"],
-  ];
-  for (const [label, value] of fields) {
-    const pair = document.createElement("div");
-    pair.append(
-      Object.assign(document.createElement("dt"), { textContent: label }),
-      Object.assign(document.createElement("dd"), { textContent: value }),
+  tiles.setAttribute("aria-labelledby", "linked-tool-label");
+  const toolField = document.createElement("div");
+  toolField.className = "labelled tool-choice";
+  toolField.append(toolLabel, tiles);
+
+  const model = textBox("linked-model");
+  const models = Object.assign(document.createElement("datalist"), { id: "linked-models" });
+  model.setAttribute("list", models.id);
+  model.setAttribute("aria-describedby", "linked-why");
+  const effort = Object.assign(document.createElement("select"), { id: "linked-effort" });
+  const memory = Object.assign(document.createElement("select"), { id: "linked-memory" });
+  const cpus = Object.assign(document.createElement("select"), { id: "linked-cpus" });
+  const role = textBox("linked-role");
+  const why = textLine("", "hint card-hint text-danger");
+  why.id = "linked-why";
+
+  const fillLimit = (select: HTMLSelectElement, limit: Limit, value: string) => {
+    const kept = value === "" ? [] : [Number(value)];
+    fillList(select, [
+      ["", `Default (${limitText(limit, HIVECTL_LIMITS[limit])})`],
+      ...limitOptions(limit, null, kept).map((n): [string, string] => [
+        String(n),
+        limitText(limit, n),
+      ]),
+    ]);
+    select.value = value;
+  };
+  fillLimit(memory, "memory_gb", shown.memory_gb);
+  fillLimit(cpus, "cpus", shown.cpus);
+  role.value = shown.role;
+
+  // Draw what depends on the tool: its tile, its models and its effort.
+  let modelsFor = "";
+  const update = () => {
+    const tool = toolOfChoices(shown, setup);
+    showToolTiles(tiles, {
+      chosen: shown.tool,
+      defaultTool: setup.default_tool,
+      locked: false,
+      saved,
+    });
+    const { choosesModel, ownEffort } = toolInfo(tool);
+    model.disabled = Boolean(choosesModel);
+    model.placeholder = choosesModel ? "Chosen by the AI tool" : "Choose a model";
+    if (model.value !== shown.model) model.value = shown.model;
+    if (modelsFor !== tool) {
+      modelsFor = tool;
+      models.replaceChildren();
+      if (!choosesModel)
+        void invoke<string[]>("tool_models", { tool })
+          .catch(() => [] as string[])
+          .then((names) => {
+            if (modelsFor !== tool) return;
+            models.replaceChildren(
+              ...names.map((value) => Object.assign(document.createElement("option"), { value })),
+            );
+          });
+    }
+    const named = effortInName(tool, shown.model);
+    const keeps = Boolean(choosesModel || ownEffort) || named !== null;
+    fillList(
+      effort,
+      keeps
+        ? [["", named ?? "Chosen by the AI tool"]]
+        : [["", "Default"], ...EFFORT_LEVELS.map((level): [string, string] => [level, level])],
     );
-    details.append(pair);
+    effort.disabled = keeps;
+    effort.value = keeps ? "" : shown.effort;
+    why.textContent = missing(shown, setup) ?? "";
+  };
+  onToolPick(tiles, (tool) => {
+    shown.tool = tool;
+    // A model chosen for another tool is not one for this one.
+    const back = tool === draft?.saved.tool;
+    shown.model = back ? draft!.saved.model : "";
+    shown.effort = back ? draft!.saved.effort : "";
+    update();
+  });
+  model.addEventListener("input", () => {
+    shown.model = model.value;
+    update();
+  });
+  effort.addEventListener("change", () => (shown.effort = effort.value));
+  memory.addEventListener("change", () => (shown.memory_gb = memory.value));
+  cpus.addEventListener("change", () => (shown.cpus = cpus.value));
+  role.addEventListener("input", () => (shown.role = role.value));
+  update();
+
+  const row = document.createElement("div");
+  row.className = "field-row";
+  row.append(
+    labelled("Model", model),
+    models,
+    labelled("Effort", effort, true),
+    labelled("Memory limit", memory, true),
+    labelled("CPU limit", cpus, true),
+    labelled("Agent role (optional)", role),
+  );
+  const choice = document.createElement("div");
+  choice.className = "choice";
+  choice.append(toolField, row, why);
+  target.replaceChildren(choice);
+}
+
+// Save what the card shows for `hive`, which is now the chosen hive, where it
+// differs from what was saved. Says why it could not, or null.
+async function keepChoices(hive: string, saved: Choices, shown: Choices): Promise<string | null> {
+  const limit = (value: string) => (value === "" ? undefined : Number(value));
+  try {
+    if (shown.tool !== saved.tool)
+      page.state = await invoke("set_tool", { hive, tool: shown.tool });
+    if (shown.tool !== saved.tool || shown.model !== saved.model || shown.effort !== saved.effort)
+      page.state = await invoke("set_relay_model", {
+        hive,
+        model: shown.model.trim(),
+        effort: shown.effort,
+      });
+    if (shown.memory_gb !== saved.memory_gb || shown.cpus !== saved.cpus)
+      page.state = await invoke("set_limits", {
+        hive,
+        limits: { memory_gb: limit(shown.memory_gb), cpus: limit(shown.cpus) },
+      });
+    if (cleanRole(shown.role) !== cleanRole(saved.role))
+      page.state = await invoke("set_relay_role", { role: cleanRole(shown.role) });
+  } catch (err) {
+    return `Could not save your choices for ${hive}, so nothing was started: ${err}`;
   }
-  target.append(textLine("AI tool", "label"), tiles, details);
+  render();
+  await newTool();
+  return null;
+}
+
+// The hive a running relay works for.
+function workingFor(): string | null {
+  const own = page.state?.relay && page.state.relay.status !== "stopped";
+  const chosen = page.state?.hive?.hive_name ?? null;
+  if (own || page.state?.starting || page.starting) return chosen;
+  const named = page.state?.relays?.find(({ relay }) => relay && relay.status !== "stopped");
+  const hive = joinedHives().find(({ relays }) => named && relays?.includes(named.name));
+  return hive?.name ?? chosen;
 }
 
 // True when the linked hive needs its own card before the regular controls.
@@ -136,9 +336,10 @@ export function renderLinkedHive(): boolean {
     name === chosen?.hive_name &&
     hubOrigin(chosen.hub_url) === hubOrigin(found.address)
   ) {
+    // Its own card has nothing to go back to.
     section.hidden = true;
     badge.textContent = "Opened from its page";
-    if (!back.firstChild) back.append(pushButton(backLabel, "", backToHives));
+    if (back.firstChild) back.replaceChildren();
     return false;
   }
 
@@ -166,13 +367,21 @@ export function renderLinkedHive(): boolean {
   if (found.description) card.append(textLine(found.description, "card-text"));
   if (running) {
     const status = Object.assign(document.createElement("a"), {
+      className: "btn",
       href: "simple-view.html",
       textContent: "Go to Status",
     });
+    const other = workingFor();
+    const works = other ? `Forager is working for ${other}` : "a relay is working";
+    const foot = document.createElement("div");
+    foot.className = "card-foot";
+    foot.append(pushButton(backLabel, "", backToHives), status);
     card.append(
-      textLine("A relay is working for another hive. It will keep working there.", "card-text"),
-      status,
-      pushButton(backLabel, "", backToHives),
+      textLine(
+        `You came from this hive's page, but ${works} and goes on with it. To work for ${name}, stop contributing first, on the Status page.`,
+        "card-text",
+      ),
+      foot,
     );
   } else if (request) {
     card.append(
@@ -184,15 +393,17 @@ export function renderLinkedHive(): boolean {
     if (found.joined && chosen) {
       card.append(
         textLine(
-          `Your chosen hive stays ${chosen.hive_name} until you press Start or Work for ${name}.`,
+          `You came from this hive's page. Forager works for it once you press Start. Until then, your chosen hive stays ${chosen.hive_name}.`,
           "card-text",
         ),
       );
     }
+    // What the card shows when Start is pressed, before the join redraws it.
+    let pressed: { saved: Choices; shown: Choices } | null = null;
     if (found.joined) {
       const setup = document.createElement("div");
       card.append(setup);
-      void showLinkedSettings(setup, name, profile?.own_tools);
+      void showLinkedChoices(setup, name, profile?.own_tools);
     }
     if (!found.joined) {
       card.append(
@@ -212,15 +423,30 @@ export function renderLinkedHive(): boolean {
         cancel: backToHives,
         cancelLabel: backLabel,
         done: () => {},
+        // Start says what the card still lacks, and then nothing is chosen.
+        check: found.joined
+          ? () => {
+              const now = draft?.hive === name ? draft : null;
+              pressed = now ? { saved: now.saved, shown: { ...now.shown } } : null;
+              return now ? missing(now.shown, now.setup) : null;
+            }
+          : undefined,
         ready: found.joined
           ? async () => {
               const selected = page.state?.hive;
               if (
-                selected?.hive_name === name &&
-                hubOrigin(selected.hub_url) === hubOrigin(found.address) &&
-                !byId<HTMLButtonElement>("btn-start").disabled
+                selected?.hive_name !== name ||
+                hubOrigin(selected.hub_url) !== hubOrigin(found.address)
               )
-                await start();
+                return;
+              if (pressed) {
+                const failed = await keepChoices(name, pressed.saved, pressed.shown);
+                if (failed !== null) return say(failed);
+              }
+              const go = byId<HTMLButtonElement>("btn-start");
+              // The chosen hive's card says what is missing, as for any hive.
+              if (go.disabled) byId("start-why").scrollIntoView({ block: "nearest" });
+              else await start();
             }
           : undefined,
       }),

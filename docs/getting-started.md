@@ -153,10 +153,16 @@ and whether it is online.
 - A link on a web page can open Forager at a hive. That hive appears first
   under **Before you start**, marked **Opened from its page**. Use **Back to**
   to return to the hive you had chosen. Forager keeps your previous choice
-  until you press **Start**, **Join** or **Work for**. The linked card shows the saved
-  setup. To edit it before starting, choose **Work for**. If the hive asks for
-  access, request it before joining. When a relay is working for another hive,
-  it keeps working there and the card takes you to **Status**.
+  until you press **Start**, **Join** or **Work for**. For a hive you have
+  joined, the card has its AI tool, model, effort, limits and role, ready to
+  change. What you change there is kept on this page only: **Start** saves it
+  for that hive and starts with it, and says first when something is missing,
+  such as a model. **Back to** and leaving the page keep everything as it was.
+  When the linked hive is already the chosen one, its own card is marked
+  **Opened from its page** instead. If the hive asks for access, request it
+  before joining. When a relay is working for another hive, it keeps working
+  there: the card names that hive and says to stop contributing first, with
+  **Go to Status**.
   The first time, setup and consent come first. If the link's address is
   invalid or the hive does not answer, the Hives page shows the error.
 - An address that starts with `http://` is not encrypted: others on the way
@@ -183,11 +189,13 @@ After you join, the **Before you start** section asks for these choices:
   choices says so, with the link **Enter it in Preferences**. **Start** does
   not start a relay before that. Preferences has these boxes for the default
   tool, and under **Contributing** for this hive's own tool.
-  You cannot change the tool while a relay runs.
+  While the hive's own relay runs, you cannot change its tool; a relay you
+  added beside it does not stop you.
   A tool stored in the hive's hivectl profile is marked **Saved for this hive**.
-  With a recent hivectl, choose another tool and use **Use … instead**, or
-  choose **Remove the saved tool** to follow the default in Preferences even
-  when it changes later. Confirm once. Neither action starts the relay.
+  When you choose another, the page says that the saved one keeps its relay
+  from running the new one yet. With a recent hivectl, use **Use … instead**,
+  or **Remove …**, which names the saved tool, to follow the default in
+  Preferences even when it changes later. Confirm once. Neither action starts the relay.
   The old tool's saved model and effort are cleared. If the new tool needs
   a model, choose one before starting. You can also add a separate relay for
   another tool. Older hivectl versions offer the saved tool or a separate

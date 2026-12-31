@@ -27,6 +27,10 @@ const ownRunning = (): boolean =>
 
 export const savingHiveTool = (): boolean => saving;
 
+// Whether hivectl can change or remove the tool saved for the chosen hive, so
+// that the buttons for it are the ways on.
+export const savedToolChangeable = (): boolean => supported && savedTools.length > 0;
+
 export function savedToolDraft(): string | undefined {
   return draft && draft.hive === page.state?.hive?.hive_name ? draft.tool : undefined;
 }
@@ -66,6 +70,8 @@ export function renderSavedHiveTool(tools: string[]): void {
   if (actions.hidden) return;
   const action = `Use ${label(chosen)} instead`;
   if (change.textContent !== action) change.textContent = action;
+  const removal = `Remove ${tools.map(label).join(" or ")}`;
+  if (remove.textContent !== removal) remove.textContent = removal;
   change.disabled = remove.disabled = saving || ownRunning();
   const note = byId("saved-hive-tool-note");
   if (ownRunning())
@@ -122,7 +128,7 @@ async function changeSavedTool(remove: boolean): Promise<void> {
   } finally {
     saving = false;
     render();
-    if (changed) newTool();
+    if (changed) void newTool();
     else void checkRules();
   }
 }

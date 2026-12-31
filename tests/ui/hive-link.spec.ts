@@ -126,7 +126,9 @@ test("a joined hive from a link is ready without replacing the saved selection",
   await openHives(page, { get_state: state(previous), find_hive: { ...found, joined: true } });
   await expect(linkedSetup(page).getByRole("button", { name: "Start", exact: true })).toBeEnabled();
   await expect(linkedSetup(page).getByRole("radiogroup", { name: "AI tool" })).toBeVisible();
-  await expect(linkedSetup(page)).toContainText("claude-opus-5-5");
+  await expect(linkedSetup(page).getByLabel("Model", { exact: true })).toHaveValue(
+    "claude-opus-5-5",
+  );
   expect(await calls(page, "join_hive", "start_contributing", "accept_http")).toEqual([]);
   await page.reload();
   await expect(linkedSetup(page)).toContainText("garden");
@@ -153,13 +155,122 @@ test("Start on the linked card chooses that profile before starting it", async (
     ]);
 });
 
+// What the linked card's Start saves before it starts, in order.
+const SAVES = ["join_hive", "set_tool", "set_relay_model", "set_limits", "set_relay_role"];
+
+test("choices changed on the linked card are saved for that hive by Start, and used", async ({
+  page,
+}) => {
+  const linked = state({ hive_name: "garden", hub_url: found.address });
+  // The service answers with what was saved.
+  const onCodex = { ...linked, tool: "codex", relay_model: null };
+  const saved = { ...onCodex, relay_model: { model: "gpt-6-codex", effort: "low" } };
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    join_hive: linked,
+    set_tool: onCodex,
+    set_relay_model: saved,
+    set_limits: saved,
+    set_relay_role: { ...saved, relay_role: "scanner" },
+    tool_models: ["gpt-6-codex"],
+    start_contributing: "The test stops after observing the start request.",
+  });
+  const card = linkedSetup(page);
+  await card.getByRole("radio", { name: /^Codex/ }).click();
+  // The model saved for Claude Code is not one for Codex.
+  await expect(card.getByLabel("Model", { exact: true })).toHaveValue("");
+  await expect(card.locator("#linked-why")).toHaveText("Choose a model for Codex first.");
+  await card.getByLabel("Model", { exact: true }).fill("gpt-6-codex");
+  await expect(card.locator("#linked-why")).toHaveText("");
+  await card.getByLabel("Effort", { exact: true }).selectOption("low");
+  await card.getByLabel("Memory limit", { exact: true }).selectOption("8");
+  await card.getByLabel("Agent role (optional)").fill("Scanner");
+  // Nothing is saved before Start.
+  expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
+
+  await card.getByRole("button", { name: "Start", exact: true }).click();
+  await expect
+    .poll(async () => (await calls(page, ...SAVES, "start_contributing")).at(-1))
+    .toEqual(["start_contributing", {}]);
+  const made = await calls(page, ...SAVES);
+  expect(made.slice(0, 5)).toEqual([
+    ["join_hive", { hub: found.address, address: found.address, hive: "garden" }],
+    ["set_tool", { hive: "garden", tool: "codex" }],
+    ["set_relay_model", { hive: "garden", model: "gpt-6-codex", effort: "low" }],
+    ["set_limits", { hive: "garden", limits: { memory_gb: 8, cpus: 2 } }],
+    ["set_relay_role", { role: "scanner" }],
+  ]);
+  // What the start itself saves is what the card showed.
+  for (const [command, args] of made.slice(5)) {
+    expect(command).toBe("set_relay_model");
+    expect(args).toEqual({ hive: "garden", model: "gpt-6-codex", effort: "low" });
+  }
+});
+
+test("choices changed on the linked card are dropped by Back", async ({ page }) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+  });
+  const card = linkedSetup(page);
+  await card.getByRole("radio", { name: /^Codex/ }).click();
+  await card.getByLabel("Model", { exact: true }).fill("gpt-6-codex");
+  await card.getByLabel("Agent role (optional)").fill("scanner");
+  await card.getByRole("button", { name: "Back to previous" }).click();
+  await expect(card.locator("#chosen-name")).toHaveText("previous");
+  expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
+
+  // The link again shows what is saved for the hive, not what was dropped.
+  await page.goto(LINKED);
+  await expect(card.getByLabel("Model", { exact: true })).toHaveValue("claude-opus-5-5");
+  await expect(card.getByLabel("Agent role (optional)")).toHaveValue("reviewer");
+  await expect(card.getByRole("radio", { checked: true })).toHaveAccessibleName(/^Claude Code/);
+});
+
+test("Start on the linked card says what is missing, and chooses nothing", async ({ page }) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    linked_hive_setup: {
+      tool: "claude",
+      default_tool: "claude",
+      model: null,
+      limits: {},
+      role: null,
+    },
+  });
+  const card = linkedSetup(page);
+  await card.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(card.locator("#linked-note")).toHaveText("Choose a model for Claude Code first.");
+  expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
+});
+
+test("the linked hive that is the chosen one has no button back to itself", async ({ page }) => {
+  await openHives(page, {
+    get_state: state({ hive_name: "garden", hub_url: found.address }),
+    find_hive: { ...found, joined: true },
+  });
+  await expect(page.locator("#chosen-badge")).toHaveText("Opened from its page");
+  await expect(page.getByRole("button", { name: /^Back to/ })).toHaveCount(0);
+});
+
 test("a joined hive from a link cannot start while another hive is working", async ({ page }) => {
   await openHives(page, {
     get_state: { ...state(previous), relay: { status: "running" } },
     find_hive: { ...found, joined: true },
   });
-  await expect(linkedSetup(page)).toContainText("A relay is working for another hive.");
-  await expect(linkedSetup(page).getByRole("link", { name: "Go to Status" })).toBeVisible();
+  await expect(linkedSetup(page)).toContainText(
+    "You came from this hive's page, but Forager is working for previous and goes on with it. To work for garden, stop contributing first, on the Status page.",
+  );
+  const status = linkedSetup(page).getByRole("link", { name: "Go to Status" });
+  await expect(status).toBeVisible();
+  // There is room between the link and the button beside it.
+  const back = await linkedSetup(page)
+    .getByRole("button", { name: "Back to previous" })
+    .boundingBox();
+  const link = (await status.boundingBox())!;
+  expect(Math.abs(link.x - (back!.x + back!.width))).toBeGreaterThanOrEqual(8);
   await expect(linkedSetup(page).getByRole("button", { name: "Start", exact: true })).toHaveCount(
     0,
   );

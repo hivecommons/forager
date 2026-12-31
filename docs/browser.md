@@ -182,7 +182,8 @@ FORAGER_UI_DIR=dist target/debug/forager-web \
 - The link only points at the hive. The tab lands on the Hives page with the
   hive asked and shown in its own card under "Before you start", marked
   "Opened from its page"; the hive chosen before stays chosen until the
-  contributor joins or starts the linked one. Joining it stays the
+  contributor joins or starts the linked one, or chooses "Work for" it.
+  Choices changed on that card are kept in the page until Start. Joining it stays the
   contributor's own act, and nothing is joined, agreed, started or changed
   by the link itself.
 - The first time, the Welcome page and the consent statement come first, and

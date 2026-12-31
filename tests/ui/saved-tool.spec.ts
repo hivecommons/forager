@@ -112,12 +112,17 @@ test("another tool saved in hivectl is said before Start, with the ways on", asy
   await expect(start(page)).toBeDisabled();
   await expect(page.locator("#rules")).toHaveText("");
   await expect(onward(page)).toHaveText("Add an agy relay");
-  await expect(page.getByRole("button", { name: "Remove the saved tool" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
 });
 
 test("a supported hivectl changes the saved tool after one confirmation", async ({ page }) => {
   await open(page, "/choose-hive", {}, ["omp"], "claude", true);
   await expect(page.getByRole("radio", { name: /Oh My Pi.*Saved for this hive/ })).toBeVisible();
+  // The buttons are the ways on, as in the approved picture 4 of #889.
+  await expect(why(page)).toHaveText(
+    "Oh My Pi is saved for this hive, so its relay cannot run agy yet.",
+  );
+  await expect(page.getByRole("button", { name: "Remove Oh My Pi", exact: true })).toBeVisible();
   const change = page.getByRole("button", { name: "Use Antigravity instead" });
   await expect(onward(page)).toBeVisible();
   const dialog = page.getByRole("dialog", { name: "Use Antigravity for bees?" });
@@ -136,7 +141,7 @@ test("a supported hivectl changes the saved tool after one confirmation", async 
 test("the saved tool can be removed while it is selected", async ({ page }) => {
   await open(page, "/choose-hive", {}, ["agy"], "claude", true);
   await expect(page.getByRole("radio", { name: /Antigravity.*Saved for this hive/ })).toBeVisible();
-  await page.getByRole("button", { name: "Remove the saved tool" }).click();
+  await page.getByRole("button", { name: "Remove Antigravity", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Remove Antigravity from bees?" })
     .getByRole("button", { name: "Remove", exact: true })
@@ -149,7 +154,9 @@ test("the saved tool can be removed while it is selected", async ({ page }) => {
 
 test("the hive's running relay locks the saved tool controls", async ({ page }) => {
   await open(page, "/choose-hive", { relay: { status: "running" } }, ["agy"], "claude", true);
-  await expect(page.getByRole("button", { name: "Remove the saved tool" })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Remove Antigravity", exact: true }),
+  ).toBeDisabled();
   await expect(page.locator("#saved-hive-tool-note")).toContainText("Stop the hive's own relay");
 });
 

@@ -132,7 +132,7 @@ export async function saveTool(tool: string): Promise<void> {
     return;
   }
   renderTool();
-  newTool();
+  void newTool();
 }
 
 // The role saved for the joined hive's relay. Left alone while the

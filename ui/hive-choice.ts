@@ -267,22 +267,34 @@ const listed = (names: string[]): string =>
 
 // Why the hive's own relay cannot run `tool`, and the way on, or null when it
 // can: hivectl has another tool saved for the hive, and that one wins. `relays`
-// are the added relays of the hive that run `tool`.
+// are the added relays of the hive that run `tool`. With `changeable`, hivectl
+// can change the saved tool, and the buttons beside the text are the ways on.
 export function savedToolText(
   hive: JoinedHive | undefined,
   tool: string,
   relays: ToolRelay[] = [],
+  changeable = false,
 ): string | null {
   const saved = hive?.own_tools ?? [];
   if (saved.length === 0 || saved.includes(tool)) return null;
   const kind = relayKind(tool);
   const known = TOOLS.filter(({ name }) => saved.includes(name));
   const names = known.map(({ name }) => relayKind(name)).join(" or ") || saved[0];
+  if (changeable) {
+    const why = `${names} is saved for this hive, so its relay cannot run ${kind} yet.`;
+    return relays.length === 0 ? why : `${why} ${relaysText(relays)}`;
+  }
   const why = `This hive is saved in hivectl with ${names}, so its own relay cannot run ${kind}.`;
   if (relays.length === 0) {
     const instead = known.length === 0 ? "" : `, or choose ${names} above`;
     return `${why} Add a relay for ${kind}${instead}.`;
   }
+  const instead = known.length === 0 ? "" : ` Or choose ${names} above.`;
+  return `${why} ${relaysText(relays)}${instead}`;
+}
+
+// Which of `relays` can run the tool, and whether they run.
+function relaysText(relays: ToolRelay[]): string {
   const one = relays.length === 1;
   const which = `Your relay${one ? "" : "s"} ${listed(relays.map(({ name }) => name))} can`;
   const running = relays.filter((relay) => relay.running).map(({ name }) => name);
@@ -291,8 +303,7 @@ export function savedToolText(
     const who = one ? "it" : running.length === relays.length ? "they" : listed(running);
     next = `, and ${who} ${who === "they" || (!one && running.length > 1) ? "are" : "is"} running.`;
   }
-  const instead = known.length === 0 ? "" : ` Or choose ${names} above.`;
-  return `${why} ${which}${next}${instead}`;
+  return `${which}${next}`;
 }
 
 // The words on the button beside that text, with `relays` as there.

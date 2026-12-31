@@ -367,6 +367,19 @@ test("several relays for the tool are all named, with the ones that run", () => 
   );
 });
 
+test("with a hivectl that can change it, the saved tool is named and the buttons are the way on", () => {
+  const saved = { name: "bees", hub: "", active: true, disabled: false, own_tools: ["omp"] };
+  assert.equal(
+    savedToolText(saved, "claude", [], true),
+    "Oh My Pi is saved for this hive, so its relay cannot run Claude Code yet.",
+  );
+  assert.equal(
+    savedToolText(saved, "claude", [{ name: "docs", running: true }], true),
+    "Oh My Pi is saved for this hive, so its relay cannot run Claude Code yet. Your relay docs can, and it is running.",
+  );
+  assert.equal(savedToolText(saved, "omp", [], true), null);
+});
+
 test("the button names the tool as a kind of relay", () => {
   assert.equal(savedToolAction("codex", []), "Add a Codex relay");
   assert.equal(savedToolAction("openrouter", []), "Add an OpenRouter relay");

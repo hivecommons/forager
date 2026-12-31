@@ -15,7 +15,12 @@ import {
   cleanRole,
 } from "./hive-choice.js";
 import type { ModelOffer, ToolRelay } from "./hive-choice.js";
-import { renderSavedHiveTool, savedToolDraft, savingHiveTool } from "./choose-hive-saved-tool.js";
+import {
+  renderSavedHiveTool,
+  savedToolChangeable,
+  savedToolDraft,
+  savingHiveTool,
+} from "./choose-hive-saved-tool.js";
 import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
 import { knownNames } from "./relay-copies.js";
 import { keepPrefill, suggestedName } from "./relay-prefill.js";
@@ -214,7 +219,8 @@ export function renderSetup(): void {
   const able = ableRelays();
   renderSavedHiveTool(saved?.own_tools ?? []);
   const picked = savedToolDraft() ?? toolOf(page.state);
-  const another = consent === "Ok" ? savedToolText(saved, picked, able) : null;
+  const another =
+    consent === "Ok" ? savedToolText(saved, picked, able, savedToolChangeable()) : null;
   // What the hive accepts is of no use for a tool that cannot run here.
   byId("rules").textContent =
     shown && another === null ? rulesSummary(shown, withPatterns, toolOf(page.state)) : "";
@@ -384,8 +390,9 @@ export function checkAgain(): void {
   void checkRules();
 }
 
-// What was picked and answered for the other tool goes.
-export function newTool(): void {
+// What was picked and answered for the other tool goes. Done when the hive
+// has answered about what is chosen now.
+export function newTool(): Promise<void> {
   page.rulesRequest++;
   page.rules = null;
   page.accepts = null;
@@ -398,5 +405,5 @@ export function newTool(): void {
   void loadOffer();
   showSavedChoice();
   renderRelay();
-  void checkRules();
+  return checkRules();
 }

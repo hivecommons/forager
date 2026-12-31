@@ -189,8 +189,10 @@ After you join, the **Before you start** section asks for these choices:
   choices says so, with the link **Enter it in Preferences**. **Start** does
   not start a relay before that. Preferences has these boxes for the default
   tool, and under **Contributing** for this hive's own tool.
-  While the hive's own relay runs, you cannot change its tool; a relay you
-  added beside it does not stop you.
+  While the hive's own relay runs, you cannot change its tool. With a
+  saved tool and a recent hivectl, a relay you added beside it does not
+  stop you changing the saved tool; without a saved tool, stop those
+  relays before you change the tool itself.
   A tool stored in the hive's hivectl profile is marked **Saved for this hive**.
   When you choose another, the page says that the saved one keeps its relay
   from running the new one yet. With a recent hivectl, use **Use … instead**,

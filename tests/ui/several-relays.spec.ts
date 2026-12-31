@@ -295,6 +295,30 @@ test("a saved relay brings up the overview even when hivectl capitalizes the hiv
   await expect(page.locator("#all-summary-title")).toHaveClass(/relays-working/);
 });
 
+test("while no relay runs, the card at the top says how to start one", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const idle = { ...state, mode: "Idle", relay: null, task: null, relays: [] };
+  await open(page, idle, "/simple-view", { relays: ["docs-scan"] });
+
+  await expect(item(page, "docs-scan")).toBeVisible();
+  await expect(page.locator("#all-summary-title")).toHaveText("No relay is running");
+  await expect(page.locator("#all-summary-title")).toHaveClass(/relays-working/);
+  await expect(page.locator("#all-summary-working")).toHaveText(
+    "Start a relay below to work for bees.",
+  );
+  await expect(page.locator("#btn-stop-all")).toBeHidden();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // One that runs and waits for a task: the card counts again, with Stop all.
+  await page.evaluate((next) => (window as unknown as Scripted).push(next), {
+    ...idle,
+    relays: [row("docs-scan", { mode: "Idle", reason: noWork })],
+  });
+  await expect(page.locator("#all-summary-title")).toHaveText("0 of 2 relays are working");
+  await expect(page.locator("#all-summary-working")).toHaveText("None of them works for bees.");
+  await expect(page.locator("#btn-stop-all")).toBeVisible();
+});
+
 test("the overview switch works with only added relays running", async ({ page }) => {
   await open(page, {
     ...state,

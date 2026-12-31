@@ -115,8 +115,10 @@ export function renderAll(): void {
     keep.hidden = !kept;
     // To take a stop back is the one thing to do while it waits.
     keep.classList.add("btn-primary");
-    byId<HTMLButtonElement>("btn-stop-all").disabled =
-      page.all.after_task === "Quit" || rows.every((row) => !row.stop);
+    // While no relay runs nor starts there is nothing to stop.
+    const stopAll = byId<HTMLButtonElement>("btn-stop-all");
+    stopAll.hidden = !said.running;
+    stopAll.disabled = page.all.after_task === "Quit" || rows.every((row) => !row.stop);
     // The banner keeps its place only while it has an action of its own that
     // the cards do not offer: consent, the setup checklist, a key or a
     // sign-in, or Start again, which starts every relay that ran until a

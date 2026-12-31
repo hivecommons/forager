@@ -84,6 +84,9 @@ export interface RelayCard {
   settings: string;
   /// A start is under way, so Start cannot be used again meanwhile.
   wait: boolean;
+  /// The relay runs, also paused or waiting for a task, or its start is under
+  /// way.
+  runs: boolean;
 }
 
 /// What both pages read of the service's state. Each has its own name for the
@@ -219,6 +222,7 @@ function ownCard(
     step: null,
     dismiss: false,
     wait: Boolean(state.starting) || starts,
+    runs: runs || starts,
   };
 }
 
@@ -329,6 +333,7 @@ function namedCard(
     step: keyStep(row, starts, tool),
     dismiss: ended && !runs && !starts,
     wait: Boolean(state.starting) || starts,
+    runs: runs || starts,
   };
 }
 
@@ -397,23 +402,28 @@ export function relayCards(
 }
 
 /// What the Status page says above the cards while the page is about all the
-/// relays: how many work, and which relay that is.
+/// relays: how many work, and which relay that is. While no relay runs nor
+/// starts, it says so and how to start one, and there is nothing to stop.
 export function summaryText(
   cards: RelayCard[],
   hive: string,
-): { count: string; working: string; active: boolean } {
+): { count: string; working: string; active: boolean; running: boolean } {
+  if (!cards.some((card) => card.runs))
+    return {
+      count: "No relay is running",
+      active: true,
+      running: false,
+      working: `Start a relay below to work for ${hive}.`,
+    };
   const working = cards.filter((card) => card.kind === "working");
   const total = cards.length;
   const count = `${working.length} of ${total} relay${total === 1 ? "" : "s"} ${
     working.length === 1 ? "is" : "are"
   } working`;
+  const active = working.length > 0;
   if (working.length === 1)
-    return {
-      count,
-      active: working.length > 0,
-      working: `${working[0].shown} is working for ${hive}.`,
-    };
+    return { count, active, running: true, working: `${working[0].shown} is working for ${hive}.` };
   if (working.length > 1)
-    return { count, active: working.length > 0, working: `They work for ${hive}.` };
-  return { count, active: false, working: `None of them works for ${hive}.` };
+    return { count, active, running: true, working: `They work for ${hive}.` };
+  return { count, active, running: true, working: `None of them works for ${hive}.` };
 }

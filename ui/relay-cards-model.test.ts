@@ -303,9 +303,45 @@ test("the summary card counts the relays that work", () => {
   const saidOne = summaryText(relayCards(one, joined()), "bluefin");
   assert.equal(saidOne.count, "1 of 2 relays is working");
   assert.equal(saidOne.working, "bluefin is working for bluefin.");
-  const none = summaryText(relayCards(before, joined()), "bluefin");
-  assert.equal(none.count, "0 of 1 relay are working");
-  assert.equal(none.working, "None of them works for bluefin.");
+  assert.equal(saidOne.running, true);
+  // Both run and wait for a task: the card counts them and Stop all stays.
+  const waiting = {
+    ...working,
+    mode: "Idle",
+    task: null,
+    relays: working.relays!.map((row) => ({ ...row, mode: "Idle", task: null, reason: noWork })),
+  } as CardsState;
+  const saidWaiting = summaryText(relayCards(waiting, joined()), "bluefin");
+  assert.equal(saidWaiting.count, "0 of 2 relays are working");
+  assert.equal(saidWaiting.working, "None of them works for bluefin.");
+  assert.equal(saidWaiting.running, true);
+  const paused = {
+    ...working,
+    relays: [working.relays![0], { ...working.relays![1], mode: "Paused" }],
+  } as CardsState;
+  assert.equal(summaryText(relayCards(paused, joined()), "bluefin").running, true);
+});
+
+test("while no relay runs, the summary card says how to start one and has no Stop all", () => {
+  const none = summaryText(
+    relayCards(before, joined(["knuckle-claude-sonnet-5-6-high"])),
+    "bluefin",
+  );
+  assert.equal(none.count, "No relay is running");
+  assert.equal(none.working, "Start a relay below to work for bluefin.");
+  assert.equal(none.active, true);
+  assert.equal(none.running, false);
+  // A relay whose start is under way runs for the card at the top.
+  const starting = {
+    ...before,
+    starting: { relay: "knuckle-claude-sonnet-5-6-high", downloading: false, since: 0 },
+  } as unknown as CardsState;
+  const said = summaryText(
+    relayCards(starting, joined(["knuckle-claude-sonnet-5-6-high"])),
+    "bluefin",
+  );
+  assert.equal(said.running, true);
+  assert.equal(said.count, "1 of 2 relays is working");
 });
 
 test("a relay that waits for a sign-in to agy says so on its card", () => {

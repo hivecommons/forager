@@ -693,8 +693,11 @@ of its relays, running or not. A hive with only its own relay uses the
 single-relay view above.
 
 - A card at the top says how many relays work, such as "1 of 2 relays is
-  working", and which relay that is. **Stop all** stops every relay, and
-  **Keep contributing** takes back a stop that waits. Below the card, the
+  working", and which relay that is, while any relay runs or starts, also when
+  it is paused or waits for a task. **Stop all** stops every relay, and
+  **Keep contributing** takes back a stop that waits. While no relay runs, the
+  card says "No relay is running" and "Start a relay below to work for" the
+  hive, and has no **Stop all**. Below the card, the
   heading **Your relays** has the link **Add or remove a relay**, which opens
   [Your relays](#running-more-than-one-relay).
 - Every relay of the hive has the same card as on

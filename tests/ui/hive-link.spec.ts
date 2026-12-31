@@ -577,6 +577,36 @@ test("a hive that fails once is asked again from the card, and Start goes on onc
   expect((await calls(page, "check_hive_rules")).length).toBe(before + 1);
 });
 
+test("Start pressed right after typing a model waits for the hive's answer and then starts", async ({
+  page,
+}) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+  });
+  const card = linkedSetup(page);
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
+  // The hive is slow to answer from now on.
+  await page.evaluate(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: Function } } }).__TAURI__
+      .core;
+    const real = core.invoke;
+    core.invoke = async (command: string, args: unknown) => {
+      if (command === "check_hive_rules") await new Promise((done) => setTimeout(done, 800));
+      return real(command, args);
+    };
+  });
+  await card.getByLabel("Model", { exact: true }).fill("claude-sonnet-5-5");
+  await card.getByRole("button", { name: "Start", exact: true }).click();
+  // One press is enough, and no text about asking stays once the hive answered.
+  await expect
+    .poll(async () => (await calls(page, "start_contributing")).length, { timeout: 15000 })
+    .toBeGreaterThan(0);
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
+  await expect(card.locator("#linked-note")).not.toContainText("Asking the hive");
+  await expect(card.locator("#linked-why")).toHaveText("");
+});
+
 test("typing a model asks the hive once, after the typing", async ({ page }) => {
   await openHives(page, {
     get_state: state(previous),

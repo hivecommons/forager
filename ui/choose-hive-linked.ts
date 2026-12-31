@@ -86,6 +86,9 @@ let draft: {
   // to ask it again.
   failed: boolean;
   retry: (() => void) | null;
+  // Asks the hive now about what is typed, and the question being asked, if any.
+  flush: (() => void) | null;
+  pending: Promise<void> | null;
 } | null = null;
 // Counts the asks, so an answer for an earlier choice is dropped.
 let rulesRequest = 0;
@@ -240,6 +243,8 @@ async function showLinkedChoices(
       asked: "",
       failed: false,
       retry: null,
+      flush: null,
+      pending: null,
     };
   }
   if (!target.isConnected) return;
@@ -302,7 +307,7 @@ async function showLinkedChoices(
     card.failed = false;
     const request = ++rulesRequest;
     let failed = false;
-    void invoke<Answer>("check_hive_rules", {
+    const asking = invoke<Answer>("check_hive_rules", {
       hive: name,
       model: choice.model,
       effort: choice.effort,
@@ -322,8 +327,10 @@ async function showLinkedChoices(
         if (request !== rulesRequest || draft !== card) return;
         card.rules = answer;
         card.failed = failed;
+        if (card.pending === asking) card.pending = null;
         redraw?.();
       });
+    card.pending = asking;
     if (again) redraw?.();
   };
   card.retry = () => askRules(true);
@@ -335,6 +342,7 @@ async function showLinkedChoices(
     askRules();
     redraw?.();
   };
+  card.flush = askNow;
   const tryAgain = Object.assign(document.createElement("button"), {
     type: "button",
     className: "btn",
@@ -561,6 +569,7 @@ export function renderLinkedHive(): boolean {
     }
     // What the card shows when Start is pressed, before the join redraws it.
     let pressed: { saved: Choices; shown: Choices } | null = null;
+    let waiting = false;
     if (found.joined) {
       const setup = document.createElement("div");
       card.append(setup);
@@ -587,12 +596,38 @@ export function renderLinkedHive(): boolean {
         // Start says what the card still lacks or the hive refuses, and then
         // nothing is chosen, saved or started.
         check: found.joined
-          ? () => {
+          ? async () => {
               const now = draft?.hive === name ? draft : null;
-              pressed = now ? { saved: now.saved, shown: { ...now.shown } } : null;
-              // Once the hive answers again, Start can go on.
-              if (now?.failed) now.retry?.();
-              return now ? refused(now.shown, now.setup, profile, now.rules) : null;
+              pressed = null;
+              if (!now) return null;
+              const early =
+                missing(now.shown, now.setup) ??
+                savedToolRefusal(profile, toolOfChoices(now.shown, now.setup));
+              if (early !== null) return early;
+              if (waiting) return "Asking the hive about its rules…";
+              const before = JSON.stringify(now.shown);
+              // A press while the hive is being asked, or before the typed
+              // model was asked about, waits for the answer, and a failed
+              // answer is asked again. Then Start goes on or says why not.
+              waiting = true;
+              try {
+                if (now.failed) now.retry?.();
+                else now.flush?.();
+                const note = byId("linked-note");
+                while (draft === now && now.pending) {
+                  note.textContent = "Asking the hive about its rules…";
+                  note.classList.remove("text-danger");
+                  await now.pending;
+                }
+              } finally {
+                waiting = false;
+              }
+              if (draft !== now)
+                return "The card changed while the hive was asked. Press Start again.";
+              if (JSON.stringify(now.shown) !== before)
+                return "Your choices changed while the hive was asked, so nothing was started. Press Start again.";
+              pressed = { saved: now.saved, shown: { ...now.shown } };
+              return refused(now.shown, now.setup, profile, now.rules);
             }
           : undefined,
         ready: found.joined

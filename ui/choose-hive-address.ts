@@ -55,7 +55,7 @@ interface Wanted {
   done(): void;
   // Asked when the button that joins is pressed: what is still missing, said
   // instead of joining, or null.
-  check?(): string | null;
+  check?(): string | null | Promise<string | null>;
   ready?(): void | Promise<void>;
 }
 
@@ -90,9 +90,11 @@ export function joinParts(wanted: Wanted): HTMLElement[] {
     pressed.focus();
   };
   const go = pushButton(wanted.label, "btn-primary", () => {
-    const missing = wanted.check?.() ?? null;
-    if (missing !== null) return note(missing, true);
-    void submit(go, wanted.ready);
+    void (async () => {
+      const missing = (await wanted.check?.()) ?? null;
+      if (missing !== null) return note(missing, true);
+      await submit(go, wanted.ready);
+    })();
   });
   const work = wanted.ready
     ? pushButton(`Work for ${name}`, "", () => {

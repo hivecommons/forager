@@ -9,10 +9,12 @@
 // shows, as the chosen hive's card does, and Start changes nothing while the
 // hive does not accept it.
 import {
+  ASKING_RULES,
   cleanRole,
   EFFORT_LEVELS,
   foundNotes,
   hubOrigin,
+  isWait,
   openWorkText,
   rulesSummary,
   savedToolText,
@@ -40,6 +42,7 @@ import {
   render,
   renderSetup,
   say,
+  showReason,
   start,
   textLine,
 } from "./choose-hive.js";
@@ -179,7 +182,7 @@ function refused(
   if (lacks !== null) return lacks;
   const another = savedToolRefusal(profile, toolOfChoices(choices, setup));
   if (another !== null) return another;
-  if (rules === null) return "Asking the hive about its rules…";
+  if (rules === null) return ASKING_RULES;
   return rules.can_start ? null : (rules.why ?? "This hive does not accept this setup.");
 }
 
@@ -221,10 +224,27 @@ function textBox(id: string): HTMLInputElement {
   return box;
 }
 
-// The card's AI tool, model, effort, limits and role, ready to change. What is
-// changed is kept in `draft` until Start.
+// What the choices mean, in the words of the chosen hive's card: copies of its
+// texts, so that the two cards say the same. They stand under the buttons, so
+// that Start stays in view in a low window.
+function choicesHelp(): HTMLElement[] {
+  const copy = (id: string): HTMLElement => {
+    const made = byId(id).cloneNode(true) as HTMLElement;
+    made.id = `linked-${id}`;
+    return made;
+  };
+  const texts = document.createElement("div");
+  texts.className = "choice";
+  texts.append(copy("limits-hint"), copy("role-hint"));
+  return [texts, copy("relays-hint")];
+}
+
+// The card's AI tool, model, effort, limits and role, ready to change, in
+// `target`, and what the hive says to them in `answer`, beside the buttons.
+// What is changed is kept in `draft` until Start.
 async function showLinkedChoices(
   target: HTMLElement,
+  answer: HTMLElement,
   name: string,
   profile: JoinedHive | undefined,
 ): Promise<void> {
@@ -274,6 +294,9 @@ async function showLinkedChoices(
   const memory = Object.assign(document.createElement("select"), { id: "linked-memory" });
   const cpus = Object.assign(document.createElement("select"), { id: "linked-cpus" });
   const role = textBox("linked-role");
+  memory.setAttribute("aria-describedby", "linked-limits-hint");
+  cpus.setAttribute("aria-describedby", "linked-limits-hint");
+  role.setAttribute("aria-describedby", "linked-role-hint");
   const why = textLine("", "hint card-hint text-danger");
   why.id = "linked-why";
   const accepted = textLine("", "hint card-hint");
@@ -392,10 +415,13 @@ async function showLinkedChoices(
     );
     effort.disabled = keeps;
     effort.value = keeps ? "" : shown.effort;
+    // The help names only what there is to choose for this tool.
+    for (const part of document.querySelectorAll<HTMLElement>("#linked-limits-hint span"))
+      part.hidden = Boolean(choosesModel || ("effort" in part.dataset && ownEffort));
     if (ask) askRules();
     tryAgain.hidden = !card.failed;
     const another = savedToolRefusal(profile, tool);
-    why.textContent = refused(shown, setup, profile, card.rules) ?? "";
+    showReason(why, refused(shown, setup, profile, card.rules) ?? "");
     // What the hive accepts is of no use for a tool that cannot run here.
     accepted.textContent =
       another === null && card.rules !== null ? rulesSummary(card.rules, false, tool) : "";
@@ -441,8 +467,12 @@ async function showLinkedChoices(
   );
   const choice = document.createElement("div");
   choice.className = "choice";
-  choice.append(toolField, row, why, tryAgain, accepted);
+  choice.append(toolField, row);
   target.replaceChildren(choice);
+  const texts = document.createElement("div");
+  texts.className = "foot-texts";
+  texts.append(why, accepted);
+  answer.replaceChildren(texts, tryAgain);
 }
 
 // Save what the card shows for `hive`, which is now the chosen hive, where it
@@ -532,7 +562,14 @@ export function renderLinkedHive(): boolean {
     chip("Opened from its page"),
     textLine(openWorkText(found.open_work), "card-meta"),
   );
-  card.append(header, textLine(found.shown, "card-text"));
+  card.append(header);
+  // The hive's own words name one that is joined; any other is told by its
+  // address too.
+  if (!found.joined || !found.description) card.append(textLine(found.shown, "card-text"));
+  const choices = document.createElement("div");
+  const said = document.createElement("div");
+  said.className = "foot-said";
+  let showsChoices = false;
   if (found.description) card.append(textLine(found.description, "card-text"));
   if (running) {
     const status = Object.assign(document.createElement("a"), {
@@ -567,90 +604,89 @@ export function renderLinkedHive(): boolean {
         ),
       );
     }
+    showsChoices = found.joined;
     // What the card shows when Start is pressed, before the join redraws it.
     let pressed: { saved: Choices; shown: Choices } | null = null;
     let waiting = false;
-    if (found.joined) {
-      const setup = document.createElement("div");
-      card.append(setup);
-      void showLinkedChoices(setup, name, profile);
-    }
+    if (found.joined) card.append(choices);
     if (!found.joined) {
       card.append(
         ...foundNotes(found, isListed(found.address)).map((text) => textLine(text, "card-text")),
       );
     }
-    card.append(
-      ...joinParts({
-        name,
-        address: profile?.hub ?? found.address,
-        asks: found.http && (!found.accepted || name !== found.name),
-        label: found.joined ? "Start" : "Join",
-        note: (text, failed = false) => {
-          byId("linked-note").textContent = text;
-          byId("linked-note").classList.toggle("text-danger", failed);
-        },
-        cancel: backToHives,
-        cancelLabel: backLabel,
-        done: () => {},
-        // Start says what the card still lacks or the hive refuses, and then
-        // nothing is chosen, saved or started.
-        check: found.joined
-          ? async () => {
-              const now = draft?.hive === name ? draft : null;
-              pressed = null;
-              if (!now) return null;
-              const early =
-                missing(now.shown, now.setup) ??
-                savedToolRefusal(profile, toolOfChoices(now.shown, now.setup));
-              if (early !== null) return early;
-              if (waiting) return "Asking the hive about its rules…";
-              const before = JSON.stringify(now.shown);
-              // A press while the hive is being asked, or before the typed
-              // model was asked about, waits for the answer, and a failed
-              // answer is asked again. Then Start goes on or says why not.
-              waiting = true;
-              try {
-                if (now.failed) now.retry?.();
-                else now.flush?.();
-                const note = byId("linked-note");
-                while (draft === now && now.pending) {
-                  note.textContent = "Asking the hive about its rules…";
-                  note.classList.remove("text-danger");
-                  await now.pending;
-                }
-              } finally {
-                waiting = false;
+    const parts = joinParts({
+      name,
+      address: profile?.hub ?? found.address,
+      asks: found.http && (!found.accepted || name !== found.name),
+      label: found.joined ? "Start" : "Join",
+      note: (text, failed = false) => {
+        byId("linked-note").textContent = text;
+        byId("linked-note").classList.toggle("text-danger", failed && !isWait(text));
+      },
+      cancel: backToHives,
+      cancelLabel: backLabel,
+      done: () => {},
+      // Start says what the card still lacks or the hive refuses, and then
+      // nothing is chosen, saved or started.
+      check: found.joined
+        ? async () => {
+            const now = draft?.hive === name ? draft : null;
+            pressed = null;
+            if (!now) return null;
+            const early =
+              missing(now.shown, now.setup) ??
+              savedToolRefusal(profile, toolOfChoices(now.shown, now.setup));
+            if (early !== null) return early;
+            if (waiting) return ASKING_RULES;
+            const before = JSON.stringify(now.shown);
+            // A press while the hive is being asked, or before the typed
+            // model was asked about, waits for the answer, and a failed
+            // answer is asked again. Then Start goes on or says why not.
+            waiting = true;
+            try {
+              if (now.failed) now.retry?.();
+              else now.flush?.();
+              const note = byId("linked-note");
+              while (draft === now && now.pending) {
+                showReason(note, ASKING_RULES);
+                await now.pending;
               }
-              if (draft !== now)
-                return "The card changed while the hive was asked. Press Start again.";
-              if (JSON.stringify(now.shown) !== before)
-                return "Your choices changed while the hive was asked, so nothing was started. Press Start again.";
-              pressed = { saved: now.saved, shown: { ...now.shown } };
-              return refused(now.shown, now.setup, profile, now.rules);
+            } finally {
+              waiting = false;
             }
-          : undefined,
-        ready: found.joined
-          ? async () => {
-              const selected = page.state?.hive;
-              if (
-                selected?.hive_name !== name ||
-                hubOrigin(selected.hub_url) !== hubOrigin(found.address)
-              )
-                return;
-              if (pressed) {
-                const failed = await keepChoices(name, pressed.saved, pressed.shown);
-                if (failed !== null) return say(failed);
-              }
-              const go = byId<HTMLButtonElement>("btn-start");
-              // The chosen hive's card says what is missing, as for any hive.
-              if (go.disabled) byId("start-why").scrollIntoView({ block: "nearest" });
-              else await start();
+            if (draft !== now)
+              return "The card changed while the hive was asked. Press Start again.";
+            if (JSON.stringify(now.shown) !== before)
+              return "Your choices changed while the hive was asked, so nothing was started. Press Start again.";
+            pressed = { saved: now.saved, shown: { ...now.shown } };
+            return refused(now.shown, now.setup, profile, now.rules);
+          }
+        : undefined,
+      ready: found.joined
+        ? async () => {
+            const selected = page.state?.hive;
+            if (
+              selected?.hive_name !== name ||
+              hubOrigin(selected.hub_url) !== hubOrigin(found.address)
+            )
+              return;
+            if (pressed) {
+              const failed = await keepChoices(name, pressed.saved, pressed.shown);
+              if (failed !== null) return say(failed);
             }
-          : undefined,
-      }),
-    );
+            const go = byId<HTMLButtonElement>("btn-start");
+            // The chosen hive's card says what is missing, as for any hive.
+            if (go.disabled) byId("start-why").scrollIntoView({ block: "nearest" });
+            else await start();
+          }
+        : undefined,
+    });
+    if (showsChoices) parts.at(-1)!.prepend(said);
+    card.append(...parts);
   }
+  if (showsChoices) card.append(...choicesHelp());
   byId("linked-card").replaceChildren(card);
+  // Once the card is on the page: a draft that is kept is drawn at once.
+  if (showsChoices) void showLinkedChoices(choices, said, name, profile);
   return true;
 }

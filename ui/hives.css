@@ -102,6 +102,11 @@ h3:focus-visible {
   margin-block-start: 0.1875rem;
 }
 
+/* On a linked hive's card they stand under the buttons. */
+.card-foot + .choice {
+  margin-block-start: 0.5625rem;
+}
+
 .consent-line {
   display: flex;
   flex-wrap: wrap;
@@ -241,8 +246,30 @@ code {
   margin-block-start: 0.75rem;
 }
 
-.card-foot .hint {
+.card-foot > .hint {
   flex: 1 1 16rem;
+}
+
+.card-foot > .hint:empty {
+  display: none;
+}
+
+/* What the hive says to the choices on a linked hive's card, beside the
+   buttons, so that Start stays in view in a low window. */
+.foot-said {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+
+.foot-texts {
+  flex: 1 1 12rem;
+}
+
+.foot-texts .card-hint {
+  margin-block-start: 0;
 }
 
 /* The lists of hives are grids of cards, as on a hive's contributor page: as

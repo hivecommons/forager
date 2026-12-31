@@ -2,7 +2,14 @@
 // not on the hub: asking what answers there, and joining it. Also what the
 // chosen hive's card says about such a hive.
 
-import { foundNotes, joinFailureText, latestOnly, openWorkText, STALE } from "./hive-choice.js";
+import {
+  foundNotes,
+  isWait,
+  joinFailureText,
+  latestOnly,
+  openWorkText,
+  STALE,
+} from "./hive-choice.js";
 import type { FoundHive } from "./hive-choice.js";
 import { HTTP_REMEMBERED, httpWarning } from "./http-warning.js";
 import { invoke } from "./tauri.js";
@@ -36,6 +43,13 @@ export const pushButton = (text: string, kind: string, press: () => void): HTMLB
 
 export const textLine = (text: string, className: string): HTMLElement =>
   Object.assign(document.createElement("p"), { className, textContent: text });
+
+// Say why Start is unavailable, in the error colour unless it only waits for
+// the hive's answer.
+export function showReason(line: HTMLElement, text: string): void {
+  line.textContent = text;
+  line.classList.toggle("text-danger", !isWait(text));
+}
 
 function clear(): void {
   byId("found").replaceChildren();

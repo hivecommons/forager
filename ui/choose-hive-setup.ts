@@ -4,6 +4,8 @@
 
 import {
   ANOTHER_MODEL,
+  ASKING_AGAIN,
+  ASKING_RULES,
   EFFORT_LEVELS,
   modelOptions,
   modelsNote,
@@ -39,6 +41,7 @@ import {
   renderLimits,
   renderModelKept,
   renderRelay,
+  showReason,
   startWaitsForHttp,
 } from "./choose-hive.js";
 import type { Answer, ForagerState } from "./choose-hive.js";
@@ -57,7 +60,7 @@ const NONE: ModelEffort = { model: "", effort: "" };
 // Stands for the answer about the hive's rules while the hive is being asked.
 const ASKING: Answer = {
   can_start: false,
-  why: "Asking the hive about its rules…",
+  why: ASKING_RULES,
   accepted_models: [],
   min_effort: null,
 };
@@ -238,7 +241,7 @@ export function renderSetup(): void {
   const asking = page.rules === null && page.rulesAsked === page.rulesRequest;
   const waits = asking ? startBlockedReason(hive, consent, ASKING, startWaitsForHttp()) : blocked;
   const why = busy ? "" : (another ?? refused ?? waits);
-  byId("start-why").textContent = why ?? "";
+  showReason(byId("start-why"), why ?? "");
   byId<HTMLButtonElement>("btn-start").disabled = busy || why !== null;
   const onward = byId("btn-add-relay");
   onward.hidden = busy || another === null;
@@ -386,7 +389,7 @@ export function askModelsAgain(): void {
 export function checkAgain(): void {
   if (page.rules?.again !== "ready") return;
   askModelsAgain();
-  page.rules = { ...page.rules, why: "Asking the hive again…", again: "asking" };
+  page.rules = { ...page.rules, why: ASKING_AGAIN, again: "asking" };
   void checkRules();
 }
 

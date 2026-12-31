@@ -17,3 +17,10 @@ package-lock.json
 /playwright-report/
 /test-results/
 /ui/prototype/
+
+# Drifted from Prettier before the format check ran in CI (#936). Remove each
+# entry after running `npx prettier --write` on that file.
+/tests/fixtures/reason-text.json
+/tests/fixtures/skins/hive-light.css
+/tests/ui/hives-page.spec.ts
+/ui/sidebar.ts

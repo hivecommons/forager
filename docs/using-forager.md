@@ -359,7 +359,8 @@ help; the role, the isolation and the quota in words are under "Details".
 At the foot of the sidebar, above what Forager is doing, are the time and the
 date, in your computer's time zone and way of writing them. Drag the edge
 between the sidebar and the page to make the sidebar wider, for example to
-read long relay names. With the edge focused, Left and Right move it in
+read long relay names. A relay name that is still cut off shows in full when
+you rest the mouse on it. With the edge focused, Left and Right move it in
 16-pixel steps, Home jumps to the 160-pixel minimum, and End jumps to half
 the window width. Double-click the edge or press Enter to restore the
 188-pixel default. Escape cancels a drag. The browser remembers the width

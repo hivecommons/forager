@@ -305,3 +305,43 @@ test("the sidebar keeps its time and restores its saved width after narrowing", 
   await page.goto("/activity.html");
   await expect(sidebar).toHaveCSS("width", "400px");
 });
+
+test("Escape cancels a drag with the mouse and a double click restores the default", async ({
+  page,
+}) => {
+  await open(page, "/help.html");
+  const sidebar = page.locator(".sidebar");
+  const edge = page.getByRole("separator", { name: "Width of the menu" });
+
+  // A width away from both the minimum and the default, kept by the keys.
+  await edge.focus();
+  await edge.press("End");
+  await expect(sidebar).toHaveCSS("width", "400px");
+
+  // The middle of the edge, which follows the width it stands at.
+  const middle = async () => {
+    const { x, y, width, height } = (await edge.boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+
+  // A drag with the mouse, with a resize key pressed in the middle of it:
+  // that key must not become the width Escape returns to.
+  const grab = await middle();
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + 60, grab.y, { steps: 5 });
+  await edge.press("ArrowLeft");
+  await page.keyboard.press("Escape");
+  // Back over the edge before the mouse comes up, so nothing under the
+  // dragged-over part of the page is clicked.
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.up();
+  await expect(sidebar).toHaveCSS("width", "400px");
+
+  // A double click on the edge restores the 188-pixel default and keeps it.
+  const onEdge = await middle();
+  await page.mouse.dblclick(onEdge.x, onEdge.y);
+  await expect(sidebar).toHaveCSS("width", "188px");
+  await page.goto("/activity.html");
+  await expect(sidebar).toHaveCSS("width", "188px");
+});

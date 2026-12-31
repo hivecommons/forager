@@ -1,5 +1,6 @@
-// The menu's width, which a person can change, and the time and date at its
-// foot. Every page with a menu loads this file.
+// The menu's width, which a person can change, the time and date at its foot,
+// and the full name of a cut-off relay on hover. Every page with a menu loads
+// this file.
 
 export const NORMAL_WIDTH = 188; // 11.75rem at 16px
 export const SMALLEST_WIDTH = 160;
@@ -44,7 +45,12 @@ export function parseStored(value: string | null): number | null {
 export function clockText(now: Date, locale?: string): { time: string; date: string } {
   return {
     time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(now),
-    date: new Intl.DateTimeFormat(locale, { weekday: "short", year: "numeric", month: "short", day: "numeric" }).format(now),
+    date: new Intl.DateTimeFormat(locale, {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(now),
   };
 }
 
@@ -137,12 +143,20 @@ function startResize(app: HTMLElement, sidebar: HTMLElement): void {
       end(false);
       return;
     }
+    // A resize key in the middle of a drag would keep its width as the one to
+    // fall back to, and Escape could then no longer return to the width from
+    // before the drag.
+    if (dragFrom) return;
     const next = widthAfterKey(event.key, width, window.innerWidth);
     if (next === null) return;
     event.preventDefault();
     apply(next, true);
   });
-  // A name that is still cut is shown in full on hover.
+}
+
+/// A relay name that is still cut is shown in full on hover, so the title
+/// follows the name whenever the page changes it.
+function showCutNamesOnHover(sidebar: HTMLElement): void {
   for (const item of sidebar.querySelectorAll<HTMLElement>("#sidebar-hive")) {
     const updateTitle = () => {
       item.title = item.textContent ?? "";
@@ -186,5 +200,6 @@ if (typeof document !== "undefined") {
   if (app && sidebar) {
     startResize(app, sidebar);
     startClock(sidebar);
+    showCutNamesOnHover(sidebar);
   }
 }

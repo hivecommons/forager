@@ -170,9 +170,7 @@ const overflow = (page: Page) =>
     };
   });
 
-test("the menu's edge takes the mouse over its whole width on the Hives page", async ({
-  page,
-}) => {
+test("the menu's edge takes the mouse over its whole width on the Hives page", async ({ page }) => {
   await open(page, working);
   const edge = page.getByRole("separator", { name: "Width of the menu" });
   const box = (await edge.boundingBox())!;

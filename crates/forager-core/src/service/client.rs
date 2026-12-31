@@ -537,7 +537,11 @@ mod tests {
             .await
             .expect("parse error did not finish the reply")
             .unwrap_err();
-        assert!(error.to_string().contains("parse_error"), "{error}");
+        assert_eq!(
+            refusal_code(&error.to_string()),
+            Some("parse_error"),
+            "{error}"
+        );
         service.shutdown().await.unwrap();
     }
 

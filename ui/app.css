@@ -400,6 +400,12 @@ summary:focus-visible {
   line-height: 1rem;
 }
 
+.sidebar-clock-time,
+.sidebar-clock-date {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .sidebar-clock-time {
   color: var(--text);
   font-size: 0.9375rem;

@@ -277,3 +277,31 @@ for (const colorScheme of SCHEMES) {
     }
   });
 }
+
+test("the sidebar keeps its time and restores its saved width after narrowing", async ({
+  page,
+}) => {
+  await open(page, "/help.html");
+  const sidebar = page.locator(".sidebar");
+  const edge = sidebar.getByRole("separator", { name: "Width of the menu" });
+  const time = sidebar.locator(".sidebar-clock-time");
+  const date = sidebar.locator(".sidebar-clock-date");
+
+  await expect(time).toHaveText(/\d/);
+  await expect(date).toBeVisible();
+  await edge.focus();
+  await edge.press("Home");
+  await expect(sidebar).toHaveCSS("width", "160px");
+  await edge.press("End");
+  await expect(sidebar).toHaveCSS("width", "400px");
+
+  await page.setViewportSize(SMALLEST);
+  await expect(edge).toBeHidden();
+  await expect(time).toBeVisible();
+  await expect(date).toBeHidden();
+  await page.setViewportSize(WINDOW);
+  await expect(sidebar).toHaveCSS("width", "400px");
+
+  await page.goto("/activity.html");
+  await expect(sidebar).toHaveCSS("width", "400px");
+});

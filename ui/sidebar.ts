@@ -69,14 +69,17 @@ function store(width: number): void {
 }
 
 function startResize(app: HTMLElement, sidebar: HTMLElement): void {
-  let width = clampWidth(readStored() ?? NORMAL_WIDTH, window.innerWidth);
+  let preferredWidth = readStored() ?? NORMAL_WIDTH;
+  let width: number;
   const handle = document.createElement("div");
   handle.className = "sidebar-resize";
   handle.setAttribute("role", "separator");
   handle.setAttribute("aria-orientation", "vertical");
   handle.setAttribute("aria-label", "Width of the menu");
+  sidebar.id ||= "app-sidebar";
+  handle.setAttribute("aria-controls", sidebar.id);
   handle.tabIndex = 0;
-  app.append(handle);
+  sidebar.append(handle);
 
   const apply = (next: number, keep: boolean) => {
     width = clampWidth(next, window.innerWidth);
@@ -84,34 +87,48 @@ function startResize(app: HTMLElement, sidebar: HTMLElement): void {
     handle.setAttribute("aria-valuemin", String(SMALLEST_WIDTH));
     handle.setAttribute("aria-valuemax", String(largestWidth(window.innerWidth)));
     handle.setAttribute("aria-valuenow", String(width));
-    if (keep) store(width);
+    if (keep) {
+      preferredWidth = width;
+      store(width);
+    }
   };
-  apply(width, false);
-  window.addEventListener("resize", () => apply(width, false));
+  apply(preferredWidth, false);
+  window.addEventListener("resize", () => apply(preferredWidth, false));
 
-  let dragFrom: { x: number; width: number } | null = null;
+  let dragFrom: { pointerId: number; x: number; width: number } | null = null;
   handle.addEventListener("pointerdown", (event) => {
-    dragFrom = { x: event.clientX, width };
+    if (dragFrom || event.button !== 0) return;
+    dragFrom = { pointerId: event.pointerId, x: event.clientX, width };
     handle.setPointerCapture(event.pointerId);
     app.classList.add("sidebar-resizing");
     event.preventDefault();
     handle.focus();
   });
   handle.addEventListener("pointermove", (event) => {
-    if (dragFrom) apply(dragFrom.width + event.clientX - dragFrom.x, false);
+    if (dragFrom?.pointerId === event.pointerId) {
+      apply(dragFrom.width + event.clientX - dragFrom.x, false);
+    }
   });
   const end = (keep: boolean) => {
     if (!dragFrom) return;
-    if (!keep) apply(dragFrom.width, false);
-    else store(width);
+    const { pointerId } = dragFrom;
     dragFrom = null;
+    apply(keep ? width : preferredWidth, keep);
+    if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
     app.classList.remove("sidebar-resizing");
   };
-  handle.addEventListener("pointerup", () => end(true));
-  handle.addEventListener("pointercancel", () => end(false));
+  handle.addEventListener("pointerup", (event) => {
+    if (dragFrom?.pointerId === event.pointerId) end(true);
+  });
+  for (const type of ["pointercancel", "lostpointercapture"] as const) {
+    handle.addEventListener(type, (event) => {
+      if (dragFrom?.pointerId === event.pointerId) end(false);
+    });
+  }
   handle.addEventListener("dblclick", () => apply(NORMAL_WIDTH, true));
   handle.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && dragFrom) {
+      event.preventDefault();
       end(false);
       return;
     }
@@ -122,9 +139,15 @@ function startResize(app: HTMLElement, sidebar: HTMLElement): void {
   });
   // A name that is still cut is shown in full on hover.
   for (const item of sidebar.querySelectorAll<HTMLElement>("#sidebar-hive")) {
-    new MutationObserver(() => {
+    const updateTitle = () => {
       item.title = item.textContent ?? "";
-    }).observe(item, { childList: true, characterData: true, subtree: true });
+    };
+    updateTitle();
+    new MutationObserver(updateTitle).observe(item, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
   }
 }
 
@@ -136,10 +159,7 @@ function startClock(sidebar: HTMLElement): void {
   time.className = "sidebar-clock-time";
   const date = document.createElement("span");
   date.className = "sidebar-clock-date";
-  const text = document.createElement("span");
-  text.className = "sidebar-text";
-  text.append(time, document.createElement("br"), date);
-  clock.append(text);
+  clock.append(time, date);
   if (status) status.before(clock);
   else sidebar.append(clock);
   const show = () => {

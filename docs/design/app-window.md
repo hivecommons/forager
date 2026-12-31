@@ -70,8 +70,11 @@ The main window opens at 800 x 600 and can shrink to 600 x 500
 `<body class="app">` is a two-column grid that fills the window and never
 scrolls itself:
 
-- **Sidebar** (`<header class="sidebar">`), 188px wide, on the left, with
-  its own background and a line on its right edge. From top to bottom:
+- **Sidebar** (`<header class="sidebar">`), on the left, with its own
+  background and a focusable separator on its right edge. The width defaults
+  to 188px and can be set between 160px and half the window width by dragging
+  the separator or using its keyboard controls. The browser stores the
+  chosen width across pages. From top to bottom:
   1. The name (`.sidebar-brand`): the app's icon, the bee on the hexagon (`.sidebar-brand-mark`),
      and "Forager".
   2. The sections, a `<nav aria-label="Sections">` holding a list of
@@ -81,7 +84,9 @@ scrolls itself:
   3. "Quit Forager", a `.nav-item` link too, but outside the `<nav>`: it is
      not a section. It leads to the Status page, which asks before it quits
      (`simple-view.html#quit`). The prototypes do not draw it.
-  4. At the foot, what Forager is doing (`.sidebar-status`): a small mark
+  4. At the foot, a clock (`.sidebar-clock`) shows the time and date in the
+     computer's locale and time zone. Clock updates are silent for screen readers.
+  5. Below the clock, what Forager is doing (`.sidebar-status`): a small mark
      and two short lines, the state ("Waiting for work", "Working on a
      task", "Paused") and the hive's name, or an added relay's name while it
      starts and no other added one runs. Every page shows it.
@@ -100,9 +105,11 @@ opened, a line under the header says so. "Help" in the sidebar is the Help
 page inside the app window. In the prototypes it leads to the top of `app-help.html`. On the Help page the
 tool is the button "Open in a separate window".
 
-**Below 720px wide the sidebar collapses to icons.** It becomes 52px wide,
-the words "Forager", the section names and the two status lines are hidden
-from view but stay in the page, so each link keeps its name for a screen
+**Below 720px wide the sidebar shows icons and the time.** It becomes 52px wide,
+and the date and resize separator are hidden. The saved width takes effect
+again when the window is wide enough. The words "Forager", the section names
+and the two status lines are hidden from view but stay in the page, so each
+link keeps its name for a screen
 reader and for the `title` tooltip. Main's side padding drops to 16px. This
 was chosen over a narrower sidebar with words because the Hives page needs
 the width: at 600px a sidebar with words would leave main 412px, and

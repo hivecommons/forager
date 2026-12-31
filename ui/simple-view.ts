@@ -443,6 +443,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(() => {
     renderDetails();
     renderBeside();
-    if (page.relay === null && page.all?.hive) refreshCards();
+    if (!byId("all-relays").hidden) refreshCards();
   }, 15_000);
 });

@@ -2,7 +2,7 @@
 // cards of all of them, the name a command has for each, and its session.
 
 import { relayInAddress, relayMenu } from "./all-relays.ts";
-import { copyOf, knownNames, shownName } from "./relay-copies.ts";
+import { copyOf, knownNames, sameName, shownName } from "./relay-copies.ts";
 import { relayCards, summaryText } from "./relay-cards-model.ts";
 import type { CardAction } from "./relay-cards-model.ts";
 import { openCardWork, relayCardList } from "./relay-cards.ts";
@@ -27,7 +27,7 @@ export const showCards = relayCardList(byId("relay-rows"), {
 const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
 
 // The cards of every relay of the hive, the same as on Your relays.
-export const cardsNow = () =>
+const cardsNow = () =>
   page.all
     ? relayCards(
         pressedStart(page.all),
@@ -68,8 +68,12 @@ export function renderAll(): void {
   const names = relayNames(page.all);
   const rows = allRowsNow();
   const focused = document.activeElement;
-  const cards = page.relay === null ? cardsNow() : [];
-  const overview = cards.length > 1;
+  // A start alone can add a temporary card. Keep the running relay's banner
+  // until another relay is saved, runs or ends.
+  const hive = page.all?.hive?.hive_name;
+  const saved = page.joined?.find((profile) => sameName(profile.name, hive ?? ""))?.relays;
+  const overview = page.relay === null && (names.length > 0 || Boolean(saved?.length));
+  const cards = overview ? cardsNow() : [];
   renderNoNewTasks(overview);
   byId("page-title").textContent =
     names.length === 0 || page.relay === null
@@ -100,7 +104,7 @@ export function renderAll(): void {
     // The card at the top: how many work, which relay that is, and the one
     // stop of them all. While a stop waits for tasks to be done, the line
     // under the count says that instead.
-    const said = summaryText(cards, page.all.hive?.hive_name ?? "");
+    const said = summaryText(cards, hive ?? "");
     const waiting = afterTaskText(page.all);
     const title = byId("all-summary-title");
     title.textContent = said.count;
@@ -127,7 +131,7 @@ export function renderAll(): void {
     quiet = kept || step !== null || restart;
   }
 
-  showCards(overview ? cards : [], {}, quiet);
+  showCards(cards, {}, quiet);
   showMenu(rows, page.relay);
   // What had the keyboard focus belongs to the part that is gone.
   const now = document.activeElement;

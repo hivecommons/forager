@@ -580,9 +580,14 @@ test("a hive that fails once is asked again from the card, and Start goes on onc
 test("Start pressed right after typing a model waits for the hive's answer and then starts", async ({
   page,
 }) => {
+  const linked = state({ hive_name: "garden", hub_url: found.address });
   await openHives(page, {
     get_state: state(previous),
     find_hive: { ...found, joined: true },
+    join_hive: linked,
+    // Start saves the model typed on the card before it starts.
+    set_relay_model: linked,
+    start_contributing: "The test stops after observing the start request.",
   });
   const card = linkedSetup(page);
   await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
@@ -598,13 +603,21 @@ test("Start pressed right after typing a model waits for the hive's answer and t
   });
   await card.getByLabel("Model", { exact: true }).fill("claude-sonnet-5-5");
   await card.getByRole("button", { name: "Start", exact: true }).click();
-  // One press is enough, and no text about asking stays once the hive answered.
+  // One press is enough: the hive is asked about the typed model first, and
+  // only then is the hive joined and started.
   await expect
     .poll(async () => (await calls(page, "start_contributing")).length, { timeout: 15000 })
-    .toBeGreaterThan(0);
-  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
-  await expect(card.locator("#linked-note")).not.toContainText("Asking the hive");
-  await expect(card.locator("#linked-why")).toHaveText("");
+    .toBe(1);
+  const order = (await calls(page, "check_hive_rules", "join_hive", "start_contributing")).map(
+    ([command, args]) => (command === "check_hive_rules" ? `${command} ${args?.model}` : command),
+  );
+  expect(order.indexOf("check_hive_rules claude-sonnet-5-5")).toBeGreaterThanOrEqual(0);
+  expect(order.indexOf("check_hive_rules claude-sonnet-5-5")).toBeLessThan(
+    order.indexOf("join_hive"),
+  );
+  expect(order.indexOf("join_hive")).toBeLessThan(order.indexOf("start_contributing"));
+  // Joining closes the linked card, and no text about asking stays.
+  await expect(page.locator("#linked-note")).not.toContainText("Asking the hive");
 });
 
 test("typing a model asks the hive once, after the typing", async ({ page }) => {

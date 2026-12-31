@@ -126,10 +126,14 @@ test("each hive has its name, what there is to know, its address and a button", 
   await expect(yours(page).getByRole("button")).toHaveText(["Work for garden", "Work for home"]);
   await expect(yours(page)).toContainText("Forager works for the chosen one.");
   await expect(page.locator("main h2")).toHaveText([
+    // A link can open a hive in its own card instead of this one.
+    "Before you start",
     "Before you start",
     "Your hives",
     "Hives on this hub",
     "Join a hive by its address",
+    // The saved-tool dialog asks its question only when it is opened.
+    "",
   ]);
   // One hive is one hive.
   await expect(page.getByRole("status")).toHaveText("1 hive on this hub.");

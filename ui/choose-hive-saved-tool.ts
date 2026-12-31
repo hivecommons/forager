@@ -58,9 +58,12 @@ export function renderSavedHiveTool(tools: string[]): void {
   summary.hidden = unknown.length === 0;
   summary.textContent = unknown.length === 0 ? "" : `Saved for this hive: ${unknown.join(" or ")}.`;
   actions.hidden = !supported || tools.length === 0 || page.state?.setup.consent !== "Ok";
-  if (actions.hidden) return;
   const chosen = savedToolDraft() ?? toolOf(page.state);
-  change.hidden = tools.includes(chosen);
+  change.hidden = actions.hidden || tools.includes(chosen);
+  // Like the consent button: while these are not on offer, Start stays the
+  // card's only primary button, hidden or not.
+  change.classList.toggle("btn-primary", !change.hidden);
+  if (actions.hidden) return;
   const action = `Use ${label(chosen)} instead`;
   if (change.textContent !== action) change.textContent = action;
   change.disabled = remove.disabled = saving || ownRunning();

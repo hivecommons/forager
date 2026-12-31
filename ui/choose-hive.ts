@@ -63,6 +63,7 @@ export {
   renderChosenAddress,
   shownAddress,
   startWaitsForHttp,
+  showReason,
   textLine,
 } from "./choose-hive-address.js";
 export { clearLinkedHive, renderLinkedHive } from "./choose-hive-linked.js";

@@ -113,6 +113,8 @@ test("Hives: while the hive is asked about its rules, the page says that", async
   const start = page.getByRole("button", { name: "Start", exact: true });
 
   await expect(why).toHaveText("Asking the hive about its rules…");
+  // A wait is not an error.
+  await expect(why).not.toHaveClass(/text-danger/);
   await expect(start).toBeDisabled();
   await answer(page);
   await expect(why).toHaveText("");
@@ -127,6 +129,7 @@ test("Hives: while the hive is asked about its rules, the page says that", async
   await page.getByLabel("Model", { exact: true }).selectOption("Another model…");
   await page.getByLabel("Model name").pressSequentially("cl");
   await expect(why).toHaveText("Choose a model and effort to check them against the hive's rules.");
+  await expect(why).toHaveClass(/text-danger/);
 });
 
 test("Hives: without the agreement, that comes before the hive's answer", async ({ page }) => {

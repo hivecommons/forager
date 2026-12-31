@@ -354,6 +354,13 @@ export function rulesSummary(check: RulesCheck, withPatterns = true, tool?: stri
   return [acceptance, effort].filter(Boolean).join(" ");
 }
 
+// Said while the hive is being asked, in place of a reason why Start is
+// unavailable. A wait, not something that is wrong.
+export const ASKING_RULES = "Asking the hive about its rules…";
+export const ASKING_AGAIN = "Asking the hive again…";
+
+export const isWait = (text: string): boolean => text === ASKING_RULES || text === ASKING_AGAIN;
+
 // Why the start control is unavailable, or null when it may be used. Consent
 // comes first: nothing starts before it.
 export function startBlockedReason(
@@ -366,7 +373,7 @@ export function startBlockedReason(
   if (!joinedHive) return "Join a hive first.";
   if (consent !== "Ok") return "Read and agree to the statement about what Forager will do first.";
   if (unencrypted) return "Tick the box above to accept the unencrypted connection first.";
-  if (!check && toolInfo(tool).choosesModel) return "Asking the hive about its rules…";
+  if (!check && toolInfo(tool).choosesModel) return ASKING_RULES;
   if (!check) return "Choose a model and effort to check them against the hive's rules.";
   if (!check.can_start) return check.why ?? "This hive does not accept this setup.";
   return null;

@@ -156,11 +156,12 @@ and whether it is online.
   until you press **Start**, **Join** or **Work for**. For a hive you have
   joined, the card has its AI tool, model, effort, limits and role, ready to
   change; a limit left on **Default** follows the defaults in Preferences,
-  also when they change. What you change there is kept on this page only:
+  also when they change. The text below the buttons says what the choices
+  mean, as on the chosen hive's card. What you change there is kept on this page only:
   **Start** saves it for that hive and starts with it, and says first when
   something is missing, such as a model. The card asks the hive whether it
-  accepts the tool, model and effort it shows, and says the answer under the
-  choices, as the chosen hive's card does below; a typed model name is one
+  accepts the tool, model and effort it shows, and says the answer beside the
+  buttons, as the chosen hive's card does below; a typed model name is one
   question, asked after the typing. When the hive does not accept
   them, or hivectl has another AI tool saved for the hive, **Start** says why
   and nothing changes: not the chosen hive, not what is saved. Choosing the

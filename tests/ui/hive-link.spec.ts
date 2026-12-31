@@ -215,6 +215,112 @@ test("choices changed on the linked card are saved for that hive by Start, and u
   }
 });
 
+test("the linked card explains its choices in the words of the chosen hive's card", async ({
+  page,
+}) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    tool_models: [],
+  });
+  const card = linkedSetup(page);
+  const limits = card.locator("#linked-limits-hint");
+  await expect(limits).toHaveText(
+    "The AI tool, model, effort and limits you choose here are saved for this hive only. The defaults are in Preferences. The limits are for each relay: a task that needs more memory is stopped.",
+    { useInnerText: true },
+  );
+  await expect(limits.getByRole("link", { name: "defaults" })).toHaveAttribute(
+    "href",
+    "preferences.html",
+  );
+  const role = card.locator("#linked-role-hint");
+  await expect(role).toContainText("Leave this empty to take general work.");
+  const own = await page.locator("#role-hint").textContent();
+  expect(await role.textContent()).toBe(own);
+  await expect(card.getByRole("link", { name: "Run more than one relay" })).toHaveAttribute(
+    "href",
+    "relays.html",
+  );
+  await expect(card.getByLabel("Memory limit", { exact: true })).toHaveAccessibleDescription(
+    /saved for this hive only/,
+  );
+  await expect(card.getByLabel("Agent role (optional)")).toHaveAccessibleDescription(
+    /general work/,
+  );
+
+  // Bob chooses its model and effort itself, so there is none to save.
+  await card.getByRole("radio", { name: /^Bob/ }).click();
+  await expect(limits).toHaveText(/^The AI tool and limits you choose here/, {
+    useInnerText: true,
+  });
+
+  // The texts are under the buttons: Start stays in view in a low window.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(card.getByRole("button", { name: "Start", exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+});
+
+test("the linked card keeps its choices and texts when a relay that worked stops", async ({
+  page,
+}) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+  });
+  const card = linkedSetup(page);
+  await card.getByLabel("Agent role (optional)").fill("scanner");
+  // A relay is started and stopped elsewhere, as another tab can do.
+  await page.evaluate(async () => {
+    const { page: shown, renderSetup } = await import("/choose-hive.js" as string);
+    const idle = shown.state;
+    shown.state = { ...idle, relay: { status: "running" } };
+    renderSetup();
+    shown.state = idle;
+    renderSetup();
+  });
+  await expect(card.getByLabel("Agent role (optional)")).toHaveValue("scanner");
+  await expect(card.locator("#linked-limits-hint")).toBeVisible();
+});
+
+test("waiting for the hive's answer is not shown as an error, and a refusal is", async ({
+  page,
+}) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+  });
+  const card = linkedSetup(page);
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
+  // From now on the hive answers only when the test says so.
+  await page.evaluate(() => {
+    const test = window as unknown as {
+      answer: (value: unknown) => void;
+      __TAURI__: { core: { invoke: Function } };
+    };
+    const real = test.__TAURI__.core.invoke;
+    test.__TAURI__.core.invoke = (command: string, args: unknown) =>
+      command === "check_hive_rules"
+        ? new Promise((done) => (test.answer = done))
+        : real(command, args);
+  });
+  await card.getByLabel("Effort", { exact: true }).selectOption("low");
+  const why = card.locator("#linked-why");
+  await expect(why).toHaveText("Asking the hive about its rules…");
+  await expect(why).not.toHaveClass(/text-danger/);
+  await page.evaluate(() =>
+    (window as unknown as { answer: (value: unknown) => void }).answer({
+      can_start: false,
+      why: "This hive does not accept low effort.",
+      accepted_models: [],
+      min_effort: null,
+    }),
+  );
+  await expect(why).toHaveText("This hive does not accept low effort.");
+  await expect(why).toHaveClass(/text-danger/);
+});
+
 test("choices changed on the linked card are dropped by Back", async ({ page }) => {
   await openHives(page, {
     get_state: state(previous),

@@ -545,3 +545,46 @@ test("Welcome without a link asks for the page as it did before", async ({ page 
   await goOn.click();
   await expect.poll(() => calls(page, "proceed_to_consent")).toEqual([["proceed_to_consent", {}]]);
 });
+
+test("a hive that fails once is asked again from the card, and Start goes on once it answers", async ({
+  page,
+}) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    check_hive_rules: "the hive is away",
+  });
+  const card = linkedSetup(page);
+  await expect(card.locator("#linked-why")).toHaveText(
+    "Could not check the hive's rules: the hive is away",
+  );
+  const again = card.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  // The hive answers from now on.
+  await page.evaluate(() => {
+    (window as unknown as { answers: Record<string, unknown> }).answers.check_hive_rules = {
+      can_start: true,
+      why: null,
+      accepted_models: [],
+      min_effort: null,
+    };
+  });
+  const before = (await calls(page, "check_hive_rules")).length;
+  await again.click();
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
+  await expect(card.locator("#linked-why")).toHaveText("");
+  await expect(again).toBeHidden();
+  expect((await calls(page, "check_hive_rules")).length).toBe(before + 1);
+});
+
+test("typing a model asks the hive once, after the typing", async ({ page }) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+  });
+  const card = linkedSetup(page);
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
+  const before = (await calls(page, "check_hive_rules")).length;
+  await card.getByLabel("Model", { exact: true }).pressSequentially("no-such-model");
+  await expect.poll(async () => (await calls(page, "check_hive_rules")).length).toBe(before + 1);
+});

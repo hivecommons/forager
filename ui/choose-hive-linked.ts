@@ -82,6 +82,10 @@ let draft: {
   // The choice the hive was last asked about, so an answer for an earlier
   // one is dropped.
   asked: string;
+  // Whether the hive's last answer is that it could not be asked, and a way
+  // to ask it again.
+  failed: boolean;
+  retry: (() => void) | null;
 } | null = null;
 // Counts the asks, so an answer for an earlier choice is dropped.
 let rulesRequest = 0;
@@ -227,7 +231,16 @@ async function showLinkedChoices(
     );
     if (!setup || !target.isConnected) return;
     const choices = savedChoices(setup);
-    draft = { hive: name, setup, saved: choices, shown: { ...choices }, rules: null, asked: "" };
+    draft = {
+      hive: name,
+      setup,
+      saved: choices,
+      shown: { ...choices },
+      rules: null,
+      asked: "",
+      failed: false,
+      retry: null,
+    };
   }
   if (!target.isConnected) return;
   const card = draft;
@@ -279,36 +292,64 @@ async function showLinkedChoices(
   // Ask the hive about the setup the card shows, as the chosen hive's card
   // does, so that Start changes nothing the hive does not accept. An answer
   // for an earlier choice, or for a card that has gone, is dropped.
-  const askRules = () => {
+  const askRules = (again = false) => {
     const choice = startChoice(shown, setup);
-    const ask = JSON.stringify(choice);
-    if (draft !== card || ask === card.asked) return;
+    const tool = toolOfChoices(shown, setup);
+    const ask = JSON.stringify({ ...choice, tool });
+    if (draft !== card || (!again && ask === card.asked)) return;
     card.asked = ask;
     card.rules = null;
+    card.failed = false;
     const request = ++rulesRequest;
+    let failed = false;
     void invoke<Answer>("check_hive_rules", {
       hive: name,
       model: choice.model,
       effort: choice.effort,
-      tool: toolOfChoices(shown, setup),
+      tool,
     })
-      .catch((err): Answer => ({
-        can_start: false,
-        why: `Could not check the hive's rules: ${err}`,
-        accepted_models: [],
-        min_effort: null,
-        again: "ready",
-      }))
+      .catch((err): Answer => {
+        failed = true;
+        return {
+          can_start: false,
+          why: `Could not check the hive's rules: ${err}`,
+          accepted_models: [],
+          min_effort: null,
+          again: "ready",
+        };
+      })
       .then((answer) => {
         if (request !== rulesRequest || draft !== card) return;
         card.rules = answer;
+        card.failed = failed;
         redraw?.();
       });
+    if (again) redraw?.();
   };
+  card.retry = () => askRules(true);
+  // A typed model is asked about once the typing pauses or ends.
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  const askNow = () => {
+    clearTimeout(settle);
+    settle = undefined;
+    askRules();
+    redraw?.();
+  };
+  const tryAgain = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "btn",
+    id: "linked-rules-again",
+    textContent: "Try again",
+    hidden: true,
+  });
+  tryAgain.addEventListener("click", () => {
+    card.retry?.();
+    tryAgain.focus();
+  });
 
   // Draw what depends on the tool: its tile, its models and its effort.
   let modelsFor = "";
-  const update = () => {
+  const update = (ask = true) => {
     const tool = toolOfChoices(shown, setup);
     showToolTiles(tiles, {
       chosen: shown.tool,
@@ -343,7 +384,8 @@ async function showLinkedChoices(
     );
     effort.disabled = keeps;
     effort.value = keeps ? "" : shown.effort;
-    askRules();
+    if (ask) askRules();
+    tryAgain.hidden = !card.failed;
     const another = savedToolRefusal(profile, tool);
     why.textContent = refused(shown, setup, profile, card.rules) ?? "";
     // What the hive accepts is of no use for a tool that cannot run here.
@@ -361,8 +403,15 @@ async function showLinkedChoices(
   });
   model.addEventListener("input", () => {
     shown.model = model.value;
-    update();
+    // The answer for the name before this letter no longer stands.
+    card.asked = "";
+    card.rules = null;
+    card.failed = false;
+    clearTimeout(settle);
+    settle = setTimeout(askNow, 400);
+    update(false);
   });
+  model.addEventListener("change", askNow);
   effort.addEventListener("change", () => {
     shown.effort = effort.value;
     update();
@@ -384,7 +433,7 @@ async function showLinkedChoices(
   );
   const choice = document.createElement("div");
   choice.className = "choice";
-  choice.append(toolField, row, why, accepted);
+  choice.append(toolField, row, why, tryAgain, accepted);
   target.replaceChildren(choice);
 }
 
@@ -541,6 +590,8 @@ export function renderLinkedHive(): boolean {
           ? () => {
               const now = draft?.hive === name ? draft : null;
               pressed = now ? { saved: now.saved, shown: { ...now.shown } } : null;
+              // Once the hive answers again, Start can go on.
+              if (now?.failed) now.retry?.();
               return now ? refused(now.shown, now.setup, profile, now.rules) : null;
             }
           : undefined,

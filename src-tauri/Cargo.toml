@@ -13,6 +13,9 @@ tauri = { version = "2", features = ["tray-icon"] }
 forager-core = { path = "../crates/forager-core" }
 tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
+# The opener, notification and single-instance plugins still require zbus 5
+# (and through it the unmaintained zvariant 5 line), even in their newest
+# releases; see "Known audit warnings" in docs/building.md (#943).
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 # A second launch opens the first one's window instead of a second tray icon.

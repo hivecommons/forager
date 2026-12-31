@@ -251,3 +251,24 @@ access to the RustSec advisory database:
 cargo install --locked --version 0.23.0 cargo-audit
 cargo audit
 ```
+
+### Known audit warnings
+
+Some warnings cannot be fixed by updating the lockfile yet. Each one is listed
+here with what keeps it in the lockfile and what to check, so it is a decision
+someone made and not a warning everyone has learned to ignore. When the check
+below shows the cause is gone, update the lockfile and remove the entry.
+
+- **zvariant 5, zvariant_derive 5 and zbus_names 4** (RUSTSEC-2026-0370,
+  RUSTSEC-2026-0372, RUSTSEC-2026-0371: unmaintained, merged into zbus 6;
+  #943). They come in only through zbus 5, which `tauri-plugin-opener`,
+  `tauri-plugin-notification` and `tauri-plugin-single-instance` require.
+  Forager's own D-Bus code already uses zbus 6. On 2026-12-31 the newest
+  releases of all three plugins still required zbus 5: stable opener 2.7.3,
+  notification 2.8.1 and single-instance 2.5.5, and also their
+  3.0.0-alpha.3 releases. No advisory has a fixed version, so the only way to
+  drop these crates is a plugin release built on zbus 6. When the plugins
+  are updated, run `cargo tree -i zvariant@5`; once it prints nothing, these
+  crates are gone. A vulnerability published against these crates would fail
+  the audit, and with the 5.x line unmaintained there might be no patched
+  version to move to. Replacing the plugin would then be the fix.

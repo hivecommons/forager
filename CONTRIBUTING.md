@@ -60,6 +60,11 @@ caught. It does not block a merge; see
 [Mutation testing](docs/building.md#mutation-testing-advisory) for what to do
 with the list and how to run it locally.
 
+A pull request that changes `Cargo.lock` is also audited against the RustSec
+advisory database, and the same audit runs weekly on `main`, so a new advisory
+against an already-locked version is caught without a pull request; see
+[Cargo dependency audit](docs/building.md#cargo-dependency-audit).
+
 ## Code style
 
 Formatting defaults live in `.editorconfig`; please use an editor that

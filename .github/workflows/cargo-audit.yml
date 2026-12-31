@@ -1,0 +1,49 @@
+name: Cargo dependency audit
+
+# The lockfile changes only through pull requests, which the pull_request
+# trigger below audits as they arrive. Advisories are also published against
+# versions that are already locked, with no change here, so main is audited
+# once a week too: Mondays at 06:17 UTC.
+on:
+  pull_request:
+    paths:
+      - 'Cargo.lock'
+      - '.github/workflows/cargo-audit.yml'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cargo-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: cargo audit over Cargo.lock
+    runs-on: ubuntu-24.04
+    # A backstop that should never fire: the step below carries its own bound.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-audit reads the lockfile and never builds the workspace, so the
+      # CI image is needed only for its pinned Rust toolchain. Reports that
+      # are warnings — an unmaintained, yanked or unsound crate — are printed
+      # but do not fail this job; only a vulnerability does, so the check says
+      # what to fix and not only what someone has flagged.
+      - name: Audit the locked dependencies
+        timeout-minutes: 25
+        run: |
+          image=$(docker build --quiet --file ci/Containerfile ci)
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --env HOME=/tmp --env CARGO_HOME=/tmp/cargo \
+            --volume "$PWD:/workspace" --workdir /workspace "$image" \
+            bash -euo pipefail -c '
+              cargo install --locked --version 0.23.0 cargo-audit
+              cargo audit
+            '

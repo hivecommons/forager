@@ -214,3 +214,27 @@ The missed mutants are written to `target/mutants.out/missed.txt`.
 `cargo mutants` exits with status 2 when it missed some and 3 when a mutant's
 tests timed out; neither means the run itself failed. The settings it uses are
 in [`.cargo/mutants.toml`](../.cargo/mutants.toml).
+
+## Cargo dependency audit
+
+A pull request that changes `Cargo.lock` also starts the `Cargo dependency
+audit` workflow (`.github/workflows/cargo-audit.yml`), and the same workflow
+runs on `main` once a week, because advisories are published against versions
+that are already locked. It runs
+[`cargo audit`](https://github.com/RustSec/cargo-audit) over the lockfile in
+the pinned CI image and fails when a crate version in it has a published
+advisory, so an update that pulls in a known-vulnerable version is stopped in
+the pull request, and a new advisory against an already-locked version is
+noticed within a week instead of when someone happens to scan by hand.
+
+Not every report fails the check. A crate that is unmaintained, yanked or
+unsound is printed as a warning, and `cargo audit` fails only on
+vulnerabilities, so the red check names a version to move off. Warnings are
+worth fixing the same way — update the lockfile — but they do not block a
+pull request. To see the same output locally, you need Rust and network
+access to the RustSec advisory database:
+
+```sh
+cargo install --locked --version 0.23.0 cargo-audit
+cargo audit
+```

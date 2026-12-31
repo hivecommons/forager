@@ -276,6 +276,9 @@ summary:focus-visible {
   border-inline-end: 1px solid var(--border);
   background-color: var(--sidebar);
   color: var(--text);
+  /* Above the page: a sticky menu is its own stacking context, and the edge
+     inside it must not be covered by the (positioned) page after it. */
+  z-index: 10;
 }
 
 .sidebar-brand {
@@ -413,6 +416,10 @@ summary:focus-visible {
   color: var(--text);
   font-size: 0.9375rem;
   font-weight: 600;
+}
+
+.sidebar-clock-date {
+  padding-block-end: 0.625rem;
 }
 
 .sidebar-clock + .sidebar-status {

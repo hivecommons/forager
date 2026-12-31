@@ -44,7 +44,7 @@ export function parseStored(value: string | null): number | null {
 export function clockText(now: Date, locale?: string): { time: string; date: string } {
   return {
     time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(now),
-    date: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(now),
+    date: new Intl.DateTimeFormat(locale, { weekday: "short", year: "numeric", month: "short", day: "numeric" }).format(now),
   };
 }
 

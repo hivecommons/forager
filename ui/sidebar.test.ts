@@ -39,5 +39,5 @@ test("the clock writes time and date the way the locale does", () => {
   const now = new Date(2026, 11, 31, 15, 4);
   assert.match(clockText(now, "en-US").time, /3:04\s?PM/);
   assert.match(clockText(now, "de-DE").time, /15:04/);
-  assert.match(clockText(now, "en-US").date, /Dec 31, 2026/);
+  assert.match(clockText(now, "en-US").date, /Thu, Dec 31, 2026/);
 });

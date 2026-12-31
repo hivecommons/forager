@@ -170,6 +170,30 @@ const overflow = (page: Page) =>
     };
   });
 
+test("the menu's edge takes the mouse over its whole width on the Hives page", async ({
+  page,
+}) => {
+  await open(page, working);
+  const edge = page.getByRole("separator", { name: "Width of the menu" });
+  const box = (await edge.boundingBox())!;
+  const y = box.y + box.height / 2;
+  // Every pixel of the edge, not only the ones left of the page.
+  for (let dx = 0.5; dx < box.width; dx++) {
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.getAttribute("role"),
+      [box.x + dx, y],
+    );
+    expect(hit, `pixel ${dx} of the edge`).toBe("separator");
+  }
+  const sidebar = page.locator(".sidebar");
+  const before = (await sidebar.boundingBox())!.width;
+  await page.mouse.move(box.x + box.width - 0.5, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 59.5, y, { steps: 5 });
+  await page.mouse.up();
+  expect((await sidebar.boundingBox())!.width).toBeGreaterThan(before + 40);
+});
+
 test("the sidebar is the Status page's, with Hives as the current page", async ({ page }) => {
   await open(page, working);
   const nav = page.getByRole("navigation", { name: "Sections" });

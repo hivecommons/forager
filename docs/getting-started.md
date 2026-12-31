@@ -160,11 +160,14 @@ and whether it is online.
   **Start** saves it for that hive and starts with it, and says first when
   something is missing, such as a model. The card asks the hive whether it
   accepts the tool, model and effort it shows, and says the answer under the
-  choices, as the chosen hive's card does below; when the hive does not accept
+  choices, as the chosen hive's card does below; a typed model name is one
+  question, asked after the typing. When the hive does not accept
   them, or hivectl has another AI tool saved for the hive, **Start** says why
   and nothing changes: not the chosen hive, not what is saved. Choosing the
-  saved tool on the card is then the way on. **Back to** and leaving the page
-  keep everything as it was.
+  saved tool on the card is then the way on. If the hive could not be asked,
+  **Try again** beside that message asks it again, as on the chosen hive's
+  card, so the card goes on once the hive answers. **Back to** and leaving
+  the page keep everything as it was.
   When the linked hive is already the chosen one, its own card is marked
   **Opened from its page** instead. If the hive asks for access, request it
   before joining. When a relay is working for another hive, it keeps working

@@ -5,13 +5,25 @@
 // role) are kept in this page only, as a draft, until Start is pressed: then
 // they are saved for that hive, once it is chosen, and the relay starts with
 // them. "Back to ..." and leaving the page drop the draft, so that a link
-// never saves anything by itself.
-import { cleanRole, EFFORT_LEVELS, foundNotes, hubOrigin, openWorkText } from "./hive-choice.js";
-import type { FoundHive } from "./hive-choice.js";
+// never saves anything by itself. The card asks the hive about the setup it
+// shows, as the chosen hive's card does, and Start changes nothing while the
+// hive does not accept it.
+import {
+  cleanRole,
+  EFFORT_LEVELS,
+  foundNotes,
+  hubOrigin,
+  openWorkText,
+  rulesSummary,
+  savedToolText,
+} from "./hive-choice.js";
+import type { FoundHive, JoinedHive } from "./hive-choice.js";
 import { linkedHive, linkedProfile } from "./linked-hive.js";
 import { invoke } from "./tauri.js";
 import { onToolPick, showToolTiles, TILES } from "./tool-tiles.js";
 import { effortInName, toolInfo } from "./ai-tool.js";
+import { startsWith } from "./default-model.js";
+import type { ModelEffort } from "./default-model.js";
 import { fillList, HIVECTL_LIMITS, limitOptions, limitText } from "./limits.js";
 import type { Limit, RelayLimits } from "./limits.js";
 import {
@@ -31,17 +43,23 @@ import {
   start,
   textLine,
 } from "./choose-hive.js";
+import type { Answer } from "./choose-hive.js";
 
 interface LinkedHiveSetup {
   tool: string;
   default_tool: string;
   model: { model: string; effort: string } | null;
+  // The limits the hive has of its own. What is missing follows
+  // `default_limits`, also when that changes later.
   limits: RelayLimits;
+  // The defaults of Preferences, for what the hive has none of its own.
+  // Missing from an older service.
+  default_limits?: RelayLimits;
   role: string | null;
 }
 
 // What the card of a joined hive shows. `tool` is "" for the default tool;
-// a limit is "" for hivectl's own.
+// a limit is "" when the hive has none of its own, so it follows the default.
 interface Choices {
   tool: string;
   model: string;
@@ -54,8 +72,22 @@ interface Choices {
 let opened: FoundHive | null = null;
 let linkedCardKey = "";
 // The hive the card's choices are for, what was saved for it when the card
-// was drawn, and what the card shows now.
-let draft: { hive: string; setup: LinkedHiveSetup; saved: Choices; shown: Choices } | null = null;
+// was drawn, what the card shows now, and the hive's last answer about that.
+let draft: {
+  hive: string;
+  setup: LinkedHiveSetup;
+  saved: Choices;
+  shown: Choices;
+  rules: Answer | null;
+  // The choice the hive was last asked about, so an answer for an earlier
+  // one is dropped.
+  asked: string;
+} | null = null;
+// Counts the asks, so an answer for an earlier choice is dropped.
+let rulesRequest = 0;
+// The card's latest redraw, so an answer that arrives after a redraw still
+// reaches the lines on the page.
+let redraw: (() => void) | null = null;
 
 export async function openLinkedHive(): Promise<void> {
   const hive = linkedHive(window.location.search);
@@ -82,6 +114,8 @@ export function clearLinkedHive(): void {
   opened = null;
   linkedCardKey = "";
   draft = null;
+  rulesRequest++;
+  redraw = null;
   byId("linked-card").replaceChildren();
   byId("linked-note").textContent = "";
   const url = new URL(window.location.href);
@@ -105,6 +139,41 @@ function missing(choices: Choices, setup: LinkedHiveSetup): string | null {
   const tool = toolOfChoices(choices, setup);
   if (toolInfo(tool).choosesModel || choices.model.trim() !== "") return null;
   return `Choose a model for ${TILES[tool]?.name ?? toolInfo(tool).label} first.`;
+}
+
+const NONE: ModelEffort = { model: "", effort: "" };
+
+// What a start of the linked hive's own relay would use, from what the card
+// shows: the model and effort the tool takes.
+function startChoice(choices: Choices, setup: LinkedHiveSetup): ModelEffort {
+  return startsWith(
+    toolOfChoices(choices, setup),
+    { model: choices.model, effort: choices.effort },
+    NONE,
+  );
+}
+
+// Why the hive's own relay cannot run the tool the card shows, or null when
+// it can: hivectl has another tool saved for the hive, and that one wins. The
+// tiles above offer the saved one.
+const savedToolRefusal = (profile: JoinedHive | undefined, tool: string): string | null =>
+  savedToolText(profile, tool);
+
+// What stands between the choices on the card and Start, or null: what they
+// lack, a saved tool that is not the one shown, or the hive's refusal of the
+// setup they make. `rules` is null while the hive is being asked.
+function refused(
+  choices: Choices,
+  setup: LinkedHiveSetup,
+  profile: JoinedHive | undefined,
+  rules: Answer | null,
+): string | null {
+  const lacks = missing(choices, setup);
+  if (lacks !== null) return lacks;
+  const another = savedToolRefusal(profile, toolOfChoices(choices, setup));
+  if (another !== null) return another;
+  if (rules === null) return "Asking the hive about its rules…";
+  return rules.can_start ? null : (rules.why ?? "This hive does not accept this setup.");
 }
 
 function savedChoices(setup: LinkedHiveSetup): Choices {
@@ -150,7 +219,7 @@ function textBox(id: string): HTMLInputElement {
 async function showLinkedChoices(
   target: HTMLElement,
   name: string,
-  saved?: string[],
+  profile: JoinedHive | undefined,
 ): Promise<void> {
   if (draft?.hive !== name) {
     const setup = await invoke<LinkedHiveSetup>("linked_hive_setup", { hive: name }).catch(
@@ -158,10 +227,12 @@ async function showLinkedChoices(
     );
     if (!setup || !target.isConnected) return;
     const choices = savedChoices(setup);
-    draft = { hive: name, setup, saved: choices, shown: { ...choices } };
+    draft = { hive: name, setup, saved: choices, shown: { ...choices }, rules: null, asked: "" };
   }
   if (!target.isConnected) return;
-  const { setup, shown } = draft;
+  const card = draft;
+  const { setup, shown } = card;
+  const saved = profile?.own_tools;
 
   const toolLabel = Object.assign(document.createElement("span"), {
     className: "label",
@@ -187,11 +258,13 @@ async function showLinkedChoices(
   const role = textBox("linked-role");
   const why = textLine("", "hint card-hint text-danger");
   why.id = "linked-why";
+  const accepted = textLine("", "hint card-hint");
+  accepted.id = "linked-rules";
 
   const fillLimit = (select: HTMLSelectElement, limit: Limit, value: string) => {
     const kept = value === "" ? [] : [Number(value)];
     fillList(select, [
-      ["", `Default (${limitText(limit, HIVECTL_LIMITS[limit])})`],
+      ["", `Default (${limitText(limit, setup.default_limits?.[limit] ?? HIVECTL_LIMITS[limit])})`],
       ...limitOptions(limit, null, kept).map((n): [string, string] => [
         String(n),
         limitText(limit, n),
@@ -202,6 +275,36 @@ async function showLinkedChoices(
   fillLimit(memory, "memory_gb", shown.memory_gb);
   fillLimit(cpus, "cpus", shown.cpus);
   role.value = shown.role;
+
+  // Ask the hive about the setup the card shows, as the chosen hive's card
+  // does, so that Start changes nothing the hive does not accept. An answer
+  // for an earlier choice, or for a card that has gone, is dropped.
+  const askRules = () => {
+    const choice = startChoice(shown, setup);
+    const ask = JSON.stringify(choice);
+    if (draft !== card || ask === card.asked) return;
+    card.asked = ask;
+    card.rules = null;
+    const request = ++rulesRequest;
+    void invoke<Answer>("check_hive_rules", {
+      hive: name,
+      model: choice.model,
+      effort: choice.effort,
+      tool: toolOfChoices(shown, setup),
+    })
+      .catch((err): Answer => ({
+        can_start: false,
+        why: `Could not check the hive's rules: ${err}`,
+        accepted_models: [],
+        min_effort: null,
+        again: "ready",
+      }))
+      .then((answer) => {
+        if (request !== rulesRequest || draft !== card) return;
+        card.rules = answer;
+        redraw?.();
+      });
+  };
 
   // Draw what depends on the tool: its tile, its models and its effort.
   let modelsFor = "";
@@ -240,8 +343,14 @@ async function showLinkedChoices(
     );
     effort.disabled = keeps;
     effort.value = keeps ? "" : shown.effort;
-    why.textContent = missing(shown, setup) ?? "";
+    askRules();
+    const another = savedToolRefusal(profile, tool);
+    why.textContent = refused(shown, setup, profile, card.rules) ?? "";
+    // What the hive accepts is of no use for a tool that cannot run here.
+    accepted.textContent =
+      another === null && card.rules !== null ? rulesSummary(card.rules, false, tool) : "";
   };
+  redraw = update;
   onToolPick(tiles, (tool) => {
     shown.tool = tool;
     // A model chosen for another tool is not one for this one.
@@ -254,7 +363,10 @@ async function showLinkedChoices(
     shown.model = model.value;
     update();
   });
-  effort.addEventListener("change", () => (shown.effort = effort.value));
+  effort.addEventListener("change", () => {
+    shown.effort = effort.value;
+    update();
+  });
   memory.addEventListener("change", () => (shown.memory_gb = memory.value));
   cpus.addEventListener("change", () => (shown.cpus = cpus.value));
   role.addEventListener("input", () => (shown.role = role.value));
@@ -272,7 +384,7 @@ async function showLinkedChoices(
   );
   const choice = document.createElement("div");
   choice.className = "choice";
-  choice.append(toolField, row, why);
+  choice.append(toolField, row, why, accepted);
   target.replaceChildren(choice);
 }
 
@@ -403,7 +515,7 @@ export function renderLinkedHive(): boolean {
     if (found.joined) {
       const setup = document.createElement("div");
       card.append(setup);
-      void showLinkedChoices(setup, name, profile?.own_tools);
+      void showLinkedChoices(setup, name, profile);
     }
     if (!found.joined) {
       card.append(
@@ -423,12 +535,13 @@ export function renderLinkedHive(): boolean {
         cancel: backToHives,
         cancelLabel: backLabel,
         done: () => {},
-        // Start says what the card still lacks, and then nothing is chosen.
+        // Start says what the card still lacks or the hive refuses, and then
+        // nothing is chosen, saved or started.
         check: found.joined
           ? () => {
               const now = draft?.hive === name ? draft : null;
               pressed = now ? { saved: now.saved, shown: { ...now.shown } } : null;
-              return now ? missing(now.shown, now.setup) : null;
+              return now ? refused(now.shown, now.setup, profile, now.rules) : null;
             }
           : undefined,
         ready: found.joined

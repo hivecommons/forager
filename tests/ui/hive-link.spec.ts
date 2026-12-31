@@ -36,6 +36,7 @@ const openHives = async (page: Page, answers: Record<string, unknown> = {}) => {
           default_tool: "claude",
           model: { model: "claude-opus-5-5", effort: "high" },
           limits: { memory_gb: 4, cpus: 2 },
+          default_limits: { memory_gb: 4, cpus: 2 },
           role: "reviewer",
         },
         offered_models: { models: ["claude-opus-5-5"], all_answered: true },
@@ -146,6 +147,10 @@ test("Start on the linked card chooses that profile before starting it", async (
     set_relay_model: linked,
     start_contributing: "The test stops after observing the start request.",
   });
+  // The hive has answered about the setup the card shows.
+  await expect(linkedSetup(page).locator("#linked-rules")).toHaveText(
+    "This hive accepts this setup.",
+  );
   await linkedSetup(page).getByRole("button", { name: "Start", exact: true }).click();
   await expect
     .poll(() => calls(page, "join_hive", "start_contributing"))
@@ -186,6 +191,8 @@ test("choices changed on the linked card are saved for that hive by Start, and u
   await card.getByLabel("Effort", { exact: true }).selectOption("low");
   await card.getByLabel("Memory limit", { exact: true }).selectOption("8");
   await card.getByLabel("Agent role (optional)").fill("Scanner");
+  // The hive has answered about the setup the card shows now.
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
   // Nothing is saved before Start.
   expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
 
@@ -244,6 +251,98 @@ test("Start on the linked card says what is missing, and chooses nothing", async
   await card.getByRole("button", { name: "Start", exact: true }).click();
   await expect(card.locator("#linked-note")).toHaveText("Choose a model for Claude Code first.");
   expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
+});
+
+test("a model the linked hive refuses is said on the card, and Start changes nothing", async ({
+  page,
+}) => {
+  const refusal =
+    'Model "no-such-model" is not accepted by this hive. It accepts: claude-opus-5-5.';
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    check_hive_rules: {
+      can_start: false,
+      why: refusal,
+      accepted_models: ["claude-opus-5-5"],
+      min_effort: null,
+    },
+  });
+  const card = linkedSetup(page);
+  await card.getByLabel("Model", { exact: true }).fill("no-such-model");
+  // The card asked the hive about the model it shows.
+  await expect
+    .poll(async () => (await calls(page, "check_hive_rules")).at(-1))
+    .toEqual([
+      "check_hive_rules",
+      { hive: "garden", model: "no-such-model", effort: "high", tool: "claude" },
+    ]);
+  await expect(card.locator("#linked-why")).toHaveText(refusal);
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts: claude-opus-5-5.");
+  await card.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(card.locator("#linked-note")).toHaveText(refusal);
+  // Nothing was chosen, saved or started.
+  expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
+});
+
+test("a linked hive whose saved AI tool is not the card's says so, and Start changes nothing", async ({
+  page,
+}) => {
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    joined_hives: [
+      { name: "garden", hub: found.address, active: true, disabled: false, own_tools: ["omp"] },
+    ],
+  });
+  const card = linkedSetup(page);
+  // The tiles name the saved tool, and the card says it keeps the relay from
+  // running the one shown.
+  await expect(card.getByRole("radio", { name: /^Oh My Pi/ })).toBeVisible();
+  const refusal =
+    "This hive is saved in hivectl with Oh My Pi, so its own relay cannot run Claude Code. Add a relay for Claude Code, or choose Oh My Pi above.";
+  await expect(card.locator("#linked-why")).toHaveText(refusal);
+  await expect(card.locator("#linked-rules")).toHaveText("");
+  await card.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(card.locator("#linked-note")).toHaveText(refusal);
+  // Nothing was chosen, saved or started.
+  expect(await calls(page, ...SAVES, "start_contributing")).toEqual([]);
+});
+
+test("changing one limit on the linked card leaves the other following the default", async ({
+  page,
+}) => {
+  const linked = state({ hive_name: "garden", hub_url: found.address });
+  await openHives(page, {
+    get_state: state(previous),
+    find_hive: { ...found, joined: true },
+    join_hive: linked,
+    set_limits: linked,
+    linked_hive_setup: {
+      tool: "claude",
+      default_tool: "claude",
+      model: { model: "claude-opus-5-5", effort: "high" },
+      limits: {},
+      default_limits: { memory_gb: 4, cpus: 2 },
+      role: null,
+    },
+    start_contributing: "The test stops after observing the start request.",
+  });
+  const card = linkedSetup(page);
+  // The hive has no limit of its own, so both follow the defaults.
+  await expect(card.getByLabel("Memory limit", { exact: true })).toHaveValue("");
+  await card.getByLabel("Memory limit", { exact: true }).selectOption("8");
+  await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
+  await card.getByRole("button", { name: "Start", exact: true }).click();
+  // Only the memory limit is saved: the CPU limit still follows the default,
+  // also when that changes later.
+  await expect
+    .poll(() => calls(page, "join_hive", "set_limits", "start_contributing"))
+    .toEqual([
+      ["join_hive", { hub: found.address, address: found.address, hive: "garden" }],
+      ["set_limits", { hive: "garden", limits: { memory_gb: 8 } }],
+      ["start_contributing", {}],
+    ]);
 });
 
 test("the linked hive that is the chosen one has no button back to itself", async ({ page }) => {

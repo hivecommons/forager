@@ -346,12 +346,16 @@ pub struct FoundHive {
 }
 
 /// The next start's settings for a linked, joined hive, without choosing it.
+/// `limits` are the hive's own: what is not set there follows `default_limits`,
+/// also when that changes later, so a card that saves one limit does not pin
+/// the other to the default of today.
 #[derive(serde::Serialize)]
 pub struct LinkedHiveSetup {
     pub tool: String,
     pub default_tool: String,
     pub model: Option<crate::settings::SavedModel>,
     pub limits: crate::settings::RelayLimits,
+    pub default_limits: crate::settings::RelayLimits,
     pub role: Option<String>,
 }
 
@@ -361,7 +365,8 @@ pub fn linked_hive_setup(hive: &str) -> crate::error::Result<LinkedHiveSetup> {
         tool: settings.tool_for(hive).to_string(),
         default_tool: settings.tool().to_string(),
         model: settings.model_for(hive),
-        limits: settings.limits_for(hive),
+        limits: settings.own_limits(hive),
+        default_limits: settings.default_limits,
         role: settings.relay_role(hive).map(str::to_string),
     })
 }

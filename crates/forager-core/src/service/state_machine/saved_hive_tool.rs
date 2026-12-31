@@ -38,6 +38,9 @@ impl ServiceStateMachine {
             return Ok(());
         };
         let before = self.settings.clone();
+        // The model is kept by tool: the old tool's goes before the hive
+        // follows the new one, and so does any the new one had.
+        self.settings.set_relay_model(&hive, None);
         self.settings
             .set_tool(Some(&hive), tool.as_deref().unwrap_or_default());
         self.settings.set_relay_model(&hive, None);
@@ -48,15 +51,26 @@ impl ServiceStateMachine {
         let result =
             tokio::task::spawn_blocking(move || client.hive_set_ai_tool(&hive, tool.as_deref()))
                 .await;
-        if !matches!(&result, Ok(Ok(()))) {
+        let failed = match result {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error.to_string()),
+            Err(error) => Some(format!("hivectl did not answer: {error}")),
+        };
+        if let Some(text) = failed {
             self.settings = before;
-            self.save_settings()?;
-            if let Err(error) = result? {
-                self.outbox.push(Event::Error {
-                    code: "SAVED_TOOL_FAILED".into(),
-                    text: error.to_string(),
-                });
-            }
+            // hivectl kept the old tool. When the old settings cannot be
+            // written back either, both reasons are said: Forager's file then
+            // names the new tool until it is saved again.
+            let text = match self.save_settings() {
+                Ok(()) => text,
+                Err(error) => {
+                    format!("{text}. Forager could not put back its own settings either: {error}")
+                }
+            };
+            self.outbox.push(Event::Error {
+                code: "SAVED_TOOL_FAILED".into(),
+                text,
+            });
             return Ok(());
         }
         self.state.relay_model = self

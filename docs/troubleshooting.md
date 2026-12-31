@@ -105,7 +105,7 @@ ended it. The relay takes no task meanwhile.
 
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). For a relay you
-added, choose **Sign in** in its row on **Your relays** or **All relays**: the
+added, choose **Sign in** on its card on **Your relays** or **Status**: the
 steps are on the relay's own page. hive looks every
 five minutes, so this can stay for about six minutes after you signed in.
 
@@ -136,7 +136,7 @@ come yet: your hivectl, or the relay, did not say which (that takes hivectl
 
 *What to do:* follow the steps on the Status page (see
 [Signing in to agy](getting-started.md#signing-in-to-agy)). For a relay you
-added, choose **Sign in** in its row on **Your relays** or **All relays**: the
+added, choose **Sign in** on its card on **Your relays** or **Status**: the
 steps are on the relay's own page. If agy already
 shows its prompt, wait about six minutes. If the reason stays after that,
 the relay's container image may be older than hive 6.401.1: such a relay does

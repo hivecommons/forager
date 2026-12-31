@@ -133,7 +133,7 @@ test("Stop and Quit ask what becomes of a repair", async ({ page }) => {
   await expect(page.locator("#quit-finish")).toBeVisible();
 });
 
-test("All relays has the repairs of each relay", async ({ page }) => {
+test("the cards have the repairs of each relay", async ({ page }) => {
   const docs = (beside: object[], more: object = {}) => ({
     ...own(beside, more),
     name: "docs",
@@ -155,7 +155,7 @@ test("All relays has the repairs of each relay", async ({ page }) => {
   ]);
   await push(page, state(docs([look])));
   await expect(row).toContainText("Checking your open pull requests for comments");
-  await expect(row.getByRole("link")).toHaveText(["docs"]);
+  await expect(row.getByRole("link")).toHaveText(["docs", "Settings"]);
 });
 
 test("a row with a repair still says why its relay needs attention", async ({ page }) => {
@@ -169,9 +169,11 @@ test("a row with a repair still says why its relay needs attention", async ({ pa
       ],
     });
   await open(page, state({ task: task("#77", 2) }));
-  const lines = page.locator('#relay-rows li[data-relay="docs"] .row-desc');
+  const lines = page.locator(
+    '#relay-rows li[data-relay="docs"] .relay-card-task p, #relay-rows li[data-relay="docs"] .relay-card-beside, #relay-rows li[data-relay="docs"] .relay-card-task-time, #relay-rows li[data-relay="docs"] .relay-card-why',
+  );
   await expect(lines).toHaveText([
-    "example-org/garden-app · #77",
+    "example-org/garden-app #77",
     "Running for 2 min",
     "Still repairing your pull request example-org/garden-app · #488",
     "Running for 6 min",

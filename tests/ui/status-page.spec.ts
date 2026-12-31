@@ -86,6 +86,8 @@ const open = async (page: Page, state: object | null, url = "/simple-view") => {
       __TAURI__: {
         core: {
           async invoke(command: string, args?: unknown) {
+            // The page asks once what hivectl has saved for the hive.
+            if (command === "joined_hives") return [];
             calls.push([command, args]);
             if (command === "get_state" && state !== null) return state;
             if (command === "open_help") return null;

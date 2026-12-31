@@ -82,7 +82,7 @@ test("the card says which relays have not started again, and starts them", async
   expect(await calls(page)).toEqual([["start_contributing", { resume: true }]]);
   await expect(card(page)).toHaveCount(0);
   await expect(page.locator("#page-title")).toBeFocused();
-  await expect(page.locator("#page-title")).toHaveText("All relays");
+  await expect(page.locator("#page-title")).toHaveText("Status");
 });
 
 test("Dismiss takes the card away and starts nothing", async ({ page }) => {
@@ -115,7 +115,7 @@ test("the list of all relays has the card, and the page of one relay does not", 
 }) => {
   const two = { ...state, relays: [row("bees"), row("docs")], not_started_again: ["scan"] };
   await open(page, two);
-  await expect(page.locator("#page-title")).toHaveText("All relays");
+  await expect(page.locator("#page-title")).toHaveText("Status");
   await expect(card(page)).toContainText("scan has not started again");
   await expect(card(page)).toContainText("The other relays keep going either way.");
   await page.evaluate(() => (window.location.hash = "#relay=docs"));

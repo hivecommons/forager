@@ -13,22 +13,8 @@
   overflow-wrap: anywhere;
 }
 
-/* A relay's name, role and task can be long. Its buttons go under them when
-   both do not fit on one line. */
-.relays .row {
-  flex-wrap: wrap;
-}
-
-.relays .row-text {
-  flex-basis: 15rem;
-  overflow-wrap: anywhere;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
+/* A relay's card is in ui/app.css (.relay-card), shared with the Status page:
+   the same card on both. */
 
 /* What the form was filled in from, above its boxes. */
 .filled-note {

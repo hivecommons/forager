@@ -362,7 +362,8 @@ test("a start or a stop made elsewhere changes the button and keeps the focus", 
 test("named relays do not hide that the hive's own relay can be started", async ({ page }) => {
   await open(page, { ...neverStarted, relays: [docs] });
   const row = page.locator('#relay-rows li[data-relay="bees"]');
-  await expect(row.getByRole("heading")).toHaveText("bees · Not running");
+  await expect(row.getByRole("heading")).toHaveText("bees");
+  await expect(row.locator(".relay-card-state")).toHaveText("Not running");
   await expect(row.getByRole("button", { name: "Start: bees" })).toBeEnabled();
   await row.getByRole("link", { name: "bees" }).click();
   await expect(start(page)).toBeEnabled();

@@ -287,8 +287,8 @@ each relay that uses agy. Forager cannot do it for you yet.
 
 1. Choose **Start**. After a moment the **Status** page says that agy is
    not signed in, and shows a command. It takes no task while it waits.
-   For a relay you added, choose **Sign in** in its row on **Your relays** or
-   **All relays**: it leads to the relay's own page, with the command.
+   For a relay you added, choose **Sign in** on its card on **Your relays** or
+   **Status**: it leads to the relay's own page, with the command.
 2. Run that command in a terminal, for example
    `podman exec -it hive-contributor-bees tmux attach -t contributor` for a
    hive named `bees`. It opens agy in the relay's container. A sign-in
@@ -377,24 +377,30 @@ on several tasks at once, or to have one relay review pull requests while
 another works on issues, choose **Run more than one relay** on the Choose a
 hive screen.
 
-The **Your relays** screen lists the hive's own relay and the ones you
-added, each with its role, state and task. To add one, give it a name, a
+The **Your relays** screen shows one card for each relay of the hive, the
+hive's own first, running or not: its AI tool and, when there is one, its
+model and effort, its agent role, its state and its task with the time it
+has run. The same cards are on [the Status page](#the-status-page). While a
+relay does not run, its card has **Start** and **Settings**; while it runs,
+**Pause**, **Stop**, **Open session** and **Settings** — **Open session** is
+there as long as the relay runs, also while it is paused or finishes its
+last task. While a relay has a task or repairs one of your pull requests,
+which its card names, **Stop** asks whether to
+**Finish the task, then stop** or **Hand the task back and stop**. An error
+of one relay is on that relay's card only. **Remove** is on a card of a
+relay you added, and only while neither it nor a copy of it runs; the
+hive's own relay has none, because removing it would mean leaving the hive.
+
+To add one, give it a name, a
 model and effort, and an agent role if you want one, then choose **Add
 relay**. The form can open filled in: coming from the Hives page's button
 for a tool hivectl has saved, it carries the choices you made there, and a
 note in the form says where they came from. They are carried only that
 once, so the form is empty the next time it opens. Adding does not start
-it: choose **Start** on its row. You can
-pause, resume and stop each relay on its own, and remove one that is not
-running and has no running copy. While one you added runs,
-[the Status page](#the-status-page) shows all of them too. While a relay has a
-task or repairs one of your pull requests, which its row names, choose
-**Finish the task, then stop** or **Hand the task back and stop**. **Settings**
-changes its role, model, effort and limits: see
-[Settings for one relay](#settings-for-one-relay).
+it: choose **Start** on its card.
 
 To run the same relay more than once, you do not add it again: set **Copies** in
-its **Settings**. A copy that runs has a row here too, such as "docs 2", with
+its **Settings**. A copy that runs has a card here too, such as "docs 2", with
 buttons of its own; its **Settings** are those of its relay. Stopping one copy
 leaves the others running.
 
@@ -637,9 +643,10 @@ What you can do here:
   **Your relays**. Forager remembers them, also after another restart, until you
   start or remove them, choose **Dismiss**, **Stop contributing** or **Stop all**,
   or choose another hive.
-- **Start contributing** starts the relay with the choices you saved. Without
-  a hive the button is **Choose a hive**. **Review consent** means that you
-  have to agree to what Forager will do first.
+- **Start contributing**, on a relay's own page, starts the relay with the
+  choices you saved. On the page of all of them, each relay's card has its own
+  **Start**. Without a hive the button is **Choose a hive**. **Review consent**
+  means that you have to agree to what Forager will do first.
 - **Pause** holds the current task until you choose **Resume** or run
   `hivectl relay resume` in a terminal. The page shows a pause made or ended in
   a terminal within about 15 seconds. One of your pull requests that needs it
@@ -680,28 +687,32 @@ What else is on the page:
   [Activity](#seeing-what-you-have-done).
 - **Details**: the role, the container and the quota in words.
 
-While a relay you added runs too, the page is about all of them:
+While a hive is chosen, the page is about all of its relays, running or not:
 
-- **All relays** lists each relay with its task and any pull request it is
-  repairing, or why it does nothing, and with its own buttons. One that needs attention says why. The usage on it is of the
-  AI tool of the hive's own relay. **Stop all** stops every relay. **Add a relay** opens
-  [Your relays](#running-more-than-one-relay), which also has the relays that
-  do not run.
-- A relay's name leads to its own page, in the list and under **Status** in
+- A card at the top says how many relays work, such as "1 of 2 relays is
+  working", and which relay that is. **Stop all** stops every relay, and
+  **Keep contributing** takes back a stop that waits. Below the card, the
+  heading **Your relays** has the link **Add or remove a relay**, which opens
+  [Your relays](#running-more-than-one-relay).
+- Every relay of the hive has the same card as on
+  [Your relays](#running-more-than-one-relay): the hive's own first, with its
+  AI tool, model and effort, role, state and task, and its buttons — **Start**
+  and **Settings** while it does not run, **Pause**, **Stop**, **Open
+  session** and **Settings** while it runs. An error of one relay is on that
+  relay's card only.
+- A relay's name leads to its own page, on its card and under **Status** in
   the sidebar. Its state, task, **Details** and controls are there for that relay
   alone, **No new tasks** and **Open session** too. **Usage** and **Recent work**
-  are not: they are only on **All relays**. **Stop this relay** leaves the others
+  are not: they are only on the page of all of them. **Stop this relay** leaves the others
   running. **Keep contributing** on a relay's page keeps only that relay; on
-  **All relays** it keeps all of them. If Forager was going to quit, it then
+  the page of all of them it keeps all of them. If Forager was going to quit, it then
   stays open, and the other relays still stop after their tasks.
-- A relay that you added and that stopped by itself, or in a terminal, stays in
-  the list and says why. **Start** starts it again. **Dismiss** takes it off the
-  list; it stays on [Your relays](#running-more-than-one-relay). A relay that
-  took all its new tasks is not listed, because it ended as it should, and
-  neither is a copy: its relay says that fewer run.
-- A [copy](#settings-for-one-relay) of a relay is listed behind it with a number,
-  such as "docs 2". When fewer copies run than you asked for, the relay's row and
-  its page say why.
+- A relay that you added and that stopped by itself, or in a terminal, stays
+  on its card and says why. **Start** starts it again. **Dismiss** takes the
+  note away; the card stays. A relay that
+  took all its new tasks is listed as not running again, and a
+  [copy](#settings-for-one-relay) of a relay has a card of its own, behind its
+  relay with a number, such as "docs 2".
 - The foot of the sidebar counts them, such as "2 of 3 working". It is red when
   one of them needs you. While an added relay starts and no other one you added
   runs, the foot of the sidebar says so, with its name.

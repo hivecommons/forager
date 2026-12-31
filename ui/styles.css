@@ -33,3 +33,20 @@ main {
     --warning-color: #fcd34d;
   }
 }
+
+/* The time and the date: this page has no menu to put them at the foot of.
+   The words are muted, as the page's one line is. */
+.page-clock {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.page-clock-time {
+  font-weight: 600;
+}
+
+.page-clock-date {
+  margin-inline-start: 0.5rem;
+  opacity: 0.75;
+}

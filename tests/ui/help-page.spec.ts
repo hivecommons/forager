@@ -36,6 +36,7 @@ const open = async (page: Page, url: string, state: object | null = idle) => {
       __TAURI__: {
         core: {
           async invoke(command: string, args?: unknown) {
+            if (command === "joined_hives") return [];
             calls.push([command, args]);
             if (command === "get_state" && state !== null) return state;
             if (command === "open_help") return null;

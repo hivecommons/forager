@@ -84,14 +84,13 @@ test("a relay that ended by itself stays in the list, and can be started or dism
 }) => {
   await open(page);
   const scan = item(page, "docs-scan");
-  await expect(scan.getByRole("heading")).toHaveText("docs-scan · Needs attention");
+  await expect(scan.getByRole("heading")).toHaveText("docs-scan");
+  await expect(scan.locator(".relay-card-state")).toHaveText("Needs attention");
   await expect(scan).toContainText(WHY);
   await expect(scan.getByRole("button")).toHaveText(["Start", "Dismiss"]);
   await expect(page.locator("#sidebar-state")).toHaveText("2 of 3 working");
   await expect(page.locator("#sidebar-status")).toHaveAttribute("data-kind", "attention");
-  await expect(page.locator("#stop-hint")).toHaveText(
-    "Stop both relays. You choose whether running tasks finish first.",
-  );
+  await expect(page.locator("#all-summary-title")).toHaveText("2 of 3 relays are working");
   await scan.getByRole("button", { name: "Start: docs-scan" }).click();
   await scan.getByRole("button", { name: "Dismiss: docs-scan" }).click();
   await expect(scan).toHaveCount(0);
@@ -107,8 +106,7 @@ test("it is listed also when no other relay runs", async ({ page }) => {
   const alone = { ...state, mode: "Idle", relay: null, task: null, relays: [own] };
   await open(page, "/simple-view", alone);
   await expect(item(page, "docs-scan")).toContainText(WHY);
-  await expect(page.locator("#stop-hint")).toHaveText("No relay runs.");
-  await expect(page.locator("#btn-stop")).toBeDisabled();
+  await expect(page.locator("#btn-stop-all")).toBeDisabled();
 });
 
 test("Your relays says why it ended", async ({ page }) => {

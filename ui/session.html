@@ -19,6 +19,8 @@
         </div>
         <button class="btn" id="take" type="button" disabled>Take control</button>
         <button class="btn btn-primary" id="back" type="button" hidden>Back to watching</button>
+        <!-- The session tab has no menu, so the time and the date are here. -->
+        <p class="page-clock" id="page-clock"></p>
       </header>
 
       <section class="screen" id="screen" aria-label="Session" tabindex="0" hidden>
@@ -123,5 +125,6 @@
       </dialog>
     </main>
     <script type="module" src="./session.js"></script>
+    <script type="module" src="./page-clock.js"></script>
   </body>
 </html>

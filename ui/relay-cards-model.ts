@@ -1,0 +1,390 @@
+// A card for each relay of the chosen hive, the same on Your relays and on
+// Status: what the relay is, what it does, and the buttons it offers. Kept
+// free of the DOM for tests.
+
+import { toolInfo, toolOf } from "./ai-tool.ts";
+import type { JoinedHive } from "./hive-choice.ts";
+import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
+import { savedTool } from "./relays-model.ts";
+import { endedText, reasonText, relayStopped, rowReasonText, works } from "./relay-status.ts";
+import type { RelaySummary, RelaysState } from "./relay-status.ts";
+import {
+  besideLines,
+  formatElapsed,
+  modeLabel,
+  statusKind,
+  taskOnGitHub,
+  taskText,
+} from "./simple-view-model.ts";
+import type { SimpleState, StatusKind, TaskView } from "./simple-view-model.ts";
+
+/// What a card's button asks for. "session", "settings", "sign-in" and
+/// "dismiss" are links and pages of their own, decided where the card is
+/// shown; the model only names what both pages ask the service for in the
+/// same words.
+export type CardAction = "start" | "pause" | "resume" | "finish" | "stop" | "remove";
+
+/// One relay's card, as both pages show it.
+export interface RelayCard {
+  /// The relay's name as hivectl has it.
+  name: string;
+  /// The name for people: "docs 2" for the second copy of "docs".
+  shown: string;
+  /// The hive's own relay, which the service knows without a name.
+  own: boolean;
+  /// The chip's colour.
+  kind: StatusKind;
+  /// The chip's words: "Working", "Not running", "Paused", …
+  state: string;
+  /// The service's name of the AI tool the relay will really run.
+  tool: string;
+  /// The hive has the tool saved as its own, so the card says so.
+  savedForHive: boolean;
+  /// The model and effort line, or null when there is none: a tool that
+  /// chooses them itself, or no choice saved.
+  model: string | null;
+  /// The agent role, or null when the relay asks for none.
+  role: string | null;
+  /// The task with its running time, while the relay works on one.
+  task: {
+    words: string;
+    address: string | null;
+    repository: string;
+    number: string;
+    time: string;
+  } | null;
+  /// What the relay does beside its task: a repair of one of the
+  /// contributor's pull requests, or a look at all of them.
+  beside: {
+    words: string;
+    name: string;
+    address: string | null;
+    repository: string;
+    number: string;
+    time: string;
+  }[];
+  /// Why the relay does nothing, when its state has words for it.
+  why: string | null;
+  /// Why fewer copies of the relay run than were asked for, when hivectl
+  /// says so.
+  note: string | null;
+  /// An error of this relay, on its card only. The page fills it in.
+  error: string | null;
+  /// The buttons that send a command or ask a question, in the order of the
+  /// approved look.
+  actions: CardAction[];
+  /// It waits for a sign-in to agy, whose steps are on the relay's own page.
+  signIn: boolean;
+  /// It ended by itself, and the card says so until told not to (Status).
+  dismiss: boolean;
+  /// The relay whose Settings page a copy shares with its relay.
+  settings: string;
+  /// A start is under way, so Start cannot be used again meanwhile.
+  wait: boolean;
+}
+
+/// What both pages read of the service's state. Each has its own name for the
+/// same snapshot; the fields here are on both.
+export interface CardsState extends RelaysState {
+  /// The role saved for each relay, by name in lower case.
+  relay_roles?: Record<string, string>;
+  /// The AI tool of a relay, where hivectl's own record does not say it.
+  relay_tools?: Record<string, string>;
+  /// How many copies of a relay run, by its name in lower case, when not one.
+  relay_copies?: Record<string, number>;
+  /// Why fewer copies of a relay run than were asked for, by name in lower
+  /// case.
+  copies_short?: Record<string, string>;
+  /// The relays that ran until a restart and have not started again, copies
+  /// too, while another relay runs.
+  not_started_again?: string[];
+  /// The AI tool the chosen hive has of its own, and the one of every hive
+  /// without its own.
+  hive_tool?: string;
+  defaults?: { tool: string } | null;
+}
+
+/// The AI tool the hive's own relay will really run: the one the hive has of
+/// its own, or else the one of every hive without its own. The same tool the
+/// Hives page shows for the hive, so the two agree.
+export function ownTool(state: CardsState): string {
+  return state.hive_tool ?? state.defaults?.tool ?? toolOf(state);
+}
+
+/// The model and effort in the card's words, or null when the tool chooses
+/// them itself or nothing is saved.
+function modelLine(
+  state: CardsState,
+  profile: JoinedHive | undefined,
+  relay: string,
+  own: boolean,
+): string | null {
+  const tool = own
+    ? ownTool(state)
+    : (savedTool(relay, profile, state.relay_tools) ?? toolOf(state));
+  if (toolInfo(tool).choosesModel) return null;
+  const saved = own ? state.relay_model : (profile?.relay_models?.[relay] ?? null);
+  if (!saved) return null;
+  return toolInfo(tool).ownEffort ? saved.model : `${saved.model} · effort ${saved.effort}`;
+}
+
+/// What the relay does beside its task, with where each one is on GitHub.
+function besideOf(
+  row: { mode: SimpleState["mode"]; relay: RelaySummary["relay"]; task: TaskView | null },
+  sinceSnapshot: number,
+): RelayCard["beside"] {
+  return besideLines({ ...row, relay: row.relay } as SimpleState, sinceSnapshot).map((line) => ({
+    words: line.words,
+    name: line.name,
+    address: line.link?.address ?? null,
+    repository: line.link?.repository ?? "",
+    number: line.link?.number ?? "",
+    time: line.time,
+  }));
+}
+
+/// The task with its running time, or null when the relay has none.
+function taskLine(row: { task?: object | null }, sinceSnapshot: number): RelayCard["task"] {
+  const task = row.task as TaskView | null;
+  if (!task) return null;
+  const onGitHub = taskOnGitHub(task);
+  return {
+    words: `${task.repository} ${taskText(task)}`,
+    address: onGitHub?.address ?? null,
+    repository: onGitHub?.repository ?? task.repository,
+    number: onGitHub?.number ?? "",
+    time: `Running for ${formatElapsed((task.elapsed_seconds ?? 0) + sinceSnapshot)}`,
+  };
+}
+
+/// One card for the hive's own relay. `row` is its row in the state's list of
+/// relays when it runs; the state's own fields are about it too.
+function ownCard(
+  state: CardsState,
+  row: RelaySummary | undefined,
+  sinceSnapshot: number,
+): RelayCard {
+  const hive = state.hive!.hive_name;
+  const starts = state.starting?.relay === hive;
+  // The state's own fields are about the hive's own relay: `relay` is its
+  // container once it runs.
+  const runs = !starts && !relayStopped(state) && (state.relay !== null || row !== undefined);
+  const about = row ?? state;
+  const attention = !runs && !starts && state.mode === "NeedsAttention";
+  const actions: CardAction[] = [];
+  if (runs || starts) {
+    actions.push(state.mode === "Paused" ? "resume" : "pause");
+    if (works(about) && state.mode !== "Draining") actions.push("finish");
+    actions.push("stop");
+  } else {
+    // A start that is refused says why, so the button is always there.
+    actions.push("start");
+  }
+  return {
+    name: hive,
+    shown: hive,
+    own: true,
+    kind: starts ? "working" : statusKind(state.mode, works(about)),
+    state: starts
+      ? "Starting…"
+      : attention
+        ? "Needs attention"
+        : runs
+          ? modeLabel(state.mode)
+          : "Not running",
+    tool: ownTool(state),
+    savedForHive: state.hive_tool !== undefined,
+    model: modelLine(state, undefined, "", true),
+    role: state.relay_role ?? null,
+    task: works(about) ? taskLine(about, sinceSnapshot) : null,
+    beside: besideOf(
+      { mode: state.mode, relay: state.relay, task: state.task as TaskView | null },
+      sinceSnapshot,
+    ),
+    // Why nothing runs, when the state has words for it: a stop the relay
+    // asked for itself is on the card of that relay only, not here.
+    why:
+      runs || starts
+        ? null
+        : state.reason && !relayStopped(state)
+          ? rowReasonText(state.reason)
+          : null,
+    error: null,
+    note: null,
+    settings: hive,
+    actions,
+    signIn: runs && waitsAgy(state.reason),
+    dismiss: false,
+    wait: Boolean(state.starting) || starts,
+  };
+}
+
+const waitsAgy = (reason: RelaySummary["reason"]): boolean =>
+  Boolean(reason?.AgyNotSignedIn || reason?.AgySignInNeeded);
+
+/// Why a relay that runs has no task, in the words its reason has for it. The
+/// action a page adds to a reason is left off where the card has the button.
+function idleWhy(reason: RelaySummary["reason"]): string | null {
+  const [code, detail] = Object.entries(reason ?? {})[0] ?? [];
+  if (code === undefined) return null;
+  return reasonText({ [code]: { ...detail, action: "" } });
+}
+
+/// One card for a relay beside the hive's own: one that runs (a copy has a
+/// card of its own), one that ended by itself, or one that is saved and does
+/// not run.
+function namedCard(
+  state: CardsState,
+  profile: JoinedHive | undefined,
+  name: string,
+  row: RelaySummary | undefined,
+  ended: boolean,
+  sinceSnapshot: number,
+  remove: boolean,
+  known: string[] = knownNames(state.hive?.hive_name),
+): RelayCard {
+  const { relay } = copyOf(name, known);
+  const starts = state.starting?.relay === name;
+  // A row in the state's list of relays runs, also when it reports no
+  // container of its own; one that ended by itself does not.
+  const runs = !starts && row !== undefined && !ended && row.relay?.status !== "stopped";
+  const actions: CardAction[] = [];
+  if (runs) {
+    actions.push(row!.mode === "Paused" ? "resume" : "pause");
+    if (works(row!) && row!.mode !== "Draining") actions.push("finish");
+    actions.push("stop");
+  } else {
+    actions.push("start");
+    // Remove is only on Your relays, only for a relay that does not run, and
+    // only while no copy of it runs either.
+    const copyRuns = (state.relays ?? []).some(
+      (each) => each.name !== name && copyOf(each.name, known).relay === relay,
+    );
+    if (remove && !copyRuns) actions.push("remove");
+  }
+  return {
+    name,
+    shown: shownName(name, known),
+    own: false,
+    kind: starts
+      ? "working"
+      : runs
+        ? statusKind(row!.mode, works(row!))
+        : row && row.reason && !ended
+          ? statusKind(row.mode, false)
+          : "idle",
+    state: starts ? "Starting…" : runs ? modeLabel(row!.mode) : "Not running",
+    tool: savedTool(relay, profile, state.relay_tools) ?? row?.quota?.tool ?? toolOf(state),
+    savedForHive: false,
+    model: modelLine(state, profile, relay, false),
+    role: row?.role ?? state.relay_roles?.[relay.toLowerCase()] ?? null,
+    task: runs && works(row!) ? taskLine(row!, sinceSnapshot) : null,
+    beside: runs
+      ? besideOf(
+          { mode: row!.mode, relay: row!.relay, task: row!.task as TaskView | null },
+          sinceSnapshot,
+        )
+      : [],
+    // Why it does nothing: a relay that runs and has no task says its reason,
+    // one that needs attention says all of it, one that ended by itself says
+    // so, and one saved with hivectl that Forager does not run says that.
+    why:
+      ended && !runs
+        ? endedText(row?.reason ?? null)
+        : runs
+          ? row!.mode === "NeedsAttention" && row!.reason
+            ? rowReasonText(row!.reason)
+            : row!.mode === "Idle" && !works(row!)
+              ? idleWhy(row!.reason)
+              : null
+          : !starts && row === undefined
+            ? "Not started by Forager"
+            : null,
+    error: null,
+    note: state.copies_short?.[name.toLowerCase()] ?? null,
+    settings: relay,
+    actions,
+    signIn: runs && waitsAgy(row?.reason ?? null),
+    dismiss: ended && !runs && !starts,
+    wait: Boolean(state.starting) || starts,
+  };
+}
+
+/// One card for each relay of the chosen hive, the hive's own first: those
+/// that run (their copies behind them), those that ended by themselves, and
+/// those hivectl has saved that Forager does not run. Empty while no hive is
+/// chosen. `remove` is true on Your relays only; `sinceSnapshot` is how many
+/// seconds have passed since the state arrived, so a task's running time
+/// keeps counting between snapshots.
+export function relayCards(
+  state: CardsState,
+  joined: JoinedHive[],
+  sinceSnapshot = 0,
+  remove = false,
+): RelayCard[] {
+  const hive = state.hive?.hive_name;
+  if (!hive) return [];
+  const profile = joined.find((candidate) => candidate.name.toLowerCase() === hive.toLowerCase());
+  const known = knownNames(hive, joined);
+
+  const supervised = withCopies(
+    (state.relays ?? []).filter((row) => row.name !== hive),
+    known,
+  );
+  const ended = withCopies(
+    (state.ended ?? []).filter((row) => row.name !== hive),
+    known,
+  );
+  const has = (name: string): boolean =>
+    supervised.some((row) => row.name === name) ||
+    ended.some((row) => row.name === name) ||
+    state.starting?.relay === name;
+
+  const cards: RelayCard[] = [
+    ownCard(
+      state,
+      (state.relays ?? []).find((row) => row.name === hive),
+      sinceSnapshot,
+    ),
+  ];
+  for (const row of [...supervised, ...ended]) {
+    if (cards.some((card) => card.name === row.name)) continue;
+    // A relay that runs again after it ended is not "ended" any more.
+    const endedOnly =
+      ended.some((each) => each.name === row.name) &&
+      !supervised.some((each) => each.name === row.name);
+    cards.push(namedCard(state, profile, row.name, row, endedOnly, sinceSnapshot, remove, known));
+  }
+  // A relay whose start is under way has a card before it runs.
+  if (state.starting && state.starting.relay !== hive) {
+    const name = state.starting.relay;
+    if (!cards.some((card) => card.name === name))
+      cards.push(namedCard(state, profile, name, undefined, false, sinceSnapshot, remove, known));
+  }
+  // A relay hivectl has saved that Forager does not run, and that did not
+  // end by itself just now: not started, or started in a terminal.
+  for (const name of profile?.relays ?? []) {
+    if (has(name) || cards.some((card) => card.name === name)) continue;
+    cards.push(namedCard(state, profile, name, undefined, false, sinceSnapshot, remove, known));
+  }
+  return cards;
+}
+
+/// What the Status page says above the cards while the page is about all the
+/// relays: how many work, and which relay that is.
+export function summaryText(
+  state: CardsState,
+  joined: JoinedHive[] = [],
+): { count: string; working: string } {
+  const cards = relayCards(state, joined);
+  const working = cards.filter((card) => card.kind === "working");
+  const total = cards.length;
+  const count = `${working.length} of ${total} relay${total === 1 ? "" : "s"} ${
+    working.length === 1 ? "is" : "are"
+  } working`;
+  const hive = state.hive?.hive_name ?? "";
+  if (working.length === 1)
+    return { count, working: `${working[0].shown} is working for ${hive}.` };
+  if (working.length > 1) return { count, working: `They work for ${hive}.` };
+  return { count, working: `None of them works for ${hive}.` };
+}

@@ -104,7 +104,12 @@ const row = (page: Page, name: string) =>
 
 test("adds a relay with its role, then starts, pauses and stops it alone", async ({ page }) => {
   await open(page, []);
-  await expect(row(page, "bees")).toContainText("Not running.");
+  await expect(row(page, "bees")).toContainText("Not running");
+  // The card says whose relay it is, and what it runs with.
+  await expect(row(page, "bees")).toContainText("The hive's own relay");
+  await expect(row(page, "bees")).toContainText("AI tool");
+  await expect(row(page, "bees")).toContainText("Claude Code");
+  await expect(row(page, "bees")).toContainText("opus · effort medium");
   // The model and effort saved for the hive's own relay are filled in.
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("opus");
   await expect(page.getByLabel("Effort")).toHaveValue("medium");
@@ -114,10 +119,13 @@ test("adds a relay with its role, then starts, pauses and stops it alone", async
   await page.getByRole("button", { name: "Add relay" }).click();
   await expect(page.getByRole("status")).toHaveText("Added bees-review. Choose Start to run it.");
   const relay = row(page, "bees-review");
-  await expect(relay).toContainText("Not started by Forager (role: reviewer)");
+  await expect(relay).toContainText("Not started by Forager");
+  await expect(relay).toContainText("A relay you added");
+  await expect(relay).toContainText("reviewer");
 
   await relay.getByRole("button", { name: "Start" }).click();
-  await expect(relay).toContainText("Working (role: reviewer) — owner/repo #7");
+  await expect(relay).toContainText("Working");
+  await expect(relay).toContainText("owner/repo #7");
   await relay.getByRole("button", { name: "Pause" }).click();
   await expect(relay).toContainText("Paused");
   await relay.getByRole("button", { name: "Resume" }).click();
@@ -176,7 +184,8 @@ test("the remove dialog keeps the keyboard inside it, and Escape leaves it", asy
 test("a relay that does not start says why, without an internal code", async ({ page }) => {
   await open(page, ["broken"]);
   await row(page, "broken").getByRole("button", { name: "Start" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
+  // The error is on that relay's card only.
+  await expect(row(page, "broken").getByRole("alert")).toHaveText(
     "Could not start broken: The relay could not be started",
   );
 });
@@ -290,7 +299,7 @@ test("the wait line makes way for why the start failed", async ({ page }) => {
     "Forager is still starting broken. Try again when that is done.",
   );
   await release(page);
-  await expect(page.getByRole("alert")).toHaveText(
+  await expect(row(page, "broken").getByRole("alert")).toHaveText(
     "Could not start broken: The relay could not be started",
   );
   await expect(page.getByRole("status")).toHaveText("");

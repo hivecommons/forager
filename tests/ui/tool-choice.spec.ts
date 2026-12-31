@@ -227,9 +227,8 @@ for (const url of ["/first-run", "/choose-hive", "/preferences"])
 
 test("a relay added on Your relays has its own tool", async ({ page }) => {
   await open(page, "/relays", claude);
-  await expect(page.locator('[data-relay="scan"]')).toContainText(
-    "Codex (OpenAI): Not started by Forager",
-  );
+  await expect(page.locator('[data-relay="scan"]')).toContainText("Codex (OpenAI)");
+  await expect(page.locator('[data-relay="scan"]')).toContainText("Not started by Forager");
   await expectTool(page, "claude");
   await expect(model(page)).toHaveValue("claude-opus-5-5");
 

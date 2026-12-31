@@ -357,7 +357,9 @@ The sidebar leads to your finished work, the hives, the preferences and the
 help; the role, the isolation and the quota in words are under "Details".
 
 At the foot of the sidebar, above what Forager is doing, are the time and the
-date, in your computer's time zone and way of writing them. Drag the edge
+date, in your computer's time zone and way of writing them. The pages without
+the sidebar have them too: in the top line of the session tab, beside "Take
+control", and beside the tools of the windows such as Welcome. Drag the edge
 between the sidebar and the page to make the sidebar wider, for example to
 read long relay names. With the edge focused, Left and Right move it in
 16-pixel steps, Home jumps to the 160-pixel minimum, and End jumps to half

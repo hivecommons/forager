@@ -54,7 +54,8 @@ import {
 } from "./simple-view-cards.ts";
 import { renderStop, renderQuit, openQuitAtHash, wireDialogs } from "./simple-view-dialogs.ts";
 import {
-  showRows,
+  showCards,
+  cardsNow,
   allRowsNow,
   choose,
   ofRelay,
@@ -439,6 +440,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(() => {
     renderDetails();
     renderBeside();
-    if (several() && page.relay === null) showRows(allRowsNow());
+    if (page.relay === null && page.all?.hive) showCards(cardsNow());
   }, 15_000);
 });

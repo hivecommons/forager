@@ -55,6 +55,8 @@ const open = async (page: Page, state: object | null, url = "/simple-view") => {
         core: {
           invoke(command: string, args?: unknown) {
             // "Recent work" reads by itself, which is no answer to a press.
+            // The page asks once what hivectl has saved for the hive.
+            if (command === "joined_hives") return Promise.resolve([]);
             if (command !== "get_state" && command !== "finished_tasks")
               calls.push(`${command}:${JSON.stringify(args)}`);
             if (command === "get_state" && state !== null) return Promise.resolve(state);

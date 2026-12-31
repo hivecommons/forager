@@ -101,7 +101,6 @@
           <h1 class="page-title" id="page-title" tabindex="-1">Status</h1>
         </div>
         <div class="page-tools">
-          <a class="btn btn-primary" id="add-relay" href="relays.html" hidden>Add a relay</a>
           <button class="btn" id="btn-session" type="button" disabled>Open session</button>
           <a class="btn" id="settings-link" href="relay-settings.html" hidden>Settings</a>
           <button
@@ -244,10 +243,24 @@
 
       <!-- In place of what is about one relay while more than one runs: see renderAll. -->
       <section aria-labelledby="page-title" id="all-relays" hidden>
-        <ul class="row-list all-relays" id="relay-rows" role="list"></ul>
-        <p class="hint all-relays-hint">
-          A relay you added that does not run is on <a href="relays.html">Your relays</a>.
-        </p>
+        <!-- How many relays work, and the one way to stop them all. -->
+        <section class="card status-banner" id="all-summary" aria-labelledby="all-summary-title">
+          <div class="status-banner-text">
+            <h2 class="status-banner-title" id="all-summary-title">Relays</h2>
+            <p class="status-banner-detail" id="all-summary-working"></p>
+          </div>
+          <div class="status-banner-actions">
+            <button class="btn btn-medium btn-primary" id="btn-keep-all" type="button" hidden>
+              Keep contributing
+            </button>
+            <button class="btn btn-medium" id="btn-stop-all" type="button">Stop all</button>
+          </div>
+        </section>
+        <div class="work-head all-relays-head">
+          <h2 class="section-title" id="all-cards-heading" tabindex="-1">Your relays</h2>
+          <a href="relays.html" id="add-or-remove">Add or remove a relay</a>
+        </div>
+        <ul class="relay-cards" id="relay-rows" role="list"></ul>
       </section>
 
       <p class="hint" id="copies-short" role="status" hidden></p>
@@ -290,14 +303,13 @@
             disabled
           />
         </div>
-        <div class="row">
+        <div class="row" id="stop-row">
           <div class="row-text">
             <p class="row-label" id="stop-label">Stop contributing</p>
             <p class="row-desc" id="stop-hint">
               Stop the relay and take no more tasks. Forager stays open.
             </p>
           </div>
-          <button class="btn" id="btn-keep-all" type="button" hidden>Keep contributing</button>
           <button class="btn" id="btn-stop" type="button" aria-describedby="stop-hint" disabled>
             Stop contributing
           </button>

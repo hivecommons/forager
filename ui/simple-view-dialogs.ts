@@ -123,6 +123,8 @@ export function wireDialogs(): void {
   // inside it, Escape cancels it, and closing it returns to the button.
   const stopDialog = byId<HTMLDialogElement>("stop-dialog");
   byId("btn-stop").addEventListener("click", () => askStop(page.relay));
+  // The summary card's stop, about every relay at once.
+  byId("btn-stop-all").addEventListener("click", () => askStop(null));
   byId("stop-cancel").addEventListener("click", () => stopDialog.close());
   // The list may have been made again behind it, with the button that opened it.
   stopDialog.addEventListener("close", () => {

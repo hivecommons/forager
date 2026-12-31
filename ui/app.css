@@ -830,6 +830,189 @@ summary:focus-visible {
   color: var(--danger);
 }
 
+/* ---------- A card for each relay, on Your relays and on Status ---------- */
+
+/* The cards sit side by side, as many as fit; on a narrow window one alone. */
+.relay-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.relay-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+/* The tool's logo, the relay's name and whose it is, and its state. */
+.relay-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+}
+
+.relay-card-logo {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  margin-block-start: 0.0625rem;
+}
+
+.relay-card-logo svg {
+  inline-size: 100%;
+  block-size: 100%;
+  display: block;
+}
+
+.relay-card-title {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.relay-card-name {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.relay-card-sub {
+  margin-block-start: 1px;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+.relay-card-state {
+  flex: none;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+
+.relay-card-state[data-kind="working"] {
+  background-color: var(--success-surface);
+  color: var(--success);
+}
+
+.relay-card-state[data-kind="idle"] {
+  background-color: var(--disabled-surface);
+  color: var(--text-muted);
+}
+
+.relay-card-state[data-kind="paused"] {
+  background-color: var(--warning-surface);
+  color: var(--warning);
+}
+
+.relay-card-state[data-kind="attention"] {
+  background-color: var(--danger-surface);
+  color: var(--danger);
+}
+
+/* The task the relay works on, in a slightly lighter shade. */
+.relay-card-task {
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-control);
+  background-color: var(--page);
+}
+
+.relay-card-task p {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+  overflow-wrap: anywhere;
+}
+
+.relay-card-task-time {
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+}
+
+/* Lines with a dim label and a value. */
+.relay-card-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.125rem 0.5rem;
+  margin: 0;
+}
+
+.relay-card-facts dt {
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.125rem;
+}
+
+.relay-card-facts dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.relay-card-why {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+}
+
+.relay-card-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 0.78125rem;
+  line-height: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+/* The buttons at the foot, lined up across the cards. */
+.relay-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: auto;
+}
+
+/* A start that cannot be used again stays focusable, so the keyboard focus
+   is not lost. It looks as a disabled button does. */
+.relay-card-actions .btn[aria-disabled="true"] {
+  border-color: transparent;
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
+/* The time and the date on a page without the menu, beside the page's tools. */
+.page-clock {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.page-clock-time {
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 /* The heading over such a list, with a link beside it, and a line under it. */
 .work-head {
   display: flex;
@@ -1656,4 +1839,11 @@ summary:focus-visible {
   .prose {
     padding: 0.875rem 1rem;
   }
+}
+
+.relay-card-beside {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+  overflow-wrap: anywhere;
 }

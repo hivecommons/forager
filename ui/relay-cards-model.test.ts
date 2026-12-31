@@ -113,6 +113,8 @@ test("a paused relay resumes, and one that finishes has no Pause", () => {
     ),
   } as CardsState;
   assert.deepEqual(relayCards(paused, joined())[0].actions, ["resume", "finish", "stop"]);
+  // A paused task does not go on: its time stands still between snapshots.
+  assert.equal(relayCards(paused, joined(), 90)[0].task?.time, "Running for 10 min");
   const draining = {
     ...working,
     mode: "Draining",
@@ -141,6 +143,20 @@ test("an added relay that does not run has a card on both pages", () => {
   assert.deepEqual(status[1].actions, ["start"]);
   // The hive's own relay has no Remove on either page.
   assert.ok(!status[0].actions.includes("remove"));
+});
+
+test("a relay whose name hivectl wrote in another case has one card", () => {
+  const runs = {
+    ...working,
+    relays: [{ name: "Docs", mode: "Working", relay, task, reason: null, quota: null }],
+  } as CardsState;
+  const cards = relayCards(runs, joined(["docs"]));
+  // It runs, so it is not also "not started by Forager".
+  assert.deepEqual(
+    cards.filter((card) => card.name.toLowerCase() === "docs").map((card) => card.name),
+    ["Docs"],
+  );
+  assert.ok(cards.every((card) => card.why !== "Not started by Forager"));
 });
 
 test("a copy has a card of its own, behind its relay", () => {

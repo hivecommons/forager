@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { relayStatusLines } from "./relay-status.ts";
-import { hasTask, relayPageRows } from "./relays-model.ts";
+import { relayCards } from "./relay-cards-model.ts";
+import type { CardsState } from "./relay-cards-model.ts";
+import { hasTask } from "./relays-model.ts";
 import { allRows } from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
 import {
@@ -99,12 +101,18 @@ test("the sidebar counts a relay that only repairs, and a quit asks about it", (
 
 test("Your relays and Choose a hive name the pull request", () => {
   const docs = withDocs(state([]), [fix]);
-  const row = relayPageRows(docs, [])[1];
-  assert.equal(row.text, "Working — repairing your pull request org/app #14");
-  assert.deepEqual(row.actions, ["pause", "finish", "stop"]);
   assert.equal(hasTask(docs, "docs"), true);
-  const looks = relayPageRows(withDocs(state([]), [look]), [])[1];
-  assert.equal(looks.text, "Working — checking your open pull requests for comments");
+  // The card of the relay names the repair, with where it is on GitHub.
+  const [, card] = relayCards(docs as unknown as CardsState, []);
+  assert.deepEqual(
+    card.beside.map((line) => [line.words, line.name]),
+    [["Repairing your pull request", "org/app · #14"]],
+  );
+  const looks = relayCards(withDocs(state([]), [look]) as unknown as CardsState, [])[1];
+  assert.deepEqual(
+    looks.beside.map((line) => line.words),
+    ["Checking your open pull requests for comments"],
+  );
   assert.equal(relayStatusLines(state([fix]))[0], "Repairing your pull request org/app #14.");
   assert.equal(relayStatusLines(state([fix], { task }))[0], "Working on a task.");
 });

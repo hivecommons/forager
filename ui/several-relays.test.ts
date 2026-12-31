@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  allRows,
-  relayNames,
-  stopAllText,
-  stopQuestion,
-  viewOf,
-  whyRelay,
-} from "./several-relays.ts";
+import { allRows, relayNames, stopQuestion, viewOf, whyRelay } from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
+import { afterTaskText } from "./relay-status.ts";
 import { fields, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.ts";
 
 const relay = { hive_name: "bees", status: "working", isolation: "podman", version: "6" };
@@ -111,10 +105,14 @@ test("a stop that waits is said of the relay that finishes its task", () => {
   assert.equal(second.busy, true);
   assert.equal(viewOf(waits, "scan", []).after_task, null);
   assert.doesNotMatch(third.detail, /when its task is done/);
-  assert.equal(stopAllText(waits), "One relay stops when its task is done. The others keep going.");
+  // The summary card says it while the stop waits.
+  assert.equal(
+    afterTaskText(waits),
+    "One relay stops when its task is done. The others keep going.",
+  );
   const all = waits.relays!.map((row) => ({ ...row, after_task: "Stop" }));
   assert.equal(
-    stopAllText({ ...waits, relays: all } as AllState),
+    afterTaskText({ ...waits, relays: all } as AllState),
     "Forager stops contributing when the current task is done.",
   );
 });
@@ -154,15 +152,14 @@ test("the foot of the sidebar names an added relay that starts", () => {
 });
 
 test("the words of a stop say which relays stop", () => {
-  assert.equal(
-    stopAllText(state),
-    "Stop both relays. You choose whether running tasks finish first.",
-  );
   assert.equal(stopQuestion("docs", 1).heading, "Stop docs?");
   assert.match(stopQuestion("docs", 1).what, /The other relays keep going/);
   assert.equal(stopQuestion("bees", 1, true).heading, "Stop contributing?");
   assert.match(stopQuestion("bees", 1, true).what, /keeps running without a relay/);
   assert.equal(stopQuestion(null, 2).finish, "Finish the current tasks, then stop");
+  // The page of all the relays has no "Start contributing": their cards start
+  // them again.
+  assert.match(stopQuestion(null, 2).what, /choose Start on a relay's card on this page/);
 });
 
 test("a hive whose name ends as a copy's does keeps its name", () => {

@@ -7,7 +7,6 @@ import {
   afterTaskText,
   endedText,
   reasonText,
-  relayStopped,
   rowReasonText,
   waitsForAgy,
   works,
@@ -236,25 +235,6 @@ export function allRows(
   });
 }
 
-const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
-
-/// What "Stop all" does, or that a stop waits already.
-export function stopAllText(state: SimpleState): string {
-  const waits = afterTaskText(state);
-  if (waits !== null) return waits;
-  const own = state.relay !== null && !relayStopped(state) ? 1 : 0;
-  const named = (state.relays ?? []).filter((row) => row.name !== ownName(state));
-  const count = named.length + own;
-  if (count === 0) return "No relay runs.";
-  const which =
-    count === 1
-      ? "the relay that runs"
-      : count === 2
-        ? "both relays"
-        : `all ${NUMBERS[count] ?? count} relays`;
-  return `Stop ${which}. You choose whether running tasks finish first.`;
-}
-
 /// The words of the question before a stop: of the relay `name`, of all, or of
 /// the hive's own relay when it runs `alone`. `known` is as in `shownName`.
 export function stopQuestion(
@@ -273,7 +253,7 @@ export function stopQuestion(
     what: alone
       ? "Forager stops the relay and takes no more tasks from the hive. This window stays open, and Forager's background service keeps running without a relay. To contribute again, choose Start contributing on this page."
       : name === null
-        ? "Forager stops every relay and takes no more tasks from the hive. This window stays open. To contribute again, choose Start contributing on this page."
+        ? "Forager stops every relay and takes no more tasks from the hive. This window stays open. To contribute again, choose Start on a relay's card on this page."
         : "Forager stops this relay, and it takes no more tasks. The other relays keep going.",
     note: several
       ? "Tasks are running. Choose whether Forager finishes them first or hands them back to the hive now."

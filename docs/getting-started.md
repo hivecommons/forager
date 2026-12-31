@@ -249,7 +249,7 @@ would run in its place. Choose the saved one here, or add a relay for the other:
 the button beside the line, such as **Add a Claude Code relay**, takes you to
 **Your relays** with **Add a relay** filled in from your choices here. It adds
 and starts nothing by itself. Check the form, choose **Add relay**, then
-**Start** on the new relay's row. If you have a relay for that tool already, the
+**Start** on the new relay's card. If you have a relay for that tool already, the
 line names it, and the button says **Go to Your relays**.
 If the hive could not be asked, for example because it has a problem right
 now, **Try again** beside that message checks the rules again and refreshes
@@ -276,9 +276,10 @@ The first start on this computer downloads the relay's container image, about
 bar, only how long it has taken. You can close the window meanwhile, or choose
 **Cancel** to stop the start.
 
-After **Stop contributing**, choose **Start contributing** on the Status page
-to go on with the same choices. To change them first, use **Start** on this
-screen.
+After **Stop contributing**, start it again on the Status page to go on with
+the same choices: **Start contributing** on the relay's own page, or **Start**
+on its card on the page of all of them. To change them first, use **Start** on
+this screen.
 
 ## Signing in to agy
 
@@ -432,7 +433,7 @@ says why instead.
 
 ## Settings for one relay
 
-**Settings** on the Status page and on a relay's row on **Your relays** opens
+**Settings** on the Status page and on a relay's card on **Your relays** opens
 what is saved for that relay:
 
 - **Copies**: how many of this relay run at once. Each is a relay of its own on
@@ -702,7 +703,8 @@ While a hive is chosen, the page is about all of its relays, running or not:
   relay's card only.
 - A relay's name leads to its own page, on its card and under **Status** in
   the sidebar. Its state, task, **Details** and controls are there for that relay
-  alone, **No new tasks** and **Open session** too. **Usage** and **Recent work**
+  alone, **Open session** too. **No new tasks** is on the page of all of them
+  as well, where it is the hive's own relay's. **Usage** and **Recent work**
   are not: they are only on the page of all of them. **Stop this relay** leaves the others
   running. **Keep contributing** on a relay's page keeps only that relay; on
   the page of all of them it keeps all of them. If Forager was going to quit, it then

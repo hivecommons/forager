@@ -38,7 +38,8 @@ is running. Normally the hive holds nothing for you; if the hand-back call
 itself failed and only the stop went through, the hive keeps the task held
 until its lease runs out, and the notice says so.
 
-*What to do:* click **Start contributing** on the Status page to take a new
+*What to do:* start a relay again on the
+[Status page](getting-started.md#the-status-page) to take a new
 task. The old task is not lost — the hive re-offers it to someone.
 
 ### `QUOTA_RESERVE_REACHED` — "Quota reserve reached; waiting for reset"
@@ -124,7 +125,7 @@ share, so the relay takes no task.
 
 *What to do:* choose a Gemini model for this relay. For the hive's own relay you
 do that on the **Choose a hive** screen or in **Preferences**. For another
-relay, choose **Settings** on its row on **Your relays**. A running relay keeps
+relay, choose **Settings** on its card on **Your relays**. A running relay keeps
 its model: stop it and start it again.
 
 ### `AGY_SIGN_IN_NEEDED` — "Waiting for agy: its sign-in, or its first usage reading"
@@ -268,7 +269,7 @@ of new tasks and then ends by itself. This is not an error. While one of its
 pull requests still waits for a fix, the relay stays up and does only that
 work.
 
-*What to do:* nothing, or choose **Start contributing** to let a relay take the
+*What to do:* nothing, or start the relay again to let it take the
 same number again. Forager never does that by itself. For more tasks at a time,
 change **Stop after** in Preferences. That row is for the default AI tool: for one
 that only the chosen hive has, see
@@ -388,8 +389,9 @@ Forager polled the relay and found it had ended by itself: its container
 exited, was killed, or was stopped from a terminal. Forager did not stop
 it, so no work is running.
 
-*What to do:* click **Start contributing** on the Status page to run it
-again. If it stops again right away, capture the log (see
+*What to do:* start the relay again on the
+[Status page](getting-started.md#the-status-page). If it stops again right
+away, capture the log (see
 [diagnostics](#diagnostics)) and file a bug.
 
 ### `RELAY_STOP_FAILED` — "The relay could not be stopped; it may still take work"
@@ -418,13 +420,14 @@ capture the log (see [diagnostics](#diagnostics)) and file a bug.
 `hivectl relay start` failed for a reason that is not a role refusal. The
 action shows what hivectl said (withheld if its output carried a token).
 
-*What to do:* choose **Start contributing** on the Status page to try again;
+*What to do:* start the relay again on the
+[Status page](getting-started.md#the-status-page);
 if it keeps failing, check the setup checklist and the log (see
 [diagnostics](#diagnostics)).
 
 The first start downloads about 2 GB, and Forager waits up to two hours for
 that. If the action says that the download did not finish, check the
-network connection and choose **Start contributing** again. A download that
+network connection and start the relay again. A download that
 was stopped may begin again from the start.
 
 ### `ROLE_REFUSED` — "The hive refused this relay's agent role"

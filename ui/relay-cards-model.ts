@@ -143,17 +143,22 @@ function besideOf(
   }));
 }
 
-/// The task with its running time, or null when the relay has none.
-function taskLine(row: { task?: object | null }, sinceSnapshot: number): RelayCard["task"] {
+/// The task with its running time, or null when the relay has none. A paused
+/// task does not go on: its time stands still until it works again.
+function taskLine(
+  row: { task?: object | null; mode?: SimpleState["mode"] },
+  sinceSnapshot: number,
+): RelayCard["task"] {
   const task = row.task as TaskView | null;
   if (!task) return null;
   const onGitHub = taskOnGitHub(task);
+  const gone = row.mode === "Paused" ? 0 : sinceSnapshot;
   return {
     words: `${task.repository} ${taskText(task)}`,
     address: onGitHub?.address ?? null,
     repository: onGitHub?.repository ?? task.repository,
     number: onGitHub?.number ?? "",
-    time: `Running for ${formatElapsed((task.elapsed_seconds ?? 0) + sinceSnapshot)}`,
+    time: `Running for ${formatElapsed((task.elapsed_seconds ?? 0) + gone)}`,
   };
 }
 
@@ -335,10 +340,14 @@ export function relayCards(
     (state.ended ?? []).filter((row) => row.name !== hive),
     known,
   );
+  // hivectl and the service may write one relay's name in different cases, so
+  // a saved name is compared without regard to case, as the rows the cards
+  // replaced did: a running relay must not get a second, "not started" card.
+  const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
   const has = (name: string): boolean =>
-    supervised.some((row) => row.name === name) ||
-    ended.some((row) => row.name === name) ||
-    state.starting?.relay === name;
+    supervised.some((row) => sameName(row.name, name)) ||
+    ended.some((row) => sameName(row.name, name)) ||
+    sameName(state.starting?.relay ?? "", name);
 
   const cards: RelayCard[] = [
     ownCard(
@@ -364,7 +373,7 @@ export function relayCards(
   // A relay hivectl has saved that Forager does not run, and that did not
   // end by itself just now: not started, or started in a terminal.
   for (const name of profile?.relays ?? []) {
-    if (has(name) || cards.some((card) => card.name === name)) continue;
+    if (has(name) || cards.some((card) => sameName(card.name, name))) continue;
     cards.push(namedCard(state, profile, name, undefined, false, sinceSnapshot, remove, known));
   }
   return cards;

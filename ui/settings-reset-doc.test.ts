@@ -9,7 +9,7 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 
 test("the troubleshooting page says what to do when the settings are lost", () => {
   const service = read("crates/forager-core/src/service/state_machine.rs");
-  const relays = read("ui/relays-model.ts");
+  const relays = read("ui/relay-cards-model.ts");
   const page = read("docs/troubleshooting.md");
   const start = page.indexOf("\n## Forager forgot your settings\n");
   assert.ok(start >= 0, "docs/troubleshooting.md has no section for lost settings");

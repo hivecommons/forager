@@ -941,6 +941,13 @@ summary:focus-visible {
   font-size: 0.78125rem;
 }
 
+.relay-card-beside {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
+  overflow-wrap: anywhere;
+}
+
 /* Lines with a dim label and a value. */
 .relay-card-facts {
   display: grid;
@@ -1839,11 +1846,4 @@ summary:focus-visible {
   .prose {
     padding: 0.875rem 1rem;
   }
-}
-
-.relay-card-beside {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.1875rem;
-  overflow-wrap: anywhere;
 }

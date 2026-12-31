@@ -1,0 +1,165 @@
+// The menu's width, which a person can change, and the time and date at its
+// foot. Every page with a menu loads this file.
+
+export const NORMAL_WIDTH = 188; // 11.75rem at 16px
+export const SMALLEST_WIDTH = 160;
+const KEY_STEP = 16;
+const STORAGE_KEY = "forager.sidebar-width";
+
+/// The largest the menu may be: half the window, but never under the smallest.
+export function largestWidth(windowWidth: number): number {
+  return Math.max(SMALLEST_WIDTH, Math.floor(windowWidth / 2));
+}
+
+export function clampWidth(width: number, windowWidth: number): number {
+  if (!Number.isFinite(width)) return NORMAL_WIDTH;
+  return Math.min(largestWidth(windowWidth), Math.max(SMALLEST_WIDTH, Math.round(width)));
+}
+
+/// The width after a key on the edge, or null when the key does nothing there.
+export function widthAfterKey(key: string, width: number, windowWidth: number): number | null {
+  switch (key) {
+    case "ArrowLeft":
+      return clampWidth(width - KEY_STEP, windowWidth);
+    case "ArrowRight":
+      return clampWidth(width + KEY_STEP, windowWidth);
+    case "Home":
+      return SMALLEST_WIDTH;
+    case "End":
+      return largestWidth(windowWidth);
+    case "Enter":
+      return NORMAL_WIDTH;
+    default:
+      return null;
+  }
+}
+
+/// The width kept from an earlier visit, or null.
+export function parseStored(value: string | null): number | null {
+  if (value === null || !/^\d{1,5}$/.test(value)) return null;
+  return Number(value);
+}
+
+/// The time and the date the way this computer writes them.
+export function clockText(now: Date, locale?: string): { time: string; date: string } {
+  return {
+    time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(now),
+    date: new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(now),
+  };
+}
+
+function setWidth(width: number): void {
+  document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
+}
+
+function readStored(): number | null {
+  try {
+    return parseStored(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function store(width: number): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(width));
+  } catch {
+    // The width is then kept for this page only.
+  }
+}
+
+function startResize(app: HTMLElement, sidebar: HTMLElement): void {
+  let width = clampWidth(readStored() ?? NORMAL_WIDTH, window.innerWidth);
+  const handle = document.createElement("div");
+  handle.className = "sidebar-resize";
+  handle.setAttribute("role", "separator");
+  handle.setAttribute("aria-orientation", "vertical");
+  handle.setAttribute("aria-label", "Width of the menu");
+  handle.tabIndex = 0;
+  app.append(handle);
+
+  const apply = (next: number, keep: boolean) => {
+    width = clampWidth(next, window.innerWidth);
+    setWidth(width);
+    handle.setAttribute("aria-valuemin", String(SMALLEST_WIDTH));
+    handle.setAttribute("aria-valuemax", String(largestWidth(window.innerWidth)));
+    handle.setAttribute("aria-valuenow", String(width));
+    if (keep) store(width);
+  };
+  apply(width, false);
+  window.addEventListener("resize", () => apply(width, false));
+
+  let dragFrom: { x: number; width: number } | null = null;
+  handle.addEventListener("pointerdown", (event) => {
+    dragFrom = { x: event.clientX, width };
+    handle.setPointerCapture(event.pointerId);
+    app.classList.add("sidebar-resizing");
+    event.preventDefault();
+    handle.focus();
+  });
+  handle.addEventListener("pointermove", (event) => {
+    if (dragFrom) apply(dragFrom.width + event.clientX - dragFrom.x, false);
+  });
+  const end = (keep: boolean) => {
+    if (!dragFrom) return;
+    if (!keep) apply(dragFrom.width, false);
+    else store(width);
+    dragFrom = null;
+    app.classList.remove("sidebar-resizing");
+  };
+  handle.addEventListener("pointerup", () => end(true));
+  handle.addEventListener("pointercancel", () => end(false));
+  handle.addEventListener("dblclick", () => apply(NORMAL_WIDTH, true));
+  handle.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && dragFrom) {
+      end(false);
+      return;
+    }
+    const next = widthAfterKey(event.key, width, window.innerWidth);
+    if (next === null) return;
+    event.preventDefault();
+    apply(next, true);
+  });
+  // A name that is still cut is shown in full on hover.
+  for (const item of sidebar.querySelectorAll<HTMLElement>("#sidebar-hive")) {
+    new MutationObserver(() => {
+      item.title = item.textContent ?? "";
+    }).observe(item, { childList: true, characterData: true, subtree: true });
+  }
+}
+
+function startClock(sidebar: HTMLElement): void {
+  const status = sidebar.querySelector(".sidebar-status");
+  const clock = document.createElement("p");
+  clock.className = "sidebar-clock";
+  const time = document.createElement("time");
+  time.className = "sidebar-clock-time";
+  const date = document.createElement("span");
+  date.className = "sidebar-clock-date";
+  const text = document.createElement("span");
+  text.className = "sidebar-text";
+  text.append(time, document.createElement("br"), date);
+  clock.append(text);
+  if (status) status.before(clock);
+  else sidebar.append(clock);
+  const show = () => {
+    const now = new Date();
+    const shown = clockText(now);
+    if (time.textContent !== shown.time) time.textContent = shown.time;
+    if (date.textContent !== shown.date) date.textContent = shown.date;
+    time.dateTime = now.toISOString();
+  };
+  show();
+  // Short enough to be right after the computer slept, too.
+  setInterval(show, 5000);
+  document.addEventListener("visibilitychange", show);
+}
+
+if (typeof document !== "undefined") {
+  const app = document.querySelector<HTMLElement>(".app");
+  const sidebar = document.querySelector<HTMLElement>(".sidebar");
+  if (app && sidebar) {
+    startResize(app, sidebar);
+    startClock(sidebar);
+  }
+}

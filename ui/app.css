@@ -234,7 +234,8 @@ summary:focus-visible {
 
 .app {
   display: grid;
-  grid-template-columns: 11.75rem minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, 11.75rem) minmax(0, 1fr);
+  position: relative;
   block-size: 100vh;
   overflow: hidden;
 }
@@ -367,6 +368,48 @@ summary:focus-visible {
   color: var(--danger);
 }
 
+/* The edge between the menu and the page, which can be dragged. ui/sidebar.ts
+   adds it. */
+.sidebar-resize {
+  position: absolute;
+  z-index: 10;
+  inset-block: 0;
+  inset-inline-start: calc(var(--sidebar-width, 11.75rem) - 3px);
+  inline-size: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resize:hover,
+.sidebar-resize:focus-visible,
+.sidebar-resizing .sidebar-resize {
+  background-color: var(--brand);
+}
+
+.sidebar-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* The time and the date, above what Forager is doing. */
+.sidebar-clock {
+  margin-block-start: auto;
+  padding: 0.625rem 0.625rem 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.sidebar-clock-time {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.sidebar-clock + .sidebar-status {
+  margin-block-start: 0;
+}
+
 /* Positioned, so what is out of sight for screen readers (.visually-hidden)
    scrolls with it. Otherwise that hangs out of the window, and the window
    itself can scroll. */
@@ -386,6 +429,23 @@ summary:focus-visible {
 @media (max-width: 719px) {
   .app {
     grid-template-columns: 3.25rem minmax(0, 1fr);
+  }
+
+  .sidebar-resize {
+    display: none;
+  }
+
+  .sidebar-clock {
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .sidebar-clock-time {
+    font-size: 0.6875rem;
+  }
+
+  .sidebar-clock-date {
+    display: none;
   }
 
   .sidebar {

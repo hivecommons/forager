@@ -318,6 +318,8 @@ test("changing one limit on the linked card leaves the other following the defau
     find_hive: { ...found, joined: true },
     join_hive: linked,
     set_limits: linked,
+    // Start saves the model the chosen hive's card shows before it starts.
+    set_relay_model: linked,
     linked_hive_setup: {
       tool: "claude",
       default_tool: "claude",

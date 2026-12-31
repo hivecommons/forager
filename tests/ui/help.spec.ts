@@ -56,8 +56,9 @@ const PAGES = [
     answers: { get_state: idle },
     ready: { at: "#state-label", text: "Idle" },
     opens: { page: "getting-started", section: "the-status-page" },
-    // The seven entries of the sidebar, from Status to Feedback and Quit Forager.
-    before: 7,
+    // The seven entries of the sidebar, from Status to Feedback and Quit Forager,
+    // and the edge that sets its width.
+    before: 8,
   },
   {
     name: "the Welcome page",
@@ -82,8 +83,9 @@ const PAGES = [
     answers: { get_state: idle, default_hub: hub, list_hub_hives: [], joined_hives: [] },
     ready: { at: "#status", text: "0 hives on this hub." },
     opens: { page: "getting-started", section: "3-choosing-a-hive" },
-    // The seven entries of the sidebar, from Status to Feedback and Quit Forager.
-    before: 7,
+    // The seven entries of the sidebar, from Status to Feedback and Quit Forager,
+    // and the edge that sets its width.
+    before: 8,
   },
   {
     name: "the consent page",

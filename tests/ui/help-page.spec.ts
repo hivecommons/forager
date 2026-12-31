@@ -283,7 +283,7 @@ test("the sidebar keeps its time and restores its saved width after narrowing", 
 }) => {
   await open(page, "/help.html");
   const sidebar = page.locator(".sidebar");
-  const edge = sidebar.getByRole("separator", { name: "Width of the menu" });
+  const edge = page.getByRole("separator", { name: "Width of the menu" });
   const time = sidebar.locator(".sidebar-clock-time");
   const date = sidebar.locator(".sidebar-clock-date");
 

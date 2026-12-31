@@ -268,7 +268,19 @@ below shows the cause is gone, update the lockfile and remove the entry.
   notification 2.8.1 and single-instance 2.5.5, and also their
   3.0.0-alpha.3 releases. No advisory has a fixed version, so the only way to
   drop these crates is a plugin release built on zbus 6. When the plugins
-  are updated, run `cargo tree -i zvariant@5`; once it prints nothing, these
-  crates are gone. A vulnerability published against these crates would fail
-  the audit, and with the 5.x line unmaintained there might be no patched
-  version to move to. Replacing the plugin would then be the fix.
+  are updated, run `cargo tree -i zvariant@5`; once it reports that no
+  package matches, these crates are gone. A vulnerability published against
+  these crates would fail the audit, and with the 5.x line unmaintained
+  there might be no patched version to move to. Replacing the plugin would
+  then be the fix.
+
+- **unsafe-libyaml 0.2.11** (RUSTSEC-2024-0449: unmaintained, the upstream
+  repository was archived in March 2024). It is reached only through
+  `serde_yaml_ng`, which `crates/forager-core` uses to read `hivectl`'s
+  GitHub hosts config (`crates/forager-core/src/hive/hivectl/auth.rs`).
+  There is no fixed version to update to; the advisory's suggested
+  alternative is a safe-Rust YAML parser such as `saphyr`
+  (`serde-saphyr` for serde users), which would drop `unsafe-libyaml`
+  from the lockfile when `serde_yaml_ng` is replaced. A vulnerability
+  published against it would fail the audit, and swapping the parser
+  would then be the fix.

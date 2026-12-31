@@ -16,6 +16,20 @@ import { afterTaskText } from "./relay-status.ts";
 import { askStop } from "./simple-view-dialogs.ts";
 import { render, resumeLending, send, startContributing } from "./simple-view.ts";
 
+// A relay whose ended notice was dismissed on this page is not brought back as
+// one hivectl has saved until it runs or ends again: the service takes it off
+// its list of relays that ended, and what hivectl saved would show the card
+// again. Names are kept in lower case, for the service and hivectl may write
+// them differently.
+const dismissed = new Set<string>();
+const withoutDismissed = (joined: JoinedHive[]): JoinedHive[] =>
+  dismissed.size === 0
+    ? joined
+    : joined.map((hive) => ({
+        ...hive,
+        relays: (hive.relays ?? []).filter((name) => !dismissed.has(name.toLowerCase())),
+      }));
+
 export const showCards = relayCardList(byId("relay-rows"), {
   act: (action, name) => actOn(action, name),
   open: (event, work) =>
@@ -25,7 +39,10 @@ export const showCards = relayCardList(byId("relay-rows"), {
       address: work.address,
     }),
   session: (name) => void openSessionNamed(name),
-  dismiss: (name) => void send("dismiss_relay", { relay: name }),
+  dismiss: (name) => {
+    dismissed.add(name.toLowerCase());
+    void send("dismiss_relay", { relay: name });
+  },
   linkName: true,
   signInPage: "",
   // The page's own question asks whether to finish the task first.
@@ -38,7 +55,7 @@ export const cardsNow = () =>
   page.all
     ? relayCards(
         pressedStart(page.all),
-        page.joined ?? [],
+        withoutDismissed(page.joined ?? []),
         Math.floor((Date.now() - page.receivedAt) / 1000),
         false,
       )
@@ -111,7 +128,7 @@ export function renderAll(): void {
     // The card at the top: how many work, which relay that is, and the one
     // stop of them all. While a stop waits for tasks to be done, the line
     // under the count says that instead.
-    const said = summaryText(page.all, page.joined ?? []);
+    const said = summaryText(page.all, withoutDismissed(page.joined ?? []));
     const waiting = afterTaskText(page.all);
     byId("all-summary-title").textContent = said.count;
     byId("all-summary-working").textContent = waiting ?? said.working;

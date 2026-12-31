@@ -503,7 +503,9 @@ impl DescriptionStore {
         self.dirty = true;
     }
 
-    /// Write the store back to disk when it changed.
+    /// Write the store back to disk when it changed. The file is replaced
+    /// in one step, so a kill part of the way leaves the old file whole
+    /// and the GitHub call budget it records is not forgotten.
     fn persist(&self) {
         if !self.dirty {
             return;
@@ -513,7 +515,7 @@ impl DescriptionStore {
         };
         if let Ok(content) = serde_json::to_string_pretty(&self.file) {
             if std::fs::create_dir_all(parent).is_ok() {
-                let _ = std::fs::write(&self.path, content);
+                let _ = crate::settings::write_atomically(&self.path, &content);
             }
         }
     }
@@ -664,6 +666,22 @@ mod tests {
         );
 
         stop_counting(&github);
+    }
+
+    #[test]
+    fn a_write_that_cannot_finish_leaves_the_old_cache_whole() {
+        let cache = tempfile::tempdir().unwrap();
+        let path = cache.path().join("descriptions.json");
+        std::fs::write(&path, "old").unwrap();
+        // A directory where the temporary file belongs stops the write
+        // before the cache file is touched.
+        std::fs::create_dir(crate::settings::with_suffix(&path, ".tmp")).unwrap();
+
+        let mut store = DescriptionStore::open(&path);
+        store.remember("hivecommons/bees", None, unix_now());
+        store.persist();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
     }
 
     #[test]

@@ -36,10 +36,10 @@ test("the help says what the first real test of an added relay asked for", () =>
     assert.ok(page.includes(said), said);
 });
 
-test("the help says what the list of all relays has", () => {
+test("the help says what the card of a relay has", () => {
   assert.ok(
     help("getting-started.md").includes(
-      "**All relays** lists each relay with its task and any pull request it is repairing, or why it does nothing, and with its own buttons.",
+      'A card has the AI tool the relay runs, with "(saved for this hive)" when hivectl has one saved for the hive, its model and effort, its role and its state. While it works, the card has its task and any pull request it is repairing, with the time.',
     ),
   );
 });

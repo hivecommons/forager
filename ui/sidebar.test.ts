@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { clockText } from "./clock.ts";
 import {
   NORMAL_WIDTH,
   SMALLEST_WIDTH,
   clampWidth,
-  clockText,
   largestWidth,
   parseStored,
   widthAfterKey,

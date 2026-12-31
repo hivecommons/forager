@@ -137,10 +137,9 @@ test("a failed start in a low row is said in view", async ({ page }) => {
   );
   const start = item(page, "docs").getByRole("button", { name: "Start: docs" });
   await start.evaluate((button) => button.scrollIntoView({ block: "end" }));
-  await expect(error(page)).not.toBeInViewport();
   await start.click();
   await expect(error(page)).toContainText("hivectl did not answer");
-  await expect(error(page)).toBeInViewport();
+  await expect(item(page, "docs").getByText("hivectl did not answer")).toBeInViewport();
 });
 
 test("a start fails for the reason that the hive's own relay shows, and that is said", async ({
@@ -213,6 +212,6 @@ test("the page of a copy too many has no Keep contributing", async ({ page }) =>
   );
   await expect(page.getByRole("button", { name: "Keep contributing" })).toHaveCount(0);
   await page.locator(".nav-relays").getByRole("link", { name: "All relays" }).click();
-  await expect(page.locator("#stop-hint")).toContainText("One relay stops");
+  await expect(page.locator("#all-detail")).toContainText("One relay stops");
   await expect(page.getByRole("button", { name: "Keep contributing" })).toHaveCount(0);
 });

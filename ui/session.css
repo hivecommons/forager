@@ -21,6 +21,12 @@
   justify-content: space-between;
 }
 
+/* Beside the button at the right end. */
+.session-clock {
+  flex: none;
+  margin-inline-start: auto;
+}
+
 .session-header .btn {
   flex: none;
 }

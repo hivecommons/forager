@@ -15,6 +15,7 @@ import {
 import type { Field, SimpleState, StatusKind } from "./simple-view-model.ts";
 import { linkToGitHub } from "./all-relays.ts";
 import type { JoinedHive } from "./hive-choice.ts";
+import type { CardError } from "./relay-cards.ts";
 import { relayNames } from "./several-relays.ts";
 import type { AllState } from "./several-relays.ts";
 import { invoke } from "./tauri.ts";
@@ -34,7 +35,9 @@ export const page = {
   all: null as AllState | null,
   // The relay the page is about while more than one runs: null for all of them.
   relay: null as string | null,
-  // What hivectl says about each relay, asked for once a named one is shown.
+  // Why what was last asked of one of several relays failed: its card says it.
+  failed: null as CardError | null,
+  // What hivectl says about each hive and its relays, null until it is known.
   joined: null as JoinedHive[] | null,
   shown: null as SimpleState | null,
   // When the state arrived, so the running time counts on between snapshots.
@@ -45,7 +48,19 @@ export const page = {
   startOf: null as string | null,
 };
 
-export const several = (): boolean => relayNames(page.all).length > 0;
+/// The relays the page has a part for, none while the hive has only its own.
+export const names = (): string[] => relayNames(page.all, page.joined ?? []);
+export const several = (): boolean => names().length > 0;
+
+/// Say why something failed. While the page is about all relays, the card of
+/// `relay` shows it, and the line that says it is there for a screen reader.
+export function showError(text: string, relay: string | null = null): void {
+  const onCard = text !== "" && relay !== null && page.relay === null && names().includes(relay);
+  page.failed = onCard ? { relay, text } : null;
+  const line = byId("error");
+  line.classList.toggle("visually-hidden", onCard);
+  line.textContent = text;
+}
 
 export const STARTING = "Starting the relay. This can take a minute.";
 
@@ -151,14 +166,13 @@ export async function openTask(
   const found = task;
   if (!found) return;
   event.preventDefault();
-  byId("error").textContent = "";
+  showError("");
   const { repository, number, address } = found;
   try {
     await invoke("open_on_github", { repository, number });
   } catch (err) {
     console.error("Failed to open the task:", err);
-    byId("error").textContent =
-      `Forager could not open your browser. The task is at this address: ${address}`;
+    showError(`Forager could not open your browser. The task is at this address: ${address}`);
   }
 }
 

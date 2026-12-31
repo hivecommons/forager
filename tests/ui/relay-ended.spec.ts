@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-// A relay beside the hive's own that ended by itself stays in the list of all
-// relays, and says so on Your relays.
+// A relay beside the hive's own that ended by itself says so on its card, on
+// Status and on Your relays.
 
 const relay = { status: "working", isolation: "podman", version: "6.0.0" };
 const task = (issue: string) => ({
@@ -79,22 +79,24 @@ const open = async (page: Page, url = "/simple-view", first: object = state) => 
 const item = (page: Page, name: string) => page.locator(`#relay-rows li[data-relay="${name}"]`);
 const calls = (page: Page) => page.evaluate(() => (window as unknown as Scripted).calls);
 
-test("a relay that ended by itself stays in the list, and can be started or dismissed", async ({
-  page,
-}) => {
+test("a relay that ended by itself says why, and can be started or dismissed", async ({ page }) => {
   await open(page);
   const scan = item(page, "docs-scan");
-  await expect(scan.getByRole("heading")).toHaveText("docs-scan · Needs attention");
+  await expect(scan.getByRole("heading")).toHaveText("docs-scan");
+  await expect(scan.locator(".relay-state")).toHaveText("Needs attention");
   await expect(scan).toContainText(WHY);
   await expect(scan.getByRole("button")).toHaveText(["Start", "Dismiss"]);
   await expect(page.locator("#sidebar-state")).toHaveText("2 of 3 working");
   await expect(page.locator("#sidebar-status")).toHaveAttribute("data-kind", "attention");
-  await expect(page.locator("#stop-hint")).toHaveText(
-    "Stop both relays. You choose whether running tasks finish first.",
+  await expect(page.locator("#all-title")).toHaveText("2 of 3 relays are working");
+  await expect(page.locator("#all-detail")).toHaveText(
+    "bees and docs-review are working for bees. docs-scan needs your attention.",
   );
   await scan.getByRole("button", { name: "Start: docs-scan" }).click();
   await scan.getByRole("button", { name: "Dismiss: docs-scan" }).click();
-  await expect(scan).toHaveCount(0);
+  // The relay is still saved, so its card stays.
+  await expect(scan.locator(".relay-state")).toHaveText("Not running");
+  await expect(scan).not.toContainText(WHY);
   expect(await calls(page)).toEqual([
     ["start_contributing", { relay: "docs-scan" }],
     ["dismiss_relay", { relay: "docs-scan" }],
@@ -107,12 +109,11 @@ test("it is listed also when no other relay runs", async ({ page }) => {
   const alone = { ...state, mode: "Idle", relay: null, task: null, relays: [own] };
   await open(page, "/simple-view", alone);
   await expect(item(page, "docs-scan")).toContainText(WHY);
-  await expect(page.locator("#stop-hint")).toHaveText("No relay runs.");
-  await expect(page.locator("#btn-stop")).toBeDisabled();
+  await expect(page.locator("#all-title")).toHaveText("No relay is running");
+  await expect(page.locator("#btn-stop-all")).toBeHidden();
 });
 
 test("Your relays says why it ended", async ({ page }) => {
   await open(page, "/relays");
   await expect(page.getByText(WHY)).toBeVisible();
-  await expect(page.getByText("Not started by Forager")).toHaveCount(0);
 });

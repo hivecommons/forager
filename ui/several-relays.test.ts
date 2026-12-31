@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   allRows,
+  allText,
+  everyRelay,
   relayNames,
-  stopAllText,
   stopQuestion,
   viewOf,
   whyRelay,
@@ -35,11 +36,18 @@ const state = {
 const alone = { ...state, relays: [state.relays![0]] } as AllState;
 const [own, docs] = state.relays!;
 
-test("the page has parts only while a named relay runs", () => {
+test("the page has parts once the hive has more than its own relay", () => {
   assert.deepEqual(relayNames(state), ["bees", "docs"]);
   assert.deepEqual(relayNames(alone), []);
   assert.deepEqual(relayNames(null), []);
   assert.deepEqual(relayNames({ ...state, hive: null } as AllState), []);
+  assert.deepEqual(everyRelay(alone), ["bees"]);
+  // A saved one too, whether it runs or not, and always at its place.
+  const joined = [{ name: "Bees", relays: ["Scan", "docs"] }] as never;
+  assert.deepEqual(relayNames(alone, joined), ["bees", "Scan", "docs"]);
+  const row = { ...docs, name: "scan" };
+  const runs = { ...state, relays: [own, docs, row, { ...docs, name: "docs.2" }] } as AllState;
+  assert.deepEqual(relayNames(runs, joined), ["bees", "scan", "docs", "docs.2"]);
 });
 
 test("a named relay is shown with what is its own, not the hive's", () => {
@@ -56,18 +64,21 @@ test("a named relay is shown with what is its own, not the hive's", () => {
   assert.deepEqual(view.relays, []);
 });
 
+const role = (row: { facts: { label: string; value: string }[] }) =>
+  row.facts.find(({ label }) => label === "Role")?.value;
+
 test("each relay has a row with its task, time, role and buttons", () => {
   const [first, second] = allRows(state, 60);
   assert.equal(first.label, "Working");
-  assert.equal(first.detail, "org/app · #5");
-  assert.equal(first.note, "Running for 11 min");
+  assert.equal(first.detail, "org/app #5");
+  assert.equal(first.time, "11 min");
   assert.deepEqual([first.pause, first.stop, first.start], ["Pause", true, null]);
   assert.equal(second.label, "Idle");
   assert.equal(
     second.detail,
     "No work available from the hive. Wait for work to become available.",
   );
-  assert.equal(second.note, "Role: scanner");
+  assert.equal(role(second), "scanner");
 });
 
 test("the hive's own relay can be started from its row, one start at a time", () => {
@@ -111,10 +122,11 @@ test("a stop that waits is said of the relay that finishes its task", () => {
   assert.equal(second.busy, true);
   assert.equal(viewOf(waits, "scan", []).after_task, null);
   assert.doesNotMatch(third.detail, /when its task is done/);
-  assert.equal(stopAllText(waits), "One relay stops when its task is done. The others keep going.");
+  const said = (state: AllState) => allText(state, allRows(state)).detail;
+  assert.equal(said(waits), "One relay stops when its task is done. The others keep going.");
   const all = waits.relays!.map((row) => ({ ...row, after_task: "Stop" }));
   assert.equal(
-    stopAllText({ ...waits, relays: all } as AllState),
+    said({ ...waits, relays: all } as AllState),
     "Forager stops contributing when the current task is done.",
   );
 });
@@ -154,10 +166,6 @@ test("the foot of the sidebar names an added relay that starts", () => {
 });
 
 test("the words of a stop say which relays stop", () => {
-  assert.equal(
-    stopAllText(state),
-    "Stop both relays. You choose whether running tasks finish first.",
-  );
   assert.equal(stopQuestion("docs", 1).heading, "Stop docs?");
   assert.match(stopQuestion("docs", 1).what, /The other relays keep going/);
   assert.equal(stopQuestion("bees", 1, true).heading, "Stop contributing?");
@@ -185,12 +193,12 @@ test("a relay's page has the role it runs with and the one saved since, the list
   const roles = { ...state, relay_role: "reviewer", relay_roles: { docs: "reviewer" } } as AllState;
   const running = { ...docs, relay: { ...relay, role: "scanner" } };
   const view = viewOf({ ...roles, relays: [own, running] } as AllState, "docs", []);
-  const role = fields(view).find((field) => field.key === "role");
-  assert.equal(role?.value, "scanner (reviewer from the next start)");
+  const field = fields(view).find((field) => field.key === "role");
+  assert.equal(field?.value, "scanner (reviewer from the next start)");
   const [first, second] = allRows({ ...roles, relays: [own, running] } as AllState);
-  assert.equal(second.note, "Role: scanner");
+  assert.equal(role(second), "scanner");
   // The hive's own relay was started without a role.
-  assert.equal(first.note, "Running for 10 min");
+  assert.equal(role(first), "None: general work");
 });
 
 test("a stop that waits does not hide that the relay's status cannot be read", () => {
@@ -235,8 +243,8 @@ test("while Forager quits no row has Stop", () => {
 test("the time of a paused task stands still in the list", () => {
   const paused = { ...own, name: "docs", mode: "Paused" };
   const [first, second] = allRows({ ...state, relays: [own, paused] } as AllState, 300);
-  assert.equal(first.note, "Running for 15 min");
-  assert.equal(second.note, "Running for 10 min");
+  assert.equal(first.time, "15 min");
+  assert.equal(second.time, "10 min");
 });
 
 test("a copy of the hive's own relay has its AI tool and model", () => {
@@ -244,4 +252,65 @@ test("a copy of the hive's own relay has its AI tool and model", () => {
   const view = viewOf({ ...state, relays: [own, copy] } as AllState, "bees.2", []);
   assert.equal(view.tool, "claude");
   assert.deepEqual(view.relay_model, state.relay_model);
+});
+
+test("the card above the relays counts them, and says what each does", () => {
+  const said = (state: AllState, joined: never = [] as never) =>
+    allText(state, allRows(state, 0, null, joined));
+  assert.deepEqual(said(state), {
+    title: "1 of 2 relays is working",
+    detail: "bees is working for bees.",
+  });
+  const waiting = { ...state, mode: "Idle", task: null, reason: noWork } as AllState;
+  assert.deepEqual(said(waiting), {
+    title: "2 of 2 relays are running",
+    detail: "No relay has a task right now.",
+  });
+  const paused = { ...waiting, relays: [own, { ...docs, mode: "Paused" }] } as AllState;
+  assert.equal(said(paused).detail, "docs is paused.");
+  const stopped = { ...state, mode: "Idle", relay: null, task: null, relays: [] } as AllState;
+  const joined = [{ name: "bees", relays: ["docs", "scan"] }] as never;
+  assert.deepEqual(said(stopped, joined), {
+    title: "No relay is running",
+    detail: "Start a relay below to work for bees.",
+  });
+  const starting = { relay: "docs", downloading: false, since: 1 };
+  assert.deepEqual(said({ ...stopped, starting } as AllState, joined), {
+    title: "A relay is starting",
+    detail: "docs is starting.",
+  });
+});
+
+test("the hive's own relay runs the tool that hivectl has saved for the hive", () => {
+  const facts = (tools?: string[], more: object = {}) =>
+    allRows({ ...alone, relay: null, task: null, mode: "Idle", ...more } as AllState, 0, null, [
+      { name: "bees", relays: ["docs"], own_tools: tools },
+    ] as never)[0].facts.map(({ value }) => value);
+  const none = "None: general work";
+  const model = "claude-opus-5-5 · effort high";
+  assert.deepEqual(facts(), ["Claude Code", model, none]);
+  assert.deepEqual(facts(["omp"]), ["Oh My Pi (saved for this hive)", none]);
+  assert.deepEqual(facts(["claude"]), ["Claude Code (saved for this hive)", model, none]);
+  // hivectl has one name for these.
+  assert.match(facts(["litellm", "vllm"])[0], /^LiteLLM or vLLM /);
+});
+
+test("only a saved relay that does not run, nor a copy of it, can be removed", () => {
+  const joined = [{ name: "bees", relays: ["Docs", "scan", "night"] }] as never;
+  const copy = { ...docs, name: "scan.2" };
+  const rows = allRows({ ...state, relays: [own, docs, copy] } as AllState, 0, null, joined);
+  assert.deepEqual(
+    rows.filter((row) => row.remove).map((row) => row.name),
+    ["night"],
+  );
+  assert.deepEqual(
+    rows.map((row) => row.about),
+    [
+      "The hive's own relay",
+      "A relay you added",
+      "A relay you added",
+      "Copy 2 of scan",
+      "A relay you added",
+    ],
+  );
 });

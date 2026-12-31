@@ -1,6 +1,8 @@
 // The menu's width, which a person can change, and the time and date at its
 // foot. Every page with a menu loads this file.
 
+import { startClock } from "./clock.ts";
+
 export const NORMAL_WIDTH = 188; // 11.75rem at 16px
 export const SMALLEST_WIDTH = 160;
 const KEY_STEP = 16;
@@ -38,14 +40,6 @@ export function widthAfterKey(key: string, width: number, windowWidth: number): 
 export function parseStored(value: string | null): number | null {
   if (value === null || !/^\d{1,5}$/.test(value)) return null;
   return Number(value);
-}
-
-/// The time and the date the way this computer writes them.
-export function clockText(now: Date, locale?: string): { time: string; date: string } {
-  return {
-    time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(now),
-    date: new Intl.DateTimeFormat(locale, { weekday: "short", year: "numeric", month: "short", day: "numeric" }).format(now),
-  };
 }
 
 function setWidth(width: number): void {
@@ -156,35 +150,14 @@ function startResize(app: HTMLElement, sidebar: HTMLElement): void {
   }
 }
 
-function startClock(sidebar: HTMLElement): void {
-  const status = sidebar.querySelector(".sidebar-status");
-  const clock = document.createElement("p");
-  clock.className = "sidebar-clock";
-  const time = document.createElement("time");
-  time.className = "sidebar-clock-time";
-  const date = document.createElement("span");
-  date.className = "sidebar-clock-date";
-  clock.append(time, date);
-  if (status) status.before(clock);
-  else sidebar.append(clock);
-  const show = () => {
-    const now = new Date();
-    const shown = clockText(now);
-    if (time.textContent !== shown.time) time.textContent = shown.time;
-    if (date.textContent !== shown.date) date.textContent = shown.date;
-    time.dateTime = now.toISOString();
-  };
-  show();
-  // Short enough to be right after the computer slept, too.
-  setInterval(show, 5000);
-  document.addEventListener("visibilitychange", show);
-}
-
 if (typeof document !== "undefined") {
   const app = document.querySelector<HTMLElement>(".app");
   const sidebar = document.querySelector<HTMLElement>(".sidebar");
   if (app && sidebar) {
     startResize(app, sidebar);
-    startClock(sidebar);
+    const clock = startClock("sidebar-clock");
+    const status = sidebar.querySelector(".sidebar-status");
+    if (status) status.before(clock);
+    else sidebar.append(clock);
   }
 }

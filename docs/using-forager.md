@@ -289,7 +289,7 @@ a task, you can let it finish the task and then stop, or hand the task back
 and stop now. The name keeps the
 relay's files, its container and its place on the hive apart from the
 others. hivectl keeps the relay's model and effort, and Forager keeps its
-role and its own memory and CPU limits. **Settings** on its row changes them,
+role and its own memory and CPU limits. **Settings** on its card changes them,
 from its next start: see
 [Settings for one relay](getting-started.md#settings-for-one-relay). The quota
 reserve is one setting for all your relays: they share one AI account, and
@@ -298,7 +298,7 @@ another hive stop every relay Forager supervises, not only the hive's own.
 
 You can also run the others with hivectl in a terminal; a relay started
 there keeps running under hivectl's own supervisor. The "Your relays" screen
-lists it as "Not started by Forager", and Start there makes Forager
+shows it as "Not running", and Start there makes Forager
 supervise it, in the role it already has:
 
 ```sh

@@ -171,8 +171,10 @@ test("one Save keeps all of it, for that relay", async ({ page }) => {
 });
 
 test("the hive's own relay can follow the defaults", async ({ page }) => {
-  await open(page, "/simple-view", { first: { ...alone, hive_model: state.relay_model } });
-  await expect(title(page)).toHaveText("Status");
+  await open(page, "/simple-view#relay=bees", {
+    first: { ...alone, hive_model: state.relay_model },
+  });
+  await expect(title(page)).toHaveText("bees");
   await expect(page.locator("#limits-card")).toHaveText(/4 GB memory\s*2 CPUs/);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(title(page)).toHaveText("Settings for bees");
@@ -310,6 +312,7 @@ test("the copies stand behind their relay, and lead to its settings", async ({ p
     "bees 2",
     "docs",
     "docs 2",
+    "scan",
   ]);
   await expect(page.getByRole("button", { name: "Stop: docs 2" })).toBeVisible();
   await expect(page.locator('li[data-relay="docs"]')).toContainText("docs 3 did not start");
@@ -396,11 +399,9 @@ test("what is typed while a Save is on its way stays", async ({ page }) => {
 
 test("Your relays has a running copy with its relay's settings", async ({ page }) => {
   await open(page, "/relays", { first: three });
-  await expect(page.locator(".relay-name, .row-label").filter({ hasText: "docs 2" })).toHaveCount(
-    1,
-  );
+  await expect(page.locator(".relay-name").filter({ hasText: "docs 2" })).toHaveCount(1);
   const settings = page.getByRole("link", { name: "Settings: docs 2" });
-  await expect(settings).toHaveAttribute("href", "relay-settings.html#docs");
+  await expect(settings).toHaveAttribute("href", "relay-settings.html?from=relays#docs");
   // A press names it as the row does, and the service gets hivectl's name.
   await page.getByRole("button", { name: "Pause: docs 2" }).click();
   await expect(page.locator("#error")).toContainText("Could not pause docs 2");

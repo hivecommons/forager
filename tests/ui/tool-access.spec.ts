@@ -407,8 +407,8 @@ test("Welcome names what the tool needs in its last step", async ({ page }) => {
 
 test("Your relays tells two tools apart that hivectl has one name for", async ({ page }) => {
   await open(page, "/relays", { ...claude, relay_tools: { scan: "openrouter" } });
-  await expect(page.locator('#relays li[data-relay="Scan"]')).toContainText("OpenRouter: ");
-  await expect(page.locator('#relays li[data-relay="docs"]')).toContainText("LiteLLM: ");
+  await expect(page.locator('#relays li[data-relay="Scan"]')).toContainText("OpenRouter");
+  await expect(page.locator('#relays li[data-relay="docs"]')).toContainText("LiteLLM");
 });
 
 test("the line beside Continue on Welcome names what is missing", async ({ page }) => {

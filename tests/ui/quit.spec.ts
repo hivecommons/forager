@@ -55,7 +55,11 @@ const open = async (page: Page, state: object | null, url = "/simple-view") => {
         core: {
           invoke(command: string, args?: unknown) {
             // "Recent work" reads by itself, which is no answer to a press.
-            if (command !== "get_state" && command !== "finished_tasks")
+            if (
+              command !== "get_state" &&
+              command !== "finished_tasks" &&
+              command !== "joined_hives"
+            )
               calls.push(`${command}:${JSON.stringify(args)}`);
             if (command === "get_state" && state !== null) return Promise.resolve(state);
             if (command !== "quit_forager") return Promise.reject("not running");

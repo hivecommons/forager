@@ -6,6 +6,7 @@
     <title>Forager — Your relays</title>
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./skin.css" data-skin />
+    <link rel="stylesheet" href="./relay-cards.css" />
     <link rel="stylesheet" href="./relays.css" />
   </head>
   <body class="app">
@@ -135,14 +136,14 @@
 
       <section id="list-section" aria-labelledby="list-heading" hidden>
         <h2 class="section-title" id="list-heading" tabindex="-1">Relays</h2>
-        <ul id="relays" class="row-list relays" role="list"></ul>
+        <ul id="relays" class="relay-cards" role="list"></ul>
       </section>
 
       <section id="add-section" aria-labelledby="add-heading" hidden>
         <h2 class="section-title" id="add-heading">Add a relay</h2>
         <form class="card" id="add-form">
           <p id="filled-note" class="hint filled-note" hidden>
-            Filled in from your choices on the Hives page. Choose Add relay, then Start in the list
+            Filled in from your choices on the Hives page. Choose Add relay, then Start on its card
             above.
           </p>
           <div class="add-fields">
@@ -238,6 +239,24 @@
         <div class="field-row">
           <button class="btn btn-medium" id="remove-confirm" type="button">Remove</button>
           <button class="btn btn-medium" id="remove-cancel" type="button" autofocus>Cancel</button>
+        </div>
+      </dialog>
+
+      <!-- The choices follow the state: see renderStop. -->
+      <dialog
+        class="card remove-dialog"
+        id="stop-dialog"
+        aria-labelledby="stop-heading"
+        aria-describedby="stop-what"
+      >
+        <div class="card-stack">
+          <h2 class="card-title" id="stop-heading">Stop this relay?</h2>
+          <p id="stop-what"></p>
+          <p id="stop-task-note" hidden></p>
+          <button class="btn btn-medium btn-primary" id="stop-finish" type="button" hidden></button>
+          <button class="btn btn-medium" id="stop-hand-back" type="button" hidden></button>
+          <button class="btn btn-medium btn-primary" id="stop-now" type="button">Stop</button>
+          <button class="btn btn-medium" id="stop-cancel" type="button" autofocus>Cancel</button>
         </div>
       </dialog>
     </main>

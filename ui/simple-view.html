@@ -6,6 +6,7 @@
     <title>Forager</title>
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./skin.css" data-skin />
+    <link rel="stylesheet" href="./relay-cards.css" />
     <link rel="stylesheet" href="./simple-view.css" />
   </head>
   <body class="app">
@@ -101,7 +102,6 @@
           <h1 class="page-title" id="page-title" tabindex="-1">Status</h1>
         </div>
         <div class="page-tools">
-          <a class="btn btn-primary" id="add-relay" href="relays.html" hidden>Add a relay</a>
           <button class="btn" id="btn-session" type="button" disabled>Open session</button>
           <a class="btn" id="settings-link" href="relay-settings.html" hidden>Settings</a>
           <button
@@ -181,6 +181,19 @@
             <button class="btn btn-medium" id="btn-pause" type="button" disabled>Pause</button>
           </div>
         </section>
+        <!-- In the banner's place while the hive has more than its own relay. -->
+        <section class="card all-state" id="all-state" aria-labelledby="all-title" hidden>
+          <div class="all-state-text">
+            <h2 class="status-banner-title" id="all-title"></h2>
+            <p class="status-banner-detail" id="all-detail"></p>
+          </div>
+          <button class="btn btn-primary" id="btn-keep-all" type="button" hidden>
+            Keep contributing
+          </button>
+          <button class="btn" id="btn-stop-all" type="button" aria-describedby="all-detail">
+            Stop all
+          </button>
+        </section>
         <p id="connection-error" class="page-alert text-danger" role="alert"></p>
         <p id="saved" class="page-alert" aria-live="polite"></p>
         <p id="error" class="page-alert text-danger" role="alert"></p>
@@ -242,12 +255,13 @@
         <p class="hint" id="usage-note"></p>
       </section>
 
-      <!-- In place of what is about one relay while more than one runs: see renderAll. -->
-      <section aria-labelledby="page-title" id="all-relays" hidden>
-        <ul class="row-list all-relays" id="relay-rows" role="list"></ul>
-        <p class="hint all-relays-hint">
-          A relay you added that does not run is on <a href="relays.html">Your relays</a>.
-        </p>
+      <!-- In place of what is about one relay while the hive has more: see renderAll. -->
+      <section aria-labelledby="all-heading" id="all-relays" hidden>
+        <div class="work-head">
+          <h2 class="section-title" id="all-heading">Your relays</h2>
+          <a id="add-relay" href="relays.html">Add or remove a relay</a>
+        </div>
+        <ul class="relay-cards" id="relay-rows" role="list"></ul>
       </section>
 
       <p class="hint" id="copies-short" role="status" hidden></p>
@@ -290,14 +304,13 @@
             disabled
           />
         </div>
-        <div class="row">
+        <div class="row" id="stop-row">
           <div class="row-text">
             <p class="row-label" id="stop-label">Stop contributing</p>
             <p class="row-desc" id="stop-hint">
               Stop the relay and take no more tasks. Forager stays open.
             </p>
           </div>
-          <button class="btn" id="btn-keep-all" type="button" hidden>Keep contributing</button>
           <button class="btn" id="btn-stop" type="button" aria-describedby="stop-hint" disabled>
             Stop contributing
           </button>

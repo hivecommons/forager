@@ -49,17 +49,9 @@
 }
 
 /* A card above another one in here keeps the distance the cards of a page have. */
-.now:has(> #state:not([hidden])) > div > .card,
+.now:has(> #state:not([hidden]), > #all-state:not([hidden])) > div > .card,
 .now:has(> #not-started > .card) > #slow-start > .card {
   margin-block-end: 0.75rem;
-}
-
-/* With the list of all relays nothing may be left in here: then it takes no
-   place of its own between the cards. */
-.now:has(> #state[hidden]):not(
-    :has(#slow-start > .card, #not-started > .card, > .page-alert:not(:empty))
-  ) {
-  position: absolute;
 }
 
 /* How to sign in to agy. The command is one long word to the layout. */
@@ -77,53 +69,6 @@
 #stop-heading {
   min-inline-size: 0;
   overflow-wrap: anywhere;
-}
-
-/* The list of all relays. A long name goes over more lines, and the buttons go
-   under the words when both do not fit on one line. */
-.all-relays .row {
-  flex-wrap: wrap;
-  padding-block: 0.625rem;
-}
-
-.all-relays .row-text {
-  flex-basis: 14rem;
-  overflow-wrap: anywhere;
-}
-
-.all-relays .status-banner-icon {
-  inline-size: 2rem;
-  block-size: 2rem;
-}
-
-.all-relays [data-kind="idle"] .status-banner-icon {
-  background-color: var(--success-surface);
-  color: var(--success);
-}
-
-.all-relays [data-kind="working"] .status-banner-icon {
-  background-color: var(--info-surface);
-  color: var(--info);
-}
-
-.all-relays [data-kind="paused"] .status-banner-icon {
-  background-color: var(--warning-surface);
-  color: var(--warning);
-}
-
-.all-relays [data-kind="attention"] .status-banner-icon {
-  background-color: var(--danger-surface);
-  color: var(--danger);
-}
-
-.row-actions {
-  display: flex;
-  flex: none;
-  gap: 0.5rem;
-}
-
-.all-relays-hint {
-  margin-block-start: 0.375rem;
 }
 
 /* The relays under Status in the sidebar. */

@@ -21,7 +21,7 @@ const row = (name: string, more: object = {}) => ({
   name,
   mode: "Working",
   relay,
-  task: { repository: "example-org/example-repo", issue_or_pr: "#124" },
+  task: { repository: "example-org/example-repo", issue_or_pr: "#124", elapsed_seconds: 360 },
   reason: null,
   quota: null,
   ...more,
@@ -191,38 +191,40 @@ test("the foot of the sidebar follows what Forager is doing", async ({ page }) =
   await expect(foot(page)).toHaveText(/^\s*2 of 2 working\s*example-hive\s*$/);
 });
 
-test("each relay is a row of one list, with its buttons beside or under its text", async ({
-  page,
-}) => {
-  await page.setViewportSize(WINDOW);
+test("each relay has a card, two side by side in a wide window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, working, saved);
-  const list = page.getByRole("region", { name: "Relays", exact: true }).getByRole("list");
-  await expect(list).toHaveCSS("border-top-left-radius", "12px");
-  await expect(page.getByRole("heading", { name: "Relays", exact: true })).toHaveCSS(
-    "text-transform",
-    "none",
-  );
+  const list = page.getByRole("region", { name: "Relays for example-hive" }).getByRole("list");
   await expect(list.getByRole("heading")).toHaveText(["example-hive", "docs-review", "docs-scan"]);
+  const [own, review, scan] = ["example-hive", "docs-review", "docs-scan"].map((name) =>
+    relayRow(page, name),
+  );
+  await expect(own).toHaveCSS("border-top-left-radius", "12px");
+  const [left, right, below] = await Promise.all(
+    [own, review, scan].map(async (card) => (await card.boundingBox())!),
+  );
+  expect([right.y, right.width, right.height]).toEqual([left.y, left.width, left.height]);
+  expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+  expect(below.y).toBeGreaterThan(left.y + left.height);
 
-  // Two short buttons stand to the right of the text, on its line.
-  const scan = relayRow(page, "docs-scan");
-  const text = (await scan.getByText("Not started by Forager (role: scanner)").boundingBox())!;
-  const start = (await scan.getByRole("button", { name: "Start" }).boundingBox())!;
-  expect(start.x).toBeGreaterThan(text.x + 200);
-  expect(start.y).toBeLessThan(text.y + text.height);
-
-  // The three long ones of a relay with a task go under it.
-  const review = relayRow(page, "docs-review");
-  const line = (await review.getByText("Working (role: reviewer)").boundingBox())!;
-  const pause = (await review.getByRole("button", { name: "Pause" }).boundingBox())!;
-  expect(pause.y).toBeGreaterThanOrEqual(line.y + line.height);
+  // One under the other in the smallest one, and the buttons stay on the card.
+  await page.setViewportSize(SMALLEST);
+  expect((await review.boundingBox())!.x).toBe((await own.boundingBox())!.x);
 });
 
-test("the note on the hive's own relay names the pages as the sidebar does", async ({ page }) => {
+test("the hive's own relay has the buttons of every relay, but no Remove", async ({ page }) => {
   await open(page, working, saved);
-  await expect(relayRow(page, "example-hive")).toContainText(
-    "The hive's own relay. Start it on the Hives page; pause it or stop it on the Status page.",
-  );
+  const buttons = (name: string) => relayRow(page, name).locator(".relay-actions > *");
+  const runs = ["Pause", "Stop", "Open session", "Settings"];
+  await expect(buttons("example-hive")).toHaveText(runs);
+  await expect(buttons("docs-review")).toHaveText(runs);
+  await expect(buttons("docs-scan")).toHaveText(["Start", "Settings", "Remove"]);
+  await send(page, "forager://state", { ...working, mode: "Idle", relay: null, relays: [] });
+  await expect(buttons("example-hive")).toHaveText(["Start", "Settings"]);
+  // The service knows the hive's own relay as the one without a name.
+  await relayRow(page, "example-hive").getByRole("button", { name: "Start" }).click();
+  const calls = await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
+  expect(calls).toContainEqual(["start_contributing", {}]);
 });
 
 test("a hive whose name ends as a copy's does keeps its name and its settings", async ({
@@ -231,9 +233,9 @@ test("a hive whose name ends as a copy's does keeps its name and its settings", 
   const hive = { hub_url: "https://hub.example", hive_name: "hive-v1.2" };
   const relays = [row("hive-v1.2"), row("hive-v1.2.2"), row("docs"), row("docs.2")];
   await open(page, { ...working, hive, relays }, []);
-  // The hive's own row has no buttons.
   await expect(relayRow(page, "hive-v1.2")).toBeVisible();
   const links = {
+    "hive-v1.2": "hive-v1.2",
     "hive-v1.2 2": "hive-v1.2",
     docs: "docs",
     "docs 2": "docs",
@@ -241,7 +243,7 @@ test("a hive whose name ends as a copy's does keeps its name and its settings", 
   for (const [shown, relay] of Object.entries(links))
     await expect(
       relayRow(page, shown).getByRole("link", { name: `Settings: ${shown}`, exact: true }),
-    ).toHaveAttribute("href", `relay-settings.html#${relay}`);
+    ).toHaveAttribute("href", `relay-settings.html?from=relays#${relay}`);
 });
 
 test("the boxes of the form stand two side by side, with Model name when asked for", async ({

@@ -422,6 +422,26 @@ summary:focus-visible {
   padding-block-end: 0.625rem;
 }
 
+/* The same on a page without the menu: at the right end of its top line. */
+.page-clock {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.page-clock-time,
+.page-clock-date {
+  display: block;
+}
+
+.page-clock-time {
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
 .sidebar-clock + .sidebar-status {
   margin-block-start: 0;
 }

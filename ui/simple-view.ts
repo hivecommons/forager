@@ -29,7 +29,7 @@ import {
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
 import { failureText, startCancelled, startFailure, works } from "./relay-status.ts";
-import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
+import { viewOf, whyRelay } from "./several-relays.ts";
 import { knownNames, shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
 import { notStartedCard } from "./not-started-again.ts";
@@ -38,7 +38,9 @@ import { slowStartCard } from "./slow-start.ts";
 import { invoke, listen } from "./tauri.ts";
 import {
   byId,
+  names,
   several,
+  showError,
   STARTING,
   renderDetails,
   showInBanner,
@@ -55,7 +57,10 @@ import {
 import { renderStop, renderQuit, openQuitAtHash, wireDialogs } from "./simple-view-dialogs.ts";
 import {
   showRows,
+  showFailed,
   allRowsNow,
+  allNoNewTasks,
+  askJoined,
   choose,
   ofRelay,
   openSession,
@@ -244,12 +249,17 @@ export function render(): void {
 
 const followWork = recentWork(byId("recent-work"), byId("recent-heading"), byId("recent-said"));
 
+const failedLabel = () => allRowsNow().find((row) => row.name === page.failed?.relay)?.label;
+
 export function receive(next: SimpleState): void {
   byId("connection-error").textContent = "";
   const restart = byId<HTMLButtonElement>("btn-restart-service");
   restart.hidden = true;
   restart.disabled = false;
+  const before = failedLabel();
   page.all = withToolName(next);
+  // What failed is no longer news once the relay does something else.
+  if (page.failed && failedLabel() !== before) showError("");
   page.receivedAt = Date.now();
   choose();
   render();
@@ -321,12 +331,12 @@ function disconnect(): void {
 async function restartService(): Promise<void> {
   const button = byId<HTMLButtonElement>("btn-restart-service");
   button.disabled = true;
-  byId("error").textContent = "";
+  showError("");
   try {
     await invoke<void>("restart_service");
   } catch (err) {
     button.disabled = false;
-    byId("error").textContent = `Forager could not restart the background service: ${err}`;
+    showError(`Forager could not restart the background service: ${err}`);
   }
 }
 
@@ -335,7 +345,7 @@ export async function send(
   args?: Record<string, unknown>,
   failed = "Forager could not do that",
 ): Promise<void> {
-  byId("error").textContent = "";
+  showError("");
   byId("saved").textContent = "";
   try {
     const next = await invoke<SimpleState>(command, args);
@@ -351,18 +361,22 @@ export async function send(
     else render();
     // A relay in the list shows its own reason, not that of the hive's own.
     const name = args?.relay as string | undefined;
+    const joined = page.joined ?? [];
     const about =
-      page.all && name && relayNames(page.all).includes(name)
-        ? viewOf(page.all, name, [])
-        : page.state;
+      page.all && name && names().includes(name) ? viewOf(page.all, name, joined) : page.state;
     const text = failureText(err, about);
     // A cancelled start is no failure: the line that announces a change says
     // it, not the alert.
     const cancelled = text !== null && startCancelled(err);
     if (cancelled) byId("announce").textContent = text;
-    byId("error").textContent = text === null || cancelled ? "" : startFailure(failed, err);
+    // What was asked without a name was for the hive's own relay, but for what
+    // is asked of all of them.
+    const all = command === "keep_contributing" || command === "quit" || Boolean(args?.resume);
+    const relay = name ?? (all ? null : (page.all?.hive?.hive_name ?? null));
+    showError(text === null || cancelled ? "" : startFailure(failed, err), relay);
+    if (page.failed) showFailed();
     // The button may be far below it.
-    if (byId("error").textContent) byId("error").scrollIntoView({ block: "nearest" });
+    else if (byId("error").textContent) byId("error").scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -404,6 +418,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   byId("task-link").addEventListener("click", (event) => void openTask(event));
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   checkbox.addEventListener("change", async () => {
+    if (several() && page.relay === null) {
+      await allNoNewTasks(checkbox.checked);
+      return render();
+    }
     await send("set_no_new_tasks", { enabled: checkbox.checked, ...ofRelay() });
     checkbox.checked = page.state?.mode === "Draining";
   });
@@ -427,6 +445,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     showDisconnected(`Forager could not subscribe to background service updates: ${err}`);
     return;
   }
+  // First, so that the page does not change its shape at once. One that is slow
+  // is shown when it comes.
+  const asked = askJoined();
+  await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, 2000))]);
+  // A relay added or removed in another tab or with hivectl.
+  window.addEventListener("focus", () => void askJoined());
   try {
     const initial = await invoke<SimpleState>("get_state");
     if (!page.state) receive(initial);
@@ -439,6 +463,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(() => {
     renderDetails();
     renderBeside();
-    if (several() && page.relay === null) showRows(allRowsNow());
+    if (several() && page.relay === null) showRows();
   }, 15_000);
 });

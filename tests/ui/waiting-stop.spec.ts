@@ -43,6 +43,7 @@ const open = async (page: Page, state: object) => {
             async invoke(command: string) {
               // "Recent work" reads by itself, which is no answer to a press.
               if (command === "finished_tasks") throw new Error("Not running");
+              if (command === "joined_hives") return [];
               calls.push(command);
               if (command === "get_state") return state;
               if (command === "keep_contributing") return working;

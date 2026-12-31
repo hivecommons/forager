@@ -5,9 +5,9 @@ import type { SimpleState } from "./simple-view-model.ts";
 import { quitBlocked, works } from "./relay-status.ts";
 import { relayAddress } from "./all-relays.ts";
 import { knownNames } from "./relay-copies.ts";
-import { relayNames, stopQuestion } from "./several-relays.ts";
+import { stopQuestion } from "./several-relays.ts";
 import { inBrowser, invoke } from "./tauri.ts";
-import { byId, several, page } from "./simple-view-cards.ts";
+import { byId, names, several, page } from "./simple-view-cards.ts";
 import { allRowsNow } from "./simple-view-relays.ts";
 import { receive, send } from "./simple-view.ts";
 
@@ -18,7 +18,7 @@ let stopping: string | null = null;
 // it back now; with none there is nothing to choose, so one Stop. They
 // follow the state, so a dialog left open stays true.
 export function renderStop(): void {
-  if (stopping !== null && !relayNames(page.all).includes(stopping)) {
+  if (stopping !== null && !names().includes(stopping)) {
     // The relay it asks about ended, or the hive's own is the only one left.
     if (stopping !== page.all?.hive?.hive_name) byId<HTMLDialogElement>("stop-dialog").close();
     stopping = null;
@@ -123,6 +123,7 @@ export function wireDialogs(): void {
   // inside it, Escape cancels it, and closing it returns to the button.
   const stopDialog = byId<HTMLDialogElement>("stop-dialog");
   byId("btn-stop").addEventListener("click", () => askStop(page.relay));
+  byId("btn-stop-all").addEventListener("click", () => askStop(null));
   byId("stop-cancel").addEventListener("click", () => stopDialog.close());
   // The list may have been made again behind it, with the button that opened it.
   stopDialog.addEventListener("close", () => {

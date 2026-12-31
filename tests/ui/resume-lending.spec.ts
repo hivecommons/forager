@@ -25,6 +25,7 @@ test("Start again asks for every relay that ran until the restart", async ({ pag
           async invoke(command: string, args?: unknown) {
             if (command === "start_contributing") calls.push(args ?? null);
             if (command === "finished_tasks") throw new Error("Not running");
+            if (command === "joined_hives") return [];
             return state;
           },
         },
@@ -70,6 +71,7 @@ test("Start again says that it starts after a named relay was started", async ({
         core: {
           async invoke(command: string, args?: { resume?: boolean }) {
             if (command === "finished_tasks") throw new Error("Not running");
+            if (command === "joined_hives") return [];
             // The start that "Start again" asks for stays on its way.
             if (args?.resume) return new Promise(() => {});
             // The service was started again after the start of the named relay.

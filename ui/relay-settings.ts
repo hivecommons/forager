@@ -70,20 +70,27 @@ function renderSidebar(connected: boolean): void {
   byId("sidebar-mark").setAttribute("d", KIND_ICON[kind].sidebar);
   byId("sidebar-state").textContent = now ? sidebarLabel(now) : "Not connected";
   byId("sidebar-hive").textContent = now ? sidebarName(now) : "";
-  const rows = now ? allRows(now) : [];
+  const rows = now ? allRows(now, 0, null, joined) : [];
   showMenu(rows, settings?.name ?? "");
 }
 
-// Where the page was opened from: the relay's own page, Status while it is the
-// only one, or Your relays for one that does not run.
+// Where the page was opened from: the card of a relay, whose page the address
+// names, the relay's own page, Status while it is the only one, or Your relays
+// for one that does not run.
 function renderBack(): void {
+  const from = new URLSearchParams(window.location.search).get("from");
   const running = relayNames(state);
   const name = settings?.name ?? "";
-  const [href, words] = running.includes(name)
-    ? [`simple-view.html${relayAddress(name)}`, name]
-    : settings === null || settings.own
-      ? ["simple-view.html", "Status"]
-      : ["relays.html", "Your relays"];
+  const [href, words] =
+    from === "relays"
+      ? ["relays.html", "Your relays"]
+      : from === "status"
+        ? ["simple-view.html", "Status"]
+        : running.includes(name)
+          ? [`simple-view.html${relayAddress(name)}`, name]
+          : settings === null || settings.own
+            ? ["simple-view.html", "Status"]
+            : ["relays.html", "Your relays"];
   const back = byId<HTMLAnchorElement>("back");
   back.href = href;
   back.textContent = `Back to ${words}`;

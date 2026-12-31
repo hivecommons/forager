@@ -1,0 +1,156 @@
+/* The cards of the relays, on the Status page and on Your relays. Loaded after
+   app.css. */
+
+/* Two side by side in a window 1280px wide. */
+.relay-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 0.75rem;
+}
+
+/* Every card of a line is as high as the others, with its buttons at the foot. */
+.relay-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.relay-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Dark in every skin, as in the tiles of the Hives page: the logos that have
+   one colour are drawn in a light one. */
+.relay-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 0.375rem;
+  background-color: #1b1f26;
+  color: #f1f3f5;
+}
+
+.relay-logo svg {
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+}
+
+.relay-title {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.relay-name {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+}
+
+.relay-name a:not(:hover) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.relay-about {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+/* The words say it too: the colour is not the only sign. */
+[data-kind="working"] .relay-state,
+[data-runs="true"][data-kind="idle"] .relay-state {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+[data-kind="paused"] .relay-state {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+[data-kind="attention"] .relay-state {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.relay-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.625rem;
+}
+
+.relay-work {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-control);
+  background-color: color-mix(in srgb, var(--info-surface) 60%, var(--surface));
+}
+
+.relay-line,
+.relay-facts {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.relay-why {
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.relay-why.text-danger {
+  color: var(--danger);
+}
+
+.relay-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1875rem 0.875rem;
+}
+
+.relay-facts dt {
+  color: var(--text-secondary);
+}
+
+.relay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.relay-actions .btn[aria-disabled="true"] {
+  border-color: transparent;
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
+/* What all relays do, above their cards. */
+.all-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+}
+
+.all-state-text {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.all-state .status-banner-title {
+  color: var(--info);
+}

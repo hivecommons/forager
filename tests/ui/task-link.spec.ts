@@ -34,6 +34,7 @@ const open = async (page: Page, state: object, noBrowser = false) => {
           core: {
             async invoke(command: string, args?: unknown) {
               if (command === "get_state") return state;
+              if (command === "joined_hives") return [];
               if (command !== "finished_tasks") calls.push([command, args]);
               if (command === "open_on_github" && !noBrowser) return null;
               throw "Could not open the browser: no program for it";

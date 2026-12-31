@@ -155,7 +155,7 @@ test("All relays has the repairs of each relay", async ({ page }) => {
   ]);
   await push(page, state(docs([look])));
   await expect(row).toContainText("Checking your open pull requests for comments");
-  await expect(row.getByRole("link")).toHaveText(["docs"]);
+  await expect(row.getByRole("link")).toHaveText(["docs", "Settings"]);
 });
 
 test("a row with a repair still says why its relay needs attention", async ({ page }) => {
@@ -169,19 +169,18 @@ test("a row with a repair still says why its relay needs attention", async ({ pa
       ],
     });
   await open(page, state({ task: task("#77", 2) }));
-  const lines = page.locator('#relay-rows li[data-relay="docs"] .row-desc');
+  const lines = page.locator(
+    '#relay-rows li[data-relay="docs"] .relay-body > .relay-why, li[data-relay="docs"] .relay-line',
+  );
   await expect(lines).toHaveText([
-    "example-org/garden-app · #77",
-    "Running for 2 min",
-    "Still repairing your pull request example-org/garden-app · #488",
-    "Running for 6 min",
+    "example-org/garden-app #77 · 2 min",
+    "Still repairing your pull request example-org/garden-app · #488 · Running for 6 min",
     why,
   ]);
   // Without a task the reason is where the task would be, and only there.
   await push(page, state({}));
   await expect(lines).toHaveText([
+    "Still repairing your pull request example-org/garden-app · #488 · Running for 6 min",
     why,
-    "Still repairing your pull request example-org/garden-app · #488",
-    "Running for 6 min",
   ]);
 });

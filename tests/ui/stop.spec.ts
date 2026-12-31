@@ -59,6 +59,7 @@ test.beforeEach(async ({ page }) => {
           async invoke(command: string, args?: { finishFirst?: boolean }) {
             // "Recent work" reads by itself, which is no answer to a press.
             if (command === "finished_tasks") throw new Error("Not running");
+            if (command === "joined_hives") return [];
             commands.push(args === undefined ? command : `${command}:${JSON.stringify(args)}`);
             switch (command) {
               case "get_state":

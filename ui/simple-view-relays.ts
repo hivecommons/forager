@@ -1,22 +1,31 @@
-// The Status page while more than one relay runs: which relay it is about, the
-// list of all of them, the name a command has for each, and its session.
+// The Status page while the hive has more than its own relay: which relay it is
+// about, the cards of all of them, the name a command has for each, and its
+// session.
 
-import { relayInAddress, relayList, relayMenu } from "./all-relays.ts";
-import type { RowAction } from "./all-relays.ts";
+import { relayInAddress, relayMenu } from "./all-relays.ts";
+import { relayCards, showCardError } from "./relay-cards.ts";
+import type { RowAction } from "./relay-cards.ts";
 import { copyOf, knownNames, shownName } from "./relay-copies.ts";
 import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
-import { allRows, canKeep, relayNames, stopAllText, viewOf } from "./several-relays.ts";
+import type { AllRow } from "./several-relays.ts";
+import { allRows, allText, canKeep, viewOf } from "./several-relays.ts";
 import { invoke } from "./tauri.ts";
-import { byId, openTask, page } from "./simple-view-cards.ts";
+import { byId, names, openTask, page, showError } from "./simple-view-cards.ts";
 import { askStop } from "./simple-view-dialogs.ts";
 import { render, resumeLending, send, startContributing } from "./simple-view.ts";
 
-export const showRows = relayList(
-  byId("relay-rows"),
-  (action, name) => actOn(action, name),
-  (event, task) => void openTask(event, task),
-);
+const showCards = relayCards(byId("relay-rows"), {
+  from: "status",
+  act: (action, name) => actOn(action, name),
+  open: (event, task) => void openTask(event, task),
+});
+export const showRows = (): void => showCards(allRowsNow(), page.failed);
+/// Show the error on the card it is about, in view.
+export const showFailed = (): void => {
+  showRows();
+  showCardError(byId("relay-rows"));
+};
 const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
 
 export const allRowsNow = () =>
@@ -29,55 +38,70 @@ export const allRowsNow = () =>
       )
     : [];
 
-// While more than one relay runs the page has a part for all of them, and one
+// While the hive has several relays the page has a part for all of them, and one
 // for each: what the address names. Everything about one relay is as it is when
 // that relay is the only one.
 export function renderAll(): void {
-  const names = relayNames(page.all);
   const rows = allRowsNow();
   const focused = document.activeElement;
-  const overview = names.length > 0 && page.relay === null;
+  const overview = rows.length > 0 && page.relay === null;
   byId("page-title").textContent =
-    names.length === 0
+    page.relay === null
       ? "Status"
-      : page.relay === null
-        ? "All relays"
-        : shownName(page.relay, knownNames(page.all?.hive?.hive_name));
-  const kept = overview && canKeep(page.all!);
-  const add = byId("add-relay");
-  add.hidden = !overview;
-  // To take a stop back is the one thing to do while it waits.
-  add.classList.toggle("btn-primary", !kept);
+      : shownName(page.relay, knownNames(page.all?.hive?.hive_name, page.joined ?? []));
   byId("btn-session").hidden = overview;
   byId("all-relays").hidden = !overview;
   if (overview) byId("state").hidden = true;
+  byId("all-state").hidden = !overview;
   byId("stat-row").hidden = overview;
-  byId("no-new-tasks-row").hidden = overview;
+  byId("stop-row").hidden = overview;
   byId("recent-section").hidden = page.relay !== null;
   renderSettings(overview);
   if (overview) byId("details-card").hidden = true;
   if (overview) byId("agy-sign-in").hidden = true;
   if (page.relay !== null) byId("usage").hidden = true;
 
-  const keep = byId("btn-keep-all");
-  keep.hidden = !kept;
-  keep.classList.add("btn-primary");
-  const stop = byId<HTMLButtonElement>("btn-stop");
-  byId("stop-label").textContent = page.relay === null ? "Stop contributing" : "Stop this relay";
-  stop.textContent = overview ? "Stop all" : page.relay === null ? "Stop contributing" : "Stop";
-  byId("stop-hint").textContent = overview
-    ? stopAllText(page.all!)
-    : page.relay === null
-      ? "Stop the relay and take no more tasks. Forager stays open."
-      : "The other relays keep going.";
-  if (overview) stop.disabled = page.all?.after_task === "Quit" || rows.every((row) => !row.stop);
+  const one = page.relay !== null;
+  byId("stop-label").textContent = one ? "Stop this relay" : "Stop contributing";
+  byId("btn-stop").textContent = one ? "Stop" : "Stop contributing";
+  byId("stop-hint").textContent = one
+    ? "The other relays keep going."
+    : "Stop the relay and take no more tasks. Forager stays open.";
+  byId("no-new-tasks-hint").textContent = overview
+    ? "Every relay finishes its task, then takes no more."
+    : "Finish the current task, then take no more.";
+  if (overview) renderAllState(rows);
 
-  showRows(overview ? rows : []);
+  showCards(overview ? rows : [], page.failed);
   showMenu(rows, page.relay);
   // What had the keyboard focus belongs to the part that is gone.
   const now = document.activeElement;
   if (focused !== document.body && (now === document.body || !now?.checkVisibility()))
     byId("page-title").focus();
+}
+
+// The card above the cards: what all relays do, and what is for all of them.
+function renderAllState(rows: AllRow[]): void {
+  const { title, detail } = allText(page.all!, rows);
+  byId("all-title").textContent = title;
+  byId("all-detail").textContent = detail;
+  byId("btn-keep-all").hidden = !canKeep(page.all!);
+  const stop = byId<HTMLButtonElement>("btn-stop-all");
+  stop.hidden = !rows.some((row) => row.session);
+  stop.disabled = !rows.some((row) => row.stop);
+  const can = rows.filter((row) => row.noNewTasks !== null);
+  const checkbox = byId<HTMLInputElement>("no-new-tasks");
+  checkbox.disabled = can.length === 0;
+  checkbox.checked = can.length > 0 && can.every((row) => row.noNewTasks);
+}
+
+// "No new tasks" for every relay that can take the change now.
+export async function allNoNewTasks(enabled: boolean): Promise<void> {
+  const change = allRowsNow().filter((row) => row.noNewTasks === !enabled);
+  for (const { name } of change) {
+    await send("set_no_new_tasks", { enabled, ...forRelay(name) });
+    if (byId("error").textContent) break;
+  }
 }
 
 // The way to the settings of the relay shown, and its limits.
@@ -104,37 +128,38 @@ function renderSettings(overview: boolean): void {
 // runs. A new part of the page begins at its title.
 export function choose(): void {
   if (!page.all) return;
-  const names = relayNames(page.all);
+  const all = names();
   const asked = relayInAddress();
   const before = page.relay;
-  page.relay = asked !== null && names.includes(asked) ? asked : null;
+  page.relay = asked !== null && all.includes(asked) ? asked : null;
   if (before !== page.relay) page.shown = null;
   // An error, and what was saved, is about the relay that was shown.
   if (before !== page.relay) byId("saved").textContent = "";
-  if (before !== page.relay) byId("error").textContent = "";
+  if (before !== page.relay) showError("");
   const own = page.all.hive?.hive_name;
   page.state =
-    names.length === 0 || !own ? page.all : viewOf(page.all, page.relay ?? own, page.joined ?? []);
-  // The list of all relays needs the tools only for the button of a refused key.
-  const rows = [...(page.all.relays ?? []), ...(page.all.ended ?? [])];
-  const needed =
-    page.relay === null ? rows.some((row) => row.reason?.ToolKeyRefused) : page.relay !== own;
-  if (needed && page.joined === null) void askJoined();
+    all.length === 0 || !own ? page.all : viewOf(page.all, page.relay ?? own, page.joined ?? []);
+  if (page.joined === null) void askJoined();
 }
 
-// Which AI tool a named relay has is hivectl's to say.
-async function askJoined(): Promise<void> {
-  page.joined = [];
-  page.joined = await invoke<JoinedHive[]>("joined_hives").catch(() => []);
+// Which relays are saved beside the hive's own, and with which AI tools, is
+// hivectl's to say.
+export async function askJoined(): Promise<void> {
+  page.joined ??= [];
+  const before = page.joined;
+  // Never null again, which would ask once more.
+  page.joined = (await invoke<JoinedHive[]>("joined_hives").catch(() => before)) ?? before;
+  if (!page.all) return;
   choose();
   render();
 }
 
-// A button of the list of all relays.
+// A button on the card of one of all relays.
 function actOn(action: RowAction, name: string): void {
   if (action === "stop") askStop(name);
   else if (action === "start") void startContributing(name);
   else if (action === "start-again") void resumeLending();
+  else if (action === "session") void openSession(name);
   else if (action === "dismiss") void send("dismiss_relay", { relay: name });
   else {
     const shown = shownName(name, knownNames(page.all?.hive?.hive_name));
@@ -151,13 +176,14 @@ function forRelay(name: string | null): { relay?: string } {
   return name === null || name === page.all?.hive?.hive_name ? {} : { relay: name };
 }
 
-// Open the window with the session of the relay shown.
-export async function openSession(): Promise<void> {
-  byId("error").textContent = "";
+// Open the window with the session of `name`, or of the relay shown.
+export async function openSession(name = page.relay): Promise<void> {
+  showError("");
   try {
-    await invoke("open_session", page.relay === null ? {} : { relay: page.relay });
+    await invoke("open_session", name === null ? {} : { relay: name });
   } catch (err) {
-    byId("error").textContent = `Forager could not open the session: ${err}`;
+    showError(`Forager could not open the session: ${err}`, name);
+    if (page.failed) showFailed();
   }
 }
 

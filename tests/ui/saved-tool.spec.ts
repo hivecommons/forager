@@ -164,7 +164,7 @@ test("the button fills in Add a relay, once", async ({ page }) => {
   await open(page, "/choose-hive", { relay_role: "review" }, ["omp"], "claude");
   await onward(page).click();
   await expect(filledNote(page)).toHaveText(
-    "Filled in from your choices on the Hives page. Choose Add relay, then Start in the list above.",
+    "Filled in from your choices on the Hives page. Choose Add relay, then Start on its card above.",
   );
   await expect(nameBox(page)).toHaveValue("bees-agy");
   await expect(nameBox(page)).toBeFocused();

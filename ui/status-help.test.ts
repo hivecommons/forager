@@ -11,6 +11,8 @@ test("the help of the Status page names what is on the page", () => {
     "simple-view-cards.ts",
     "simple-view-dialogs.ts",
     "simple-view-relays.ts",
+    "all-relays.ts",
+    "relay-cards.ts",
   ]
     .map((name) => readFileSync(new URL(name, import.meta.url), "utf8"))
     .join("\n");
@@ -28,7 +30,7 @@ test("the help of the Status page names what is on the page", () => {
     "Sign in to agy",
     "All relays",
     "Stop all",
-    "Add a relay",
+    "Add or remove a relay",
     "Stop this relay",
     "Recent work",
     "See all",

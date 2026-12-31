@@ -1,15 +1,17 @@
 // Choose-hive screen: the hub's hives, joining through hivectl, and the
 // chosen hive's rules set against the contributor's model and effort.
 //
-// The screen is split into six files: this one holds what the parts of the
+// The screen is split into files: this one holds what the parts of the
 // screen share — the state the service reports, in one `page` object, and
 // the helpers every part calls — and wires the page's controls;
 // choose-hive-list.ts holds the hub's list of hives and joining;
 // choose-hive-joined.ts the list of the hives already joined;
 // choose-hive-address.ts joining a hive by its own address;
+// choose-hive-linked.ts the card of a hive opened from its page;
 // choose-hive-setup.ts the chosen hive's rules and the model and effort
-// checked against them; choose-hive-start.ts the relay, the role, the share
-// to keep and Start. The parts import nothing of the screen but this
+// checked against them; choose-hive-saved-tool.ts the AI tool saved on the
+// hive's hivectl profile; choose-hive-limits.ts the limits;
+// choose-hive-start.ts the relay, the role, the share to keep and Start. The parts import nothing of the screen but this
 // module: what one part needs from another is routed through it.
 
 import { EFFORT_LEVELS } from "./hive-choice.js";

@@ -96,3 +96,12 @@
 .action-bar-note.text-danger {
   color: var(--danger-text);
 }
+
+/* In a narrow window the clock beside Help would put the header on two lines,
+   and the box to tick out of view in the smallest window, 600 x 500. The
+   statement comes first there; the clock is back in a wider window. */
+@media (max-width: 719px) {
+  .page-clock {
+    display: none;
+  }
+}

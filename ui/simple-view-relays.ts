@@ -28,6 +28,8 @@ export const showCards = relayCardList(byId("relay-rows"), {
   dismiss: (name) => void send("dismiss_relay", { relay: name }),
   linkName: true,
   signInPage: "",
+  // The page's own question asks whether to finish the task first.
+  stopAsks: true,
 });
 const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
 
@@ -35,12 +37,19 @@ const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title=
 export const cardsNow = () =>
   page.all
     ? relayCards(
-        page.all,
+        pressedStart(page.all),
         page.joined ?? [],
         Math.floor((Date.now() - page.receivedAt) / 1000),
         false,
       )
     : [];
+
+// A start pressed on this page is on its way before the service says so: its
+// card says "Starting…" meanwhile, as its row did.
+function pressedStart<T extends { starting?: unknown }>(all: T): T {
+  if (!page.starting || all.starting || page.startOf === null) return all;
+  return { ...all, starting: { relay: page.startOf, downloading: false, since: 0 } };
+}
 
 export const allRowsNow = () =>
   page.all
@@ -51,6 +60,13 @@ export const allRowsNow = () =>
         page.joined ?? [],
       )
     : [];
+
+// The page's own primary action, when it has one: a card's Start is then no
+// second one.
+let quiet = false;
+
+// The cards again, for their running times, as the page last had them.
+export const refreshCards = () => showCards(cardsNow(), {}, quiet);
 
 // While more than one relay runs the page has a part for all of them, and one
 // for each: what the address names. Everything about one relay is as it is when
@@ -90,6 +106,7 @@ export function renderAll(): void {
       ? "Stop the relay and take no more tasks. Forager stays open."
       : "The other relays keep going.";
 
+  quiet = false;
   if (overview && page.all) {
     // The card at the top: how many work, which relay that is, and the one
     // stop of them all. While a stop waits for tasks to be done, the line
@@ -107,15 +124,19 @@ export function renderAll(): void {
       page.all.after_task === "Quit" || rows.every((row) => !row.stop);
     // The banner keeps its place only while it has an action of its own that
     // the cards do not offer: consent, the setup checklist, a key or a
-    // sign-in. Its own start and pause are the cards' now.
+    // sign-in, or Start again, which starts every relay that ran until a
+    // restart. Its own start and pause are the cards' now.
     const step = page.state ? firstStep(page.state) : null;
-    byId("state").hidden = step === null;
+    const restart =
+      page.all.mode === "NeedsAttention" && Boolean(page.all.reason?.LendingPausedAfterRestart);
+    byId("state").hidden = step === null && !restart;
     byId("btn-start").hidden = true;
     byId("start-choose").hidden = true;
     byId("btn-pause").hidden = step === null;
+    quiet = kept || step !== null || restart;
   }
 
-  showCards(overview ? cardsNow() : []);
+  showCards(overview ? cardsNow() : [], {}, quiet);
   showMenu(rows, page.relay);
   // What had the keyboard focus belongs to the part that is gone.
   const now = document.activeElement;
@@ -172,7 +193,8 @@ async function askJoined(): Promise<void> {
   // A service that does not know the command answers with nothing rather
   // than refusing: that is an empty list, not "never asked".
   const answer = await invoke<JoinedHive[] | null>("joined_hives").catch(() => []);
-  page.joined = answer ?? [];
+  // Anything but a list is no answer about the hives either.
+  page.joined = Array.isArray(answer) ? answer : [];
   choose();
   render();
 }
@@ -184,7 +206,12 @@ function actOn(action: CardAction, name: string): void {
   else if (action === "start") {
     // A relay that has not started again since a restart is started with the
     // others that waited, as the card above the cards does.
-    if (page.all?.not_started_again?.includes(name)) void resumeLending(name);
+    // The hive's own relay waits for the same press while the service says
+    // lending paused after a restart.
+    const own = name === page.all?.hive?.hive_name;
+    const afterRestart = Boolean(page.all?.reason?.LendingPausedAfterRestart);
+    if (page.all?.not_started_again?.includes(name) || (own && afterRestart))
+      void resumeLending(name);
     else void startContributing(name);
   } else if (action === "finish")
     void send("quit", { finishFirst: true, ...forRelay(name) }, `Could not stop ${shown}`);

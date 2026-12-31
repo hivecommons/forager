@@ -27,6 +27,10 @@ export interface CardHandlers {
   dismiss?: (relay: string) => void;
   linkName: boolean;
   signInPage: string;
+  /// Stop asks whether to finish the task first, in a question of the page's
+  /// own (Status), so the card has one Stop and no Finish beside it. On Your
+  /// relays the two buttons are the question.
+  stopAsks?: boolean;
 }
 
 /// The words on an action's button. "Stop" and "Finish" say what happens to
@@ -50,14 +54,16 @@ export function cardLabel(action: CardAction, taskRunning: boolean): string {
 
 /// Returns what fills `list`: one card per relay. The list is rebuilt only
 /// when something in it changed, and the keyboard focus stays on the same
-/// control of the same relay, or goes to the relay's name.
+/// control of the same relay, or goes to the relay's name. `quiet` is true
+/// while the page has a primary action of its own, so that a card's Start is
+/// not a second one.
 export function relayCardList(
   list: HTMLElement,
   handlers: CardHandlers,
-): (cards: RelayCard[], errors?: Record<string, string>) => void {
+): (cards: RelayCard[], errors?: Record<string, string>, quiet?: boolean) => void {
   let shown = "";
-  return (cards, errors = {}) => {
-    const next = JSON.stringify([cards, errors]);
+  return (cards, errors = {}, quiet = false) => {
+    const next = JSON.stringify([cards, errors, quiet]);
     if (next === shown) return;
     shown = next;
     const focused = list.contains(document.activeElement)
@@ -132,6 +138,16 @@ export function relayCardList(
           item.append(box);
         }
 
+        // Without a task, why the relay does nothing is where the task would
+        // be, and only there.
+        const whyFirst = card.task === null && card.why !== null;
+        if (whyFirst) {
+          const line = document.createElement("p");
+          line.className = "relay-card-why";
+          line.textContent = card.why;
+          item.append(line);
+        }
+
         // What the relay does beside its task: a repair of one of the
         // contributor's pull requests, or a look at all of them.
         card.beside.forEach((work, index) => {
@@ -175,7 +191,7 @@ export function relayCardList(
 
         // Why the relay does nothing, and an error of its own.
         for (const [className, text] of [
-          ["relay-card-why", card.why],
+          ["relay-card-why", whyFirst ? null : card.why],
           ["relay-card-why", card.note],
           ["relay-card-error", errors[card.name] ?? card.error],
         ] as const)
@@ -195,7 +211,7 @@ export function relayCardList(
         const button = (words: string, action: CardAction | "session", wait = false) => {
           const press = document.createElement("button");
           press.type = "button";
-          press.className = action === "start" ? "btn btn-primary" : "btn";
+          press.className = action === "start" && !quiet ? "btn btn-primary" : "btn";
           press.textContent = words;
           press.dataset.control = action === "resume" ? "pause" : action;
           // The cards have the same buttons: say which relay each one is for.
@@ -218,8 +234,21 @@ export function relayCardList(
           link.setAttribute("aria-label", `Sign in: ${card.shown}`);
           actions.append(link);
         }
-        for (const action of card.actions)
-          button(cardLabel(action, card.task !== null), action, action === "start" && card.wait);
+        if (card.step) {
+          const link = document.createElement("a");
+          link.className = "btn";
+          link.dataset.control = "step";
+          link.textContent = card.step.words;
+          link.href = card.step.href;
+          link.setAttribute("aria-label", `${card.step.words}: ${card.shown}`);
+          actions.append(link);
+        }
+        for (const action of card.actions) {
+          if (handlers.stopAsks && action === "finish") continue;
+          const words =
+            handlers.stopAsks && action === "stop" ? "Stop" : cardLabel(action, card.task !== null);
+          button(words, action, action === "start" && card.wait);
+        }
         // A relay that runs has a session to look at, also while it is paused
         // or finishes its last task.
         if (card.actions.includes("stop")) button("Open session", "session");

@@ -365,7 +365,7 @@ test("named relays do not hide that the hive's own relay can be started", async 
   await expect(row.getByRole("heading")).toHaveText("bees");
   await expect(row.locator(".relay-card-state")).toHaveText("Not running");
   await expect(row.getByRole("button", { name: "Start: bees" })).toBeEnabled();
-  await row.getByRole("link", { name: "bees" }).click();
+  await row.getByRole("link", { name: "bees", exact: true }).click();
   await expect(start(page)).toBeEnabled();
   await expect(why(page)).toHaveText("Not contributing. To contribute, choose Start contributing.");
 

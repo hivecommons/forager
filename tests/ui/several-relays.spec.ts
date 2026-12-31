@@ -163,7 +163,7 @@ test("a card with a task says why its relay needs attention", async ({ page }) =
   await expect(item(page, "docs-scan").locator(".relay-card-why")).toHaveText(why);
   // The same words as on the relay's own page. The other cards have no such line.
   await expect(item(page, "bees").locator(".relay-card-why")).toHaveCount(0);
-  await item(page, "docs-scan").getByRole("link", { name: "docs-scan" }).click();
+  await item(page, "docs-scan").getByRole("link", { name: "docs-scan", exact: true }).click();
   await expect(page.locator("#why")).toHaveText(why);
 });
 
@@ -211,7 +211,7 @@ test("Stop all stops every relay, and can be taken back", async ({ page }) => {
 
 test("a relay has its own page, with controls for it alone", async ({ page }) => {
   await open(page);
-  await item(page, "docs-review").getByRole("link", { name: "docs-review" }).click();
+  await item(page, "docs-review").getByRole("link", { name: "docs-review", exact: true }).click();
   await expect(title(page)).toHaveText("docs-review");
   await expect(title(page)).toBeFocused();
   await expect(menu(page).locator('[aria-current="page"]')).toHaveText(["docs-review"]);
@@ -425,7 +425,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await fits();
     // The narrow sidebar has no names, so the list is the way there.
     await expect(menu(page)).toBeHidden();
-    await item(page, long).getByRole("link", { name: long }).click();
+    await item(page, long).getByRole("link", { name: long, exact: true }).click();
     await expect(title(page)).toHaveText(long);
     await fits();
     await page.getByRole("link", { name: "Status", exact: true }).click();

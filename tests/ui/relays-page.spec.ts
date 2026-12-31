@@ -225,8 +225,14 @@ test("the hive's own relay is a card with the same buttons as the others", async
   await open(page, working, saved);
   const own = relayRow(page, "example-hive");
   await expect(own).toContainText("The hive's own relay");
-  // It runs: Pause, Stop, Open session and Settings, and no Remove.
-  for (const name of ["Pause", "Stop", "Open session"])
+  // It runs with a task: Pause, the two ways to stop, Open session and
+  // Settings, and no Remove.
+  for (const name of [
+    "Pause",
+    "Finish the task, then stop",
+    "Hand the task back and stop",
+    "Open session",
+  ])
     await expect(own.getByRole("button", { name: new RegExp(`^${name}:`) })).toBeVisible();
   await expect(own.getByRole("link", { name: "Settings: example-hive" })).toBeVisible();
   await expect(own.getByRole("button", { name: /^Remove:/ })).toHaveCount(0);

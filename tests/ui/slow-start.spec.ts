@@ -212,8 +212,11 @@ test("the Status page shows the download in place of the idle banner", async ({ 
   // Another relay's download says nothing about the hive's own.
   await sendState(page, named);
   await expect(card(page, "Downloading what the relay docs needs")).toBeVisible();
-  await expect(page.locator("#state")).toBeVisible();
-  await expect(page.locator("#state")).toHaveAttribute("data-kind", "idle");
+  // The hive has a relay beside its own, so the cards are the page: the hive's
+  // own relay's card says it does not run, and the card of docs that it starts.
+  const cardOf = (name: string) => page.locator(`#relay-rows li[data-relay="${name}"]`);
+  await expect(cardOf("bees").locator(".relay-card-state")).toHaveText("Not running");
+  await expect(cardOf("docs").locator(".relay-card-state")).toHaveText("Starting…");
   // The foot of the sidebar is about all relays, and names the one that starts.
   await expect(page.locator("#sidebar-state")).toHaveText("Downloading…");
   await expect(page.locator("#sidebar-hive")).toHaveText("docs");
@@ -228,7 +231,12 @@ test("a relay that is being downloaded cannot be started or removed", async ({ p
   await open(page, "/relays", named);
   const row = page.locator('#relays li[data-relay="docs"]');
   await expect(row).toContainText("Starting");
-  await expect(row.getByRole("button")).toHaveCount(0);
+  // Its Start waits, and it has no Remove.
+  await expect(row.getByRole("button")).toHaveText(["Start"]);
+  await expect(row.getByRole("button", { name: "Start: docs" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
 });
 
 test("a cancelled start is no failure", async ({ page }) => {

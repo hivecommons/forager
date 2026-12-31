@@ -61,6 +61,8 @@
   /* States: the colour for text and icons, and the tint behind them */
   --success: #15803d;
   --success-surface: #e8f2ec;
+  /* Green words on the green tint: --success there is under 4.5:1. */
+  --success-text: #166534;
   --success-border: #16a34a;
   --info: #2563eb;
   --info-surface: #e9effd;
@@ -113,6 +115,7 @@
 
     --success: #74df9a;
     --success-surface: #203533;
+    --success-text: #74df9a;
     --success-border: #74df9a;
     --info: #80bfff;
     --info-surface: #213041;
@@ -904,7 +907,7 @@ summary:focus-visible {
 
 .relay-card-state[data-kind="working"] {
   background-color: var(--success-surface);
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .relay-card-state[data-kind="idle"] {
@@ -919,7 +922,7 @@ summary:focus-visible {
 
 .relay-card-state[data-kind="attention"] {
   background-color: var(--danger-surface);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* The task the relay works on, in a slightly lighter shade. */

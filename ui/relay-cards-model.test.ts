@@ -233,6 +233,57 @@ test("a relay that starts has a card that says so and waits", () => {
   assert.deepEqual(docs.actions, ["start"]);
 });
 
+test("a relay that ended and needs attention says so on its card", () => {
+  const ended = {
+    ...working,
+    relays: [working.relays![0]],
+    ended: [
+      {
+        name: "docs",
+        mode: "NeedsAttention",
+        relay: null,
+        task: null,
+        reason: { RelayStopped: { action: "" } },
+        quota: null,
+      },
+    ],
+  } as unknown as CardsState;
+  const [, docs] = relayCards(ended, joined(["docs"]));
+  assert.equal(docs.state, "Needs attention");
+  assert.equal(docs.kind, "attention");
+  assert.equal(docs.dismiss, true);
+});
+
+test("a relay that starts cannot be removed on Your relays", () => {
+  const starting = {
+    ...before,
+    starting: { relay: "docs", downloading: true, since: 0 },
+  } as CardsState;
+  const [, docs] = relayCards(starting, joined(["docs"]), 0, true);
+  assert.deepEqual(docs.actions, ["start"]);
+  assert.equal(docs.wait, true);
+});
+
+test("a relay whose key was refused leads to the boxes of its tool", () => {
+  const refused = {
+    ...working,
+    relays: [
+      working.relays![0],
+      {
+        name: "docs",
+        mode: "NeedsAttention",
+        relay,
+        task: null,
+        reason: { ToolKeyRefused: { action: "Enter a working one in Preferences" } },
+        quota: null,
+      },
+    ],
+  } as unknown as CardsState;
+  const [own, docs] = relayCards(refused, joined(["docs"], { relay_tools: { docs: "bob" } }));
+  assert.deepEqual(docs.step, { href: "preferences.html#bob", words: "Open Preferences" });
+  assert.equal(own.step, null);
+});
+
 test("the summary card counts the relays that work", () => {
   const said = summaryText(working, joined());
   assert.equal(said.count, "2 of 2 relays are working");

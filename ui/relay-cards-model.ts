@@ -75,6 +75,9 @@ export interface RelayCard {
   actions: CardAction[];
   /// It waits for a sign-in to agy, whose steps are on the relay's own page.
   signIn: boolean;
+  /// Where the relay sends the contributor first, when its key was refused
+  /// or used up: the boxes of its AI tool in Preferences.
+  step: { href: string; words: string } | null;
   /// It ended by itself, and the card says so until told not to (Status).
   dismiss: boolean;
   /// The relay whose Settings page a copy shares with its relay.
@@ -219,9 +222,19 @@ function ownCard(
     settings: hive,
     actions,
     signIn: runs && waitsAgy(state.reason),
+    // The banner leads to Preferences for the hive's own relay.
+    step: null,
     dismiss: false,
     wait: Boolean(state.starting) || starts,
   };
+}
+
+/// The way to the boxes of the relay's AI tool in Preferences, while its key
+/// was refused or has nothing left.
+function keyStep(row: RelaySummary | undefined, starts: boolean, tool: string): RelayCard["step"] {
+  const reason = row?.mode === "NeedsAttention" && !starts ? row.reason : null;
+  if (!reason?.ToolKeyRefused && !reason?.KeyLimitReached) return null;
+  return { href: `preferences.html#${tool}`, words: "Open Preferences" };
 }
 
 const waitsAgy = (reason: RelaySummary["reason"]): boolean =>
@@ -250,9 +263,12 @@ function namedCard(
 ): RelayCard {
   const { relay } = copyOf(name, known);
   const starts = state.starting?.relay === name;
+  const tool = savedTool(relay, profile, state.relay_tools) ?? row?.quota?.tool ?? toolOf(state);
   // A row in the state's list of relays runs, also when it reports no
   // container of its own; one that ended by itself does not.
   const runs = !starts && row !== undefined && !ended && row.relay?.status !== "stopped";
+  // One that ended by itself and needs attention says so, as its row did.
+  const attention = !starts && !runs && ended && row?.mode === "NeedsAttention";
   const actions: CardAction[] = [];
   if (runs) {
     actions.push(row!.mode === "Paused" ? "resume" : "pause");
@@ -260,12 +276,12 @@ function namedCard(
     actions.push("stop");
   } else {
     actions.push("start");
-    // Remove is only on Your relays, only for a relay that does not run, and
-    // only while no copy of it runs either.
+    // Remove is only on Your relays, only for a relay that does not run nor
+    // starts, and only while no copy of it runs either.
     const copyRuns = (state.relays ?? []).some(
       (each) => each.name !== name && copyOf(each.name, known).relay === relay,
     );
-    if (remove && !copyRuns) actions.push("remove");
+    if (remove && !copyRuns && !starts) actions.push("remove");
   }
   return {
     name,
@@ -275,11 +291,19 @@ function namedCard(
       ? "working"
       : runs
         ? statusKind(row!.mode, works(row!))
-        : row && row.reason && !ended
-          ? statusKind(row.mode, false)
-          : "idle",
-    state: starts ? "Starting…" : runs ? modeLabel(row!.mode) : "Not running",
-    tool: savedTool(relay, profile, state.relay_tools) ?? row?.quota?.tool ?? toolOf(state),
+        : attention
+          ? "attention"
+          : row && row.reason && !ended
+            ? statusKind(row.mode, false)
+            : "idle",
+    state: starts
+      ? "Starting…"
+      : runs
+        ? modeLabel(row!.mode)
+        : attention
+          ? "Needs attention"
+          : "Not running",
+    tool,
     savedForHive: false,
     model: modelLine(state, profile, relay, false),
     role: row?.role ?? state.relay_roles?.[relay.toLowerCase()] ?? null,
@@ -310,6 +334,7 @@ function namedCard(
     settings: relay,
     actions,
     signIn: runs && waitsAgy(row?.reason ?? null),
+    step: keyStep(row, starts, tool),
     dismiss: ended && !runs && !starts,
     wait: Boolean(state.starting) || starts,
   };

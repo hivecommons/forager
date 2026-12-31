@@ -79,10 +79,12 @@ function startResize(app: HTMLElement, sidebar: HTMLElement): void {
   sidebar.id ||= "app-sidebar";
   handle.setAttribute("aria-controls", sidebar.id);
   handle.tabIndex = 0;
-  // Beside the menu, not in it: .app places it. A page whose menu is
-  // positioned (the Hives page's sticks) would place it in the menu instead,
-  // where it stands out of the menu's edge and the menu scrolls sideways.
-  sidebar.after(handle);
+  // In the menu, so the header that opens the page holds it: every part of
+  // the page must sit in a landmark (the axe rule it calls "region"). The CSS
+  // fixes the edge to the window, so the menu's own scrolling, or a page
+  // whose menu is positioned (the Hives page's sticks), cannot take the edge
+  // with it or make the menu scroll sideways.
+  sidebar.append(handle);
 
   const apply = (next: number, keep: boolean) => {
     width = clampWidth(next, window.innerWidth);

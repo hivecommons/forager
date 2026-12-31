@@ -369,9 +369,12 @@ summary:focus-visible {
 }
 
 /* The edge between the menu and the page, which can be dragged. ui/sidebar.ts
-   adds it. */
+   adds it inside the menu, whose header is the page's landmark. Fixed to the
+   window: the menu scrolls and, on the Hives page, sticks, and neither may
+   move the edge or take the edge standing over the menu's border as a reason
+   to scroll sideways. */
 .sidebar-resize {
-  position: absolute;
+  position: fixed;
   z-index: 10;
   inset-block: 0;
   inset-inline-start: calc(var(--sidebar-width, 11.75rem) - 3px);

@@ -43,10 +43,11 @@ Test runs keep their logs in `target/test-logs/` and finish with
 a token or key fails the build. Run `./scripts/credential-scan.sh --self-test`
 to check the scanner itself.
 
-Three script checks also run on every pull request: one compares the Flatpak
+Four script checks also run on every pull request: one compares the Flatpak
 manifest's permissions with `docs/permissions.md`, one self-tests the release
-scripts, and one runs `shellcheck` and the self-test of `scripts/install.sh`
-(`./scripts/install.sh --self-test`). See
+scripts, one runs `shellcheck` and the self-test of `scripts/install.sh`
+(`./scripts/install.sh --self-test`), and one checks Prettier formatting
+(`npm run format:check`). See
 [Script checks on pull requests](docs/building.md#script-checks-on-pull-requests)
 for what they check and how to run them locally.
 

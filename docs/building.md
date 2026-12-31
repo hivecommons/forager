@@ -61,9 +61,10 @@ request, and starts the file in plain Debian, Ubuntu and Fedora images too.
 
 ## Script checks on pull requests
 
-Three more jobs in `.github/workflows/ci.yml` run on every pull request
-without a container build. All of them are plain Bash scripts, so you can
-run them from the checkout before you push.
+Four more jobs in `.github/workflows/ci.yml` run on every pull request
+without a container build. Three of them are plain Bash scripts and the
+fourth needs Node.js, so you can run them all from the checkout before
+you push.
 
 This section is the reference for these checks; CONTRIBUTING.md summarizes
 it, so update both when a job is added or removed.
@@ -128,6 +129,18 @@ runs `./scripts/install.sh --self-test-signature`, which downloads the cosign
 version pinned in the script, for both architectures, and checks that the
 real program accepts a right signature and refuses one that is not from the
 release workflow. Run it after changing the pinned version.
+
+The `format` job ("Check Prettier formatting") runs `npm run format:check`
+on Node.js 22, the Prettier check the Code style section of CONTRIBUTING.md
+asks for. It runs over the whole checkout, not only the files a pull request
+names. The four files that had already drifted when the job was added are
+listed in `.prettierignore`, each entry to be removed once that file is
+reformatted (#936). Run the same check with:
+
+```sh
+npm ci
+npm run format:check
+```
 
 ## End-to-end tests
 

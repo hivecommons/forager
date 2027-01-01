@@ -20,6 +20,8 @@ Forager in the browser is one file, `forager-web-x86_64` or
 `forager-web-aarch64`. Its pages are inside it. It needs a Linux system with
 glibc 2.36 or newer, as Fedora, Debian 12 and Ubuntu 24.04 and later have,
 and no desktop toolkit.
+On Windows it runs in WSL2. There is no macOS or native Windows build yet:
+macOS is tracked in #956, and native Windows has not been decided.
 
 ### Installing it by hand
 

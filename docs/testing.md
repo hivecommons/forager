@@ -31,6 +31,9 @@ do, and asks for your agreement, before anything runs.
 - A Linux desktop, or WSL2, on a 64-bit Intel or AMD computer (`uname -m`
   prints `x86_64`) or an ARM one (`aarch64`), with a current Chrome or
   Firefox.
+  Forager does not run natively on macOS or Windows. On Windows, use
+  WSL2. Native macOS is planned after the first full release (#956).
+  Native Windows has not been decided yet.
 - **Podman** (recommended) or **Docker**, working for your own user.
 - `curl`. Most distributions have it installed or in their package manager.
 - A **GitHub account**: Forager signs you in with it when it first starts.

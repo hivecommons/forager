@@ -66,7 +66,7 @@ do, and asks for your agreement, before anything runs.
    so name the test release:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/v0.1.0-rc2 bash
+   curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/v2027.1.0-rc bash
    ```
 
    The script says what it installed. It also adds Forager to your app menu
@@ -97,7 +97,7 @@ A newer test release is announced on the
    command refuses to run while Forager still runs, so that no old background
    service stays behind.
 2. Run the install command again, with the new release's tag in place of
-   `v0.1.0-rc2`. It cannot tell a release the maintainers have withdrawn, so
+   `v2027.1.0-rc`. It cannot tell a release the maintainers have withdrawn, so
    check the releases page for a withdrawn note before updating.
 3. Start Forager: the tab opens at **Status**, as on every start after the
    first. Use it as you would anyway, and look at what has changed.
@@ -140,7 +140,7 @@ When Forager does not open, or you would rather report from GitHub:
    idea](https://github.com/hivecommons/forager/issues/new/choose), one for
    each problem.
 3. Say what you did, what you saw and what you expected. A screenshot helps.
-4. Say which release you installed (for example `v0.1.0-rc2`), your
+4. Say which release you installed (for example `v2027.1.0-rc`), your
    distribution, your browser and whether you use WSL2.
 5. If something failed, add the lines of the log from that time. The Feedback
    page can add them for you.

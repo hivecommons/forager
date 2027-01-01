@@ -33,11 +33,18 @@ With Podman or Docker installed, run:
 ```sh
 ./scripts/build-linux.sh          # build
 ./scripts/build-linux.sh --test   # build and run the Rust and frontend tests
-npm run typecheck                  # type-check the frontend and its tests
 ```
 
 Set `CONTAINER_ENGINE=docker` to select Docker. CI runs the same script on
 every pull request.
+
+To type-check the frontend and its tests, install the Node.js dependencies
+and run:
+
+```sh
+npm ci
+npm run typecheck
+```
 
 Test runs keep their logs in `target/test-logs/` and finish with
 `./scripts/credential-scan.sh` over them; a log carrying anything shaped like
@@ -48,7 +55,8 @@ Four script checks also run on every pull request: one compares the Flatpak
 manifest's permissions with `docs/permissions.md`, one self-tests the release
 scripts, one runs `shellcheck` and the self-test of `scripts/install.sh`
 (`./scripts/install.sh --self-test`), and one checks Prettier formatting
-(`npm run format:check`). See
+and type-checks the frontend tests (`npm run typecheck` and
+`npm run format:check`). See
 [Script checks on pull requests](docs/building.md#script-checks-on-pull-requests)
 for what they check and how to run them locally.
 

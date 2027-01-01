@@ -129,15 +129,17 @@ version pinned in the script, for both architectures, and checks that the
 real program accepts a right signature and refuses one that is not from the
 release workflow. Run it after changing the pinned version.
 
-The `format` job ("Check Prettier formatting") runs `npm run format:check`
-on Node.js 22, the Prettier check the Code style section of CONTRIBUTING.md
-asks for. It runs over the whole checkout, not only the files a pull request
-names. The four files that had already drifted when the job was added are
-listed in `.prettierignore`, each entry to be removed once that file is
-reformatted (#936). Run the same check with:
+The `format` job ("Check TypeScript and Prettier formatting") runs
+`npm run typecheck` for the frontend and its tests, then
+`npm run format:check`, on Node.js 22. The format check is the one the Code
+style section of CONTRIBUTING.md asks for. It runs over the whole checkout,
+not only the files a pull request names. The four files that had already
+drifted when the job was added are listed in `.prettierignore`, each entry to
+be removed once that file is reformatted (#936). Run the same checks with:
 
 ```sh
 npm ci
+npm run typecheck
 npm run format:check
 ```
 

@@ -170,12 +170,13 @@ git tag -a v2027.1.0-rc -m 'Forager test release'
 git push origin v2027.1.0-rc
 ```
 
-Once the workflow succeeds, the GitHub release contains ten assets:
+Once the workflow succeeds, the GitHub release contains thirteen assets:
 
 - `Forager-x86_64.flatpak` and `Forager-x86_64.flatpak.sha256`
 - `Forager-aarch64.flatpak` and `Forager-aarch64.flatpak.sha256`
 - `forager-web-x86_64`, `forager-web-x86_64.sha256` and `forager-web-x86_64.sigstore.json`
 - `forager-web-aarch64`, `forager-web-aarch64.sha256` and `forager-web-aarch64.sigstore.json`
+- `install.sh`, `install.sh.sha256` and `install.sh.sigstore.json`
 
 To try the Flatpak, download its pair for the architecture shown by `uname -m`, then verify and
 install it (example for ARM64):
@@ -194,6 +195,15 @@ installer takes them from the latest release that is not a pre-release, so a
 test tag changes nothing for it. Until the first such release, every install
 stops at "could not download", and the README says there is no release for
 general use yet and leads testers to [Testing Forager](testing.md).
+
+The README's command fetches `install.sh` itself from the latest release
+too, never from `main`: whoever can change `main` could otherwise run code
+as everyone who installs, before any checksum or signature is checked. The
+`publish` job takes the script from the tagged commit and signs it beside
+the program files, so a change to `scripts/install.sh` reaches users only
+with the next release. Until the first full release the README's command
+has no script to fetch either; [Testing Forager](testing.md) fetches the
+script at the test release's tag.
 
 The installer also needs a keyless cosign bundle (`.sigstore.json`) beside
 each file, and refuses a program without a valid one. The `publish` job of

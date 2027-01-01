@@ -99,6 +99,17 @@ jobs:
         with:
           name: forager-web-aarch64
           path: release
+      # The installer the README runs, as it is at this tag, so that the
+      # script people pipe to bash comes from a release and not from main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: src
+      - name: Add the installer
+        working-directory: release
+        run: |
+          install -m 644 ../src/scripts/install.sh install.sh
+          sha256sum install.sh > install.sh.sha256
       - name: Verify every file and its checksum
         working-directory: release
         run: |
@@ -108,18 +119,21 @@ jobs:
             test -s "forager-web-${arch}"
             sha256sum --check "forager-web-${arch}.sha256"
           done
+          sha256sum --check install.sh.sha256
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.7
       # Keyless: the certificate names this workflow file at this tag, which
       # is the only identity scripts/install.sh accepts.
-      - name: Sign the program files
+      - name: Sign the program files and the installer
         working-directory: release
         run: |
           for arch in x86_64 aarch64; do
             cosign sign-blob --yes --bundle "forager-web-${arch}.sigstore.json" "forager-web-${arch}"
             test -s "forager-web-${arch}.sigstore.json"
           done
+          cosign sign-blob --yes --bundle install.sh.sigstore.json install.sh
+          test -s install.sh.sigstore.json
       - name: Create a new GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,4 +153,6 @@ jobs:
             release/forager-web-x86_64 release/forager-web-x86_64.sha256 \
             release/forager-web-x86_64.sigstore.json \
             release/forager-web-aarch64 release/forager-web-aarch64.sha256 \
-            release/forager-web-aarch64.sigstore.json
+            release/forager-web-aarch64.sigstore.json \
+            release/install.sh release/install.sh.sha256 \
+            release/install.sh.sigstore.json

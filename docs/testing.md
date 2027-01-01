@@ -69,7 +69,7 @@ do, and asks for your agreement, before anything runs.
    so name the test release:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/v0.1.0-rc2/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/v2027.1.0-rc bash
+   curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/v2027.1.0-rc/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/v2027.1.0-rc bash
    ```
 
    The script says what it installed. It also adds Forager to your app menu
@@ -175,7 +175,7 @@ Choose **Quit Forager** first, then remove the program. This takes its
 settings too; add `--keep-settings` to keep them:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/v0.1.0-rc2/scripts/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/v2027.1.0-rc/scripts/install.sh | bash -s -- --uninstall
 ```
 
 This leaves hivectl in `~/.local/bin`, the hives you joined in

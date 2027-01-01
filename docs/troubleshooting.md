@@ -603,9 +603,23 @@ the daily check first hears of the withdrawal, and again if the version
 to install changes — so you learn of it even with the window closed.
 
 *What to do:* choose **Quit Forager** and wait until it has quit, so that
-nothing of the faulty version keeps running. Then run
-`flatpak info io.github.hivecommons.Forager`. It shows the version you have,
-and whether the installation is `user` or `system`.
+nothing of the faulty version keeps running.
+
+**Browser version (`forager-web`, installed with `scripts/install.sh`):**
+whether Y is older or newer than your version, run the install script with
+`FORAGER_RELEASE_URL` pinned to release `vY` (replacing `vY` with the version
+the window names, from `github.com/hivecommons/forager/releases`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/vY bash
+```
+
+The script checks the checksum and signature, replaces `forager-web` in your
+home folder, and keeps your settings and logs. Start Forager again from the
+app menu or by running `forager-web`.
+
+**Flatpak:** run `flatpak info io.github.hivecommons.Forager`. It shows the
+version you have, and whether the installation is `user` or `system`.
 
 For a bundle from the releases page
 (`github.com/hivecommons/forager/releases`), whether Y is older or newer than

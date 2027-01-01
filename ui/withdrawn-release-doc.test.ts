@@ -22,12 +22,24 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
   for (const step of [
     "Quit Forager",
     "github.com/hivecommons/forager/releases",
+    "scripts/install.sh",
+    "FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/vY",
+    "forager-web",
+    "keeps your settings",
     "sha256sum --check Forager-x86_64.flatpak.sha256",
     "flatpak uninstall --user io.github.hivecommons.Forager",
     "flatpak install --user ./Forager-x86_64.flatpak",
   ]) {
     assert.ok(section.includes(step), `the section does not say "${step}"`);
   }
+  // The browser-version downgrade uses the same FORAGER_RELEASE_URL form as docs/testing.md.
+  const testing = read("docs/testing.md");
+  assert.ok(
+    testing.includes(
+      "scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/",
+    ),
+    "docs/testing.md changed the install.sh FORAGER_RELEASE_URL form",
+  );
   // Removing the app's data would lose the contributor's settings.
   assert.doesNotMatch(section, /uninstall[^\n`]*--delete-data/);
 

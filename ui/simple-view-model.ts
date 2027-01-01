@@ -297,14 +297,20 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
 
 /// Whether the contributor has yet to agree to work for the chosen hive with
 /// the chosen AI tool. The service refuses a start until then.
-function consentMissing(state: SimpleState): boolean {
+export function consentMissing(state: SimpleState): boolean {
   return state.hive !== null && state.setup !== undefined && state.setup.consent !== "Ok";
 }
 
 /// The plain-language line under the details: why nothing is running, or
-/// what Forager needs, when that is the case.
-export function whyLine(state: SimpleState): string {
-  const start = consentMissing(state) ? "Review consent" : "Start contributing";
+/// what Forager needs, when that is the case. `cards` is true while the page
+/// shows a card for each relay, where each card has its own Start and there
+/// is no Start contributing.
+export function whyLine(state: SimpleState, cards = false): string {
+  const start = consentMissing(state)
+    ? "Review consent"
+    : cards
+      ? "Start on a relay's card"
+      : "Start contributing";
   const after = afterTaskText(state);
   if (after !== null) return `${after} To go on instead, choose Keep contributing.`;
   // The service gives every Draining state the NoWork reason. That is not
@@ -330,7 +336,9 @@ export function whyLine(state: SimpleState): string {
       // Nothing was started since the service came up, so nothing waits.
       if (!state.hive) return "Not contributing. To contribute, choose a hive.";
       if (!state.relay && state.relays?.length)
-        return `The hive's own relay is not running. To start it, choose ${start}.`;
+        return `The hive's own relay is not running. To start it, choose ${
+          cards && !consentMissing(state) ? "Start on its card" : start
+        }.`;
       if (!state.relay) return `Not contributing. To contribute, choose ${start}.`;
       return "Waiting for a task from the hive.";
     case "Draining":
@@ -386,15 +394,19 @@ const besideText = (state: SimpleState): string =>
     .join("");
 
 /// What to say to a screen reader when the state changes: nothing for a
-/// snapshot that only moves the clock on.
-export function announcement(previous: SimpleState | null, state: SimpleState): string | null {
+/// snapshot that only moves the clock on. `cards` is as for `whyLine`.
+export function announcement(
+  previous: SimpleState | null,
+  state: SimpleState,
+  cards = false,
+): string | null {
   const sameTask =
     previous?.task?.repository === state.task?.repository &&
     previous?.task?.issue_or_pr === state.task?.issue_or_pr;
-  const why = whyLine(state);
+  const why = whyLine(state, cards);
   const beside = besideText(state);
   const sameWork = sameTask && previous !== null && besideText(previous) === beside;
-  if (previous && previous.mode === state.mode && sameWork && whyLine(previous) === why)
+  if (previous && previous.mode === state.mode && sameWork && whyLine(previous, cards) === why)
     return null;
   let text = `Forager: ${modeLabel(state.mode)}.`;
   if (state.task && statusKind(state.mode, true) === "working") {

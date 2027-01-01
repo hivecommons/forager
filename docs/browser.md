@@ -90,6 +90,9 @@ tab in your default browser. If the computer has no desktop (no `DISPLAY` or
 open instead. The address works once, for one minute. Start Forager again to
 get a new one.
 
+`forager-web --version` prints the version, the same one **Preferences** shows,
+and ends. It starts nothing and opens no tab.
+
 Quit the desktop window first: the window and the browser version share one
 background service, and its relays.
 

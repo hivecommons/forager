@@ -7,6 +7,8 @@
 //!   computer without a desktop.
 //! - `forager-web --service` is the background service, which the first
 //!   form starts.
+//! - `forager-web --version` prints the version, the one Preferences shows,
+//!   and ends: it starts no service and opens no tab.
 //! - `forager-web 'forager://hive/…'` opens Forager at the hive the link
 //!   names, as the desktop hands a link of Forager's scheme to the program
 //!   (`crate::link`).
@@ -18,10 +20,15 @@
 //! where the Feedback page reads it from.
 
 fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Before the log too: asking for the version changes nothing.
+    if args.iter().any(|a| a == "--version") {
+        println!("Forager {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     // Before anything else, so both this server process and the `--service`
     // process it spawns log somewhere a desktop launch can read.
     forager_web::logging::init();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--service") {
         return forager_web::service::run();
     }

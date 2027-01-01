@@ -319,6 +319,44 @@ test("while no relay runs, the card at the top says how to start one", async ({ 
   await expect(page.locator("#btn-stop-all")).toBeVisible();
 });
 
+test("a relay's name is a link only while it has a page of its own (#947)", async ({ page }) => {
+  const idle = { ...state, mode: "Idle", relay: null, task: null, relays: [] };
+  await open(page, idle, "/simple-view", { relays: ["docs-scan", "docs-review"] });
+
+  // Saved and not running: there is no page to open, so the name is text.
+  await expect(item(page, "docs-scan")).toBeVisible();
+  for (const name of ["bees", "docs-scan", "docs-review"]) {
+    await expect(item(page, name).locator(".relay-card-name")).toHaveText(name);
+    await expect(item(page, name).locator(".relay-card-name a")).toHaveCount(0);
+  }
+
+  // Once one runs, its name leads to its page again, and the others' to theirs.
+  await push(page, { ...idle, relays: [row("docs-scan", { mode: "Idle", reason: noWork })] });
+  const link = item(page, "docs-scan").getByRole("link", { name: "docs-scan" });
+  await expect(link).toBeVisible();
+  await expect(item(page, "docs-review").locator(".relay-card-name a")).toHaveCount(0);
+  await link.click();
+  await expect(title(page)).toHaveText("docs-scan");
+});
+
+test("Start on a card leads to the consent first, and starts nothing (#947)", async ({ page }) => {
+  const idle = {
+    ...state,
+    mode: "Idle",
+    relay: null,
+    task: null,
+    relays: [],
+    setup: { consent: { Missing: { fix: "Review and confirm the consent statement" } } },
+  };
+  await open(page, idle, "/simple-view", { relays: ["docs-scan"] });
+
+  await item(page, "docs-scan").getByRole("button", { name: "Start" }).click();
+  await page.waitForURL(/\/consent/);
+  await expect(page.getByText("Consent required before starting work")).toHaveCount(0);
+  // The page that had the card sent no start before it went.
+  expect(await calls(page)).toEqual([]);
+});
+
 test("the overview switch works with only added relays running", async ({ page }) => {
   await open(page, {
     ...state,

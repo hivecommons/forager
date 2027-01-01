@@ -62,6 +62,7 @@ import {
   saidOf,
   announceAll,
   renderAll,
+  showsCards,
   allNoNewTasks,
   askJoined,
 } from "./simple-view-relays.ts";
@@ -138,7 +139,7 @@ export function render(): void {
   byId("why").textContent = begins
     ? STARTING
     : page.relay === null
-      ? whyLine(page.state)
+      ? whyLine(page.state, showsCards())
       : whyRelay(page.state);
 
   const pause = pauseControl(page.state);
@@ -239,7 +240,9 @@ export function render(): void {
   // The outcome of a start is said once it is known.
   if (page.starting) return;
   const said =
-    several() && page.relay === null ? announceAll() : announcement(page.shown, page.state);
+    several() && page.relay === null
+      ? announceAll()
+      : announcement(page.shown, page.state, showsCards());
   if (said !== null) byId("announce").textContent = said;
   page.shown = page.state;
 }

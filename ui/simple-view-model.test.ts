@@ -235,6 +235,45 @@ test("a hive without a relay is not contributing, and says how to start", () => 
   assert.equal(whyLine(state), "Not contributing. To contribute, choose Start contributing.");
 });
 
+test("on the page of the cards, the way to start again is a card's Start (#947)", () => {
+  // After Stop all: the relay is stopped, and each card has its own Start.
+  const stopped = {
+    ...working(),
+    mode: "Idle",
+    task: null,
+    reason: { NoWork: { action: "Wait for work to become available" } },
+    relay: { ...working().relay!, status: "stopped" },
+  } as SimpleState;
+  assert.equal(
+    whyLine(stopped, true),
+    "Not contributing; the relay is stopped. To contribute again, choose Start on a relay's card.",
+  );
+  assert.match(announcement(null, stopped, true)!, /choose Start on a relay's card\.$/);
+  // The page of a single relay has Start contributing, and keeps its words.
+  assert.equal(
+    whyLine(stopped),
+    "Not contributing; the relay is stopped. To contribute again, choose Start contributing.",
+  );
+  assert.match(announcement(null, stopped)!, /choose Start contributing\.$/);
+  // Review consent is on both pages.
+  const noConsent = { ...stopped, setup: { consent: { Missing: { fix: "" } } } } as SimpleState;
+  assert.match(whyLine(noConsent, true), /choose Review consent\.$/);
+  // The hive's own relay has a card of its own there.
+  const ownOnly = {
+    mode: "Idle",
+    reason: null,
+    hive: working().hive,
+    relay: null,
+    task: null,
+    quota: null,
+    relays: [{ name: "docs" }],
+  } as unknown as SimpleState;
+  assert.equal(
+    whyLine(ownOnly, true),
+    "The hive's own relay is not running. To start it, choose Start on its card.",
+  );
+});
+
 test("the usage reading names the AI tool as the list does, not as hivectl does", () => {
   const reading = (tool: string) =>
     withToolName({ ...working(), quota: { ...working().quota!, tool } });

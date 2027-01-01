@@ -34,15 +34,16 @@ export async function openCardWork(
 }
 
 /// What a page does with a card's controls. `open` opens a task or a repair
-/// on GitHub. `linkName` makes a relay's name a link to its own page
-/// (Status); on Your relays the name is plain text. `signInPage` is the page
+/// on GitHub. `linkName` says whether a relay's name is a link to its own
+/// page (Status, for a relay that has one); otherwise, and on Your relays,
+/// the name is plain text. `signInPage` is the page
 /// the steps of a sign-in to agy are on.
 export interface CardHandlers {
   act: (action: CardAction, relay: string) => void;
   open: (event: Event, work: CardWork) => void;
   session: (relay: string) => void;
   dismiss?: (relay: string) => void;
-  linkName: boolean;
+  linkName: (card: RelayCard) => boolean;
   signInPage: string;
 }
 
@@ -57,7 +58,7 @@ export function relayCardList(
 ): (cards: RelayCard[], errors?: Record<string, string>, quiet?: boolean) => void {
   let shown = "";
   return (cards, errors = {}, quiet = false) => {
-    const next = JSON.stringify([cards, errors, quiet]);
+    const next = JSON.stringify([cards, errors, quiet, cards.map(handlers.linkName)]);
     if (next === shown) return;
     shown = next;
     const focused = list.contains(document.activeElement)
@@ -84,7 +85,7 @@ export function relayCardList(
         title.className = "relay-card-title";
         const name = document.createElement("h3");
         name.className = "relay-card-name";
-        if (handlers.linkName) {
+        if (handlers.linkName(card)) {
           const link = document.createElement("a");
           link.href = `#relay=${encodeURIComponent(card.name)}`;
           link.textContent = card.shown;

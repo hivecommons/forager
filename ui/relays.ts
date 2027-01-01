@@ -107,7 +107,7 @@ const cardHandlers: CardHandlers = {
   act,
   open: (event, work) => void openCardWork(event, work, byId("error")),
   session: (name) => void openSession(name),
-  linkName: false,
+  linkName: () => false,
   signInPage: "simple-view.html",
 };
 

@@ -429,8 +429,8 @@ your hivectl is too old for the tool: see
 stops taking tasks at your quota reserve. A tool that does not say how much is
 left has no reserve: each start of its relay stops after the number of new
 tasks saved for that tool (**Stop after** in **Preferences**), and then the
-relay is listed as "Not started by Forager" again. One that stopped by itself
-says why instead.
+relay is listed as "Not running" again. One that stopped by itself says why
+instead.
 
 ## Settings for one relay
 
@@ -706,9 +706,12 @@ single-relay view above.
   AI tool, model and effort, role, state and task, and its buttons — **Start**
   and **Settings** while it does not run, **Pause**, **Stop**, **Open
   session** and **Settings** while it runs. An error of one relay is on that
-  relay's card only.
-- A relay's name leads to its own page, on its card and under **Status** in
-  the sidebar. Its state, task, **Details** and controls are there for that relay
+  relay's card only. Before you have agreed to what Forager will do, a card's
+  **Start** opens the consent statement instead, as **Review consent** does,
+  and nothing starts until you agree.
+- The name of a relay that runs, or that stopped by itself, leads to its own
+  page, on its card and under **Status** in the sidebar. The name of one that
+  is only saved is plain text: it has no page of its own yet. Its state, task, **Details** and controls are there for that relay
   alone, **Open session** too. **No new tasks** is on the page of all of them
   as well, where it applies to every relay that can change whether it takes new
   tasks. **Usage** and **Recent work**
@@ -719,7 +722,10 @@ single-relay view above.
 - A relay that you added and that stopped by itself, or in a terminal, stays
   on its card and says why. **Start** starts it again. **Dismiss** takes the
   note away. If the relay is still saved, its card stays with **Not running**,
-  **Start** and **Settings**. A relay that took all its new tasks is listed as not running again, and a
+  **Start** and **Settings**. A relay that took all its new tasks, or that you
+  stopped, is listed as not running again; "Not started by Forager" is only on
+  one that Forager has not started since it came up, such as one started in a
+  terminal. A
   [copy](#settings-for-one-relay) of a relay has a card of its own, behind its
   relay with a number, such as "docs 2".
 - The foot of the sidebar counts them, such as "2 of 3 working". It is red when

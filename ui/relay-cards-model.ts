@@ -108,6 +108,9 @@ export interface CardsState extends RelaysState {
   /// without its own.
   hive_tool?: string;
   defaults?: { tool: string } | null;
+  /// The limits this service last started each relay with, by name in lower
+  /// case: there is an entry for every relay it started, also once it stops.
+  started_limits?: Record<string, unknown>;
 }
 
 /// The AI tool the hive's own relay will really run: the one the hive has of
@@ -234,6 +237,11 @@ function keyStep(row: RelaySummary | undefined, starts: boolean, tool: string): 
   return { href: `preferences.html#${tool}`, words: "Open Preferences" };
 }
 
+/// Whether this service started the relay `name`, also when it has stopped
+/// since.
+const startedHere = (state: CardsState, name: string): boolean =>
+  state.started_limits?.[name.toLowerCase()] !== undefined;
+
 const waitsAgy = (reason: RelaySummary["reason"]): boolean =>
   Boolean(reason?.AgyNotSignedIn || reason?.AgySignInNeeded);
 
@@ -312,7 +320,8 @@ function namedCard(
       : [],
     // Why it does nothing: a relay that runs and has no task says its reason,
     // one that needs attention says all of it, one that ended by itself says
-    // so, and one saved with hivectl that Forager does not run says that.
+    // so, and one saved with hivectl that Forager did not start says that. One
+    // that Forager started and stopped again is only not running.
     why:
       ended && !runs
         ? endedText(row?.reason ?? null)
@@ -322,7 +331,7 @@ function namedCard(
             : row!.mode === "Idle" && !works(row!)
               ? idleWhy(row!.reason)
               : null
-          : !starts && row === undefined
+          : !starts && row === undefined && !startedHere(state, name)
             ? "Not started by Forager"
             : null,
     error: null,

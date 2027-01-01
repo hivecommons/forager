@@ -11,7 +11,7 @@ import type { JoinedHive } from "./hive-choice.ts";
 import { allRows, canKeep, relayNames, viewOf } from "./several-relays.ts";
 import { invoke } from "./tauri.ts";
 import { byId, page } from "./simple-view-cards.ts";
-import { firstStep } from "./simple-view-model.ts";
+import { consentMissing, firstStep } from "./simple-view-model.ts";
 import { afterTaskText, relayStopped } from "./relay-status.ts";
 import { askStop } from "./simple-view-dialogs.ts";
 import { render, resumeLending, send, startContributing } from "./simple-view.ts";
@@ -21,7 +21,9 @@ export const showCards = relayCardList(byId("relay-rows"), {
   open: (event, work) => void openCardWork(event, work, byId("error")),
   session: (name) => void openSessionNamed(name),
   dismiss: (name) => void send("dismiss_relay", { relay: name }),
-  linkName: true,
+  // A relay has a page of its own only while it runs or has ended: the name
+  // of one that is only saved would lead nowhere.
+  linkName: (card) => relayNames(page.all).includes(card.name),
   signInPage: "",
 });
 const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
@@ -61,6 +63,16 @@ let quiet = false;
 // The cards again, for their running times, as the page last had them.
 export const refreshCards = () => showCards(cardsNow(), {}, quiet);
 
+// Whether the page is about all the relays, with a card for each: while no
+// relay is chosen and more than one runs, has ended or is saved. A start alone
+// can add a temporary card. Keep the running relay's banner until another
+// relay is saved, runs or ends.
+export function showsCards(): boolean {
+  const hive = page.all?.hive?.hive_name ?? "";
+  const saved = page.joined?.find((profile) => sameName(profile.name, hive))?.relays;
+  return page.relay === null && (relayNames(page.all).length > 0 || Boolean(saved?.length));
+}
+
 // While more than one relay runs the page has a part for all of them, and one
 // for each: what the address names. Everything about one relay is as it is when
 // that relay is the only one.
@@ -68,11 +80,8 @@ export function renderAll(): void {
   const names = relayNames(page.all);
   const rows = allRowsNow();
   const focused = document.activeElement;
-  // A start alone can add a temporary card. Keep the running relay's banner
-  // until another relay is saved, runs or ends.
   const hive = page.all?.hive?.hive_name;
-  const saved = page.joined?.find((profile) => sameName(profile.name, hive ?? ""))?.relays;
-  const overview = page.relay === null && (names.length > 0 || Boolean(saved?.length));
+  const overview = showsCards();
   const cards = overview ? cardsNow() : [];
   renderNoNewTasks(overview);
   byId("page-title").textContent =
@@ -251,6 +260,12 @@ function actOn(action: CardAction, name: string): void {
   const shown = shownName(name, knownNames(page.all?.hive?.hive_name));
   if (action === "stop") askStop(name);
   else if (action === "start") {
+    // Nothing starts before the consent: Start leads to it instead, as the
+    // banner's Review consent does, rather than to the service's refusal.
+    if (page.all && consentMissing(page.all)) {
+      window.location.href = "consent.html";
+      return;
+    }
     // A relay that has not started again since a restart is started with the
     // others that waited, as the card above the cards does.
     // The hive's own relay waits for the same press while the service says

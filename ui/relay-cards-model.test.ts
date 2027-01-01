@@ -150,6 +150,22 @@ test("an added relay that does not run has a card on both pages", () => {
   assert.ok(!status[0].actions.includes("remove"));
 });
 
+test("a relay Forager started and stopped is not 'Not started by Forager' (#947)", () => {
+  // The service keeps the limits it started a relay with, also once it
+  // stopped: that is the relay Forager started.
+  const stopped = { ...before, started_limits: { docs: { memory_gb: 4 } } } as CardsState;
+  const [, docs] = relayCards(stopped, joined(["docs"]));
+  assert.equal(docs.state, "Not running");
+  assert.equal(docs.why, null);
+  assert.deepEqual(docs.actions, ["start"]);
+  // Its name is compared without regard to case, as the service keeps it.
+  const [, upper] = relayCards(stopped, joined(["Docs"]));
+  assert.equal(upper.why, null);
+  // One it never started still says so.
+  const [, , scan] = relayCards(stopped, joined(["docs", "scan"]));
+  assert.equal(scan.why, "Not started by Forager");
+});
+
 test("a relay whose name hivectl wrote in another case has one card", () => {
   const runs = {
     ...working,

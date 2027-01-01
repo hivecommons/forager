@@ -36,8 +36,8 @@ privately and let us decide.
 
 No full release has been published yet. The newest tagged release is the
 pre-release [`v2027.1.0-rc`](https://github.com/hivecommons/forager/releases/tag/v2027.1.0-rc),
-published on 2027-01-01. Every published build has a number of its own,
-numbered by year, month and count
+published on 2027-01-01. From this build on, every published build has a
+number of its own, numbered by year, month and count
 ([#920](https://github.com/hivecommons/forager/issues/920)).
 
 Only the newest tagged release is supported. Security fixes land on `main`

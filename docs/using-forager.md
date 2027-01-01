@@ -93,11 +93,13 @@ above must be installed on the host itself.
 ## Finding your Forager version
 
 The **Preferences** page shows the version Forager is running, under
-**About**. The tray shows none, and the unbundled binary has no `--version`
-flag. To find the version without opening the window:
+**About**. The tray shows none, and the unbundled desktop binary has no
+`--version` flag. To find the version without opening the window:
 
 - **Flatpak install**: `flatpak info io.github.hivecommons.Forager` prints
   the version of the installed app.
+- **Browser version**: `forager-web --version` prints the version, the same
+  one **Preferences** shows, and ends.
 - **Built from source**: the `version` under `[workspace.package]` in
   `Cargo.toml` is the checkout's version. Unreleased checkouts share a
   version, so also note the commit you built from, `git rev-parse HEAD`

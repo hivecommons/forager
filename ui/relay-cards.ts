@@ -36,8 +36,8 @@ export async function openCardWork(
 /// What a page does with a card's controls. `open` opens a task or a repair
 /// on GitHub. `linkName` says whether a relay's name is a link to its own
 /// page (Status, for a relay that has one); otherwise, and on Your relays,
-/// the name is plain text. `signInPage` is the page
-/// the steps of a sign-in to agy are on.
+/// the name is plain text. `signInPage` is the page the steps of a sign-in
+/// to agy are on.
 export interface CardHandlers {
   act: (action: CardAction, relay: string) => void;
   open: (event: Event, work: CardWork) => void;

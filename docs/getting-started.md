@@ -707,12 +707,14 @@ single-relay view above.
   and **Settings** while it does not run, **Pause**, **Stop**, **Open
   session** and **Settings** while it runs. An error of one relay is on that
   relay's card only. Before you have agreed to what Forager will do, a card's
-  **Start** opens the consent statement instead, as **Review consent** does,
-  and nothing starts until you agree.
+  **Start** on this page opens the consent statement instead, as
+  **Review consent** does, and nothing starts until you agree; on
+  **Your relays** it reports the service's refusal until you agree.
 - The name of a relay that runs, or that stopped by itself, leads to its own
   page, on its card and under **Status** in the sidebar. The name of one that
-  is only saved is plain text: it has no page of its own yet. Its state, task, **Details** and controls are there for that relay
-  alone, **Open session** too. **No new tasks** is on the page of all of them
+  is only saved is plain text: it has no page of its own yet. Its state,
+  task, **Details** and controls are there for that relay alone,
+  **Open session** too. **No new tasks** is on the page of all of them
   as well, where it applies to every relay that can change whether it takes new
   tasks. **Usage** and **Recent work**
   are not: they are only on the page of all of them. **Stop this relay** leaves the others
@@ -725,9 +727,8 @@ single-relay view above.
   **Start** and **Settings**. A relay that took all its new tasks, or that you
   stopped, is listed as not running again; "Not started by Forager" is only on
   one that Forager has not started since it came up, such as one started in a
-  terminal. A
-  [copy](#settings-for-one-relay) of a relay has a card of its own, behind its
-  relay with a number, such as "docs 2".
+  terminal. A [copy](#settings-for-one-relay) of a relay has a card of its
+  own, behind its relay with a number, such as "docs 2".
 - The foot of the sidebar counts them, such as "2 of 3 working". It is red when
   one of them needs you. While an added relay starts and no other one you added
   runs, the foot of the sidebar says so, with its name.

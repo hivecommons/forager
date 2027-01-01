@@ -582,7 +582,8 @@ stops the ones it supervises. So decide which hive you will stay on:
 - For the hive you stay on, choose it on the **Choose a hive** screen if it is
   not chosen already, then **Run more than one relay**, which opens
   **Your relays**. A relay left over is listed as "Not started by Forager", and
-  so is one that does not run. Choose **Start** to have Forager supervise it,
+  so is one that does not run and that Forager has not started since it came
+  up. Choose **Start** to have Forager supervise it,
   or stop it in a terminal as above. For a relay that ran copies, the hive's
   own included, run `hivectl relay stop <name>` first, then start it in Forager
   and choose its number of copies again.

@@ -610,9 +610,7 @@ whether Y is older or newer than your version, run the install script with
 `FORAGER_RELEASE_URL` pinned to release `vY` (replacing `vY` with the version
 the window names, from `github.com/hivecommons/forager/releases`):
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/vY bash
-```
+`curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/vY bash`
 
 The script checks the checksum and signature, replaces `forager-web` in your
 home folder, and keeps your settings and logs. Start Forager again from the

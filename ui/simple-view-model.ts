@@ -17,6 +17,7 @@ export interface TaskView {
   repository: string;
   issue_or_pr: string;
   elapsed_seconds: number;
+  progress: string | null;
 }
 
 /// The part of the service's state the Simple View reads.
@@ -207,7 +208,7 @@ export function tasksText(state: SimpleState): string | null {
 
 /// The issue or pull request as the relay names it, made readable: a bare
 /// number becomes "#123".
-export function taskText(task: TaskView): string {
+export function taskText(task: Pick<TaskView, "issue_or_pr">): string {
   const name = task.issue_or_pr.trim();
   return /^\d+$/.test(name) ? `#${name}` : name;
 }
@@ -222,7 +223,9 @@ export interface GitHubTask {
 /// Where `task` is on GitHub, which leads on from the address when the number
 /// is a pull request's. Null when the hive sent anything but `owner/name` and a
 /// number. `issue_address` in src-tauri/src/commands.rs has the same rule.
-export function taskOnGitHub(task: TaskView): GitHubTask | null {
+export function taskOnGitHub(
+  task: Pick<TaskView, "repository" | "issue_or_pr">,
+): GitHubTask | null {
   const { repository } = task;
   const number = /^#(\d+)$/.exec(taskText(task))?.[1];
   if (!number || !/^[A-Za-z0-9_-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/.test(repository)) return null;

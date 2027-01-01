@@ -33,6 +33,7 @@ With Podman or Docker installed, run:
 ```sh
 ./scripts/build-linux.sh          # build
 ./scripts/build-linux.sh --test   # build and run the Rust and frontend tests
+npm run typecheck                  # type-check the frontend and its tests
 ```
 
 Set `CONTAINER_ENGINE=docker` to select Docker. CI runs the same script on

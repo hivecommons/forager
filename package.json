@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc && cp ui/*.html ui/*.css src-tauri/icons/icon.svg dist/ && cp -r ui/prototype dist/ && node scripts/build-help.mjs",
     "test": "cd ui && node --test",
+    "typecheck": "tsc -p tsconfig.test.json",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:a11y": "playwright test",
@@ -15,6 +16,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1",
+    "@types/node": "22.20.8",
     "axe-core": "4.14.1",
     "prettier": "3.10.3",
     "serve": "14.2.8",

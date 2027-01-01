@@ -50,7 +50,7 @@ jobs:
           if-no-files-found: error
 
   format:
-    name: Check Prettier formatting
+    name: Check TypeScript and Prettier formatting
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -62,6 +62,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Type-check frontend tests
+        run: npm run typecheck
       - name: Check formatting
         run: npm run format:check
 

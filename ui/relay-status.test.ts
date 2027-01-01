@@ -23,7 +23,7 @@ const state = (json: string): RelayState => JSON.parse(json);
 test("the reason sentences agree with the shared Rust and TypeScript fixture", () => {
   const rows = JSON.parse(
     readFileSync(new URL("../tests/fixtures/reason-text.json", import.meta.url), "utf8"),
-  );
+  ) as { code: string; reason: Reason; text: string }[];
   assert.ok(rows.length > 30, "the fixture carries every reason form");
   for (const { code, reason, text } of rows) {
     // The sentence is the part of reasonText before the action it appends.
@@ -31,16 +31,16 @@ test("the reason sentences agree with the shared Rust and TypeScript fixture", (
   }
   // The table that reasonText looks codes up in carries every code the fixture
   // does, except the two it builds its own sentence for, and no extra one.
-  const tableCodes = [
-    ...new Set(rows.map((row: { reason: Reason }) => Object.keys(row.reason)[0])),
-  ].filter((code: string) => code !== "TasksTaken" && code !== "LoginExpired");
+  const tableCodes = [...new Set(rows.map((row) => Object.keys(row.reason)[0]))].filter(
+    (code) => code !== "TasksTaken" && code !== "LoginExpired",
+  );
   assert.deepEqual(Object.keys(REASON_TEXT).sort(), tableCodes.sort());
   // The same one-to-one for the sentences FeatureMissing picks by `what`. The
   // row whose `what` is none of them keeps the general sentence, so it is the
   // fallback, not a table entry.
   const whats = [
     ...new Set(
-      rows.flatMap((row: { reason: Reason; text: string }) => {
+      rows.flatMap((row) => {
         const detail = row.reason.FeatureMissing;
         return detail && row.text !== REASON_TEXT.FeatureMissing ? [detail.what] : [];
       }),

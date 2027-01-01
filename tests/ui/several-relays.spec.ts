@@ -332,7 +332,10 @@ test("a relay's name is a link only while it has a page of its own (#947)", asyn
 
   // Once one runs, its name leads to its page again, and the others' to theirs.
   await push(page, { ...idle, relays: [row("docs-scan", { mode: "Idle", reason: noWork })] });
-  const link = item(page, "docs-scan").getByRole("link", { name: "docs-scan" });
+  // Only the name: the card's "Settings: docs-scan" is a link too.
+  const link = item(page, "docs-scan")
+    .locator(".relay-card-name")
+    .getByRole("link", { name: "docs-scan" });
   await expect(link).toBeVisible();
   await expect(item(page, "docs-review").locator(".relay-card-name a")).toHaveCount(0);
   await link.click();
@@ -350,11 +353,28 @@ test("Start on a card leads to the consent first, and starts nothing (#947)", as
   };
   await open(page, idle, "/simple-view", { relays: ["docs-scan"] });
 
+  // Keep what the page with the card sends where it outlives the page.
+  await page.evaluate(() => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: Function } } }).__TAURI__
+      .core;
+    const invoke = core.invoke;
+    core.invoke = (command: string, args?: unknown) => {
+      const sent = JSON.parse(sessionStorage.getItem("sent") ?? "[]");
+      sessionStorage.setItem("sent", JSON.stringify([...sent, command]));
+      return invoke(command, args);
+    };
+  });
   await item(page, "docs-scan").getByRole("button", { name: "Start" }).click();
   await page.waitForURL(/\/consent/);
   await expect(page.getByText("Consent required before starting work")).toHaveCount(0);
-  // The page that had the card sent no start before it went.
-  expect(await calls(page)).toEqual([]);
+  // The page that had the card sent no start before it went, and the consent
+  // page, which asks for its statement, sends none either.
+  const sent: string[] = await page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("sent") ?? "[]"),
+  );
+  const starts = (commands: string[]) => commands.filter((command) => command.startsWith("start"));
+  expect(starts(sent)).toEqual([]);
+  expect(starts((await calls(page)).map(([command]) => command))).toEqual([]);
 });
 
 test("the overview switch works with only added relays running", async ({ page }) => {

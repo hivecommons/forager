@@ -10,7 +10,8 @@ pub struct Settings {
     /// Whether to start the service at user login.
     pub start_at_login: bool,
 
-    /// Percentage of AI quota to reserve for the user (0-100).
+    /// Percentage of AI quota to reserve for the user (0-100). A file value
+    /// above 100 is read as 100, see [`parse_settings`].
     pub quota_reserve_percent: u8,
 
     /// The AI tool Forager lends, one of [`crate::tools::TOOLS`]. Not written
@@ -602,10 +603,25 @@ pub fn load_settings() -> crate::error::Result<Settings> {
     let path = settings_path();
     if path.exists() {
         let content = std::fs::read_to_string(&path)?;
-        Ok(serde_json::from_str(&content)?)
+        Ok(parse_settings(&content)?)
     } else {
         Ok(Settings::new())
     }
+}
+
+/// Read settings from the text of a settings file. A `quota_reserve_percent`
+/// above 100, which only a hand edit can write, is read as 100 with a
+/// warning, as every other path that sets the reserve holds it.
+pub fn parse_settings(text: &str) -> serde_json::Result<Settings> {
+    let mut settings: Settings = serde_json::from_str(text)?;
+    if settings.quota_reserve_percent > 100 {
+        tracing::warn!(
+            "quota_reserve_percent {} in the settings file is above 100; using 100",
+            settings.quota_reserve_percent
+        );
+        settings.quota_reserve_percent = 100;
+    }
+    Ok(settings)
 }
 
 /// Save settings to disk.
@@ -666,6 +682,22 @@ fn starts_unencrypted(address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reserve_above_100_in_the_file_is_read_as_100() {
+        let text = r#"{"start_at_login": false, "quota_reserve_percent": 150}"#;
+        assert_eq!(parse_settings(text).unwrap().quota_reserve_percent, 100);
+        let text = r#"{"start_at_login": false, "quota_reserve_percent": 100}"#;
+        assert_eq!(parse_settings(text).unwrap().quota_reserve_percent, 100);
+        let text = r#"{"start_at_login": false, "quota_reserve_percent": 35}"#;
+        assert_eq!(parse_settings(text).unwrap().quota_reserve_percent, 35);
+    }
+
+    #[test]
+    fn a_reserve_above_255_in_the_file_does_not_load() {
+        let text = r#"{"start_at_login": false, "quota_reserve_percent": 300}"#;
+        assert!(parse_settings(text).is_err());
+    }
 
     #[test]
     fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {

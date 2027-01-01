@@ -162,7 +162,9 @@ once, a lower one when it is stopped and started again.
 
 The page offers 0% to 50% in steps of ten. For another value, set
 `quota_reserve_percent` (a whole number from 0
-to 100, without quotation marks) in Forager's settings file,
+to 100, without quotation marks; a number from 101 to 255 is read as 100,
+with a warning in the log, and a larger one makes the whole file unreadable,
+as described below) in Forager's settings file,
 `$XDG_CONFIG_HOME/forager/settings.json` — `~/.config/forager/settings.json`
 on a normal install. Under the Flatpak install the sandbox keeps its own
 config, so the file is

@@ -741,7 +741,7 @@ impl ServiceStateMachine {
     /// Load and save settings, consent records among them, at `path`.
     pub fn with_settings_file(mut self, path: PathBuf) -> Self {
         self.settings = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+            Ok(text) => crate::settings::parse_settings(&text).unwrap_or_else(|e| {
                 // Kept aside, so the next save does not destroy what is left.
                 let kept = crate::settings::with_suffix(&path, ".unreadable");
                 warn!(
@@ -7863,6 +7863,29 @@ mod tests {
             assert!(stop_failed(sm.state.mode, &sm.state.reason), "crash: {crash}");
             assert!(sm.named[0].stop_failed(), "crash: {crash}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_reserve_above_100_in_the_settings_file_is_held_at_100() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let text = "{\"start_at_login\": false, \"quota_reserve_percent\": 150}";
+        std::fs::write(&path, text).unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        // The value hivectl is started with comes from here, so it is 100 too.
+        assert_eq!(sm.settings.quota_reserve_percent, 100);
+        assert!(!dir.path().join("settings.json.unreadable").exists());
+
+        let text = "{\"start_at_login\": false, \"quota_reserve_percent\": 300}";
+        std::fs::write(&path, text).unwrap();
+        let (tx, _rx) = broadcast::channel(16);
+        let sm = ServiceStateMachine::new(AuthToken::new(), tx).with_settings_file(path.clone());
+        assert_eq!(sm.settings.quota_reserve_percent, 20);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("settings.json.unreadable")).unwrap(),
+            text
+        );
     }
 
     #[tokio::test]

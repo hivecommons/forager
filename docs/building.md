@@ -210,3 +210,21 @@ access to the RustSec advisory database:
 cargo install --locked --version 0.23.0 cargo-audit
 cargo audit
 ```
+
+### Known audit warnings
+
+Some warnings cannot be fixed by updating the lockfile yet. Each one is listed
+here with what keeps it in the lockfile and what to check, so it is a decision
+someone made and not a warning everyone has learned to ignore. When the audit
+shows the cause is gone, update the lockfile and remove the entry.
+
+- **unsafe-libyaml 0.2.11** (RUSTSEC-2024-0449: unmaintained, the upstream
+  repository was archived in March 2024). It is reached only through
+  `serde_yaml_ng`, which `crates/forager-core` uses to read `hivectl`'s
+  GitHub hosts config (`crates/forager-core/src/hive/hivectl/auth.rs`).
+  There is no fixed version to update to; the advisory's suggested
+  alternative is a safe-Rust YAML parser such as `saphyr`
+  (`serde-saphyr` for serde users), which would drop `unsafe-libyaml`
+  from the lockfile when `serde_yaml_ng` is replaced. A vulnerability
+  published against it would fail the audit, and swapping the parser
+  would then be the fix.

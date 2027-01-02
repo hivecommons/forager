@@ -42,9 +42,9 @@ async fn github_cancellation_releases_the_shared_sign_in_lock() {
 }
 
 /// A page that is closed or reloaded never answers the prompt for Claude
-/// Code's code, and a browser does not tell the server that it is gone, as
-/// the window's `page_left` did. After [`CODE_WAIT`] the sign-in is taken
-/// back instead, and a new one can begin.
+/// Code's code, and a browser does not tell the server that it is gone.
+/// After [`CODE_WAIT`] the sign-in is taken back instead, and a new one
+/// can begin.
 #[tokio::test]
 async fn a_prompt_that_no_page_answers_ends_by_itself() {
     let sign_in = SignInState::default();
@@ -76,7 +76,7 @@ async fn the_page_answer_to_the_prompt_is_the_code() {
 }
 
 #[test]
-fn the_events_the_page_hears_are_the_windows() {
+fn the_events_the_page_hears() {
     assert_eq!(
         serde_json::to_value(SignInEvent::GithubStarted { attempt_id: 7 }).unwrap(),
         serde_json::json!({ "event": "github_started", "attempt_id": 7 })

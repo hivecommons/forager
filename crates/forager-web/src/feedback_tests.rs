@@ -17,10 +17,10 @@ fn what_the_page_wrote_is_kept_and_forgotten() {
     assert_eq!(kept_feedback().page, None);
 }
 
-/// What a page that opens again goes on from is shaped as the window's
-/// `Before`: the page reads `page` and `outcome` by those names.
+/// What a page that opens again goes on from is shaped as `Before` in
+/// `crate::feedback`: the page reads `page` and `outcome` by those names.
 #[test]
-fn what_a_page_opens_again_from_is_serialized_as_in_the_window() {
+fn what_a_page_opens_again_from_is_serialized_by_name() {
     let before = Before {
         page: Some(serde_json::json!({ "title": "A problem." })),
         outcome: None,

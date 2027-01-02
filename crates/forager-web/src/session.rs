@@ -37,8 +37,8 @@ const FORGOTTEN: Duration = Duration::from_secs(10 * 60);
 
 /// A tab that calls no command for this long is taken to be closed: a tab in
 /// sight looks at its session at least every ten seconds. A browser says
-/// nothing when a tab closes, as the window did, so this is what ends the
-/// commands that read and control the session, here and in the container.
+/// nothing when a tab closes, so this is what ends the commands that read
+/// and control the session, here and in the container.
 const GONE: Duration = Duration::from_secs(60);
 
 /// The key of a relay's session in [`Tabs`]. hivectl's names are the same in
@@ -75,8 +75,7 @@ fn running<'a>(state: &'a ForagerState, name: &str) -> Option<&'a RelayView> {
 /// token each relay's tab is known by.
 #[derive(Default)]
 pub struct Tabs {
-    /// One watched session per relay, as the window had one window per
-    /// relay.
+    /// One watched session per relay.
     watched: Mutex<HashMap<String, Arc<Watched>>>,
     /// The cookie token of each relay's session tab.
     tokens: Mutex<HashMap<String, Arc<Watched>>>,
@@ -275,10 +274,10 @@ enum Seen {
     NoAnswer,
 }
 
-/// Open a tab with the session of `relay`, or of the hive's own relay. As
-/// the window opened a window, the answer says what the page does instead:
-/// open the address of the new tab, which is on the origin of the session
-/// tabs and leads to that one relay's session.
+/// Open a tab with the session of `relay`, or of the hive's own relay. The
+/// answer says what the page does: open the address of the new tab, which
+/// is on the origin of the session tabs and leads to that one relay's
+/// session.
 pub async fn open(relay: Option<String>, app: &Arc<App>) -> Result<Value, String> {
     let state = get_service_state().await?;
     let relay = relay

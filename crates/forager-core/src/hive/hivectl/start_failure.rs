@@ -80,7 +80,7 @@ impl StartFailure {
     /// not a failure to classify: hivectl's text is then the reason to show.
     pub fn from_stderr(stderr: &str) -> Self {
         match still_starting(stderr) {
-            Some(downloading) => StillStarting { downloading, cause: start_cause(stderr) },
+            Some(downloading) => Self::StillStarting { downloading, cause: start_cause(stderr) },
             None => start_cause(stderr).map_or(Self::Unknown, Self::Cause),
         }
     }

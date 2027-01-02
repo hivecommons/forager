@@ -156,7 +156,7 @@ mod tests {
             ),
             (
                 "Authentication with wss://h.example failed: supervisor is not delegatable\n",
-                StartCause::RoleRefusal { why: RoleRefusal::UnknownRole, named: None },
+                StartCause::RoleRefused { why: RoleRefusal::UnknownRole, named: None },
             ),
         ] {
             assert_eq!(

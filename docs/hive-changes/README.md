@@ -1,11 +1,12 @@
 # Hive change proposals for Forager
 
-Forager is a Linux desktop app that lends a contributor's Claude Code to one
-hive in the background, shows what it is doing, and pauses or stops it safely,
-without a terminal. It reaches hive in exactly two ways: it runs **hivectl**
-for everything local, and it calls hive's **public HTTP** endpoints. It never
-reads hive's files itself, never imports hive's code and never touches the
-container runtime directly.
+Forager lends a contributor's Claude Code to one hive in the background, shows
+what it is doing, and pauses or stops it safely, without a terminal. Its pages
+run in the browser, served by one program on the contributor's Linux computer.
+It reaches hive in exactly two ways: it runs **hivectl** for everything local,
+and it calls hive's **public HTTP** endpoints. It never reads hive's files
+itself, never imports hive's code and never touches the container runtime
+directly.
 
 Each file below is one proposal for [hivecommons/hive](https://github.com/hivecommons/hive),
 written so it could be filed as an issue or RFC as it stands. Each states what

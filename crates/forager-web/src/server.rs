@@ -367,9 +367,8 @@ pub fn is_own_page(next: &str) -> bool {
     next.starts_with('/') && !next.starts_with("//") && !next.contains('\\') && !next.contains("..")
 }
 
-/// What a tab may not do, as the window's `kept_apart` says it: a session
-/// tab may only watch and control its own session, and no other tab may do
-/// that.
+/// What a tab may not do: a session tab may only watch and control its own
+/// session, and no other tab may do that.
 const MAY_NOT: &str = "This tab may not do that.";
 
 async fn invoke(

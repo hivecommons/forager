@@ -24,10 +24,9 @@ static RESPAWNS: AtomicU32 = AtomicU32::new(0);
 
 /// Set once the contributor has quit Forager and this process is ending.
 /// The service ended by a signal — the quit the service refused — goes
-/// without the `Exiting` event the graceful quit sends, so without this the
-/// lost connection would read as a crash and the service would come back,
-/// contributing again after the contributor ended it. The window's `LEAVING`
-/// guard keeps exactly that from happening.
+/// without the `Exiting` event the graceful quit sends, so without this
+/// guard the lost connection would read as a crash and the service would
+/// come back, contributing again after the contributor ended it.
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
 /// Whether this process is ending because the contributor quit Forager.
@@ -64,8 +63,7 @@ pub async fn restart_service() -> Result<(), String> {
 }
 
 /// Start the service unless it runs, as a page's command asks: nothing is
-/// started once Forager is quitting, as the window's
-/// `ensure_service_running` refuses to.
+/// started once Forager is quitting.
 pub async fn ensure_service() -> Result<(), String> {
     if leaving() {
         return Err("Forager is quitting.".into());
@@ -103,8 +101,8 @@ pub async fn watch(app: Arc<App>) {
         app.publish("forager://disconnected", Value::Null);
         if leaving() {
             // The service was ended by a signal, which says nothing on its
-            // way out: tell the tabs here, and end with it, as the window's
-            // `leave` does (`crate::server` sees this loop go).
+            // way out: tell the tabs here, and end with it
+            // (`crate::server` sees this loop go).
             app.publish("forager://exited", Value::Null);
             return;
         }

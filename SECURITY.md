@@ -21,7 +21,9 @@ processes, so in particular:
   to `hivectl` on standard input and the sign-in state hivectl keeps under
   `~/.config/hive`.
 - Spawning and controlling processes on the host — `hivectl`, `gh`,
-  `claude`, `podman` and `docker` — including anything reachable (see [permissions](docs/permissions.md)).
+  `claude`, `podman` and `docker` — and anything those programs can reach on
+  the host: Forager runs as the contributor's own program, with no sandbox
+  between it and them (see [permissions](docs/permissions.md)).
 - Downloading, verifying and installing hivectl
   (`crates/forager-core/src/hive/hivectl/download.rs`).
 - The authenticated Unix socket between the web server and the

@@ -21,7 +21,7 @@ fn row(name: &str, relay: serde_json::Value) -> serde_json::Value {
 }
 
 /// The state of a service with the hive's own relay `own` and the named
-/// relays `rows`, as the window's tests build it.
+/// relays `rows`.
 fn state(own: serde_json::Value, rows: Vec<serde_json::Value>) -> ForagerState {
     let first = forager_core::service::state_machine::ServiceStateMachine::initial_state();
     let mut state = serde_json::to_value(first).unwrap();

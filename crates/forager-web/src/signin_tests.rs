@@ -42,9 +42,9 @@ async fn github_cancellation_releases_the_shared_sign_in_lock() {
 }
 
 /// A page that is closed or reloaded never answers the prompt for Claude
-/// Code's code, and a browser does not tell the server that it is gone, as
-/// the window's `page_left` did. After [`CODE_WAIT`] the sign-in is taken
-/// back instead, and a new one can begin.
+/// Code's code, and a browser does not tell the server that it is gone.
+/// After [`CODE_WAIT`] the sign-in is taken back instead, and a new one
+/// can begin.
 #[tokio::test]
 async fn a_prompt_that_no_page_answers_ends_by_itself() {
     let sign_in = SignInState::default();

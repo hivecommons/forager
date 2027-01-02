@@ -17,7 +17,7 @@ type CodeReply = oneshot::Sender<Option<String>>;
 /// it (`crate::server` sends it as a `forager://channel` event).
 pub type Progress = Arc<dyn Fn(SignInEvent) + Send + Sync>;
 
-/// What a sign-in tells the page, as the window's `SignInEvent`.
+/// What a sign-in tells the page.
 #[derive(Clone, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum SignInEvent {
@@ -27,7 +27,7 @@ pub enum SignInEvent {
     NeedCode { prompt_id: u32 },
 }
 
-/// The sign-ins of the pages, as the window's `SignInState`.
+/// The sign-ins of the pages.
 #[derive(Default)]
 pub struct SignInState {
     active: tokio::sync::Mutex<()>,
@@ -76,17 +76,17 @@ impl SignInState {
     }
 }
 
-/// The one sign-in state of this server, as the window's one `SignInState`.
+/// The one sign-in state of this server.
 static SIGN_IN: std::sync::LazyLock<SignInState> = std::sync::LazyLock::new(SignInState::default);
 
-/// The setup checks, installing hivectl and Start's run of the checks, one
-/// at a time, as the window's `checking` lock kept them.
+/// The setup checks, installing hivectl and Start's run of the checks, run
+/// one at a time through this lock.
 pub static CHECKING: std::sync::LazyLock<tokio::sync::Mutex<()>> =
     std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
 
-/// How long the page has to answer the prompt for Claude Code's code. The
-/// window learned from the page itself when it could no longer answer; a
-/// browser does not say, so after this the sign-in is taken back instead.
+/// How long the page has to answer the prompt for Claude Code's code. A
+/// browser does not say when the page can no longer answer, so after this
+/// the sign-in is taken back instead.
 const CODE_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Run the GitHub sign-in, telling `progress` what happens. Returns whether
@@ -131,7 +131,8 @@ pub async fn github(progress: Progress) -> Result<bool, String> {
         .await
 }
 
-/// Take back the GitHub sign-in `attempt_id` names, as the window's cancel.
+/// Take back the GitHub sign-in `attempt_id` names, ending its wait for an
+/// answer.
 pub fn cancel_github(attempt_id: u32) {
     SIGN_IN.cancel_github(Some(attempt_id));
 }
@@ -175,8 +176,8 @@ async fn answer_of(receive: oneshot::Receiver<Option<String>>, wait: Duration) -
     }
 }
 
-/// Answer the prompt `prompt_id` with `code`, as the window's
-/// `submit_claude_code`: an expired prompt refuses the answer.
+/// Answer the prompt `prompt_id` with `code`: an expired prompt refuses the
+/// answer.
 pub fn submit_code(prompt_id: u32, code: Option<String>) -> Result<(), &'static str> {
     let expired = "The Claude Code prompt expired. Start sign-in again.";
     let mut prompt = SIGN_IN.claude_prompt.lock().unwrap();
@@ -187,9 +188,8 @@ pub fn submit_code(prompt_id: u32, code: Option<String>) -> Result<(), &'static 
     sender.send(code).map_err(|_| expired)
 }
 
-/// Open the person's browser at `url`, as the window's opener did. The
-/// callbacks of `forager-core` take a fixed error text, so the cause is only
-/// logged.
+/// Open the person's browser at `url`. The callbacks of `forager-core` take
+/// a fixed error text, so the cause is only logged.
 fn open_browser(url: &str) -> Result<(), &'static str> {
     crate::launch::open_browser(url)
         .then_some(())

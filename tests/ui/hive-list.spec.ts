@@ -72,6 +72,7 @@ const open = async (page: Page, chosen: string | null = null) => {
           core: {
             Channel: class {
               constructor(public onmessage: (message: unknown) => void) {}
+              close() {}
             },
             async invoke(command: string, args: Record<string, unknown>) {
               asked.push(command === "join_hive" ? `join ${args.hive}` : command);

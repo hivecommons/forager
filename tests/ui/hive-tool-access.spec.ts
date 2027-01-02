@@ -62,7 +62,9 @@ const open = async (page: Page, now: object) => {
       saves,
       foragerTest: {
         core: {
-          Channel: class {},
+          Channel: class {
+            close() {}
+          },
           invoke: async (command: string, args: Record<string, string> = {}) =>
             structuredClone(run(command, args)),
         },

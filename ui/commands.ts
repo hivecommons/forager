@@ -10,8 +10,8 @@ export function invoke<T = void>(command: string, args?: Record<string, unknown>
   });
 }
 
-export function channel<T>(onmessage: (message: T) => void): object {
-  return new browser.Channel(onmessage);
+export function channel<T>(onmessage: (message: T) => void): browser.Channel<T> {
+  return new browser.Channel<T>(onmessage);
 }
 
 /// Call `handler` with each payload of the app event `event`.

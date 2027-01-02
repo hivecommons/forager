@@ -103,7 +103,9 @@ const open = async (
         handlers,
         foragerTest: {
           core: {
-            Channel: class {},
+            Channel: class {
+              close() {}
+            },
             async invoke(command: string, args: Record<string, string> = {}) {
               calls.push([command, args]);
               return structuredClone(run(command, args));

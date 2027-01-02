@@ -111,7 +111,9 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
         handlers,
         foragerTest: {
           core: {
-            Channel: class {},
+            Channel: class {
+              close() {}
+            },
             async invoke(command: string, args: Record<string, string> = {}) {
               calls.push([command, args]);
               return run(command, args);

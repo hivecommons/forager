@@ -45,7 +45,9 @@ const open = async (page: Page, url: string, state: object) => {
       calls,
       foragerTest: {
         core: {
-          Channel: class {},
+          Channel: class {
+            close() {}
+          },
           async invoke(command: string, args: unknown) {
             calls.push([command, args]);
             if (command in answers) return answers[command];

@@ -18,6 +18,7 @@ import type { Help, SetupHelp, Step } from "./setup-steps.js";
 import { linkedHive } from "./linked-hive.js";
 import { errorText } from "./service-error.ts";
 import { channel, invoke, listen } from "./commands.js";
+import type { Channel } from "./browser.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;
@@ -375,9 +376,14 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   for (const button of buttons) button.disabled = true;
   renderTool();
   signInStatus.textContent = "Starting sign-in…";
+  // The sign-in's channel, closed when the sign-in ends: an opener's answer
+  // can arrive after that — an opener that keeps the browser running itself
+  // is waited for in the background — and what the page no longer waits for
+  // must not change it.
+  let progress: Channel<SignInEvent> | undefined;
 
   try {
-    const progress = channel<SignInEvent>((message) => {
+    progress = channel<SignInEvent>((message) => {
       if (message.event === "github_started") {
         githubAttemptId = message.attempt_id;
         githubCode = "";
@@ -398,8 +404,12 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
           note(continueNote(lastChecks, {}, toolOf(toolState), doing));
         }
       } else if (message.event === "device_opened") {
-        githubOpened = message.opened;
-        showGitHubSignIn(true);
+        // Only while the code it was asked for is shown: once the sign-in is
+        // saved or taken back, its opener's answer has nothing left to say.
+        if (githubCode !== "") {
+          githubOpened = message.opened;
+          showGitHubSignIn(true);
+        }
       } else {
         claudePromptId = message.prompt_id;
         claudePageLink.href = message.url;
@@ -429,6 +439,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
       if (lastChecks?.claude_signin === "Ok") signInStatus.textContent = "";
     }
   } finally {
+    progress?.close();
     githubAttemptId = undefined;
     githubCode = "";
     githubOpened = undefined;

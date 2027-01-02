@@ -75,7 +75,12 @@ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {
         saves,
         answer: () => answer(),
         foragerTest: {
-          core: { Channel: class {}, invoke },
+          core: {
+            Channel: class {
+              close() {}
+            },
+            invoke,
+          },
           event: { listen: async () => () => {} },
         },
       });

@@ -84,6 +84,9 @@ interface Script {
   calls: [string, unknown][];
   copied: string[];
   checks: unknown;
+  // The channels the page made, oldest first: what the server sends one is
+  // delivered by `deliver`, also after the page closed it.
+  channels: { deliver(event: unknown): void }[];
   send(event: unknown): void;
   finish(completed: boolean): void;
   state(state: unknown): void;
@@ -103,6 +106,7 @@ async function open(
         calls: [],
         copied: [],
         checks,
+        channels: [],
         send: () => {},
         finish: () => {},
         state: () => {},
@@ -120,8 +124,19 @@ async function open(
         foragerTest: {
           core: {
             Channel: class {
+              // What the page hears, until it closes the channel.
+              hear: (message: unknown) => void;
+              open = true;
               constructor(onmessage: (message: unknown) => void) {
-                script.send = onmessage;
+                this.hear = onmessage;
+                script.channels.push(this);
+                script.send = (message) => this.deliver(message);
+              }
+              deliver(message: unknown) {
+                if (this.open) this.hear(message);
+              }
+              close() {
+                this.open = false;
               }
             },
             async invoke(command: string, args?: unknown) {
@@ -325,6 +340,60 @@ test("the GitHub code is linked to its page when no browser opened", async ({ pa
 
   await button(page, "Cancel GitHub sign-in").click();
   await expect(page.getByRole("status")).toHaveText("GitHub sign-in cancelled.");
+});
+
+// An opener's answer can arrive after the sign-in it belongs to is over: an
+// opener that keeps the browser running itself is waited for in the
+// background, up to its deadline. What the page no longer waits for must not
+// change it: the panel with the code stays away, and its Cancel button with
+// it.
+test("an opener's late answer does not bring a finished sign-in back", async ({ page }) => {
+  await open(page, signedOut);
+  const github = row(page, "3. GitHub sign-in");
+  await button(page, "Sign in to GitHub").click();
+  await send(page, { event: "github_started", attempt_id: 7 });
+  await send(page, { event: "device_code", code: "ABCD-1234" });
+  await button(page, "Cancel GitHub sign-in").click();
+  await expect(page.getByRole("status")).toHaveText("GitHub sign-in cancelled.");
+
+  // The opener answers only now, after the sign-in ended.
+  await send(page, { event: "device_opened", opened: true });
+  await expect(page.locator("#github-device")).toBeHidden();
+  await expect(button(page, "Cancel GitHub sign-in")).toBeHidden();
+  await expect(github).not.toContainText("ABCD-1234");
+  await expect(github).toContainText("Sign in to GitHub in your browser.");
+});
+
+// A second sign-in begun inside that window gets its instructions from its
+// own opener alone: the answer of the sign-in before it, arriving late, is
+// not its answer.
+test("an opener's late answer belongs to the sign-in it came from", async ({ page }) => {
+  await open(page, signedOut);
+  const github = row(page, "3. GitHub sign-in");
+  await button(page, "Sign in to GitHub").click();
+  await send(page, { event: "github_started", attempt_id: 7 });
+  await send(page, { event: "device_code", code: "ABCD-1234" });
+  await button(page, "Cancel GitHub sign-in").click();
+  await expect(page.getByRole("status")).toHaveText("GitHub sign-in cancelled.");
+
+  // A second sign-in, whose code is shown before its own opener has said
+  // whether a browser opened.
+  await button(page, "Sign in to GitHub").click();
+  await send(page, { event: "github_started", attempt_id: 8 });
+  await send(page, { event: "device_code", code: "WXYZ-9876" });
+  await expect(github).toContainText("Type this code on the GitHub page");
+
+  // The first sign-in's opener answers only now, on the channel the first
+  // sign-in closed when it ended: the second sign-in's instructions keep
+  // saying what its own opener has said — nothing yet.
+  await script(
+    page,
+    (app) => app.channels[0].deliver({ event: "device_opened", opened: true }),
+    null,
+  );
+  await expect(github).toContainText("Type this code on the GitHub page");
+  await expect(github).not.toContainText("Your browser has opened a GitHub page.");
+  await expect(github.getByText("WXYZ-9876")).toBeVisible();
 });
 
 test("a sign-in that passed can still be renewed, and stays passed", async ({ page }) => {

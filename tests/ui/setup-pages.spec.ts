@@ -32,7 +32,9 @@ const open = async (page: Page, address: string, state: object = STATE) => {
       script,
       foragerTest: {
         core: {
-          Channel: class {},
+          Channel: class {
+            close() {}
+          },
           async invoke(command: string, args: { role: string | null }) {
             switch (command) {
               case "get_state":

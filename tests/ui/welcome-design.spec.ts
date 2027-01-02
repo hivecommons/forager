@@ -83,6 +83,9 @@ async function open(
               constructor(onmessage: (message: unknown) => void) {
                 script.send = onmessage;
               }
+              close() {
+                script.send = () => {};
+              }
             },
             async invoke(command: string, args?: unknown) {
               script.calls.push([command, args]);

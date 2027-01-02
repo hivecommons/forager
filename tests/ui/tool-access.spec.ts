@@ -136,7 +136,9 @@ const open = async (
         },
         foragerTest: {
           core: {
-            Channel: class {},
+            Channel: class {
+              close() {}
+            },
             invoke: async (command: string, args: Record<string, string> = {}) =>
               run(command, args),
           },

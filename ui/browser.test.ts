@@ -231,6 +231,21 @@ test("browser: a tab hears the service disconnect while the server answers", asy
   stop();
 });
 
+test("browser: a channel that ended hears nothing the server still sends it", () => {
+  // A command whose page is done with it closes its channel: what the server
+  // still sends it — an opener's answer that comes after its deadline — must
+  // not change the page that no longer waits for it.
+  const heard: unknown[] = [];
+  const channel = new Channel<unknown>((message) => heard.push(message));
+  // What the server sends a channel, by the id it was given.
+  const sent = (message: unknown) =>
+    stream.get("forager://channel")!({ data: JSON.stringify({ id: channel.__channel, message }) });
+  sent("while the page waited");
+  channel.close();
+  sent("after the page was done");
+  assert.deepEqual(heard, ["while the page waited"]);
+});
+
 test("browser: a Forager that is not running is said so at the top, once, as an error", () => {
   const page = fakePage();
   showEnded(NOT_RUNNING, page.doc as unknown as Document);

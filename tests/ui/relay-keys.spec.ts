@@ -101,7 +101,9 @@ const open = async (page: Page, url: string, now: object, hives: object[] | null
         saves,
         foragerTest: {
           core: {
-            Channel: class {},
+            Channel: class {
+              close() {}
+            },
             invoke: async (command: string, args: Record<string, string> = {}) =>
               structuredClone(run(command, args)),
           },

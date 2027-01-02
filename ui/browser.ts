@@ -168,6 +168,13 @@ export class Channel<T> {
   constructor(onmessage: (message: T) => void) {
     channels.set(this.__channel, onmessage as (message: unknown) => void);
   }
+  /// Hear nothing this channel is sent from now on. A command whose page is
+  /// done with it is closed when it ends, so what the server still sends it
+  /// — an opener's answer that comes after its deadline — cannot change the
+  /// page that no longer waits for it.
+  close(): void {
+    channels.delete(this.__channel);
+  }
 }
 
 /// Call `handler` with each event `event` of this Forager.

@@ -48,6 +48,9 @@ async function open(page: Page): Promise<void> {
                 script.askForCode = () =>
                   onmessage({ event: "need_code", prompt_id: 3, url: claudePage });
               }
+              close() {
+                script.askForCode = () => {};
+              }
             },
             async invoke(command: string) {
               script.calls.push(command);

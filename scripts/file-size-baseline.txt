@@ -7,4 +7,4 @@
 1526 crates/forager-core/src/hive/hivectl.rs
 1754 crates/forager-core/src/service/relay.rs
 1585 crates/forager-core/src/service/runtime.rs
-5240 crates/forager-core/src/service/state_machine.rs
+5178 crates/forager-core/src/service/state_machine.rs

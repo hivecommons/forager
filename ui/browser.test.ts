@@ -7,11 +7,17 @@ import {
   listen,
   NOT_RUNNING,
   QUIT,
+  clearEnded,
   showEnded,
   showQuit,
 } from "./browser.ts";
 import { ServiceError } from "./service-error.ts";
 import { invoke } from "./commands.ts";
+
+// These tests fake the stream of one tab that reads it itself, as in a
+// browser without Web Locks. How the tabs share one stream is tested in
+// event-stream.test.ts.
+Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
 
 type Sent = { url: string; init: RequestInit };
 
@@ -133,6 +139,10 @@ function fakePage() {
     inert: false,
     setAttribute(name: string, value: string) {
       this[name] = value;
+    },
+    remove(this: Record<string, unknown>) {
+      body.children = body.children.filter((child) => child !== this);
+      if (made === this) made = null;
     },
   });
   let made: Record<string, unknown> | null = null;
@@ -257,6 +267,18 @@ test("browser: a Forager that is not running is said so at the top, once, as an 
   assert.equal(notice.textContent, NOT_RUNNING);
   assert.equal(notice.className, "page-alert text-danger");
   assert.equal(notice.role, "alert");
+});
+
+test("browser: the notice that Forager is not running goes when the stream is open again", () => {
+  const page = fakePage();
+  showEnded(NOT_RUNNING, page.doc as unknown as Document);
+  clearEnded(page.doc as unknown as Document);
+  assert.equal(page.notice(), null);
+  assert.equal(page.body.children.length, 2);
+  // A quit stays said.
+  showQuit(QUIT, page.doc as unknown as Document);
+  clearEnded(page.doc as unknown as Document);
+  assert.equal(page.notice()!.textContent, QUIT);
 });
 
 test("browser: a quit that worked closes the dialogs and covers the page", () => {

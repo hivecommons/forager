@@ -476,8 +476,17 @@ fn event_stream(
 
 /// The stylesheet of the skin. Forager's own look is the built `skin.css`, which
 /// sets nothing. It is that look too when the background service does not answer.
+///
+/// The skin comes from the last state the service sent (`crate::watch`), so a
+/// page is not held up while the service is busy — waiting for `hivectl` to
+/// stop a relay, say — and does not answer a new connection (#976). Only
+/// before the first state, or after the service went, is the service asked.
 async fn skin(State(app): State<Arc<App>>, request: Request) -> Response {
-    let state = forager_core::service::get_service_state().await.ok();
+    let last = app.last_state.lock().unwrap().clone();
+    let state = match last.and_then(|state| serde_json::from_value(state).ok()) {
+        Some(state) => Some(state),
+        None => forager_core::service::get_service_state().await.ok(),
+    };
     let stylesheet = app.skins.stylesheet(state.as_ref()).await;
     if stylesheet.is_empty() {
         return file(State(app), request).await;

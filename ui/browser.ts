@@ -1,6 +1,9 @@
 // A command is a POST to `/api/invoke/<command>`; events and the messages of
-// channels come from one stream of server-sent events, `/api/events`. The
-// browser sends the cookie with Forager's secret itself: no page can read it.
+// channels come from one stream of server-sent events, `/api/events`, which
+// the tabs of this browser share (`./event-stream.ts`). The browser sends the
+// cookie with Forager's secret itself: no page can read it.
+
+import { openStream, type Stream } from "./event-stream.ts";
 
 /// Events the server sends besides those of the pages.
 const CHANNEL_EVENT = "forager://channel";
@@ -28,7 +31,7 @@ type Handler = (payload: unknown) => void;
 
 const handlers = new Map<string, Set<Handler>>();
 const channels = new Map<string, (message: unknown) => void>();
-let source: EventSource | null = null;
+let source: Stream | null = null;
 let opened: Promise<void> | null = null;
 let ended = false;
 
@@ -65,6 +68,13 @@ export function showEnded(text: string, doc: Document | undefined = globalThis.d
   notice.textContent = text;
 }
 
+/// The stream is open again: a notice that Forager is not running goes. One
+/// that says Forager has quit stays.
+export function clearEnded(doc: Document | undefined = globalThis.document): void {
+  const notice = doc?.getElementById("forager-ended");
+  if (notice && notice.className !== "forager-quit") notice.remove();
+}
+
 /// Forager has quit: close what is open, cover the page and make nothing on
 /// it usable, so the tab says one thing — Forager has quit, and how to start
 /// it again — and no control looks usable. A quit that worked is no error,
@@ -83,29 +93,40 @@ export function showQuit(text = QUIT, doc: Document | undefined = globalThis.doc
 function connect(): Promise<void> {
   if (opened) return opened;
   opened = new Promise<void>((resolve) => {
-    source = new EventSource("/api/events");
-    source.onopen = () => resolve();
-    source.onerror = () => {
-      // The server is gone, or answers no more: the pages say the service
-      // does not answer, and the tab says why. `EventSource` tries again.
-      // After Forager has quit there is nothing left to say or to hear.
-      if (ended) return;
-      deliver("forager://disconnected", null);
-      showEnded(NOT_RUNNING);
-      resolve();
-    };
-    source.addEventListener(CHANNEL_EVENT, (event) => {
-      const { id, message } = JSON.parse((event as MessageEvent<string>).data);
-      channels.get(id)?.(message);
+    source = openStream({
+      open: () => {
+        if (!ended) clearEnded();
+        resolve();
+      },
+      error: () => {
+        // The server is gone, or answers no more: the pages say the service
+        // does not answer, and the tab says why. The stream tries again.
+        // After Forager has quit there is nothing left to say or to hear.
+        if (ended) return;
+        deliver("forager://disconnected", null);
+        showEnded(NOT_RUNNING);
+        resolve();
+      },
+      event: (name, data) => {
+        if (name === CHANNEL_EVENT) {
+          const { id, message } = JSON.parse(data);
+          channels.get(id)?.(message);
+        } else if (name === EXITED_EVENT) {
+          // A quit that worked. The tab says only that, over the whole page:
+          // it is not a lost connection, so the pages are not told the
+          // service is gone, which would show a restart they cannot use.
+          ended = true;
+          source?.close();
+          showQuit();
+        } else if (handlers.has(name)) {
+          // The server's own `forager://disconnected` — the service is gone
+          // while the server still answers — is heard here too; `error`
+          // covers only the server itself being gone.
+          deliver(name, JSON.parse(data));
+        }
+      },
     });
-    source.addEventListener(EXITED_EVENT, () => {
-      // A quit that worked. The tab says only that, over the whole page: it
-      // is not a lost connection, so the pages are not told the service is
-      // gone, which would show a restart they cannot use.
-      ended = true;
-      source?.close();
-      showQuit();
-    });
+    for (const event of handlers.keys()) source.listen(event);
   });
   return opened;
 }
@@ -186,13 +207,8 @@ export async function listen<T>(
   if (!handlers.has(event)) {
     handlers.set(event, new Set());
     void connect();
-    // Before the stream opens: the server sends the last state first. The
-    // server's own `forager://disconnected` — the service is gone while the
-    // server still answers — is heard here too; `onerror` covers only the
-    // server itself being gone.
-    source?.addEventListener(event, (message) =>
-      deliver(event, JSON.parse((message as MessageEvent<string>).data)),
-    );
+    // Before the stream opens: the server sends the last state first.
+    source?.listen(event);
   }
   handlers.get(event)!.add(wrapped);
   return () => handlers.get(event)?.delete(wrapped);

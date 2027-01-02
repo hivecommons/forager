@@ -145,9 +145,15 @@ export function openStream(
 
   // Set while this tab reads the stream for every tab.
   let reading: Stream | null = null;
+  let stopReading: (() => void) | null = null;
+
+  // How things stand as this tab knows it, whether it reads the stream
+  // itself or hears of it from the tab that reads: the answer to a `hello`
+  // can reach this tab after it has already been told the same by the
+  // reader, as an event told to every tab, so what it has heard since it
+  // asked is not told to it again.
   let open: boolean | null = null;
   let state: string | null = null;
-  let stopReading: (() => void) | null = null;
 
   const reader: Hears = {
     open() {
@@ -206,17 +212,33 @@ export function openStream(
         // may be a tab of a Forager that no longer runs, whose stream fails
         // while this tab's Forager runs. A reader whose stream does fail
         // tells every tab at its next try.
-        if (data.open === true) hears.open();
-        if (data.state !== null) hears.event(STATE, data.state);
+        if (data.open === true && open !== true) {
+          open = true;
+          hears.open();
+        }
+        if (data.state !== null && data.state !== state) {
+          state = data.state;
+          hears.event(STATE, data.state);
+        }
         break;
       case "open":
+        open = true;
         hears.open();
         break;
       case "error":
+        open = false;
         hears.error();
         break;
       case "event":
-        if (names.has(data.name)) hears.event(data.name, data.data);
+        if (!names.has(data.name)) break;
+        // How things stand as this tab knows it, as the reader told every
+        // tab: a state that changed is told, a service that went takes the
+        // last state with it, as on the server.
+        if (data.name === STATE) state = data.data;
+        else if (data.name === "forager://disconnected" || data.name === "forager://exited") {
+          state = null;
+        }
+        hears.event(data.name, data.data);
         break;
     }
   };

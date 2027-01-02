@@ -171,6 +171,30 @@ test("when the tab that reads the stream closes, another opens it for the rest",
   assert.deepEqual(first.heard, []);
 });
 
+test("a tab that asked how things stand is not told again what it heard meanwhile", async () => {
+  FakeSource.opened = [];
+  const sharing = browser();
+  const first = tab(sharing);
+  const second = tab(sharing);
+  const third = tab(sharing);
+  await settle();
+  first.stream.close();
+  // One turn only, as a busy browser can be: the lock has passed on and the
+  // next tab has opened its stream, but the `hello` of the waiting tab has
+  // not reached the new reader yet. The reader opens and tells the state to
+  // every tab before it answers that `hello`.
+  await new Promise((resolve) => setTimeout(resolve));
+  const now = FakeSource.opened[1];
+  now.onopen?.(new Event("open"));
+  now.tell("forager://state", { mode: "Paused" });
+  await settle();
+  // What the waiting tab heard from the reader is not told to it again by
+  // the answer to its `hello`.
+  for (const { heard } of [second, third])
+    assert.deepEqual(heard, ["open", 'forager://state {"mode":"Paused"}']);
+  assert.deepEqual(first.heard, []);
+});
+
 test("a tab that has closed its stream does not read it for the others", async () => {
   FakeSource.opened = [];
   const sharing = browser();

@@ -129,12 +129,16 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
     # only make the cache bigger. Coverage builds its copies into a target
     # directory of its own under the mounted one.
     if [[ -n ${CARGO_TARGET_DIR:-} ]]; then
-      mapfile -t members < <(
+      # The names come on one line, space-separated, so read -a splits them
+      # on that; mapfile would split on newlines and keep them all as one
+      # word, which cargo clean --package then rejects.
+      members=()
+      read -r -a members < <(
         cargo metadata --locked --no-deps --format-version 1 |
           node -e "let all = \"\";
             process.stdin.on(\"data\", chunk => all += chunk).on(\"end\", () =>
               console.log(JSON.parse(all).packages.map(p => p.name).join(\" \")))"
-      )
+      ) || true
       for member in "${members[@]}"; do
         cargo clean --package "$member"
         cargo clean --package "$member" --target-dir "$CARGO_TARGET_DIR/llvm-cov-target"

@@ -122,7 +122,7 @@ Forager uses the following resources on your computer.
 - Closes every connection from another user of this computer. It reads /proc/net/tcp to find the owner of each one
 - On 127.0.0.1, answers only requests that name it as 127.0.0.1, come from its own pages and carry the secret of this start. A browser gets the secret as an HttpOnly cookie, in exchange for a one-time ticket. On 127.0.0.2, answers only requests that name it as 127.0.0.2 and carry a session tab's cookie, and then only the commands of that tab's session
 - Writes the port and the secret to $XDG_RUNTIME_DIR/forager/browser.json, mode 0600, so that starting Forager again opens a tab on the running one. Removes the file when it ends
-- Opens the first tab with xdg-open. On a computer without a desktop it prints the address instead
+- Opens the first tab with xdg-open. On a computer without a desktop, or when the opener opens no browser, it prints the address instead
 - Sends desktop notifications itself, to org.freedesktop.Notifications on the session bus (see "Desktop notifications")
 
 ---

@@ -70,8 +70,9 @@ do, and asks for your agreement, before anything runs.
 
 3. Start Forager from the app menu, or run `forager-web`. If the terminal says
    "command not found", log out and in once, or use `~/.local/bin/forager-web`.
-   Forager opens a tab in your browser. Without a desktop it prints an
-   address to open instead; the address works once, for one minute.
+   Forager opens a tab in your browser. Without a desktop, or when the opener
+   opens no browser — as on WSL2 — it prints an address to open instead; the
+   address works once, for one minute.
 
 The tab opens at the Welcome screen, which checks what it needs, until you
 have agreed to the consent statement; after that, every start opens at

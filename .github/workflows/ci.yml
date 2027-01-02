@@ -34,6 +34,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The cargo home and target directory that scripts/build-linux.sh
+      # mounts into the container, so the dependency tree is downloaded and
+      # compiled once per change to what it depends on: the lock file, and
+      # the Containerfile that pins the compiler and the tools. One cache
+      # per architecture, because each job compiles for its own.
+      - name: Restore the cargo dependency cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ github.workspace }}/.forager-ci-cache/cargo-home
+            ${{ github.workspace }}/.forager-ci-cache/target
+          key: forager-ci-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'ci/Containerfile') }}
+          restore-keys: forager-ci-${{ matrix.arch }}-
       - run: ./scripts/build-linux.sh "$TEST_MODE"
         env:
           CONTAINER_ENGINE: docker
@@ -41,6 +54,7 @@ jobs:
           # Also run the end-to-end check of hive's signed release assets,
           # for this runner's architecture.
           FORAGER_E2E_HIVECTL: 1
+          FORAGER_CARGO_CACHE: ${{ github.workspace }}/.forager-ci-cache
       - name: Save Rust coverage report
         if: matrix.arch == 'x86_64'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

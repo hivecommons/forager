@@ -61,6 +61,21 @@ if [[ ${FORAGER_E2E_HIVECTL:-} == 1 ]]; then
   run_args+=(--env FORAGER_E2E_HIVECTL=1)
 fi
 
+# An optional host directory that keeps what the container run downloads
+# and compiles: its `cargo-home` becomes the container's CARGO_HOME
+# (/tmp/cargo) and its `target` the cargo target directory. CI restores a
+# directory there before the run and keeps it afterwards, so the
+# dependency tree is downloaded and compiled once per change to Cargo.lock
+# or ci/Containerfile instead of on every run (#994). The directories are
+# made here because the container engine would make a missing one itself,
+# as a user the container then cannot write as.
+if [[ -n ${FORAGER_CARGO_CACHE:-} ]]; then
+  mkdir -p "$FORAGER_CARGO_CACHE/cargo-home" "$FORAGER_CARGO_CACHE/target"
+  run_args+=(--volume "$FORAGER_CARGO_CACHE/cargo-home:/tmp/cargo:Z"
+    --volume "$FORAGER_CARGO_CACHE/target:/cache-target:Z"
+    --env CARGO_TARGET_DIR=/cache-target)
+fi
+
 build_args=()
 if [[ $mode == --coverage ]]; then
   build_args+=(--build-arg INSTALL_COVERAGE=true)
@@ -82,7 +97,7 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
     out=target/web-release
     file=forager-web-$(uname -m)
     rm -rf "$out" && mkdir -p "$out"
-    strip -o "$out/$file" target/release/forager-web
+    strip -o "$out/$file" "${CARGO_TARGET_DIR:-target}/release/forager-web"
     chmod 755 "$out/$file"
     # It must run on any normal Linux system, so it may use the C library and
     # the compiler support library, and nothing else.
@@ -107,5 +122,23 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
     npm test 2>&1 | tee "$logs/npm-test.log"
     ./scripts/credential-scan.sh --self-test
     ./scripts/credential-scan.sh "$logs"
+    # A target directory that survives the run (CARGO_TARGET_DIR is set
+    # only when one is mounted, #994) is kept to the dependency tree: the
+    # crates of the workspace itself are rebuilt on every run, because the
+    # commit they are built from changes, so their artifacts there would
+    # only make the cache bigger. Coverage builds its copies into a target
+    # directory of its own under the mounted one.
+    if [[ -n ${CARGO_TARGET_DIR:-} ]]; then
+      mapfile -t members < <(
+        cargo metadata --locked --no-deps --format-version 1 |
+          node -e "let all = \"\";
+            process.stdin.on(\"data\", chunk => all += chunk).on(\"end\", () =>
+              console.log(JSON.parse(all).packages.map(p => p.name).join(\" \")))"
+      )
+      for member in "${members[@]}"; do
+        cargo clean --package "$member"
+        cargo clean --package "$member" --target-dir "$CARGO_TARGET_DIR/llvm-cov-target"
+      done
+    fi
   fi
 ' -- "$@"

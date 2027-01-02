@@ -25,6 +25,20 @@ report on x86_64 and saves it as the `rust-lcov` artifact of the
 Linux CI run, for pull requests and for `main`. Download it from the run's
 summary page under Artifacts.
 
+## Keeping what the container downloads and compiles
+
+The container run throws its cargo home away, so every run downloads and
+compiles the whole dependency tree again. Set `FORAGER_CARGO_CACHE` to a
+directory to keep both between runs: the script mounts the directory's
+`cargo-home` as the container's cargo home and its `target` as the cargo
+target directory. Linux CI restores one there with a GitHub Actions cache
+keyed on `Cargo.lock` and `ci/Containerfile` (#994), so a pull request that
+changes neither reuses the dependency tree of the run before it. After a
+test run the script also removes the workspace's own crates from the cached
+target directory, because the commit they are built from changes on every
+run and they are rebuilt anyway. Keep the directory outside the checkout,
+and on one machine: what is cached is compiled for one architecture.
+
 ## The program for the browser
 
 `./scripts/build-linux.sh` builds [Forager](browser.md) as one program file. The feature

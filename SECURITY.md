@@ -37,10 +37,10 @@ privately and let us decide.
 ## Supported versions
 
 The newest tagged release is
-[`v2027.1.1`](https://github.com/hivecommons/forager/releases/tag/v2027.1.1),
-published on 2027-01-02, the first full release; before it every published
-build was a pre-release, `v2027.1.0-rc` the newest of them. Every published
-build has a number of its own, numbered by year, month and count
+[`v2027.1.1-rc`](https://github.com/hivecommons/forager/releases/tag/v2027.1.1-rc),
+published on 2027-01-02. It is a pre-release, like every build published so
+far; there is no full release yet. Every published build has a number of its
+own, numbered by year, month and count
 ([#920](https://github.com/hivecommons/forager/issues/920)).
 
 Only the newest tagged release is supported. Security fixes land on `main`

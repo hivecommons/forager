@@ -35,7 +35,9 @@ that another tag already carries too, however different the suffix, so the
 full release after `v2027.1.0-rc` is `v2027.1.1`, not `v2027.1.0`: a full
 release numbered like a published test build compares equal to it, and the
 daily update check, which only advertises strictly newer versions, would
-never offer the release to anyone on the test build.
+never offer the release to anyone on the test build. The taken numbers come
+from the origin's tag list, and a check that cannot list it refuses the tag
+rather than guess.
 
 Update the "Supported versions" section of [`SECURITY.md`](../SECURITY.md) in
 the same pull request, so it names the tag you are about to cut as the newest

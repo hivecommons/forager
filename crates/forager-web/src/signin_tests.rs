@@ -114,8 +114,11 @@ fn the_events_the_page_hears_are_the_windows() {
 #[test]
 fn the_device_code_is_shown_whether_or_not_a_browser_opened() {
     for opened in [true, false] {
-        let heard = std::sync::Mutex::new(Vec::new());
-        let progress: Progress = Arc::new(|event| heard.lock().unwrap().push(event));
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let progress: Progress = {
+            let heard = Arc::clone(&heard);
+            Arc::new(move |event| heard.lock().unwrap().push(event))
+        };
         let pages = std::sync::Mutex::new(Vec::new());
         let open = |url: &str| {
             pages.lock().unwrap().push(url.to_string());

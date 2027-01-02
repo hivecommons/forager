@@ -24,7 +24,12 @@ pub type Progress = Arc<dyn Fn(SignInEvent) + Send + Sync>;
 pub enum SignInEvent {
     GithubStarted { attempt_id: u32 },
     GithubSaving,
-    DeviceCode { code: String, opened: bool },
+    /// The code GitHub's sign-in needs, shown the moment it is had: whether
+    /// a browser was opened for it is the opener's answer, which follows as
+    /// [`SignInEvent::DeviceOpened`].
+    DeviceCode { code: String },
+    /// Whether a browser was opened for the code, once the opener has said.
+    DeviceOpened { opened: bool },
     NeedCode { prompt_id: u32, url: String },
 }
 
@@ -111,7 +116,7 @@ pub async fn github(progress: Progress) -> Result<bool, String> {
                 }
 
                 let token = github::authorize(&client_id, |code| {
-                    show_device_code(&shown, &launch::open_browser, code)
+                    show_device_code(&shown, launch::open_browser, code)
                 })
                 .await?;
                 Ok(Some(token))
@@ -153,7 +158,12 @@ pub async fn claude(progress: Progress) -> Result<(), String> {
     let asking = progress.clone();
     let result = auth::sign_in_claude_with(
         hivectl_path().as_deref(),
-        |url| launch::open_browser(url),
+        |url| {
+            // The opener's answer is not waited for: the sign-in goes on
+            // whether or not a browser opened, and the ask for the code that
+            // follows carries the address for the page to link.
+            launch::open_browser(url);
+        },
         move |url| {
             let url = url.to_owned();
             async move {
@@ -191,20 +201,22 @@ pub fn submit_code(prompt_id: u32, code: Option<String>) -> Result<(), &'static 
     sender.send(code).map_err(|_| expired)
 }
 
-/// Show the device code GitHub gave on the page, with whether a browser
-/// opened for it, and ask `open` for GitHub's device page. The sign-in goes
-/// on whether or not a browser opened — the page has the code and a link to
-/// GitHub's page either way — so this never fails the sign-in.
+/// Show the device code GitHub gave on the page the moment it is had, and
+/// whether a browser opened for it when the opener says so. The code is what
+/// the person needs next, and an opener that keeps the browser running
+/// itself never ends, so waiting for its answer would hold the code back.
+/// The sign-in goes on whether or not a browser opened — the page has the
+/// code and a link to GitHub's page either way — so this never fails the
+/// sign-in.
 fn show_device_code(
     shown: &Progress,
-    open: &impl Fn(&str) -> bool,
+    open: impl FnOnce(&str) -> launch::Opening,
     code: &str,
 ) -> Result<(), &'static str> {
-    let opened = open(github::VERIFICATION_URL);
-    shown(SignInEvent::DeviceCode {
-        code: code.into(),
-        opened,
-    });
+    let opening = open(github::VERIFICATION_URL);
+    shown(SignInEvent::DeviceCode { code: code.into() });
+    let shown = shown.clone();
+    opening.when_known(move |opened| shown(SignInEvent::DeviceOpened { opened }));
     Ok(())
 }
 

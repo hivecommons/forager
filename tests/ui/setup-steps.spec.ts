@@ -272,7 +272,8 @@ test("the GitHub code can be copied, its page opened again and the sign-in cance
   await send(page, { event: "github_started", attempt_id: 7 });
   await expect(button(page, "Cancel GitHub sign-in")).toBeVisible();
   await expect(button(page, "Copy the code")).toBeHidden();
-  await send(page, { event: "device_code", code: "ABCD-1234", opened: true });
+  await send(page, { event: "device_code", code: "ABCD-1234" });
+  await send(page, { event: "device_opened", opened: true });
 
   await expect(note(page)).toHaveText("Step 3 of 4: waiting for you to approve in the browser.");
   await expect(github).toContainText("Your browser has opened a GitHub page.");
@@ -303,8 +304,15 @@ test("the GitHub code is linked to its page when no browser opened", async ({ pa
   const github = row(page, "3. GitHub sign-in");
   await button(page, "Sign in to GitHub").click();
   await send(page, { event: "github_started", attempt_id: 9 });
-  await send(page, { event: "device_code", code: "ABCD-1234", opened: false });
+  await send(page, { event: "device_code", code: "ABCD-1234" });
 
+  // The code is shown before the opener has said whether a browser opened:
+  // it is what the person needs next, and an opener that keeps the browser
+  // running itself never ends.
+  await expect(github).toContainText("Type this code on the GitHub page");
+  await expect(github.getByText("ABCD-1234")).toBeVisible();
+
+  await send(page, { event: "device_opened", opened: false });
   await expect(github).toContainText("Forager could not open your browser.");
   await expect(github).toContainText("Open the GitHub page and type this code there:");
   await expect(github.getByRole("link", { name: "Open the page" })).toHaveAttribute(
@@ -323,7 +331,8 @@ test("a sign-in that passed can still be renewed, and stays passed", async ({ pa
   await open(page, ready);
   await button(page, "Renew GitHub sign-in").click();
   await send(page, { event: "github_started", attempt_id: 8 });
-  await send(page, { event: "device_code", code: "WXYZ-9876", opened: true });
+  await send(page, { event: "device_code", code: "WXYZ-9876" });
+  await send(page, { event: "device_opened", opened: true });
   await expect(page.getByText("WXYZ-9876")).toBeVisible();
   expect(await steps(page)).toContain("3. GitHub sign-in: ready: Signed in");
 
@@ -378,7 +387,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         if (name === "signedOut") {
           await button(page, "Sign in to GitHub").click();
           await send(page, { event: "github_started", attempt_id: 7 });
-          await send(page, { event: "device_code", code: "ABCD-1234", opened: true });
+          await send(page, { event: "device_code", code: "ABCD-1234" });
+          await send(page, { event: "device_opened", opened: true });
         }
         const wide = await page.evaluate(() =>
           [...document.querySelectorAll("*")]

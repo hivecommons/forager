@@ -115,7 +115,11 @@ pub struct Finished {
 /// that began the report gets the address to link, and the report is
 /// finished there as it would have been.
 pub fn finish_in_browser(title: String, text: String) -> Finished {
-    finish_with(|address| crate::launch::open_browser(address), title, text)
+    finish_with(
+        |address| crate::launch::open_browser(address).opened(),
+        title,
+        text,
+    )
 }
 
 fn finish_with(open: impl FnOnce(&str) -> bool, title: String, text: String) -> Finished {

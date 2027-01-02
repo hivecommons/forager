@@ -422,7 +422,7 @@ fn claude_failure(error: Option<String>) -> String {
 }
 
 pub async fn sign_in_claude<F>(
-    open_browser: impl FnOnce(&str) -> bool,
+    open_browser: impl FnOnce(&str),
     request_code: impl FnOnce(String) -> F,
 ) -> Result<(), String>
 where
@@ -433,7 +433,7 @@ where
 
 pub async fn sign_in_claude_with<F>(
     hivectl_path: Option<&str>,
-    open_browser: impl FnOnce(&str) -> bool,
+    open_browser: impl FnOnce(&str),
     request_code: impl FnOnce(String) -> F,
 ) -> Result<(), String>
 where
@@ -458,7 +458,7 @@ where
 
 async fn drive_claude_login<F>(
     mut command: Command,
-    open_browser: impl FnOnce(&str) -> bool,
+    open_browser: impl FnOnce(&str),
     request_code: impl FnOnce(String) -> F,
 ) -> Result<(), String>
 where
@@ -494,11 +494,12 @@ where
                 {
                     return Err(CLAUDE_ERROR.into());
                 }
-                // The browser is asked for the page, but the sign-in goes on
-                // without one: the page that began the sign-in shows the
-                // address as a link, as the GitHub step already does, so a
+                // The browser is asked for the page, but nothing waits for
+                // the opener's answer: the sign-in goes on without a browser,
+                // and the ask for the code that follows carries the address
+                // for the page to link, as the GitHub step already does, so a
                 // computer whose opener finds no browser is no bar.
-                let _opened = open_browser.take().ok_or(CLAUDE_ERROR)?(url.as_str());
+                open_browser.take().ok_or(CLAUDE_ERROR)?(url.as_str());
                 sign_in_page = Some(url.into_string());
             }
             ClaudeEventKind::NeedCode if open_browser.is_none() => {
@@ -558,12 +559,8 @@ mod tests {
     async fn a_failed_claude_sign_in_is_logged() {
         crate::captured_log::start();
 
-        let result = sign_in_claude_with(
-            Some("/nonexistent/hivectl"),
-            |_| true,
-            |_| ready(None),
-        )
-        .await;
+        let result =
+            sign_in_claude_with(Some("/nonexistent/hivectl"), |_| {}, |_| ready(None)).await;
 
         assert_eq!(result, Err(CLAUDE_ERROR.into()));
         assert_eq!(
@@ -790,10 +787,7 @@ mod tests {
         ]);
         drive_claude_login(
             command,
-            |url| {
-                assert_eq!(url, "https://claude.ai/oauth/authorize?state=fixture");
-                true
-            },
+            |url| assert_eq!(url, "https://claude.ai/oauth/authorize?state=fixture"),
             |_| ready(Some("claude-fixture".into())),
         )
         .await
@@ -818,7 +812,7 @@ mod tests {
         ]);
         drive_claude_login(
             command,
-            |_| false,
+            |_| {},
             |page| {
                 assert_eq!(page, "https://claude.ai/oauth/authorize?state=fixture");
                 ready(Some("claude-fixture".into()))

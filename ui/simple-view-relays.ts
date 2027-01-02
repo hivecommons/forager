@@ -28,16 +28,26 @@ export const showCards = relayCardList(byId("relay-rows"), {
 });
 const showMenu = relayMenu(document.querySelector<HTMLElement>('.nav-item[title="Status"]')!);
 
-// The cards of every relay of the hive, the same as on Your relays.
-const cardsNow = () =>
-  page.all
-    ? relayCards(
-        pressedStart(page.all),
-        page.joined ?? [],
-        Math.floor((Date.now() - page.receivedAt) / 1000),
-        false,
-      )
-    : [];
+// The cards of every relay of the hive, the same as on Your relays. Where the
+// banner already leads where the hive's own card would, the card leaves the
+// step off: a page says a way on once.
+const cardsNow = () => {
+  if (!page.all) return [];
+  const cards = relayCards(
+    pressedStart(page.all),
+    page.joined ?? [],
+    Math.floor((Date.now() - page.receivedAt) / 1000),
+    false,
+  );
+  const step = page.state ? firstStep(page.state) : null;
+  return step === null
+    ? cards
+    : cards.map((card) =>
+        card.own && card.step !== null && card.step.href === step.href
+          ? { ...card, step: null }
+          : card,
+      );
+};
 
 // A start pressed on this page is on its way before the service says so: its
 // card says "Starting…" meanwhile, as its row did.

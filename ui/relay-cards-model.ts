@@ -73,7 +73,8 @@ export interface RelayCard {
   /// Why the relay does nothing, when its state has words for it.
   why: string | null;
   /// Why fewer copies of the relay run than were asked for, when hivectl
-  /// says so.
+  /// says so; on the hive's own card, why its relay cannot run the AI tool
+  /// the card names.
   note: string | null;
   /// An error of this relay, on its card only. The page fills it in.
   error: string | null;
@@ -120,14 +121,27 @@ export interface CardsState extends RelaysState {
   started_limits?: Record<string, unknown>;
 }
 
-/// The AI tool the hive's own relay will really run: the one the hive has of
-/// its own, or else the one of every hive without its own. The same tool the
+/// The AI tool the hive's own relay will really run: the one the service
+/// starts it with, the same one its Settings page changes. The same tool the
 /// Hives page shows for the hive, so the two agree.
-export function ownTool(state: CardsState, profile?: JoinedHive): string {
-  const preferred = state.hive_tool ?? state.defaults?.tool ?? toolOf(state);
-  const saved = profile?.own_tools ?? [];
-  return saved.includes(preferred) ? preferred : (saved[0] ?? preferred);
+export function ownTool(state: CardsState): string {
+  return toolOf(state);
 }
+
+/// Why the hive's own relay cannot run the tool its card names, or null when
+/// it can: hivectl has another tool saved for the hive, and that one wins, so
+/// the service refuses the start. Said before Start is pressed, as the Hives
+/// page says it.
+export function ownToolNote(profile: JoinedHive | undefined, tool: string): string | null {
+  const saved = profile?.own_tools ?? [];
+  if (saved.length === 0 || saved.includes(tool)) return null;
+  const kind = relayKind(tool);
+  const names = saved.map(relayKind).join(" or ");
+  return `${names} is saved for this hive in hivectl, so its own relay cannot run ${kind}. Choose ${names} on the Hives page, or add a relay for ${kind}.`;
+}
+
+/// The name of `tool` as a kind of relay: "Codex", not "Codex (OpenAI)".
+const relayKind = (tool: string): string => toolInfo(tool).label.replace(/ \(.*\)$/, "");
 
 /// The model and effort in the card's words, or null when the tool chooses
 /// them itself or nothing is saved for that tool.
@@ -187,16 +201,18 @@ function ownCard(
   // container once it runs.
   const runs = !starts && !relayStopped(state) && (state.relay !== null || row !== undefined);
   const about = row ?? state;
-  const tool = ownTool(state, profile);
+  const tool = ownTool(state);
   const attention = !runs && !starts && state.mode === "NeedsAttention";
   const actions: CardAction[] = [];
   if (coming) {
     actions.push("stop");
-  } else if (runs || starts) {
+  } else if (runs) {
     actions.push(state.mode === "Paused" ? "resume" : "pause");
     actions.push("stop");
   } else {
-    // A start that is refused says why, so the button is always there.
+    // A start that is refused says why, so the button is always there. While
+    // the relay starts, the same button only waits: Pause and Stop are for a
+    // relay that runs, and Cancel is on the start's own card.
     actions.push("start");
   }
   return {
@@ -213,29 +229,37 @@ function ownCard(
             ? modeLabel(state.mode)
             : "Not running",
     tool,
-    savedForHive: Boolean(profile?.own_tools?.length) || state.hive_tool !== undefined,
-    model: modelLine(tool, tool === toolOf(state) ? state.relay_model : null),
+    savedForHive: state.hive_tool !== undefined,
+    model: modelLine(tool, state.relay_model),
     role: state.relay_role ?? null,
     task: works(about) ? taskLine(about, sinceSnapshot) : null,
     beside: besideOf(
       { mode: state.mode, relay: state.relay, task: state.task as TaskView | null },
       sinceSnapshot,
     ),
-    // Why nothing runs, when the state has words for it: a stop the relay
-    // asked for itself is on the card of that relay only, not here.
+    // Why the relay does nothing, in the same words as the card of an added
+    // one: a relay that runs and has no task says its reason, one that needs
+    // attention says all of it, also once it ended by itself. A stop the
+    // person asked for is only not running.
     why:
-      runs || starts
-        ? null
-        : state.reason && !relayStopped(state)
+      runs
+        ? state.mode === "NeedsAttention" && state.reason
           ? rowReasonText(state.reason)
-          : null,
+          : state.mode === "Idle" && !works(about)
+            ? idleWhy(state.reason)
+            : null
+        : starts || !state.reason || (relayStopped(state) && !attention)
+          ? null
+          : rowReasonText(state.reason),
     error: null,
-    note: null,
+    note: ownToolNote(profile, tool),
     settings: hive,
     actions,
     signIn: runs && waitsAgy(state.reason),
-    // The banner leads to Preferences for the hive's own relay.
-    step: null,
+    // Where its key was refused or used up, the card leads to the boxes of
+    // its AI tool, as an added relay's card does; a page whose banner already
+    // offers that leaves the step off the card.
+    step: keyStep(row ?? state, starts, tool),
     dismiss: false,
     wait: Boolean(state.starting) || starts,
     runs: runs || starts,
@@ -243,8 +267,13 @@ function ownCard(
 }
 
 /// The way to the boxes of the relay's AI tool in Preferences, while its key
-/// was refused or has nothing left.
-function keyStep(row: RelaySummary | undefined, starts: boolean, tool: string): RelayCard["step"] {
+/// was refused or has nothing left. `row` is the relay's own fields, which the
+/// state's are for the hive's own relay.
+function keyStep(
+  row: { mode: RelaySummary["mode"]; reason: RelaySummary["reason"] } | undefined,
+  starts: boolean,
+  tool: string,
+): RelayCard["step"] {
   const reason = row?.mode === "NeedsAttention" && !starts ? row.reason : null;
   if (!reason?.ToolKeyRefused && !reason?.KeyLimitReached) return null;
   return { href: `preferences.html#${tool}`, words: "Open Preferences" };

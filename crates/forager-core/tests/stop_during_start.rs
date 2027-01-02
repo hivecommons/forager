@@ -579,6 +579,29 @@ async fn a_start_that_waits_for_another_does_not_come_after_a_stop() {
     assert_eq!(hive.running(), ["docs"]);
 }
 
+/// A pause while the relay is still starting is refused, rather than answered
+/// with success: no relay is paused, so no page may say "Paused".
+#[tokio::test]
+async fn a_pause_while_a_relay_starts_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Hivectl::new();
+    let service = service(&hive, dir.path(), json!({})).await;
+    let start = starting(&hive, &service, "bees").await;
+    let answer = send_while_held(&hive, &service, json!({"type": "Pause"}), "start bees").await;
+    assert_eq!(
+        answer,
+        "The relay is still starting; pause it once it runs (PAUSE_WHILE_STARTING)"
+    );
+    let now = state(&service).await;
+    assert_ne!(now["mode"], "Paused", "no relay was paused");
+    hive.answer("start bees");
+    assert_eq!(start.await.unwrap(), "");
+    assert_eq!(hive.running(), ["bees"]);
+    // Once it runs, the pause works.
+    assert_eq!(send(&service, json!({"type": "Pause"})).await, "");
+    assert_eq!(state(&service).await["mode"], "Paused");
+}
+
 /// `hivectl relay resume` in a terminal ends "No new tasks" too, which the page
 /// still shows.
 #[tokio::test(start_paused = true)]

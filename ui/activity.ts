@@ -4,6 +4,7 @@
 import { fill, finishedTasks, messageCard, workList } from "./activity-list.ts";
 import { byDay, kindOf, noList, totals } from "./activity-model.ts";
 import type { Activity } from "./activity-model.ts";
+import { onNewDay } from "./new-day.ts";
 import {
   KIND_ICON,
   sidebarKind,
@@ -119,6 +120,11 @@ function receive(state: SimpleState | null): void {
 
 period.addEventListener("change", load);
 filter.addEventListener("change", render);
+// The words that name a day are right whenever the contributor looks, also
+// in a tab that stayed open over midnight, without a new ask.
+onNewDay(() => {
+  if (activity !== null) render();
+});
 load();
 
 let told = false;

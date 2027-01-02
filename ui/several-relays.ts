@@ -2,7 +2,7 @@
 // on its own. Kept free of the DOM for tests.
 
 import type { JoinedHive } from "./hive-choice.ts";
-import { copyOf, knownNames, shownName, withCopies } from "./relay-copies.ts";
+import { copyOf, knownNames, sameName, shownName, withCopies } from "./relay-copies.ts";
 import {
   afterTaskText,
   endedText,
@@ -54,24 +54,42 @@ const beside = (state: SimpleState): RelaySummary[] =>
   [...(state.relays ?? []), ...(state.ended ?? [])].filter((row) => row.name !== ownName(state));
 
 /// The names of the relays the page has a part for: the hive's own, each named
-/// one that runs, and each that ended by itself. Empty while there is no named
+/// one that runs, each that ended by itself, and each whose start is under way,
+/// so that a start counts as a relay of the hive. Empty while there is no named
 /// one: then the page is about the hive's own relay alone.
 export function relayNames(state: SimpleState | null): string[] {
   const own = state && ownName(state);
   if (!state || own === null) return [];
   const named = beside(state);
-  return named.length === 0
+  // A relay that is only starting has no row yet, but Stop of another relay
+  // must leave its start alone, so the page knows it is there.
+  const starts = state.starting?.relay;
+  const only =
+    starts !== undefined && starts !== own && !named.some((row) => sameName(row.name, starts))
+      ? [{ name: starts }]
+      : [];
+  const all = [...named, ...only];
+  return all.length === 0
     ? []
-    : withCopies([{ name: own }, ...named], [own]).map((row) => row.name);
+    : withCopies([{ name: own }, ...all], [own]).map((row) => row.name);
 }
 
 /// `state` as if the relay `name` were the only one, so that the page shows it
 /// as it shows the hive's own. `joined` says which AI tool it has.
 export function viewOf(state: AllState, name: string, joined: JoinedHive[]): SimpleState {
   const rows = [...(state.relays ?? []), ...(state.ended ?? [])];
-  const row = rows.find((each) => each.name === name) as RelaySummary & SimpleState;
+  // A relay whose start is under way has no row yet; its part of the page is
+  // the start alone.
+  const row = (rows.find((each) => each.name === name) ?? {
+    name,
+    mode: "Idle",
+    relay: null,
+    task: null,
+    reason: null,
+    quota: null,
+  }) as RelaySummary & SimpleState;
   if (name === ownName(state))
-    return { ...state, relays: [], ended: [], after_task: row?.after_task ?? null };
+    return { ...state, relays: [], ended: [], after_task: row.after_task ?? null };
   const tasks = row.relay?.tasks;
   const profile = joined.find((hive) => hive.name === ownName(state));
   // A copy has the AI tool and the model of its relay.

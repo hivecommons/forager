@@ -191,6 +191,162 @@ test("a relay that does not start says why, without an internal code", async ({ 
   );
 });
 
+// The page with a scripted service whose relay `stubborn` cannot be stopped
+// while it runs, whose hive list fails to read the first `failures` times,
+// whose consent is missing when `consent` is, and whose state cannot be read
+// while `down` is set. `stopAnotherWay(name)` has the relay stop by itself, as
+// a terminal would; `revive()` has the service answer again.
+const openWithTrouble = async (
+  page: Page,
+  stubborn: string,
+  failures = 0,
+  consent: "Ok" | "Missing" = "Ok",
+  down = false,
+) => {
+  await page.addInitScript(
+    ({ stubborn, failures, consent, down }) => {
+      type Row = Record<string, unknown> & { name: string };
+      const task = { repository: "owner/repo", issue_or_pr: "#7" };
+      let running: Row[] =
+        consent === "Ok"
+          ? [{ name: stubborn, mode: "Working", relay: null, reason: null, quota: null, task }]
+          : [];
+      let reads = 0;
+      let silent = down;
+      const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
+      const calls: string[] = [];
+      const state = () => ({
+        mode: "Idle",
+        reason: null,
+        relay: null,
+        hive: { hub_url: "https://hub.example", hive_name: "bees" },
+        relay_model: { model: "opus", effort: "medium" },
+        setup: {
+          consent:
+            consent === "Ok"
+              ? "Ok"
+              : { Missing: { fix: "Review and confirm the consent statement" } },
+        },
+        relays: running,
+        relay_roles: {},
+      });
+      Object.assign(window, {
+        calls,
+        // The relay stops another way, as `hivectl relay stop` in a terminal.
+        stopAnotherWay(name: string) {
+          running = running.filter((row) => row.name !== name);
+          for (const handler of handlers.get("forager://state") ?? [])
+            handler({ payload: state() });
+        },
+        // The background service answers again, as a restart would.
+        revive() {
+          silent = false;
+          for (const handler of handlers.get("forager://state") ?? [])
+            handler({ payload: state() });
+        },
+        foragerTest: {
+          core: {
+            async invoke(command: string, args: Record<string, string> = {}) {
+              calls.push(`${command} ${JSON.stringify(args)}`);
+              switch (command) {
+                case "get_state":
+                  if (silent) throw "the socket was not there";
+                  return state();
+                case "joined_hives":
+                  if (reads++ < failures) throw "hivectl did not answer (HIVECTL_FAILED)";
+                  return [
+                    { name: "bees", hub: "", active: true, disabled: false, relays: [stubborn] },
+                  ];
+                case "quit":
+                  // The stop fails while the relay runs.
+                  if (running.some((row) => row.name === args.relay))
+                    throw "The relay could not be stopped (RELAY_STOP_FAILED)";
+                  return state();
+                default:
+                  throw new Error(`Unexpected Forager command: ${command}`);
+              }
+            },
+          },
+          event: {
+            async listen(event: string, handler: (event: { payload: unknown }) => void) {
+              handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+              return () => {};
+            },
+          },
+        },
+      });
+    },
+    { stubborn, failures, consent, down },
+  );
+  await page.goto("/relays.html");
+};
+
+test("Start on a card leads to the consent first, and starts nothing", async ({ page }) => {
+  await openWithTrouble(page, "docs", 0, "Missing");
+  // Keep what the page sends where it outlives the page.
+  await page.evaluate(() => {
+    const core = (window as unknown as { foragerTest: { core: { invoke: Function } } }).foragerTest
+      .core;
+    const invoke = core.invoke;
+    core.invoke = (command: string, args?: unknown) => {
+      const sent = JSON.parse(sessionStorage.getItem("sent") ?? "[]");
+      sessionStorage.setItem("sent", JSON.stringify([...sent, command]));
+      return invoke(command, args);
+    };
+  });
+  await row(page, "docs").getByRole("button", { name: "Start" }).click();
+  await page.waitForURL(/\/consent/);
+  // Nothing started before the person has agreed.
+  const sent: string[] = await page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("sent") ?? "[]"),
+  );
+  expect(sent.filter((command) => command.startsWith("start"))).toEqual([]);
+  const calls = await page.evaluate(() => (window as unknown as { calls: string[] }).calls);
+  expect(calls.filter((command) => command.startsWith("start"))).toEqual([]);
+});
+
+test("an error on a card goes when what it says is no longer true", async ({ page }) => {
+  await openWithTrouble(page, "docs");
+  const card = row(page, "docs");
+  // The stop fails: the error is on that relay's card, and stays while the
+  // relay still runs.
+  await card.getByRole("button", { name: "Stop: docs", exact: true }).click();
+  await confirmStop(page);
+  await expect(card.getByRole("alert")).toHaveText(
+    "Could not stop docs: The relay could not be stopped",
+  );
+  // The relay stops another way: the message about the failed stop is no
+  // longer true, and goes without a button press.
+  await page.evaluate(() =>
+    (window as unknown as { stopAnotherWay: (name: string) => void }).stopAnotherWay("docs"),
+  );
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(card).toContainText("Not started by Forager");
+});
+
+test("a message about a hive list that failed to read goes when it reads", async ({ page }) => {
+  await openWithTrouble(page, "docs", 1);
+  // The first read failed: the page says so above the list.
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not read your relays from hivectl: hivectl did not answer",
+  );
+  await expect(row(page, "docs")).toContainText("Working");
+  // The window is looked at again: the list reads, and the message goes.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("alert")).toHaveText("");
+});
+
+test("a message about a service that did not answer goes when it answers", async ({ page }) => {
+  await openWithTrouble(page, "docs", 0, "Ok", true);
+  await expect(page.getByRole("alert")).toHaveText(
+    "Forager's background service is not answering: the socket was not there",
+  );
+  // The service comes back: the message goes without a button press.
+  await page.evaluate(() => (window as unknown as { revive: () => void }).revive());
+  await expect(page.getByRole("alert")).toHaveText("");
+  await expect(row(page, "docs")).toContainText("Working");
+});
+
 test("without a chosen hive the page says to choose one", async ({ page }) => {
   await open(page, [], false);
   await expect(page.locator("#no-hive")).toBeVisible();

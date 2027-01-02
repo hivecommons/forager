@@ -36,6 +36,34 @@ test("the page has parts only while a named relay runs", () => {
   assert.deepEqual(relayNames({ ...state, hive: null } as AllState), []);
 });
 
+test("a relay that is only starting is one of the hive's relays", () => {
+  // The hive's own relay runs and an added one starts: Stop of the own relay
+  // must name it and leave the other start alone, so the page has a part for
+  // a relay that is only starting.
+  const starts = {
+    ...state,
+    starting: { relay: "scan", downloading: false, since: 1 },
+  } as AllState;
+  assert.deepEqual(relayNames(starts), ["bees", "docs", "scan"]);
+  // Its start is the hive's own relay's: no part of its own.
+  const own = { ...alone, starting: { relay: "bees", downloading: false, since: 1 } } as AllState;
+  assert.deepEqual(relayNames(own), []);
+  // A starting relay that also has a row, or whose name only differs in
+  // case, is still one relay.
+  const rows = {
+    ...state,
+    relays: [own, docs, { ...docs, name: "Scan" }],
+    starting: { relay: "scan", downloading: true, since: 1 },
+  } as AllState;
+  assert.deepEqual(relayNames(rows), ["bees", "docs", "Scan"]);
+  // Its row says only that it starts, and offers nothing that needs a relay.
+  const [scan] = allRows(starts).filter((row) => row.name === "scan");
+  assert.equal(scan.label, "Starting…");
+  assert.equal(scan.detail, "");
+  assert.deepEqual([scan.pause, scan.stop, scan.start], [null, false, null]);
+  assert.equal(viewOf(starts, "scan", []).mode, "Idle");
+});
+
 test("a named relay is shown with what is its own, not the hive's", () => {
   const saved = { model: "gpt-6.2-sol", effort: "medium" };
   const hive = { name: "bees", relay_tools: { docs: "codex" }, relay_models: { docs: saved } };

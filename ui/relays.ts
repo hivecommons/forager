@@ -1,7 +1,7 @@
 // Your relays: the relays of the chosen hive, each with its role, state and
 // task, and adding, starting, pausing, stopping and removing the named ones.
 
-import { knownNames, shownName } from "./relay-copies.js";
+import { knownNames, sameName, shownName } from "./relay-copies.js";
 import { relayCards } from "./relay-cards-model.js";
 import { openCardWork, relayCardList } from "./relay-cards.js";
 import type { CardAction, CardHandlers } from "./relay-cards.js";
@@ -22,8 +22,15 @@ import type { RelaysPageState } from "./relays-model.js";
 import { takePrefill } from "./relay-prefill.js";
 import type { RelayPrefill } from "./relay-prefill.js";
 import { takeSaved } from "./saved-news.js";
-import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
+import {
+  KIND_ICON,
+  consentMissing,
+  sidebarKind,
+  sidebarLabel,
+  sidebarName,
+} from "./simple-view-model.js";
 import { relayStopped, startCancelled, startFailure, works } from "./relay-status.js";
+import type { RelaySummary } from "./relay-status.js";
 import { stopQuestion } from "./several-relays.js";
 import { slowStartCard } from "./slow-start.js";
 import {
@@ -70,8 +77,18 @@ const say = (text: string): void => {
   byId("status").textContent = text;
 };
 
+// A message the page takes back itself once what it says is no longer true:
+// the last one it wrote, so another message that took its place stays.
+let lastFailed = "";
 const fail = (text: string): void => {
+  lastFailed = text;
   byId("error").textContent = text;
+};
+
+// Take back `text` when it is still what the page says. What it says is no
+// longer true: the hive list read again, or the service answering again.
+const takeBack = (text: string): void => {
+  if (lastFailed === text && byId("error").textContent === text) fail("");
 };
 
 const waitText = (doing: string): string =>
@@ -100,8 +117,10 @@ function renderSidebar(): void {
 }
 
 // The cards of the relays, the same as on the Status page. An error of one
-// relay is on its card only, so the presses that fail say it there.
+// relay is on its card only, so the presses that fail say it there, with the
+// action that failed, so it goes when the state no longer matches it.
 const cardErrors: Record<string, string> = {};
+const cardActions: Record<string, CardAction> = {};
 
 const cardHandlers: CardHandlers = {
   act,
@@ -115,8 +134,47 @@ const showCards = relayCardList(byId("relays"), cardHandlers);
 
 function renderList(): void {
   if (!state) return;
+  clearStaleCardErrors();
   showCards(relayCards(state, joined, 0, true), cardErrors);
   if (stopping !== null) renderStop(stopping);
+}
+
+// Whether what a card's error says is still the case. A stop that failed
+// while the relay still runs, a start that failed while it still does not
+// run: the message stays until the state contradicts it, and goes when what
+// it says is no longer true.
+function errorStays(name: string, action: CardAction): boolean {
+  const hive = state?.hive?.hive_name;
+  if (hive === undefined) return false;
+  const row: RelaySummary | undefined = sameName(name, hive)
+    ? { ...(state as unknown as RelaySummary), name: hive }
+    : (state?.relays ?? []).find((row) => sameName(row.name, name));
+  const starts = state?.starting?.relay !== undefined && sameName(state.starting.relay, name);
+  const runs = row !== undefined && !starts && !relayStopped(row);
+  switch (action) {
+    case "start":
+      return !runs && !starts;
+    case "stop":
+      return runs;
+    case "pause":
+      return runs && row?.mode !== "Paused";
+    case "resume":
+      return row?.mode === "Paused";
+    case "remove":
+      return (joined.find((each) => sameName(each.name, hive))?.relays ?? []).some((relay) =>
+        sameName(relay, name),
+      );
+  }
+}
+
+// Take back the errors of the cards whose cause is gone.
+function clearStaleCardErrors(): void {
+  for (const [name, action] of Object.entries(cardActions)) {
+    if (!errorStays(name, action)) {
+      delete cardErrors[name];
+      delete cardActions[name];
+    }
+  }
 }
 
 function render(): void {
@@ -157,11 +215,20 @@ function showFilled({ name, role }: RelayPrefill): void {
   box.focus();
 }
 
+// The message a failed read of the hive list left, taken back once a later
+// read succeeds.
+let joinedError = "";
+
+// The message the service's silence left, taken back once a state arrives.
+let serviceError = "";
+
 async function refreshJoined(): Promise<void> {
   try {
     joined = await invoke<JoinedHive[]>("joined_hives");
+    if (joinedError !== "") takeBack(joinedError);
   } catch (err) {
-    fail(`Could not read your relays from hivectl: ${err}`);
+    joinedError = `Could not read your relays from hivectl: ${err}`;
+    fail(joinedError);
   }
 }
 
@@ -272,13 +339,14 @@ async function showRules(hive: string, tool: string, filled: RelayPrefill | null
 
 // Run one request and show what came of it. Says whether it went through. The
 // outcome is said last, when the list shows it and the next press counts.
-// `relay` names the card an error of the request belongs on.
+// `card` names the card an error of the request belongs on, and the action
+// that failed, so the error goes when the state no longer matches it.
 async function run(
   doing: string,
   done: string,
   failed: string,
   request: () => Promise<RelaysPageState>,
-  relay?: string,
+  card?: { relay: string; action: CardAction },
 ): Promise<boolean> {
   if (mustWait()) return false;
   // "Starting scan…" is "starting scan" inside a sentence.
@@ -286,7 +354,7 @@ async function run(
   busy = now;
   fail("");
   say(doing);
-  if (relay !== undefined) delete cardErrors[relay];
+  if (card !== undefined) delete cardErrors[card.relay];
   let problem: string | null = null;
   let cancelled = false;
   try {
@@ -304,8 +372,9 @@ async function run(
   say(problem === null ? done : cancelled ? problem : "");
   if (problem !== null && !cancelled) {
     // An error of one relay is on that relay's card only.
-    if (relay !== undefined) {
-      cardErrors[relay] = problem;
+    if (card !== undefined) {
+      cardErrors[card.relay] = problem;
+      cardActions[card.relay] = card.action;
       renderList();
     } else fail(problem);
   }
@@ -333,12 +402,18 @@ function act(action: CardAction, relay: string): void {
   const shown = shownName(relay, known());
   switch (action) {
     case "start":
+      // Nothing starts before the consent: Start leads to it instead, as the
+      // Status page does, rather than to the service's refusal.
+      if (state !== null && consentMissing(state)) {
+        window.location.href = "consent.html";
+        return;
+      }
       void run(
         `Starting ${shown}…`,
         `Started ${shown}.`,
         `Could not start ${shown}`,
         () => send("start_contributing"),
-        relay,
+        { relay, action },
       );
       break;
     case "pause":
@@ -347,7 +422,7 @@ function act(action: CardAction, relay: string): void {
         `Paused ${shown}.`,
         `Could not pause ${shown}`,
         () => send("pause"),
-        relay,
+        { relay, action },
       );
       break;
     case "resume":
@@ -356,7 +431,7 @@ function act(action: CardAction, relay: string): void {
         `Resumed ${shown}.`,
         `Could not resume ${shown}`,
         () => send("resume"),
-        relay,
+        { relay, action },
       );
       break;
   }
@@ -391,7 +466,7 @@ function stopRelay(relay: string, finishFirst: boolean): void {
     finishFirst ? `${shown} stops when its task is done.` : `Stopped ${shown}.`,
     `Could not stop ${shown}`,
     () => invoke<RelaysPageState>("quit", { relay, finishFirst }),
-    relay,
+    { relay, action: "stop" },
   );
 }
 
@@ -493,7 +568,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       `Removed ${name}.`,
       `Could not remove ${name}`,
       () => invoke<RelaysPageState>("remove_relay", { name }),
-      name,
+      { relay: name, action: "remove" },
     );
   });
   // A relay added or removed with hivectl while Forager was in the background.
@@ -505,6 +580,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   void listen<RelaysPageState>("forager://state", (next) => {
     state = next;
     connected = true;
+    // A state that arrived answers the message that the service did not.
+    if (serviceError !== "") takeBack(serviceError);
     render();
   });
   void listen<null>("forager://disconnected", () => {
@@ -516,7 +593,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     state = await invoke<RelaysPageState>("get_state");
     connected = true;
   } catch (err) {
-    fail(`Forager's background service is not answering: ${err}`);
+    serviceError = `Forager's background service is not answering: ${err}`;
+    fail(serviceError);
   }
   render();
   // Said last, so that a screen reader hears it.

@@ -15,6 +15,7 @@ pub mod serve;
 pub mod server;
 pub mod service;
 pub mod session;
+pub mod signals;
 pub mod setup;
 pub mod signin;
 #[cfg(test)]

@@ -104,6 +104,15 @@ Also try a link: with Forager running, and again with it quit, open
 `xdg-open 'forager://hive/<address>'`. It opens Forager at that hive on the
 Hives page and joins nothing.
 
+If you started Forager from a terminal, close that terminal (or lose the
+SSH connection it came over): the service and the pages go on, exactly as
+when Forager is started from the app menu, and a relay that was working
+keeps being watched. Ctrl-C in the terminal still ends Forager and stops
+its relays. Starting Forager again — from the app menu or a terminal, while
+it runs and while a relay stops — opens a tab on the Forager that already
+runs, and starting a build other than the one that runs ends the older one,
+which hands its task back, and takes its place.
+
 ## What to look for
 
 Anything that made you stop and think is worth a report, also when nothing

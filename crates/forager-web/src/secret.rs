@@ -94,6 +94,11 @@ pub struct Running {
     pub port: u16,
     pub secret: String,
     pub pid: u32,
+    /// The build of the Forager that wrote this, so that a start of another
+    /// build can tell it from its own and replace it. `None` in what a
+    /// build before the field existed wrote: those are other builds too.
+    #[serde(default)]
+    pub build: Option<String>,
 }
 
 /// `browser.json` in the directory `dir` of the service's socket.
@@ -223,6 +228,7 @@ mod tests {
             port: 4242,
             secret: random_hex(),
             pid: std::process::id(),
+            build: None,
         };
         write_running(&path, &running).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
@@ -241,6 +247,7 @@ mod tests {
             port: 4242,
             secret: random_hex(),
             pid: 1,
+            build: Some("a build".into()),
         };
         write_running(&path, &running).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -261,9 +268,31 @@ mod tests {
             port: 4242,
             secret: random_hex(),
             pid,
+            build: None,
         };
         write_running(&path, &running).unwrap();
         assert_eq!(read_running(&path), None);
+    }
+
+    #[test]
+    fn a_running_file_from_before_builds_were_named_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = running_file(dir.path());
+        // What an older Forager wrote: no build in it, which reads as one.
+        std::fs::write(
+            &path,
+            format!(
+                r#"{{"port":4242,"secret":"{}","pid":{}}}"#,
+                random_hex(),
+                std::process::id()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            read_running(&path).map(|running| running.build),
+            Some(None)
+        );
     }
 
     #[test]
@@ -274,6 +303,7 @@ mod tests {
             port: 1,
             secret: random_hex(),
             pid: std::process::id() + 1,
+            build: None,
         };
         write_running(&path, &other).unwrap();
         remove_running(&path);

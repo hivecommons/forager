@@ -151,6 +151,66 @@ test("the cards list each relay with its task, and the sidebar has them", async 
   await expect(foot(page)).toHaveText(/^\s*2 of 3 working\s*bees\s*$/);
 });
 
+test("the hive's own card says why it does nothing, as an added relay's does", async ({ page }) => {
+  // The banner that would say it is hidden while the hive has an added relay,
+  // so the reason is on the card, in the same words as an added relay's.
+  const reserve = { QuotaReserveReached: { action: "" } };
+  const waiting = {
+    ...state,
+    mode: "Idle",
+    task: null,
+    reason: reserve,
+    relays: [
+      { ...own, mode: "Idle", task: null, reason: reserve },
+      { ...own, name: "docs-scan", mode: "Idle", task: null, reason: reserve },
+    ],
+  };
+  await open(page, waiting, "/simple-view", { relays: ["docs-scan"] });
+  await expect(page.locator("#state")).toBeHidden();
+  await expect(item(page, "bees").locator(".relay-card-why")).toHaveText(
+    "Quota reserve reached; waiting for reset.",
+  );
+  await expect(item(page, "docs-scan").locator(".relay-card-why")).toHaveText(
+    "Quota reserve reached; waiting for reset.",
+  );
+
+  // It ended by itself: the card says why it needs attention, also once its
+  // container is gone. A stop the person asked for says nothing.
+  const ended = {
+    ...state,
+    mode: "NeedsAttention",
+    task: null,
+    reason: { ModelUsageUnreadable: { action: "" } },
+    relay: { ...relay, status: "stopped" },
+    relays: [scan],
+  };
+  await push(page, ended);
+  await expect(item(page, "bees").locator(".relay-card-state")).toHaveText("Needs attention");
+  await expect(item(page, "bees").locator(".relay-card-why")).toHaveText(
+    "Forager cannot read how much of this model's usage is left, so the relay takes no tasks.",
+  );
+  await push(page, { ...ended, mode: "Idle", reason: noWork });
+  await expect(item(page, "bees").locator(".relay-card-state")).toHaveText("Not running");
+  await expect(item(page, "bees").locator(".relay-card-why")).toHaveCount(0);
+});
+
+test("Stop on the hive's own relay leaves another relay's start alone", async ({ page }) => {
+  // Only the hive's own relay runs; an added one is still starting, so it has
+  // no row yet. Stop of the own relay names it, and stops only it.
+  const starts = {
+    ...state,
+    relays: [own],
+    starting: { relay: "docs-review", downloading: false, since: 1 },
+  };
+  await open(page, starts, "/simple-view", { relays: ["docs-review"] });
+  await expect(item(page, "docs-review").locator(".relay-card-state")).toHaveText("Starting…");
+  await item(page, "bees").getByRole("button", { name: "Stop: bees" }).click();
+  const dialog = page.getByRole("dialog", { name: "Stop bees?" });
+  await expect(dialog).toContainText("The other relays keep going.");
+  await dialog.getByRole("button", { name: "Hand the task back and stop now" }).click();
+  expect(await calls(page)).toEqual([["quit", { finishFirst: false, relay: "bees" }]]);
+});
+
 test("with one relay the page is as before", async ({ page }) => {
   await open(page, { ...state, relays: [own] });
   await expect(title(page)).toHaveText("Status");
@@ -273,8 +333,13 @@ test("a saved relay brings up the overview even when hivectl capitalizes the hiv
 
   const own = item(page, "bees");
   const scan = item(page, "docs-scan");
-  await expect(own).toContainText("Oh My Pi (saved for this hive)");
-  await expect(own).not.toContainText("claude-opus-5-5");
+  // The card names the tool the relay will really run, and says where
+  // hivectl has another one saved.
+  await expect(own).toContainText("Claude Code");
+  await expect(own).toContainText("claude-opus-5-5 · effort high");
+  await expect(own).toContainText(
+    "Oh My Pi is saved for this hive in hivectl, so its own relay cannot run Claude Code.",
+  );
   await expect(scan).toBeVisible();
 
   const first = (await own.boundingBox())!;

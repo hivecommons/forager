@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ownTool, relayCards, summaryText } from "./relay-cards-model.ts";
+import { ownTool, ownToolNote, relayCards, summaryText } from "./relay-cards-model.ts";
 import type { CardsState } from "./relay-cards-model.ts";
 
 const relay = { status: "working", isolation: "podman", version: "6" };
@@ -69,25 +69,41 @@ test("the hive's own card names the tool the relay will really run", () => {
   assert.equal(claude.tool, "claude");
   assert.equal(claude.savedForHive, false);
   assert.equal(claude.model, "claude-opus-5-5 · effort high");
-  // A hive with a tool of its own runs that one, not the one chosen in
-  // Forager, and the card says where it comes from.
-  const saved = { ...before, tool: "claude", hive_tool: "omp" } as CardsState;
+  // A hive with a tool of its own runs that one, and the card says where it
+  // comes from.
+  const saved = { ...before, tool: "omp", hive_tool: "omp" } as CardsState;
   const [own] = relayCards(saved, joined());
   assert.equal(own.tool, "omp");
   assert.equal(own.savedForHive, true);
   assert.equal(ownTool(saved), "omp");
-  const profile = joined([], { name: "Bluefin", own_tools: ["omp"] });
-  const [fromHivectl] = relayCards({ ...before, hive_tool: "claude" }, profile);
-  assert.equal(fromHivectl.tool, "omp");
-  assert.equal(fromHivectl.savedForHive, true);
-  assert.equal(fromHivectl.model, null);
+  assert.equal(ownTool(before), "claude");
   // A tool that chooses its model and effort itself has no Model line.
   const chooses = {
     ...saved,
     hive_tool: "bob",
+    tool: "bob",
     relay_model: { model: "", effort: "" },
   } as CardsState;
   assert.equal(relayCards(chooses, joined())[0].model, null);
+});
+
+test("where hivectl has another tool saved, the own card says so before Start", () => {
+  // The card, Start and Settings speak of the tool the service starts the
+  // relay with; hivectl has another one saved, so that start is refused.
+  const profile = joined([], { own_tools: ["copilot"] });
+  const [own] = relayCards(before, profile);
+  assert.equal(own.tool, "claude");
+  assert.equal(own.savedForHive, false);
+  assert.equal(
+    own.note,
+    "GitHub Copilot is saved for this hive in hivectl, so its own relay cannot run Claude Code. Choose GitHub Copilot on the Hives page, or add a relay for Claude Code.",
+  );
+  assert.equal(ownToolNote(profile[0], "claude"), own.note);
+  // Where the saved one is the tool the relay runs, there is nothing to say.
+  const agreed = joined([], { own_tools: ["claude"] });
+  assert.equal(relayCards(before, agreed)[0].note, null);
+  assert.equal(ownToolNote(agreed, "claude"), null);
+  assert.equal(ownToolNote(undefined, "claude"), null);
 });
 
 test("a role is on the card, and none is said to be general work", () => {
@@ -323,6 +339,62 @@ test("a relay that starts cannot be removed on Your relays", () => {
   assert.equal(docs.wait, true);
 });
 
+test("the hive's own card says why it does nothing, as an added relay's does", () => {
+  // It runs and waits for the quota to reset: an added relay's card says so,
+  // and so does the hive's own.
+  const reserve = { QuotaReserveReached: { action: "" } };
+  const waiting = {
+    ...working,
+    mode: "Idle",
+    task: null,
+    reason: reserve,
+    relays: [{ name: "bluefin", mode: "Idle", relay, task: null, reason: reserve, quota: null }],
+  } as unknown as CardsState;
+  const [own] = relayCards(waiting, joined());
+  assert.equal(own.state, "Idle");
+  assert.equal(own.why, "Quota reserve reached; waiting for reset.");
+  // It ended by itself: the card says why it needs attention, also once its
+  // container is gone.
+  const ended = {
+    ...waiting,
+    mode: "NeedsAttention",
+    reason: { ModelUsageUnreadable: { action: "" } },
+    relay: { ...relay, status: "stopped" },
+    relays: [],
+  } as unknown as CardsState;
+  const [stopped] = relayCards(ended, joined());
+  assert.equal(stopped.state, "Needs attention");
+  assert.equal(stopped.kind, "attention");
+  assert.equal(
+    stopped.why,
+    "Forager cannot read how much of this model's usage is left, so the relay takes no tasks.",
+  );
+  // A stop the person asked for is only not running: no reason, no fault.
+  const quit = {
+    ...ended,
+    mode: "Idle",
+    reason: noWork,
+  } as unknown as CardsState;
+  const [after] = relayCards(quit, joined());
+  assert.equal(after.state, "Not running");
+  assert.equal(after.why, null);
+  assert.equal(after.kind, "idle");
+});
+
+test("while the hive's own relay starts, its card offers only what works then", () => {
+  const starting = {
+    ...before,
+    starting: { relay: "bluefin", downloading: false, since: 0 },
+  } as CardsState;
+  const [own] = relayCards(starting, joined());
+  assert.equal(own.state, "Starting…");
+  // Pause and Stop are for a relay that runs; Start only waits meanwhile, as
+  // an added relay's card does while it starts.
+  assert.deepEqual(own.actions, ["start"]);
+  assert.equal(own.wait, true);
+  assert.equal(own.why, null);
+});
+
 test("a relay whose key was refused leads to the boxes of its tool", () => {
   const refused = {
     ...working,
@@ -341,6 +413,31 @@ test("a relay whose key was refused leads to the boxes of its tool", () => {
   const [own, docs] = relayCards(refused, joined(["docs"], { relay_tools: { docs: "bob" } }));
   assert.deepEqual(docs.step, { href: "preferences.html#bob", words: "Open Preferences" });
   assert.equal(own.step, null);
+  // The hive's own relay leads there too: a page whose banner already offers
+  // it leaves the step off the card, but the card has it.
+  const refusedOwn = {
+    ToolKeyRefused: { action: "Enter a working one in Preferences" },
+  };
+  const ownRefused = {
+    ...working,
+    mode: "NeedsAttention",
+    reason: refusedOwn,
+    relays: [
+      {
+        name: "bluefin",
+        mode: "NeedsAttention",
+        relay,
+        task: null,
+        reason: refusedOwn,
+        quota: null,
+      },
+    ],
+  } as unknown as CardsState;
+  const [ownCard] = relayCards(ownRefused, joined());
+  assert.deepEqual(ownCard.step, { href: "preferences.html#claude", words: "Open Preferences" });
+  // Not while its start is under way.
+  const starting = { ...ownRefused, starting: { relay: "bluefin", downloading: false, since: 0 } };
+  assert.equal(relayCards(starting, joined())[0].step, null);
 });
 
 test("the summary card counts the relays that work", () => {

@@ -5,6 +5,7 @@
 import { fill, finishedTasks, messageCard, workList } from "./activity-list.ts";
 import { noList } from "./activity-model.ts";
 import type { Activity } from "./activity-model.ts";
+import { onNewDay } from "./new-day.ts";
 import { dayAndTime, lastDay } from "./recent-work-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
 
@@ -38,9 +39,12 @@ export function recentWork(
   let asked = false;
   // Once for each connection: a state comes every few seconds.
   let mayAsk = true;
+  // The list as it last arrived, shown again with the day it now is.
+  let arrived: Activity | null = null;
 
   const load = (): void => {
     shown = null;
+    arrived = null;
     fill(box, heading, messageCard({ title: "Loading your recent work…" }, load));
     void ask();
   };
@@ -48,25 +52,34 @@ export function recentWork(
     asked = true;
     load();
   };
+  const show = (activity: Activity): void => {
+    const now = new Date();
+    shown = activity.state;
+    const none = noList(activity, DAYS, "recent work", "Work in progress is not affected.");
+    const tasks = activity.state === "tasks" ? activity.tasks : [];
+    const summary = document.createElement("p");
+    summary.className = "hint work-summary";
+    summary.textContent = lastDay(tasks, now);
+    if (none) fill(box, heading, messageCard(none, again));
+    else {
+      const last = workList(tasks.slice(0, 3), (task) => dayAndTime(task, now));
+      fill(box, heading, summary, last);
+    }
+    if (asked) said.textContent = none?.title ?? summary.textContent;
+    asked = false;
+  };
   const ask = finishedTasks(
     () => DAYS,
     (activity) => {
-      const now = new Date();
-      shown = activity.state;
-      const none = noList(activity, DAYS, "recent work", "Work in progress is not affected.");
-      const tasks = activity.state === "tasks" ? activity.tasks : [];
-      const summary = document.createElement("p");
-      summary.className = "hint work-summary";
-      summary.textContent = lastDay(tasks, now);
-      if (none) fill(box, heading, messageCard(none, again));
-      else {
-        const last = workList(tasks.slice(0, 3), (task) => dayAndTime(task, now));
-        fill(box, heading, summary, last);
-      }
-      if (asked) said.textContent = none?.title ?? summary.textContent;
-      asked = false;
+      arrived = activity;
+      show(activity);
     },
   );
+  // The words that name a day are right whenever the contributor looks, also
+  // in a tab that stayed open over midnight, without a new ask.
+  onNewDay(() => {
+    if (arrived !== null) show(arrived);
+  });
   load();
 
   return (state) => {

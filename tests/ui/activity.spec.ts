@@ -188,3 +188,17 @@ for (const colorScheme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("the days stay right in a tab left open over midnight", async ({ page }) => {
+  await open(page, "/activity", list(tasks));
+  await expect(page.locator("#work h2")).toHaveText(["Today", "Yesterday", "Monday, December 21"]);
+  // Midnight passes with the tab open: the words that name a day are worked
+  // out again, without asking the hive more often than before.
+  await page.clock.runFor(10 * 60 * 60 * 1000);
+  await expect(page.locator("#work h2")).toHaveText([
+    "Yesterday",
+    "Wednesday, December 23",
+    "Monday, December 21",
+  ]);
+  expect(await asked(page)).toEqual([7]);
+});

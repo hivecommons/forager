@@ -307,7 +307,7 @@ export function fields(state: SimpleState, sinceSnapshot = 0): Field[] {
 
 /// Whether the contributor has yet to agree to work for the chosen hive with
 /// the chosen AI tool. The service refuses a start until then.
-export function consentMissing(state: SimpleState): boolean {
+export function consentMissing(state: Pick<SimpleState, "hive" | "setup">): boolean {
   return state.hive !== null && state.setup !== undefined && state.setup.consent !== "Ok";
 }
 

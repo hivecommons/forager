@@ -147,3 +147,24 @@ test("the window itself never scrolls: only the part beside the sidebar does", a
     await expect(page.locator(".sidebar-brand")).toBeInViewport({ ratio: 1 });
   }
 });
+
+test("the last day is said again when midnight passes in a tab left open", async ({ page }) => {
+  await open(page, "/simple-view", list(tasks));
+  const recent = page.getByRole("region", { name: "Recent work" });
+  await expect(recent.locator(".work-summary")).toHaveText(
+    "In the last 24 hours: 2 finished, 1 pull request opened, 1 handed back, 0 failed.",
+  );
+  await expect(recent.locator("time")).toHaveText(["14:05", "12:31", "Yesterday, 22:10"]);
+  // Midnight passes with the tab open: the words are worked out again,
+  // without asking the hive more often than before.
+  await page.clock.runFor(10 * 60 * 60 * 1000);
+  await expect(recent.locator(".work-summary")).toHaveText(
+    "In the last 24 hours: 1 finished, 1 pull request opened, 1 handed back, 0 failed.",
+  );
+  await expect(recent.locator("time")).toHaveText([
+    "Yesterday, 14:05",
+    "Yesterday, 12:31",
+    "Dec 23, 22:10",
+  ]);
+  expect(await asked(page)).toEqual([7]);
+});

@@ -139,16 +139,20 @@ for (const scheme of ["light", "dark"] as const)
     const starting = { relay: "security-scan", downloading: true, since: 1 };
     await open(page, { ...state, not_started_again: names, starting });
     await expect(card(page)).toBeVisible();
+    // A start under way counts as a relay of the hive, so the page is the
+    // overview of all of them: the banner of the one relay is hidden, its
+    // card is in the list below, and the cards here are the slow start and
+    // the one about the relays that have not started again.
+    await expect(page.locator("#state")).toBeHidden();
     const boxes = await page.locator(".now .card:visible").evaluateAll((cards) =>
       cards.map((each) => {
         const { top, bottom, right } = each.getBoundingClientRect();
         return { top, bottom, right };
       }),
     );
-    expect(boxes).toHaveLength(3);
+    expect(boxes).toHaveLength(2);
     // The distance the cards of every page have.
     expect(boxes[1]!.top - boxes[0]!.bottom).toBeCloseTo(12, 0);
-    expect(boxes[2]!.top - boxes[1]!.bottom).toBeCloseTo(12, 0);
     for (const { right } of boxes) expect(right).toBeLessThanOrEqual(600);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       600,

@@ -254,6 +254,44 @@ test("a relay that starts has a card that says so and waits", () => {
   assert.deepEqual(docs.actions, ["start"]);
 });
 
+test("a relay that hivectl brings back says so on its card, with only Stop", () => {
+  // The service reports such a relay as starting, with the mode Idle: the
+  // hive's own, and an added one the same way.
+  const coming = {
+    ...working,
+    mode: "Idle",
+    task: null,
+    relay: { status: "starting", isolation: "", version: "6" },
+    relays: [
+      {
+        ...working.relays![0],
+        mode: "Idle",
+        task: null,
+        relay: { status: "starting", isolation: "", version: "6" },
+      },
+      {
+        ...working.relays![1],
+        mode: "Idle",
+        task: null,
+        relay: { status: "starting", isolation: "", version: "6" },
+      },
+    ],
+  } as unknown as CardsState;
+  const [own, added] = relayCards(coming, joined());
+  assert.equal(own.state, "Starting…");
+  assert.equal(own.kind, "working");
+  assert.deepEqual(own.actions, ["stop"]);
+  assert.equal(added.state, "Starting…");
+  assert.equal(added.kind, "working");
+  assert.deepEqual(added.actions, ["stop"]);
+  // Once it runs again, the card says what it does again.
+  const back = { ...coming, relay, relays: working.relays } as unknown as CardsState;
+  const [ownAgain, addedAgain] = relayCards(back, joined());
+  assert.equal(ownAgain.state, "Idle");
+  assert.deepEqual(ownAgain.actions, ["pause", "stop"]);
+  assert.equal(addedAgain.state, "Working");
+});
+
 test("a relay that ended and needs attention says so on its card", () => {
   const ended = {
     ...working,

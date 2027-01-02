@@ -7,6 +7,7 @@ import {
   afterTaskText,
   endedText,
   reasonText,
+  relayStarting,
   rowReasonText,
   waitsForAgy,
   works,
@@ -186,14 +187,17 @@ export function allRows(
     // The button Start is beside it: no line has to name it.
     const idle = !runs && view.mode === "Idle";
     const starts = !runs && (pressed === name || state.starting?.relay === name);
+    // hivectl is bringing the relay back, as an update it makes by itself
+    // does: the row says that, and Pause cannot reach the container.
+    const coming = relayStarting(view);
     return {
       name,
       shown: shownName(name, knownNames(ownName(state))),
-      kind: starts ? "working" : statusKind(view.mode, works(view)),
-      label: starts ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
+      kind: starts || coming ? "working" : statusKind(view.mode, works(view)),
+      label: starts || coming ? "Starting…" : idle ? "Not running" : modeLabel(view.mode),
       detail: task
         ? `${task.repository} · ${taskText(task)}`
-        : starts
+        : starts || coming
           ? ""
           : idle
             ? whyIdle(view.reason)

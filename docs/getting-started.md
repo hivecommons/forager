@@ -386,7 +386,10 @@ has run. The same cards are on [the Status page](#the-status-page). While a
 relay does not run, its card has **Start** and **Settings**; while it runs,
 **Pause**, **Stop**, **Open session** and **Settings** — **Open session** is
 there as long as the relay runs, also while it is paused or finishes its
-last task. While a relay has a task or repairs one of your pull requests,
+last task. While `hivectl` brings a relay back — it ended the relay's
+container, as an update it makes by itself does — its card says **Starting…**
+and offers **Stop**, **Open session** and **Settings** only: there is no
+container to pause. While a relay has a task or repairs one of your pull requests,
 which its card names, **Stop** asks whether to
 **Finish the current task, then stop** or **Hand the task back and stop now**. An error
 of one relay is on that relay's card only. **Remove** is on a card of a
@@ -623,6 +626,12 @@ The card at the top has one of these states, and a line that says why:
 - **Idle**: no task runs right now. The line says why: Forager waits for a task
   from the hive or for agy's first usage reading, the relay reached the monthly
   spending cap you gave it with hivectl, or Forager is not contributing.
+- **Starting**: a relay is being started, or `hivectl` is bringing one back: it
+  ended the relay's container — as an update it makes by itself does — and
+  starts a new one. Forager leaves a relay that comes back alone until it runs
+  again, and stops it, with the `RELAY_STOPPED` reason, when it has not come
+  back within ten minutes. A relay that comes back has no container to pause,
+  so its card offers **Stop** only, beside **Open session** and **Settings**.
 - **Paused**: you paused the relay, here or with `hivectl relay pause` in a
   terminal. **Resume** goes on, and so does `hivectl relay resume` in a
   terminal.

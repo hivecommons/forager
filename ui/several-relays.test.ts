@@ -82,6 +82,26 @@ test("the hive's own relay can be started from its row, one start at a time", ()
   assert.deepEqual(allRows(missing)[0].step, { href: "consent.html", words: "Review consent" });
 });
 
+test("a relay that hivectl brings back has a row that says so", () => {
+  // The service reports such a relay as starting, with the mode Idle.
+  const coming = {
+    ...state,
+    mode: "Idle",
+    task: null,
+    relay: { ...relay, status: "starting" },
+    relays: [{ ...own, mode: "Idle", task: null, relay: { ...relay, status: "starting" } }, docs],
+  } as AllState;
+  const [row, added] = allRows(coming);
+  assert.deepEqual([row.label, row.kind], ["Starting…", "working"]);
+  // Pause cannot reach a container that is not there; Stop is what works.
+  assert.equal(row.pause, null);
+  assert.equal(row.stop, true);
+  assert.equal(row.start, null);
+  assert.equal(added.label, "Idle");
+  // The page of that relay says it too.
+  assert.equal(whyRelay(viewOf(coming, "bees", [])), "The relay is starting again.");
+});
+
 test("a stop that waits is said of the relay that finishes its task", () => {
   const waits = {
     ...state,

@@ -6,7 +6,14 @@ import { toolInfo, toolOf } from "./ai-tool.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { copyOf, knownNames, sameName, shownName, withCopies } from "./relay-copies.ts";
 import { savedTool } from "./relays-model.ts";
-import { endedText, reasonText, relayStopped, rowReasonText, works } from "./relay-status.ts";
+import {
+  endedText,
+  reasonText,
+  relayStarting,
+  relayStopped,
+  rowReasonText,
+  works,
+} from "./relay-status.ts";
 import type { RelaySummary, RelaysState } from "./relay-status.ts";
 import {
   besideLines,
@@ -173,6 +180,9 @@ function ownCard(
 ): RelayCard {
   const hive = state.hive!.hive_name;
   const starts = state.starting?.relay === hive;
+  // hivectl is bringing the relay back, as an update it makes by itself
+  // does: the card says that, and only Stop can be used meanwhile.
+  const coming = !starts && relayStarting(state);
   // The state's own fields are about the hive's own relay: `relay` is its
   // container once it runs.
   const runs = !starts && !relayStopped(state) && (state.relay !== null || row !== undefined);
@@ -180,7 +190,9 @@ function ownCard(
   const tool = ownTool(state, profile);
   const attention = !runs && !starts && state.mode === "NeedsAttention";
   const actions: CardAction[] = [];
-  if (runs || starts) {
+  if (coming) {
+    actions.push("stop");
+  } else if (runs || starts) {
     actions.push(state.mode === "Paused" ? "resume" : "pause");
     actions.push("stop");
   } else {
@@ -191,14 +203,15 @@ function ownCard(
     name: hive,
     shown: hive,
     own: true,
-    kind: starts ? "working" : statusKind(state.mode, works(about)),
-    state: starts
-      ? "Starting…"
-      : attention
-        ? "Needs attention"
-        : runs
-          ? modeLabel(state.mode)
-          : "Not running",
+    kind: starts || coming ? "working" : statusKind(state.mode, works(about)),
+    state:
+      starts || coming
+        ? "Starting…"
+        : attention
+          ? "Needs attention"
+          : runs
+            ? modeLabel(state.mode)
+            : "Not running",
     tool,
     savedForHive: Boolean(profile?.own_tools?.length) || state.hive_tool !== undefined,
     model: modelLine(tool, tool === toolOf(state) ? state.relay_model : null),
@@ -268,6 +281,9 @@ function namedCard(
 ): RelayCard {
   const { relay } = copyOf(name, known);
   const starts = state.starting?.relay === name;
+  // hivectl is bringing the relay back, as an update it makes by itself
+  // does: the card says that, and only Stop can be used meanwhile.
+  const coming = !starts && !ended && row !== undefined && relayStarting(row);
   const tool = savedTool(relay, profile, state.relay_tools) ?? row?.quota?.tool ?? toolOf(state);
   // A row in the state's list of relays runs, also when it reports no
   // container of its own; one that ended by itself does not.
@@ -275,7 +291,9 @@ function namedCard(
   // One that ended by itself and needs attention says so, as its row did.
   const attention = !starts && !runs && ended && row?.mode === "NeedsAttention";
   const actions: CardAction[] = [];
-  if (runs) {
+  if (coming) {
+    actions.push("stop");
+  } else if (runs) {
     actions.push(row!.mode === "Paused" ? "resume" : "pause");
     actions.push("stop");
   } else {
@@ -291,22 +309,24 @@ function namedCard(
     name,
     shown: shownName(name, known),
     own: false,
-    kind: starts
-      ? "working"
-      : runs
-        ? statusKind(row!.mode, works(row!))
-        : attention
-          ? "attention"
-          : row && row.reason && !ended
-            ? statusKind(row.mode, false)
-            : "idle",
-    state: starts
-      ? "Starting…"
-      : runs
-        ? modeLabel(row!.mode)
-        : attention
-          ? "Needs attention"
-          : "Not running",
+    kind:
+      starts || coming
+        ? "working"
+        : runs
+          ? statusKind(row!.mode, works(row!))
+          : attention
+            ? "attention"
+            : row && row.reason && !ended
+              ? statusKind(row.mode, false)
+              : "idle",
+    state:
+      starts || coming
+        ? "Starting…"
+        : runs
+          ? modeLabel(row!.mode)
+          : attention
+            ? "Needs attention"
+            : "Not running",
     tool,
     savedForHive: false,
     model: modelLine(tool, profile?.relay_models?.[relay]),

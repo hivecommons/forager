@@ -12,7 +12,7 @@ import { allRows, canKeep, relayNames, viewOf } from "./several-relays.ts";
 import { invoke } from "./commands.ts";
 import { byId, page } from "./simple-view-cards.ts";
 import { consentMissing, firstStep } from "./simple-view-model.ts";
-import { afterTaskText, relayStopped } from "./relay-status.ts";
+import { afterTaskText, relayStarting, relayStopped } from "./relay-status.ts";
 import { askStop } from "./simple-view-dialogs.ts";
 import { render, resumeLending, send, startContributing } from "./simple-view.ts";
 
@@ -160,7 +160,13 @@ function intakeRelays() {
   const rows = state.relays ?? [];
   const relays = rows.some((row) => row.name === own) ? rows : [{ ...state, name: own }, ...rows];
   return relays.filter(
-    (row) => row.relay && !relayStopped(row) && row.mode !== "Paused" && !row.after_task,
+    (row) =>
+      row.relay &&
+      !relayStopped(row) &&
+      row.mode !== "Paused" &&
+      !row.after_task &&
+      // A relay hivectl is bringing back has no container to hold.
+      !relayStarting(row),
   );
 }
 

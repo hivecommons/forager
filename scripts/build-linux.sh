@@ -127,7 +127,10 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
     # crates of the workspace itself are rebuilt on every run, because the
     # commit they are built from changes, so their artifacts there would
     # only make the cache bigger. Coverage builds its copies into a target
-    # directory of its own under the mounted one.
+    # directory of its own under the mounted one. The build and test
+    # invocations above all say --release, so the clean has to name that
+    # profile too: without it cargo clean removes only the dev profile
+    # artifacts and the release ones stay in the cache.
     if [[ -n ${CARGO_TARGET_DIR:-} ]]; then
       # The names come on one line, space-separated, so read -a splits them
       # on that; mapfile would split on newlines and keep them all as one
@@ -140,8 +143,8 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
               console.log(JSON.parse(all).packages.map(p => p.name).join(\" \")))"
       ) || true
       for member in "${members[@]}"; do
-        cargo clean --package "$member"
-        cargo clean --package "$member" --target-dir "$CARGO_TARGET_DIR/llvm-cov-target"
+        cargo clean --release --package "$member"
+        cargo clean --release --package "$member" --target-dir "$CARGO_TARGET_DIR/llvm-cov-target"
       done
     fi
   fi

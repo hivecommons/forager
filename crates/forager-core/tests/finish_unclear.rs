@@ -135,7 +135,9 @@ async fn it_waits_when_the_supervisor_is_gone() {
 }
 
 /// hivectl answers, but could not read what the relay does. Then its answer has
-/// neither task nor quota, and in the last case no container either.
+/// neither task nor quota, and in the last case no container either. Asking the
+/// relay to take no new tasks fails for the same reason the status could not
+/// be read, as it does with the real hivectl.
 #[tokio::test]
 async fn an_answer_that_knows_nothing_does_not_end_the_task() {
     let reasons = ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
@@ -158,7 +160,9 @@ async fn an_answer_that_knows_nothing_does_not_end_the_task() {
                 unknown.isolation = None;
             }
             both_say(&hive, &unknown);
+            hive.set_fail("relay_drain", HiveError::Other("no answer".into()));
             sm.poll_relay().await;
+            hive.clear_fail("relay_drain");
             if at_work(&sm, &hive) != BOTH {
                 cut_off.push((reason, asked));
                 continue;
@@ -172,4 +176,32 @@ async fn an_answer_that_knows_nothing_does_not_end_the_task() {
         }
     }
     assert_eq!(cut_off, [], "the task is gone after this answer (reason, asked to stop)");
+}
+
+/// "Finish the current task, then stop" is over once the relay ends, also when
+/// it ends before the next check — stopped in a terminal, say — and not only
+/// for a relay that was added: neither kind shows a fault or sends a
+/// notification.
+#[tokio::test]
+async fn a_relay_that_ends_before_the_stop_is_no_fault() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Arc::new(FakeHiveClient::new());
+    let mut sm = working(&hive, dir.path()).await;
+    let works = works(&hive);
+
+    send(&mut sm, finish_first()).await;
+    let mut ended = works.clone();
+    ended.status = "stopped".into();
+    ended.current_task = None;
+    both_say(&hive, &ended);
+    sm.poll_relay().await;
+
+    let state = serde_json::to_value(sm.current_state()).unwrap();
+    assert_eq!(state["mode"], "Idle", "{state}");
+    assert!(state["reason"]["NoWork"].is_object(), "{state}");
+    assert!(state["task"].is_null(), "{state}");
+    assert_eq!(state["relay"]["status"], "stopped", "{state}");
+    // The relay that was added ends quietly, as it did before.
+    let rows = state["relays"].as_array().cloned().unwrap_or_default();
+    assert!(rows.iter().all(|row| row["name"] != "docs"), "{state}");
 }

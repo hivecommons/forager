@@ -455,6 +455,15 @@ impl Reason {
         }
     }
 
+    /// Create a RelayStatusUnreadable reason for a relay Forager stopped
+    /// because its status stayed unreadable for so long that nothing was
+    /// watching its quota.
+    pub fn status_unreadable_for_too_long() -> Self {
+        Reason::RelayStatusUnreadable {
+            action: "Forager stopped the relay so it takes no unwatched work; start it again once hivectl answers".to_string(),
+        }
+    }
+
     /// Create a RelayStopped reason with default action.
     pub fn relay_stopped() -> Self {
         Reason::RelayStopped {

@@ -5,6 +5,6 @@
 # Counts were refreshed once when enforcement began (#945).
 1049 crates/forager-core/src/hive/fake.rs
 1526 crates/forager-core/src/hive/hivectl.rs
-1759 crates/forager-core/src/service/relay.rs
+1754 crates/forager-core/src/service/relay.rs
 1585 crates/forager-core/src/service/runtime.rs
-5253 crates/forager-core/src/service/state_machine.rs
+5240 crates/forager-core/src/service/state_machine.rs

@@ -198,6 +198,17 @@ refuses to start, or stops, a relay when:
   from a terminal. A relay that took all the new tasks it was started for ends
   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
 
+Two answers are not read as a relay to stop. hivectl can end a relay's
+container and start a new one by itself, as an update it was asked to make
+does (`hivectl relay start --auto-update`): while the relay's supervisor
+brings it back, the page says that it is starting, and it is left to come
+back — stopped, with the `RELAY_STOPPED` reason, only when it has not come
+back within ten minutes. And when hivectl answers that it could not read
+what the relay does, the relay goes on and the next check decides; the page
+says that the status cannot be read, and the relay is stopped with that
+reason only when no status could be read for ten minutes, so it does not run
+past your reserve with nothing watching it.
+
 The page shows the reason in each case, also for a relay you added, until you
 start it again or choose **Dismiss** on its card. A relay you
 added that took all its new tasks is listed as not running again: it ended as

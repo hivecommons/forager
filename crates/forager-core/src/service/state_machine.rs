@@ -1,6 +1,9 @@
 //! Service state machine - manages Forager state and handles commands.
 
+mod names;
 mod saved_hive_tool;
+
+use names::refused_relay_name;
 
 use crate::{
     protocol::{Command, Event, EventExt, PROTOCOL_VERSION},
@@ -2355,16 +2358,25 @@ impl ServiceStateMachine {
                 if relay_stopped {
                     log_stopped_by_check(None, &reason);
                 }
-                self.quitting = false;
-                self.poll_failures = 0;
                 // A relay that took all its tasks was to end: nothing went
-                // wrong, and lending is over until the next Start.
-                ended = relay_stopped && matches!(reason, Reason::TasksTaken { .. });
+                // wrong, and lending is over until the next Start. So is one
+                // whose stop was asked for and ended first — from a terminal,
+                // say — which is no fault, as a named relay's is not.
+                let took_all = matches!(reason, Reason::TasksTaken { .. });
+                let asked = std::mem::take(&mut self.quitting);
+                self.poll_failures = 0;
+                ended = relay_stopped && (asked || took_all);
                 // The warning that the relay could not be stopped is kept,
                 // and its task still counts, when this stop failed as well.
                 if relay_stopped || !stop_failed(self.state.mode, &self.state.reason) {
                     self.state.mode = if ended { Mode::Idle } else { Mode::NeedsAttention };
-                    self.state.reason = Some(reason);
+                    // A stop that was asked for and went through shows what a
+                    // stop does, not a fault.
+                    self.state.reason = Some(if asked && relay_stopped && !took_all {
+                        Reason::no_work()
+                    } else {
+                        reason
+                    });
                     self.state.task = None;
                 }
                 // A relay whose stop failed may still take work: it must not
@@ -5228,27 +5240,6 @@ impl ServiceStateMachine {
             if reason_says_it { Vec::new() } else { self.with_copies(self.offered()) };
         self.save_named_running();
     }
-}
-
-/// Why `name` is not a relay name, in words about the name.
-fn refused_relay_name(name: &str) -> String {
-    let mut odd: Vec<char> = Vec::new();
-    for c in name.trim().chars() {
-        let fine = c.is_ascii_alphanumeric() || c == '-' || c == '_';
-        if !fine && !odd.contains(&c) {
-            odd.push(c);
-        }
-    }
-    if odd.is_empty() {
-        return format!(
-            "A relay name is at most {} characters",
-            crate::settings::MAX_ROLE_LENGTH
-        );
-    }
-    let shown = odd.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(" ");
-    format!(
-        "A relay name can have only letters, digits, \"-\" and \"_\". It cannot have {shown}"
-    )
 }
 
 #[cfg(test)]

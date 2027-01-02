@@ -22,7 +22,7 @@ const SIGNED_OUT = { Missing: { fix: "Sign in to Claude Code." } };
 
 async function open(page: Page): Promise<void> {
   await page.addInitScript(
-    (claude, claudePage) => {
+    ({ claude, claudePage }) => {
       const script: Script = {
         calls: [],
         claude,
@@ -72,8 +72,7 @@ async function open(page: Page): Promise<void> {
         },
       });
     },
-    SIGNED_OUT,
-    CLAUDE_PAGE,
+    { claude: SIGNED_OUT, claudePage: CLAUDE_PAGE },
   );
   await page.goto("/first-run");
   await page.getByRole("button", { name: "Sign in to Claude Code" }).click();

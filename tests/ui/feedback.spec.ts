@@ -469,7 +469,7 @@ test("a report can be finished without a browser", async ({ page }) => {
       "The browser could not be opened. The report is selected: press Ctrl+C, open the linked page and paste it there.",
     ],
   ] as const) {
-    await open(page, { account: { state: "signed_out" }, opened: false, clipboard });
+    await open(page, { account: { state: "signed_out" }, opened: false, whole: false, clipboard });
     if (clipboard) await toReview(page);
     await role(page, "Finish in the browser").click();
     await expect(page.locator("#review-status")).toHaveText(said);

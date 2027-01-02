@@ -60,7 +60,7 @@ async function open(page: Page, saved: string[], chosen = true): Promise<void> {
                   saved = saved.filter((name) => name !== args.name);
                   return state();
                 case "start_contributing":
-                  if (args.relay === "broken")
+                  if (args.relay === undefined || args.relay === "broken")
                     throw "The relay could not be started (RELAY_START_FAILED)";
                   running = [
                     ...running,
@@ -188,6 +188,15 @@ test("a relay that does not start says why, without an internal code", async ({ 
   // The error is on that relay's card only.
   await expect(row(page, "broken").getByRole("alert")).toHaveText(
     "Could not start broken: The relay could not be started",
+  );
+});
+
+test("a failed Start on the hive's own relay stays on its card", async ({ page }) => {
+  await open(page, []);
+  const card = row(page, "bees");
+  await card.getByRole("button", { name: "Start" }).click();
+  await expect(card.getByRole("alert")).toHaveText(
+    "Could not start bees: The relay could not be started",
   );
 });
 

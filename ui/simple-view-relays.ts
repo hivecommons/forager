@@ -21,8 +21,7 @@ export const showCards = relayCardList(byId("relay-rows"), {
   open: (event, work) => void openCardWork(event, work, byId("error")),
   session: (name) => void openSessionNamed(name),
   dismiss: (name) => void send("dismiss_relay", { relay: name }),
-  // A relay has a page of its own only while it runs or has ended: the name
-  // of one that is only saved would lead nowhere.
+  // Relay names link to their pages when a relay is starting, running or has ended.
   linkName: (card) => relayNames(page.all).includes(card.name),
   signInPage: "",
 });

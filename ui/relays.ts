@@ -30,7 +30,6 @@ import {
   sidebarName,
 } from "./simple-view-model.js";
 import { relayStopped, startCancelled, startFailure, works } from "./relay-status.js";
-import type { RelaySummary } from "./relay-status.js";
 import { stopQuestion } from "./several-relays.js";
 import { slowStartCard } from "./slow-start.js";
 import {
@@ -144,12 +143,12 @@ function renderList(): void {
 // run: the message stays until the state contradicts it, and goes when what
 // it says is no longer true.
 function errorStays(name: string, action: CardAction): boolean {
-  const hive = state?.hive?.hive_name;
-  if (hive === undefined) return false;
-  const row: RelaySummary | undefined = sameName(name, hive)
-    ? { ...(state as unknown as RelaySummary), name: hive }
-    : (state?.relays ?? []).find((row) => sameName(row.name, name));
-  const starts = state?.starting?.relay !== undefined && sameName(state.starting.relay, name);
+  if (!state?.hive) return false;
+  const hive = state.hive.hive_name;
+  const own = sameName(name, hive);
+  const supervised = (state.relays ?? []).find((row) => sameName(row.name, name));
+  const row = own && (state.relay !== null || supervised !== undefined) ? state : supervised;
+  const starts = state.starting?.relay !== undefined && sameName(state.starting.relay, name);
   const runs = row !== undefined && !starts && !relayStopped(row);
   switch (action) {
     case "start":

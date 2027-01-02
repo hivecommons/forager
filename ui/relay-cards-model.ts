@@ -241,16 +241,15 @@ function ownCard(
     // one: a relay that runs and has no task says its reason, one that needs
     // attention says all of it, also once it ended by itself. A stop the
     // person asked for is only not running.
-    why:
-      runs
-        ? state.mode === "NeedsAttention" && state.reason
-          ? rowReasonText(state.reason)
-          : state.mode === "Idle" && !works(about)
-            ? idleWhy(state.reason)
-            : null
-        : starts || !state.reason || (relayStopped(state) && !attention)
-          ? null
-          : rowReasonText(state.reason),
+    why: runs
+      ? state.mode === "NeedsAttention" && state.reason
+        ? rowReasonText(state.reason)
+        : state.mode === "Idle" && !works(about)
+          ? idleWhy(state.reason)
+          : null
+      : starts || !state.reason || (relayStopped(state) && !attention)
+        ? null
+        : rowReasonText(state.reason),
     error: null,
     note: ownToolNote(profile, tool),
     settings: hive,

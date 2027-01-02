@@ -98,7 +98,7 @@ test("where hivectl has another tool saved, the own card says so before Start", 
     own.note,
     "GitHub Copilot is saved for this hive in hivectl, so its own relay cannot run Claude Code. Choose GitHub Copilot on the Hives page, or add a relay for Claude Code.",
   );
-  assert.equal(ownToolNote(profile, "claude"), own.note);
+  assert.equal(ownToolNote(profile[0], "claude"), own.note);
   // Where the saved one is the tool the relay runs, there is nothing to say.
   const agreed = joined([], { own_tools: ["claude"] });
   assert.equal(relayCards(before, agreed)[0].note, null);

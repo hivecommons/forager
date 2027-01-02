@@ -69,9 +69,7 @@ export function relayNames(state: SimpleState | null): string[] {
       ? [{ name: starts }]
       : [];
   const all = [...named, ...only];
-  return all.length === 0
-    ? []
-    : withCopies([{ name: own }, ...all], [own]).map((row) => row.name);
+  return all.length === 0 ? [] : withCopies([{ name: own }, ...all], [own]).map((row) => row.name);
 }
 
 /// `state` as if the relay `name` were the only one, so that the page shows it

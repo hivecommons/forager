@@ -46,8 +46,11 @@ test("a relay that is only starting is one of the hive's relays", () => {
   } as AllState;
   assert.deepEqual(relayNames(starts), ["bees", "docs", "scan"]);
   // Its start is the hive's own relay's: no part of its own.
-  const own = { ...alone, starting: { relay: "bees", downloading: false, since: 1 } } as AllState;
-  assert.deepEqual(relayNames(own), []);
+  const ownStarts = {
+    ...alone,
+    starting: { relay: "bees", downloading: false, since: 1 },
+  } as AllState;
+  assert.deepEqual(relayNames(ownStarts), []);
   // A starting relay that also has a row, or whose name only differs in
   // case, is still one relay.
   const rows = {

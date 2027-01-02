@@ -196,7 +196,7 @@ test("the days stay right in a tab left open over midnight", async ({ page }) =>
   // out again, without asking the hive more often than before.
   await page.clock.runFor(10 * 60 * 60 * 1000);
   await expect(page.locator("#work h2")).toHaveText([
-    "Thursday, December 24",
+    "Yesterday",
     "Wednesday, December 23",
     "Monday, December 21",
   ]);

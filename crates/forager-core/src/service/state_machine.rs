@@ -4893,7 +4893,7 @@ impl ServiceStateMachine {
         }) {
             Ok(joined) => joined,
             Err(e) => {
-                if crate::hive::hivectl::contains_token(&e.to_string()) {
+                if e.carries_token() {
                     warn!("could not join the hive: the error carries a token and is withheld");
                 } else {
                     warn!("could not join the hive: {e}");

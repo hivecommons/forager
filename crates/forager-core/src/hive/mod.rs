@@ -557,6 +557,15 @@ pub enum HiveError {
 }
 
 impl HiveError {
+    /// Whether this error's text carries something that looks like a GitHub
+    /// token, so it can be neither shown nor logged. hivectl reports hive's
+    /// and the relay's output verbatim in its failures, so the question is
+    /// answered here, behind the [`Hive`] interface, rather than of the
+    /// error's words wherever it lands.
+    pub fn carries_token(&self) -> bool {
+        crate::hive::hivectl::contains_token(&self.to_string())
+    }
+
     /// The service's stable code when a join fails with this error: a hive
     /// that has not approved the request yet is waiting, not failing, so it
     /// has a code of its own for the window to tell it from a refusal. The

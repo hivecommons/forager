@@ -1,6 +1,7 @@
 //! Start and supervise the relay through hivectl, and turn its status into
 //! Forager's state and reasons.
 
+use crate::hive::hivectl::{self, StartCause, StartFailure};
 use crate::hive::{Hive, HiveError, RelayQuota, RelayStatus, STILL_STARTING, TaskCount};
 use crate::reason::{LoginType, Reason};
 use crate::service::policy::{self, QuotaVerdict};
@@ -25,11 +26,6 @@ pub struct Observation {
     pub hold_deadline: Option<Instant>,
 }
 
-/// The words hivectl uses when it could not read what a relay does. Its answer
-/// then has no task and no quota, whatever the relay has.
-const NOT_READ: [&str; 4] =
-    ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
-
 impl Observation {
     /// Whether the relay does anything: its hive's task, or something beside it.
     pub fn works(&self) -> bool {
@@ -38,7 +34,7 @@ impl Observation {
 
     /// Whether hivectl answered without knowing what the relay does.
     pub fn knows_nothing(&self) -> bool {
-        matches!(&self.relay.status, state::RelayStatus::Error(why) if NOT_READ.contains(&why.as_str()))
+        matches!(&self.relay.status, state::RelayStatus::Error(why) if hivectl::status_unreadable(why))
     }
 }
 
@@ -912,7 +908,7 @@ impl Relay {
             .filter(|tasks| tasks.done || last_task_is_running(tasks))
             .map(|tasks| tasks.limit);
         let not_read = status.status == "error"
-            && status.idle_reason.as_deref().is_some_and(|why| NOT_READ.contains(&why));
+            && status.idle_reason.as_deref().is_some_and(hivectl::status_unreadable);
         if policy::isolation(&status).is_none() && !not_read {
             return self.stop_for(hive, Reason::runtime_missing(), status.quota.as_ref());
         }
@@ -1138,8 +1134,9 @@ fn wait_for_start(
         let Err(HiveError::HivectlFailed { command, code, stderr }) = &answer else {
             return answer;
         };
-        let Some(download) = crate::hive::hivectl::still_starting(stderr) else {
-            return answer;
+        let download = match StartFailure::from_stderr(stderr) {
+            StartFailure::StillStarting { downloading, .. } => downloading,
+            _ => return answer,
         };
         if watch.cancelled() {
             return answer;
@@ -1165,15 +1162,6 @@ fn wait_for_start(
         let _ = watch.progress.send((download, pull));
     }
 }
-
-/// What hive's container says before it ends because its AI tool is not signed
-/// in (bin/contributor-agent.sh in hivecommons/hive), and what hivectl says
-/// when Cline has no keys (src/pkg/hivectl/relay_launch.go).
-const NOT_SIGNED_IN: [&str; 2] = ["is installed but not authenticated", "is not signed in: "];
-
-/// What hive's launcher prints when an AI tool does not start without a model
-/// (bin/pi-backend.js and src/crux/cline/worker.go in hivecommons/hive).
-const NEEDS_MODEL: [&str; 2] = ["AGENT_MODEL is required", "requires model provider/model"];
 
 /// The command that signs in to `tool` on this computer, for a tool that is
 /// signed in to that way.
@@ -1218,10 +1206,12 @@ fn for_tool(reason: Reason, tool: &str) -> Reason {
     }
 }
 
-/// Why a relay start failed. When hivectl itself failed, the reason carries
-/// what it printed, so the contributor sees the cause instead of being sent
-/// to a setup checklist with nothing missing; text that carries a token is
-/// neither shown nor logged. Any other error keeps its usual reason.
+/// Why a relay start failed, from the hive layer's classification of what
+/// hivectl printed ([`StartFailure`]). When hivectl itself failed, the
+/// reason carries what it printed, so the contributor sees the cause instead
+/// of being sent to a setup checklist with nothing missing; text that
+/// carries a token is neither shown nor logged. Any other error keeps its
+/// usual reason.
 ///
 /// A hive that refuses the agent role the relay asked for gets its own
 /// reason: hivectl's last line is then the launcher's, not the hive's, and
@@ -1234,25 +1224,28 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
     let HiveError::HivectlFailed { stderr, .. } = error else {
         return error.to_reason();
     };
-    if crate::hive::hivectl::contains_token(stderr) {
+    let failure = StartFailure::from_stderr(stderr);
+    let cause = failure.cause();
+    if matches!(cause, Some(StartCause::TokenLeaked)) {
         log_warning("could not start the relay: hivectl's output carries a token and is withheld");
         return Reason::relay_start_failed("");
     }
     log_warning(&format!("could not start the relay: {error}"));
-    if let Some((why, named)) = crate::hive::hivectl::role_refusal(stderr) {
+    if let Some(StartCause::RoleRefused { why, named }) = cause {
         match (named.as_deref(), role) {
             (Some(named), asked) if asked != Some(named) => {
                 return Reason::assigned_role_refused(named, asked);
             }
-            (_, Some(asked)) => return Reason::role_refused(asked, why),
+            (_, Some(asked)) => return Reason::role_refused(asked, *why),
             _ => {}
         }
     }
-    let says = |texts: [&str; 2]| texts.iter().any(|text| stderr.contains(text));
-    if let (true, Some(command)) = (says(NOT_SIGNED_IN), sign_in_command(tool)) {
-        return Reason::tool_sign_in_needed(command);
+    if matches!(cause, Some(StartCause::NotSignedIn)) {
+        if let Some(command) = sign_in_command(tool) {
+            return Reason::tool_sign_in_needed(command);
+        }
     }
-    if says(NEEDS_MODEL) {
+    if matches!(cause, Some(StartCause::NeedsModel)) {
         return Reason::relay_start_failed(
             "Choose a model first: this AI tool does not start without one",
         );
@@ -1286,12 +1279,10 @@ fn relay_runs_for(capabilities: &Capabilities, hive: &dyn Hive, profile: &str) -
 /// Whether the relay `profile` runs. None when hivectl gives no answer, or one
 /// that says it could not find out.
 pub fn runs(hive: &dyn Hive, profile: &str) -> Option<bool> {
-    const UNKNOWN: [&str; 4] =
-        ["status_unavailable", "status_unreadable", "status_stale", "pid_record_unreadable"];
     let unknown = match hive.relay_status(profile) {
         Ok(status) => {
             match status.idle_reason {
-                Some(why) if status.status == "error" && UNKNOWN.contains(&why.as_str()) => why,
+                Some(why) if status.status == "error" && hivectl::status_unreadable(&why) => why,
                 // It comes up by itself once its container image is there.
                 Some(why) if why == STILL_STARTING => why,
                 _ => return Some(status.status != "stopped"),

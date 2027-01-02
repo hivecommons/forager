@@ -30,7 +30,12 @@ tagging it. The tag's version, without the leading `v` and any `-suffix`,
 must equal the version in `Cargo.toml` (`[workspace.package]`),
 `package.json`; the workflow refuses to
 publish otherwise, and also refuses a number that is not a year, a month and
-a count, such as one with a leading zero in the month.
+a count, such as one with a leading zero in the month. It refuses a number
+that another tag already carries too, however different the suffix, so the
+full release after `v2027.1.0-rc` is `v2027.1.1`, not `v2027.1.0`: a full
+release numbered like a published test build compares equal to it, and the
+daily update check, which only advertises strictly newer versions, would
+never offer the release to anyone on the test build.
 
 Update the "Supported versions" section of [`SECURITY.md`](../SECURITY.md) in
 the same pull request, so it names the tag you are about to cut as the newest

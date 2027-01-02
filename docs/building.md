@@ -58,7 +58,8 @@ it, so update both when a job is added or removed.
 The `release-version-check` job ("Release version check self-test") runs the
 self-test of `scripts/check-release-version.sh`, which the
 [release workflow](releasing.md) uses to check that a tag matches the version
-in `Cargo.toml` and `package.json`. The
+in `Cargo.toml` and `package.json`, and that no other tag already carries the
+tag's number. The
 job checks only
 the script, not the versions in the checkout, so it fails when a change to
 the script breaks it. Run the same self-test with:

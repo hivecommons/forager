@@ -113,23 +113,39 @@ pub struct Finished {
 /// Open GitHub's page for a new issue with the report in it, in the person's
 /// browser. A computer whose opener finds no browser is no bar: the page
 /// that began the report gets the address to link, and the report is
-/// finished there as it would have been.
-pub fn finish_in_browser(title: String, text: String) -> Finished {
+/// finished there as it would have been. The opener's answer is waited for
+/// off the async workers, so the server answers other pages while it comes.
+pub async fn finish_in_browser(title: String, text: String) -> Finished {
     finish_with(
-        |address| crate::launch::open_browser(address).opened(),
+        |address| crate::launch::open_browser(address),
         title,
         text,
     )
+    .await
 }
 
-fn finish_with(open: impl FnOnce(&str) -> bool, title: String, text: String) -> Finished {
+async fn finish_with(
+    open: impl FnOnce(&str) -> crate::launch::Opening,
+    title: String,
+    text: String,
+) -> Finished {
     let (address, whole) = github::new_issue_page(&title, &text);
-    let opened = open(&address);
+    let opened = opened_by(open(&address)).await;
     Finished {
         opened,
         whole,
         address: (!opened).then_some(address),
     }
+}
+
+/// Whether the opener opened a browser, learned without holding up an async
+/// worker: an opener that keeps the browser running itself never ends, so
+/// its answer can take as long as the opener's deadline, and the server must
+/// go on answering other pages for as long as it takes.
+async fn opened_by(opening: crate::launch::Opening) -> bool {
+    tokio::task::spawn_blocking(move || opening.opened())
+        .await
+        .unwrap_or(true)
 }
 
 #[cfg(test)]

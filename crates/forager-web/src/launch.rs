@@ -305,7 +305,9 @@ pub struct Opening {
 impl Opening {
     /// The opener's answer, when it is known: whether a browser was opened.
     /// This waits for the opener to end, so it can take [`OPEN_WAIT`]; only
-    /// what must have the answer before going on asks for it.
+    /// what must have the answer before going on asks for it, off the async
+    /// workers (`tokio::task::spawn_blocking`), which answer other pages
+    /// meanwhile.
     pub fn opened(&self) -> bool {
         self.heard.recv().unwrap_or(true)
     }

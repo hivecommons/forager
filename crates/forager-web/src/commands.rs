@@ -490,7 +490,7 @@ pub async fn run(
         )),
         "look_for_feedback" => Ok(json!(crate::feedback::look_for_feedback().await)),
         "finish_in_browser" => Ok(json!(
-            crate::feedback::finish_in_browser(a.get("title")?, a.get("text")?)
+            crate::feedback::finish_in_browser(a.get("title")?, a.get("text")?).await
         )),
         _ => Err(format!("Forager in the browser cannot do {name:?} yet.")),
     }

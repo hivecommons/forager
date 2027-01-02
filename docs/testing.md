@@ -170,4 +170,10 @@ curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/v2027.1.0-rc/sc
 ```
 
 This leaves hivectl in `~/.local/bin`, the hives you joined in
-`~/.config/hive`, and the container image.
+`~/.config/hive`, and the container image. API keys you saved for AI tools
+stay in your desktop's password store — the uninstall says so when there are
+any, and removes none itself. Take them out with:
+
+```sh
+secret-tool clear app io.github.hivecommons.Forager
+```

@@ -223,9 +223,19 @@ install_forager() {
   fi
 }
 
+# Whether an API key is saved for an AI tool, from the list beside Forager's
+# settings that names the saved ones. The keys themselves are in the desktop's
+# password store, which this script never touches: read before the settings
+# go, so the person can be told what stays behind.
+saved_keys() {
+  local names=$config_dir/forager/tool-keys.json
+  [[ -f $names ]] && grep -qE '"[A-Z][A-Z0-9_]*"' "$names"
+}
+
 uninstall_forager() {
-  local keep=$1
+  local keep=$1 had_keys=
   refuse_while_running
+  saved_keys && had_keys=1
   rm -f "$program" "$program.new" "$desktop_file" "$autostart_file" "$icon_file" "$icon_file.new"
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$(dirname "$desktop_file")" >/dev/null 2>&1 || true
@@ -235,6 +245,10 @@ uninstall_forager() {
   fi
   echo "Forager is removed."
   if [[ $keep == keep ]]; then echo "Your settings are kept."; fi
+  if [[ -n $had_keys ]]; then
+    echo "The API keys saved for AI tools stay in this desktop's password store."
+    echo "Remove them with: secret-tool clear app io.github.hivecommons.Forager"
+  fi
 }
 
 self_test() {
@@ -360,6 +374,24 @@ COSIGN
   check test -f "$t/home/.config/forager/settings.json"
   "${run[@]}" --uninstall >/dev/null || fail=1
   check test ! -e "$t/home/.config/forager"
+
+  # A saved API key outlives the removal: the person is told the keys stay in
+  # the desktop's password store and how to remove them, and no key is
+  # removed by the uninstall itself.
+  "${run[@]}" >/dev/null || fail=1
+  mkdir -p "$t/home/.config/forager"
+  printf '%s\n' '{"claude-code":["ANTHROPIC_API_KEY"]}' >"$t/home/.config/forager/tool-keys.json"
+  status=0; out=$("${run[@]}" --uninstall 2>&1) || status=$?
+  check test "$status" -eq 0
+  check grep -q 'password store' <<<"$out"
+  check grep -q 'secret-tool clear app io.github.hivecommons.Forager' <<<"$out"
+  check test ! -e "$t/home/.config/forager"
+
+  # With no key saved, nothing is said about keys.
+  "${run[@]}" >/dev/null || fail=1
+  status=0; out=$("${run[@]}" --uninstall 2>&1) || status=$?
+  check test "$status" -eq 0
+  if grep -q 'key' <<<"$out"; then echo "FAIL: keys named with none saved" >&2; fail=1; fi
 
   # An unknown architecture is refused.
   if FORAGER_ARCH=riscv64 bash "$0" >/dev/null 2>&1; then echo "FAIL: riscv64 accepted" >&2; fail=1; fi

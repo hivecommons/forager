@@ -136,7 +136,15 @@ and ends. It starts nothing and opens no tab.
 - Starting Forager again while it runs opens a new tab on the Forager that
   already runs. It doesn't start a second one.
 - Closing a tab stops nothing.
-- Every open tab shows a change of state without a reload.
+- Every open tab shows a change of state without a reload. The tabs share
+  one connection for that: one tab listens to Forager and tells the others,
+  and when it closes another takes over. A browser keeps only six
+  connections open to Forager, so a connection in every tab would leave the
+  seventh tab blank and every button waiting. Twenty tabs and more work.
+- A page opened while the background service is busy, for instance while a
+  relay stops, appears at once in the skin you chose. A page opened while the
+  service does not answer at all has Forager's own look, and puts on your
+  skin as soon as the service answers again.
 - A tab left open after Forager has quit says only that, over the whole page:
   nothing on it can be used. One left open after a crash says so at the top of
   the page, and offers to restart the service.

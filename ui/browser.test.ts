@@ -13,6 +13,11 @@ import {
 import { ServiceError } from "./service-error.ts";
 import { invoke } from "./commands.ts";
 
+// These tests fake the stream of one tab that reads it itself, as in a
+// browser without Web Locks. How the tabs share one stream is tested in
+// event-stream.test.ts.
+Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
+
 type Sent = { url: string; init: RequestInit };
 
 /// Answer every `fetch` with `status` and `body`, and keep what was sent.

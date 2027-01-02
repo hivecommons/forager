@@ -305,6 +305,30 @@ async fn the_skin_is_a_stylesheet_of_forager_and_only_for_its_own_tabs() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
+/// A page opened while the service is busy, and answers no new connection,
+/// wears the skin of the last state it sent, at once (#976). Here there is no
+/// service at all: asking it would give Forager's own look.
+#[tokio::test]
+async fn the_skin_is_that_of_the_last_state_without_asking_the_service() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
+    let f = fixture();
+    let mut state = serde_json::to_value(
+        forager_core::service::state_machine::ServiceStateMachine::initial_state(),
+    )
+    .unwrap();
+    state["skin"] = json!("nord");
+    f.app.publish("forager://state", state);
+    let (status, _, text) = f.send(f.page("/skin.css").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let nord = forager_core::skin::Skin::built_in("nord").unwrap().stylesheet();
+    assert_eq!(text, nord);
+
+    // Once the service has gone, the last state is not worn any more.
+    f.app.publish("forager://disconnected", Value::Null);
+    let (_, _, text) = f.send(f.page("/skin.css").body(Body::empty()).unwrap()).await;
+    assert_eq!(text, "/* own look */");
+}
+
 #[tokio::test]
 async fn files_outside_the_frontend_are_not_served() {
     let f = fixture();

@@ -23,7 +23,6 @@ export function wornSkin(state: SkinState): string {
   return state.http_unaccepted ? OF_THE_HIVE : `${OF_THE_HIVE} ${state.hive?.hub_url ?? ""}`;
 }
 
-let worn: string | null = null;
 let asked = 0;
 
 // The new stylesheet is there before the old one goes, so the page does not show
@@ -39,11 +38,29 @@ function putOn(): void {
   [...before].at(-1)?.after(link);
 }
 
+/// When a page puts its skin on again: when the skin chosen, or the hive whose
+/// skin is worn, changes, and when the state comes back after the service did
+/// not answer. A skin.css loaded meanwhile may be Forager's own look, the
+/// server's answer when it cannot tell the skin (#976).
+export function skinFollower(putOn: () => void) {
+  let worn: string | null = null;
+  let unsure = false;
+  return {
+    state(state: SkinState): void {
+      const now = wornSkin(state);
+      if ((worn !== null && worn !== now) || unsure) putOn();
+      worn = now;
+      unsure = false;
+    },
+    disconnected(): void {
+      unsure = true;
+    },
+  };
+}
+
 /// Follow the state from now on.
 export function followSkin(): void {
-  void listen<SkinState>("forager://state", (state) => {
-    const now = wornSkin(state);
-    if (worn !== null && worn !== now) putOn();
-    worn = now;
-  });
+  const follower = skinFollower(putOn);
+  void listen<SkinState>("forager://state", (state) => follower.state(state));
+  void listen<null>("forager://disconnected", () => follower.disconnected());
 }

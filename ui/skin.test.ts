@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { OF_THE_HIVE, wornSkin } from "./skin.ts";
+import { OF_THE_HIVE, skinFollower, wornSkin } from "./skin.ts";
 
 test("the skin follows the hive until one is chosen for every hive", () => {
   const one = wornSkin({ hive: { hub_url: "wss://one.example/contribute" } });
@@ -35,4 +35,30 @@ test("every page but that of a live session loads the module that keeps the skin
     const loads = html.includes('<script type="module" src="./wear-skin.js"></script>');
     assert.equal(loads, page !== "session.html", page);
   }
+});
+
+test("a page puts its skin on again when the choice changes, and only then", () => {
+  let put = 0;
+  const follower = skinFollower(() => put++);
+  follower.state({ skin: "nord" });
+  follower.state({ skin: "nord" });
+  assert.equal(put, 0);
+  follower.state({ skin: "terminal" });
+  assert.equal(put, 1);
+});
+
+test("a page puts its skin on again when the service answers after it did not", () => {
+  // A page opened while the service did not answer got Forager's own look
+  // from the server, whatever skin is chosen (#976).
+  let put = 0;
+  const follower = skinFollower(() => put++);
+  follower.disconnected();
+  follower.state({ skin: "nord" });
+  assert.equal(put, 1);
+  follower.state({ skin: "nord" });
+  assert.equal(put, 1);
+
+  follower.disconnected();
+  follower.state({ skin: "nord" });
+  assert.equal(put, 2);
 });

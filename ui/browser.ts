@@ -68,6 +68,13 @@ export function showEnded(text: string, doc: Document | undefined = globalThis.d
   notice.textContent = text;
 }
 
+/// The stream is open again: a notice that Forager is not running goes. One
+/// that says Forager has quit stays.
+export function clearEnded(doc: Document | undefined = globalThis.document): void {
+  const notice = doc?.getElementById("forager-ended");
+  if (notice && notice.className !== "forager-quit") notice.remove();
+}
+
 /// Forager has quit: close what is open, cover the page and make nothing on
 /// it usable, so the tab says one thing — Forager has quit, and how to start
 /// it again — and no control looks usable. A quit that worked is no error,
@@ -87,7 +94,10 @@ function connect(): Promise<void> {
   if (opened) return opened;
   opened = new Promise<void>((resolve) => {
     source = openStream({
-      open: () => resolve(),
+      open: () => {
+        if (!ended) clearEnded();
+        resolve();
+      },
       error: () => {
         // The server is gone, or answers no more: the pages say the service
         // does not answer, and the tab says why. The stream tries again.

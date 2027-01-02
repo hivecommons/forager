@@ -9,6 +9,10 @@
 // over a `BroadcastChannel`. When that tab closes, the browser gives the lock
 // to another, which opens the stream for them all.
 //
+// A tab whose stream is refused for good, as a Forager started since refuses
+// the tabs of the one before it, leaves the others and gives up the lock, so
+// a tab of the Forager that runs reads the stream in its place.
+//
 // A browser without Web Locks or `BroadcastChannel` gets a stream in each tab,
 // as before.
 
@@ -18,6 +22,10 @@ export interface Hears {
   open(): void;
   /// The server is gone, or answers no more. The stream tries again.
   error(): void;
+  /// The server refused the stream for good, as a Forager started since
+  /// refuses the tab of the one before it (403): the stream is closed, and
+  /// the browser does not try it again. Without it, `error` is heard.
+  refused?(): void;
   /// The event `name` with its data, as the server wrote it.
   event(name: string, data: string): void;
 }
@@ -41,6 +49,9 @@ export const SERVER_EVENTS = [
 ];
 
 const STATE = "forager://state";
+
+/// `EventSource.CLOSED`: the browser will not try the stream again.
+const CLOSED = 2;
 
 /// The lock held by the tab that reads the stream, and the channel it passes
 /// the events on by. Both are of this origin only: another Forager has
@@ -72,6 +83,7 @@ export interface Sharing {
 
 /// What is used of an `EventSource`.
 export interface Source {
+  readonly readyState?: number;
   onopen: ((event: Event) => void) | null;
   onerror: ((event: Event) => void) | null;
   addEventListener(name: string, listener: (event: MessageEvent<string>) => void): void;
@@ -87,7 +99,12 @@ function read(
   const source = new eventSource("/api/events");
   const heard = new Set<string>();
   source.onopen = () => hears.open();
-  source.onerror = () => hears.error();
+  source.onerror = () => {
+    // A stream the server refused (an answer that is not 200) is closed by
+    // the browser, which does not try it again.
+    if (source.readyState === CLOSED && hears.refused) hears.refused();
+    else hears.error();
+  };
   const stream: Stream = {
     listen(name) {
       if (heard.has(name)) return;
@@ -121,6 +138,10 @@ export function openStream(
   const channel = sharing.channel(CHANNEL);
   const post = (message: Message) => channel.postMessage(message);
   let closed = false;
+  // Set once this tab's stream was refused for good: it belongs to a Forager
+  // that no longer runs, and has nothing to say to the tabs of the one that
+  // runs now.
+  let refused = false;
 
   // Set while this tab reads the stream for every tab.
   let reading: Stream | null = null;
@@ -139,6 +160,19 @@ export function openStream(
       hears.error();
       post({ kind: "error" });
     },
+    refused() {
+      // This tab belongs to a Forager that no longer runs (#985). It says so
+      // itself, and leaves the others: it tells them nothing, answers no
+      // `hello`, and gives up the lock, so a tab of the Forager that runs
+      // now reads the stream for them all.
+      refused = true;
+      hears.error();
+      reading?.close();
+      reading = null;
+      stopReading?.();
+      stopReading = null;
+      channel.close();
+    },
     event(name, data) {
       // The other tabs are told before this tab's own handler hears the
       // event: that handler may close this stream (Forager has quit), and a
@@ -152,7 +186,7 @@ export function openStream(
   };
 
   channel.onmessage = ({ data }: MessageEvent<Message>) => {
-    if (closed) return;
+    if (closed || refused) return;
     if (reading) {
       if (data.kind === "hello") {
         for (const name of data.names) reading.listen(name);
@@ -168,8 +202,11 @@ export function openStream(
         break;
       case "welcome":
         if (data.to !== me) break;
+        // A stream that is not open is not said to be gone here: the reader
+        // may be a tab of a Forager that no longer runs, whose stream fails
+        // while this tab's Forager runs. A reader whose stream does fail
+        // tells every tab at its next try.
         if (data.open === true) hears.open();
-        else if (data.open === false) hears.error();
         if (data.state !== null) hears.event(STATE, data.state);
         break;
       case "open":
@@ -191,7 +228,7 @@ export function openStream(
       LOCK,
       () =>
         new Promise<void>((release) => {
-          if (closed) return release();
+          if (closed || refused) return release();
           stopReading = release;
           reading = read(reader, names, eventSource);
           post({ kind: "reader" });
@@ -199,7 +236,7 @@ export function openStream(
     )
     // Without the lock, this tab reads the stream itself.
     .catch(() => {
-      if (!closed && !reading) reading = read(reader, names, eventSource);
+      if (!closed && !refused && !reading) reading = read(reader, names, eventSource);
     });
   post({ kind: "hello", from: me, names: [...names] });
 

@@ -143,6 +143,10 @@ and ends. It starts nothing and opens no tab.
   seventh tab blank and every button waiting. Twenty tabs and more work.
   A browser that cannot share this way, one without Web Locks or
   `BroadcastChannel`, opens a connection in each tab, as before.
+- A tab left open from a Forager that ended without Quit, at a logout for
+  instance, keeps saying that Forager is not running once Forager starts
+  again: reload it. It no longer listens for the other tabs, so a tab opened
+  on the Forager that runs shows its state and its changes as usual.
 - A page opened while the background service is busy, for instance while a
   relay stops, appears at once in the skin you chose. A page opened while the
   service does not answer at all has Forager's own look, and puts on your

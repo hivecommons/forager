@@ -9,6 +9,7 @@ class FakeSource {
   onerror: ((event: Event) => void) | null = null;
   listeners = new Map<string, (event: MessageEvent) => void>();
   closed = false;
+  readyState = 0;
   readonly url: string;
   constructor(url: string) {
     this.url = url;
@@ -19,6 +20,12 @@ class FakeSource {
   }
   close() {
     this.closed = true;
+  }
+  /// The server refuses the stream, as a Forager started since refuses the
+  /// tab of the one before it: the browser closes it, and tries no more.
+  refuse() {
+    this.readyState = 2;
+    this.onerror?.(new Event("error"));
   }
   tell(name: string, data: unknown) {
     this.listeners.get(name)?.({ data: JSON.stringify(data) } as MessageEvent);
@@ -233,4 +240,45 @@ test("every tab hears that Forager has quit, also over the shared channel", asyn
   for (const { heard } of tabs) assert.deepEqual(heard, ["open", "forager://exited null"]);
   // No tab takes the stream over: Forager has quit.
   assert.equal(FakeSource.opened.length, 1);
+});
+
+test("a tab of a Forager that no longer runs leaves the stream to a tab of the one that runs", async () => {
+  FakeSource.opened = [];
+  const sharing = browser();
+  // The old tab reads the stream; its Forager ends without Quit.
+  const old = tab(sharing);
+  await settle();
+  const [gone] = FakeSource.opened;
+  gone.onopen?.(new Event("open"));
+  gone.onerror?.(new Event("error"));
+  await settle();
+  // Forager starts again, and a tab is opened on it beside the old one,
+  // before the old tab tries its stream again.
+  const fresh = tab(sharing);
+  await settle();
+  // The old tab's stream is refused for good by the new Forager.
+  gone.refuse();
+  await settle();
+  // The new tab reads the stream now, and was never told Forager is not
+  // running.
+  assert.equal(FakeSource.opened.length, 2);
+  const now = FakeSource.opened[1];
+  now.onopen?.(new Event("open"));
+  now.tell("forager://state", { mode: "Working" });
+  await settle();
+  assert.deepEqual(fresh.heard, ["open", 'forager://state {"mode":"Working"}']);
+  // The old tab goes on saying it must be opened again, and hears no more.
+  assert.deepEqual(old.heard, ["open", "error", "error"]);
+  // A tab opened after it is told how things stand by the new reader.
+  const later = tab(sharing);
+  await settle();
+  assert.deepEqual(later.heard, ["open", 'forager://state {"mode":"Working"}']);
+  assert.equal(FakeSource.opened.length, 2);
+});
+
+test("a tab whose own stream is refused for good says the server is gone", () => {
+  FakeSource.opened = [];
+  const one = tab(null);
+  FakeSource.opened[0].refuse();
+  assert.deepEqual(one.heard, ["error"]);
 });

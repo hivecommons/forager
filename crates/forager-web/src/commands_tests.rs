@@ -164,10 +164,9 @@ async fn a_missing_or_wrong_argument_is_named() {
 
 #[test]
 fn the_commands_of_a_session_tab_are_answered_on_their_own_origin() {
-    // They are in the list, so a page of the window that calls them is
-    // answered in the browser too — on the origin of the session tabs,
-    // where `crate::server` runs them through `crate::session` and nothing
-    // else.
+    // They are in the list, so a tab that calls them is answered — on
+    // the origin of the session tabs, where `crate::server` runs them
+    // through `crate::session` and nothing else.
     for name in ["open_session", "session_view", "take_control", "session_keys", "let_go"] {
         assert!(
             COMMANDS.contains(&name),

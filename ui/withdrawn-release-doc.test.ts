@@ -29,6 +29,23 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
   ]) {
     assert.ok(section.includes(step), `the section does not say "${step}"`);
   }
+  // The Flatpak build is retired, but the published releases still carry its
+  // bundles, and those installs hear the withdrawal warning too: the section
+  // has to say where they go — the migration guide, with the pinned install
+  // command the browser entry above shows as the destination.
+  for (const step of [
+    "**Flatpak:**",
+    "browser.md#moving-an-older-installation",
+    "flatpak uninstall io.github.hivecommons.Forager",
+    "`FORAGER_RELEASE_URL`-pinned command above",
+  ]) {
+    assert.ok(section.includes(step), `the section does not say "${step}"`);
+  }
+  const browser = read("docs/browser.md");
+  assert.ok(
+    browser.includes("\n## Moving an older installation\n"),
+    "docs/browser.md no longer has the section the Flatpak entry links",
+  );
   // The browser-version downgrade uses the same FORAGER_RELEASE_URL form as docs/testing.md.
   const testing = read("docs/testing.md");
   assert.ok(

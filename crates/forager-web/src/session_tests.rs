@@ -21,7 +21,7 @@ fn row(name: &str, relay: serde_json::Value) -> serde_json::Value {
 }
 
 /// The state of a service with the hive's own relay `own` and the named
-/// relays `rows`, as the window's tests build it.
+/// relays `rows`.
 fn state(own: serde_json::Value, rows: Vec<serde_json::Value>) -> ForagerState {
     let first = forager_core::service::state_machine::ServiceStateMachine::initial_state();
     let mut state = serde_json::to_value(first).unwrap();
@@ -139,12 +139,12 @@ async fn in_control() -> Arc<Watched> {
 #[tokio::test]
 async fn control_nobody_uses_ends_and_a_key_makes_it_last() {
     let after = Duration::from_millis(300);
-    let window = in_control().await;
-    assert_eq!(window.held(true).await, (true, None));
+    let watched = in_control().await;
+    assert_eq!(watched.held(true).await, (true, None));
     let started = Instant::now();
-    tokio::join!(Watched::end_when_forgotten(Arc::downgrade(&window), after), async {
+    tokio::join!(Watched::end_when_forgotten(Arc::downgrade(&watched), after), async {
         tokio::time::sleep(after / 3).await;
-        if let Held::Yes(_, last) = &mut *window.control.lock().await {
+        if let Held::Yes(_, last) = &mut *watched.control.lock().await {
             *last = Instant::now();
         }
     });
@@ -153,24 +153,24 @@ async fn control_nobody_uses_ends_and_a_key_makes_it_last() {
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(window.held(true).await, (false, Some(End::Forgotten)));
+    assert_eq!(watched.held(true).await, (false, Some(End::Forgotten)));
     // It is said until the tab takes control again.
-    assert_eq!(window.held(true).await, (false, Some(End::Forgotten)));
+    assert_eq!(watched.held(true).await, (false, Some(End::Forgotten)));
 }
 
 #[tokio::test]
 async fn control_ends_with_the_relay_and_with_the_tab() {
-    let window = in_control().await;
-    assert_eq!(window.held(false).await, (false, Some(End::Lost)));
+    let watched = in_control().await;
+    assert_eq!(watched.held(false).await, (false, Some(End::Lost)));
 
-    let window = in_control().await;
+    let watched = in_control().await;
     // Let the ender reach its sleep, then drop the tab: an ender that held the
     // tab through its sleep would keep it alive for the whole delay.
-    let probe = Arc::downgrade(&window);
+    let probe = Arc::downgrade(&watched);
     let ender = tokio::spawn(Watched::end_when_forgotten(probe.clone(), FORGOTTEN));
     tokio::time::sleep(Duration::from_millis(100)).await;
-    drop(window);
-    assert!(probe.upgrade().is_none(), "the ender kept the window alive");
+    drop(watched);
+    assert!(probe.upgrade().is_none(), "the ender kept the watched session alive");
     ender.abort();
     // A panic inside the ender is a failure; only the abort is expected.
     if let Err(e) = ender.await {

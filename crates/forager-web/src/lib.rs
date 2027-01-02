@@ -1,6 +1,6 @@
 //! Forager in the browser: a web server on this computer only, over
 //! `forager-core`, that serves the pages of `ui/` and answers the commands
-//! they call, as the window process does. See `docs/browser.md`.
+//! they call. See `docs/browser.md`.
 
 pub mod commands;
 pub mod feedback;

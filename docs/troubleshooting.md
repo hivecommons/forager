@@ -597,6 +597,15 @@ The script checks the checksum and signature, replaces `forager-web` in your
 home folder, and keeps your settings and logs. Start Forager again from the
 app menu or by running `forager-web`.
 
+**Flatpak:** the Flatpak build is retired — the published releases still
+carry its bundles, but no newer one will — so a withdrawn Flatpak install
+moves to the browser version. Follow
+[Moving an older installation](browser.md#moving-an-older-installation) in
+the browser guide: run `flatpak uninstall io.github.hivecommons.Forager`
+(add `--user` for a per-user installation), then install release `vY` with
+the `FORAGER_RELEASE_URL`-pinned command above. The guide also says what
+to do about an autostart entry that launches the Flatpak.
+
 ## Diagnostics
 
 Forager writes a daily-rotated log under your XDG state dir:

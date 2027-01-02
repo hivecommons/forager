@@ -30,3 +30,37 @@ fn what_a_page_opens_again_from_is_serialized_as_in_the_window() {
         serde_json::json!({ "page": { "title": "A problem." }, "outcome": null })
     );
 }
+
+/// A report can be finished without a browser Forager could open: the page
+/// then gets the address of the issue page to link. With one, the address —
+/// which holds the report — is not handed around at all.
+#[test]
+fn a_report_can_be_finished_without_a_browser() {
+    let short = finish_with(|_| true, "The list is empty".into(), "It was empty.".into());
+    assert_eq!(
+        serde_json::to_value(short).unwrap(),
+        serde_json::json!({ "opened": true, "whole": true, "address": null })
+    );
+
+    let opened = finish_with(|_| true, "t".into(), "x".repeat(10_000));
+    assert_eq!(
+        serde_json::to_value(opened).unwrap(),
+        serde_json::json!({ "opened": true, "whole": false, "address": null })
+    );
+
+    let linked = finish_with(|_| false, "The list is empty".into(), "It was empty.".into());
+    let answer = serde_json::to_value(linked).unwrap();
+    assert_eq!(answer["opened"], serde_json::json!(false));
+    assert_eq!(answer["whole"], serde_json::json!(true));
+    let address = answer["address"].as_str().unwrap();
+    assert!(
+        address.starts_with("https://github.com/hivecommons/forager/issues/new?"),
+        "{address}"
+    );
+    assert!(address.contains("The+list+is+empty"), "{address}");
+
+    let pasted = finish_with(|_| false, "t".into(), "x".repeat(10_000));
+    let answer = serde_json::to_value(pasted).unwrap();
+    assert_eq!(answer["whole"], serde_json::json!(false));
+    assert!(answer["address"].as_str().unwrap().contains("Paste+the+report+here"));
+}

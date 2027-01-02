@@ -1,6 +1,7 @@
 //! Sign-in flows for the first-run page. Progress goes to the channel named
 //! by the caller. A sign-in that needs a code expires if no answer comes.
 
+use crate::launch;
 use crate::setup::{self, GITHUB_FALLBACK, CLAUDE_FALLBACK};
 use forager_core::hive::Hive;
 use forager_core::hive::hivectl::{HivectlClient, auth::{self, AuthCapabilities}};
@@ -23,8 +24,8 @@ pub type Progress = Arc<dyn Fn(SignInEvent) + Send + Sync>;
 pub enum SignInEvent {
     GithubStarted { attempt_id: u32 },
     GithubSaving,
-    DeviceCode { code: String },
-    NeedCode { prompt_id: u32 },
+    DeviceCode { code: String, opened: bool },
+    NeedCode { prompt_id: u32, url: String },
 }
 
 /// The sign-ins of the pages, as the window's `SignInState`.
@@ -110,8 +111,7 @@ pub async fn github(progress: Progress) -> Result<bool, String> {
                 }
 
                 let token = github::authorize(&client_id, |code| {
-                    shown(SignInEvent::DeviceCode { code: code.into() });
-                    open_browser(github::VERIFICATION_URL)
+                    show_device_code(&shown, &launch::open_browser, code)
                 })
                 .await?;
                 Ok(Some(token))
@@ -150,15 +150,19 @@ pub async fn claude(progress: Progress) -> Result<(), String> {
         return Err(CLAUDE_FALLBACK.into());
     }
 
+    let asking = progress.clone();
     let result = auth::sign_in_claude_with(
         hivectl_path().as_deref(),
-        open_browser,
-        || async {
-            let (send, receive) = oneshot::channel();
-            let prompt_id: u32 = rand::random();
-            *SIGN_IN.claude_prompt.lock().unwrap() = Some((prompt_id, send));
-            progress(SignInEvent::NeedCode { prompt_id });
-            answer_of(receive, CODE_WAIT).await
+        |url| launch::open_browser(url),
+        move |url| {
+            let url = url.to_owned();
+            async move {
+                let (send, receive) = oneshot::channel();
+                let prompt_id: u32 = rand::random();
+                *SIGN_IN.claude_prompt.lock().unwrap() = Some((prompt_id, send));
+                asking(SignInEvent::NeedCode { prompt_id, url });
+                answer_of(receive, CODE_WAIT).await
+            }
         },
     )
     .await;
@@ -187,13 +191,21 @@ pub fn submit_code(prompt_id: u32, code: Option<String>) -> Result<(), &'static 
     sender.send(code).map_err(|_| expired)
 }
 
-/// Open the person's browser at `url`, as the window's opener did. The
-/// callbacks of `forager-core` take a fixed error text, so the cause is only
-/// logged.
-fn open_browser(url: &str) -> Result<(), &'static str> {
-    crate::launch::open_browser(url)
-        .then_some(())
-        .ok_or("Could not open the browser for sign-in.")
+/// Show the device code GitHub gave on the page, with whether a browser
+/// opened for it, and ask `open` for GitHub's device page. The sign-in goes
+/// on whether or not a browser opened — the page has the code and a link to
+/// GitHub's page either way — so this never fails the sign-in.
+fn show_device_code(
+    shown: &Progress,
+    open: &impl Fn(&str) -> bool,
+    code: &str,
+) -> Result<(), &'static str> {
+    let opened = open(github::VERIFICATION_URL);
+    shown(SignInEvent::DeviceCode {
+        code: code.into(),
+        opened,
+    });
+    Ok(())
 }
 
 #[cfg(test)]

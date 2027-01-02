@@ -29,8 +29,8 @@ interface SetupView extends Pick<SetupChecks, CheckName> {
 type SignInEvent =
   | { event: "github_started"; attempt_id: number }
   | { event: "github_saving" }
-  | { event: "device_code"; code: string }
-  | { event: "need_code"; prompt_id: number };
+  | { event: "device_code"; code: string; opened: boolean }
+  | { event: "need_code"; prompt_id: number; url: string };
 
 let signingIn = false;
 // The part of the service's state that says which AI tool is lent, null until
@@ -289,21 +289,28 @@ const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
 const copyCodeButton = document.querySelector<HTMLButtonElement>("#btn-copy-code")!;
 const claudeDialog = document.querySelector<HTMLDialogElement>("#claude-code-dialog")!;
 const claudeInput = document.querySelector<HTMLInputElement>("#claude-code-input")!;
+const claudePageLink = document.querySelector<HTMLAnchorElement>("#link-claude-page")!;
 const cancelGitHubButton = document.querySelector<HTMLButtonElement>("#btn-cancel-github")!;
+const linkGitHubDevice = document.querySelector<HTMLAnchorElement>("#link-github-device")!;
 let githubAttemptId: number | undefined;
 let claudePromptId: number | undefined;
 
 // The part of the GitHub row that shows during a sign-in. Without a code there
-// is only Cancel in it.
-function showGitHubSignIn(shown: boolean, code = ""): void {
+// is only Cancel in it. `opened` says whether Forager opened a browser itself;
+// when it could not, the code and the link to GitHub's page are all there is
+// to go on, and the sign-in goes on all the same.
+function showGitHubSignIn(shown: boolean, code = "", opened = true): void {
   githubDevice.hidden = !shown;
   githubInstructions.textContent = code
-    ? "Your browser has opened a GitHub page. Type this code there and approve the request:"
+    ? opened
+      ? "Your browser has opened a GitHub page. Type this code there and approve the request:"
+      : "Forager could not open your browser. Open the GitHub page and type this code there:"
     : "";
   deviceCode.textContent = code;
-  for (const el of [deviceCode, copyCodeButton, document.querySelector("#link-github-device")!]) {
+  for (const el of [deviceCode, copyCodeButton, linkGitHubDevice]) {
     el.toggleAttribute("hidden", code === "");
   }
+  linkGitHubDevice.textContent = opened ? "Open the page again" : "Open the page";
   // What the contributor does now takes the place of the sentence, and the code
   // that of the button.
   if (shown) getCheckElement("github_signin").querySelector(".check-todo")?.remove();
@@ -368,7 +375,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
         showGitHubSignIn(false);
         signInStatus.textContent = "Saving GitHub sign-in…";
       } else if (message.event === "device_code") {
-        showGitHubSignIn(true, message.code);
+        showGitHubSignIn(true, message.code, message.opened);
         signInStatus.textContent = "";
         if (lastChecks !== null && lastChecks.github_signin !== "Ok") {
           const doing = "waiting for you to approve in the browser";
@@ -376,6 +383,7 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
         }
       } else {
         claudePromptId = message.prompt_id;
+        claudePageLink.href = message.url;
         claudeDialog.showModal();
       }
     });

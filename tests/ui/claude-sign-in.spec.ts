@@ -14,6 +14,10 @@ interface Script {
   fail(error: string): void;
 }
 
+// The page Claude Code's sign-in happens on, as the server hands it to the
+// ask for the code.
+const CLAUDE_PAGE = "https://claude.ai/oauth/authorize?state=fixture";
+
 const SIGNED_OUT = { Missing: { fix: "Sign in to Claude Code." } };
 
 async function open(page: Page): Promise<void> {
@@ -40,7 +44,8 @@ async function open(page: Page): Promise<void> {
         core: {
           Channel: class {
             constructor(onmessage: (message: unknown) => void) {
-              script.askForCode = () => onmessage({ event: "need_code", prompt_id: 3 });
+              script.askForCode = () =>
+                onmessage({ event: "need_code", prompt_id: 3, url: CLAUDE_PAGE });
             }
           },
           async invoke(command: string) {
@@ -70,6 +75,12 @@ async function open(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Sign in to Claude Code" }).click();
   await script(page, (app) => app.askForCode());
   await expect(dialog(page)).toBeVisible();
+  // The ask for the code links the page it is on, so a computer whose opener
+  // finds no browser is no bar to finishing the sign-in.
+  await expect(dialog(page).getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute(
+    "href",
+    CLAUDE_PAGE,
+  );
 }
 
 const script = (page: Page, run: (script: Script) => void) =>

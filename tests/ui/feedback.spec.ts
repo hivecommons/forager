@@ -9,6 +9,9 @@ import AxeBuilder from "@axe-core/playwright";
 const ISSUES = "https://github.com/hivecommons/forager/issues";
 const signedIn = { state: "signed_in", login: "example-user" };
 const REPORT = "**A problem.**\n\n## What happened\nThe list was empty.\n\nSent from Forager\n";
+// The issue page a finish without a browser links.
+const ISSUE_PAGE =
+  "https://github.com/hivecommons/forager/issues/new?title=The+model+list+is+empty";
 
 interface Answers {
   state: object | null;
@@ -20,6 +23,9 @@ interface Answers {
   issues: object[] | "fails";
   whole: boolean;
   clipboard: boolean;
+  // Whether finishing in the browser opens one, false for a computer whose
+  // opener finds no browser.
+  opened: boolean;
 }
 const answers: Answers = {
   state: {
@@ -35,6 +41,7 @@ const answers: Answers = {
   issues: [{ number: 57, title: "Model list stays empty when the hive was down" }],
   whole: true,
   clipboard: true,
+  opened: true,
 };
 
 interface Scripted {
@@ -91,7 +98,11 @@ const open = async (page: Page, given: Partial<Answers> = {}) => {
           case "look_for_feedback":
             return done(answers.look.shift() ?? null);
           case "finish_in_browser":
-            return answers.whole;
+            return {
+              opened: answers.opened,
+              whole: answers.whole,
+              address: answers.opened ? null : ISSUE_PAGE,
+            };
           case "open_help":
             return null;
           default:
@@ -443,6 +454,37 @@ test("a report too long for an address is copied, or selected", async ({ page })
     await role(page, "Finish in the browser").click();
     await expect(page.locator("#review-status")).toHaveText(said);
   }
+});
+
+// A computer whose opener finds no browser: the report is still finished,
+// from the issue page the review links.
+test("a report can be finished without a browser", async ({ page }) => {
+  for (const [clipboard, said] of [
+    [
+      true,
+      "The browser could not be opened. The report is copied: open the linked page and paste it there.",
+    ],
+    [
+      false,
+      "The browser could not be opened. The report is selected: press Ctrl+C, open the linked page and paste it there.",
+    ],
+  ] as const) {
+    await open(page, { account: { state: "signed_out" }, opened: false, clipboard });
+    if (clipboard) await toReview(page);
+    await role(page, "Finish in the browser").click();
+    await expect(page.locator("#review-status")).toHaveText(said);
+    await expect(page.getByRole("link", { name: "Open the issue page" })).toHaveAttribute(
+      "href",
+      ISSUE_PAGE,
+    );
+  }
+
+  await open(page, { opened: false });
+  await toReview(page);
+  await role(page, "Finish in the browser").click();
+  await expect(page.locator("#review-status")).toHaveText(
+    "The browser could not be opened. Send the report from the linked page.",
+  );
 });
 
 test("without a sign-in the report can be finished, and sent once there is one", async ({

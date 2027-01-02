@@ -86,11 +86,50 @@ fn the_events_the_page_hears_are_the_windows() {
         serde_json::json!({ "event": "github_saving" })
     );
     assert_eq!(
-        serde_json::to_value(SignInEvent::DeviceCode { code: "ABCD-1234".into() }).unwrap(),
-        serde_json::json!({ "event": "device_code", "code": "ABCD-1234" })
+        serde_json::to_value(SignInEvent::DeviceCode {
+            code: "ABCD-1234".into(),
+            opened: true
+        })
+        .unwrap(),
+        serde_json::json!({ "event": "device_code", "code": "ABCD-1234", "opened": true })
     );
     assert_eq!(
-        serde_json::to_value(SignInEvent::NeedCode { prompt_id: 4 }).unwrap(),
-        serde_json::json!({ "event": "need_code", "prompt_id": 4 })
+        serde_json::to_value(SignInEvent::NeedCode {
+            prompt_id: 4,
+            url: "https://claude.ai/oauth/authorize?state=fixture".into()
+        })
+        .unwrap(),
+        serde_json::json!({
+            "event": "need_code",
+            "prompt_id": 4,
+            "url": "https://claude.ai/oauth/authorize?state=fixture"
+        })
     );
+}
+
+/// The device code is shown whether or not a browser opened for it, and the
+/// page hears which of the two it was. The sign-in itself goes on either
+/// way: only GitHub's own device page is asked for, never a page the code
+/// came from.
+#[test]
+fn the_device_code_is_shown_whether_or_not_a_browser_opened() {
+    for opened in [true, false] {
+        let heard = std::sync::Mutex::new(Vec::new());
+        let progress: Progress = Arc::new(|event| heard.lock().unwrap().push(event));
+        let pages = std::sync::Mutex::new(Vec::new());
+        let open = |url: &str| {
+            pages.lock().unwrap().push(url.to_string());
+            opened
+        };
+        // The sign-in is not failed by a browser that did not open.
+        assert!(show_device_code(&progress, &open, "ABCD-1234").is_ok());
+        assert_eq!(
+            serde_json::to_value(heard.lock().unwrap().as_slice()).unwrap(),
+            serde_json::json!([{ "event": "device_code", "code": "ABCD-1234", "opened": opened }])
+        );
+        assert_eq!(
+            pages.lock().unwrap().clone(),
+            vec![github::VERIFICATION_URL.to_string()]
+        );
+    }
 }

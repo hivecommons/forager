@@ -273,7 +273,7 @@ for (const scheme of SCHEMES) {
       const signIn = row.getByRole("button", { name: "Sign in to GitHub" });
       await signIn.click();
       await send(page, { event: "github_started", attempt_id: 7 });
-      await send(page, { event: "device_code", code: "WXYZ-1234" });
+      await send(page, { event: "device_code", code: "WXYZ-1234", opened: true });
 
       await expect(row.getByText("Type this code there and approve the request:")).toBeVisible();
       await expect(row.getByText("WXYZ-1234")).toBeVisible();
@@ -293,7 +293,7 @@ for (const scheme of SCHEMES) {
       await open(page, scheme, githubSignedOut);
       await page.getByRole("button", { name: "Sign in to GitHub" }).click();
       await send(page, { event: "github_started", attempt_id: 7 });
-      await send(page, { event: "device_code", code: "WXYZ-1234" });
+      await send(page, { event: "device_code", code: "WXYZ-1234", opened: true });
       await finish(page, passed);
 
       await expect(page.getByRole("button", { name: "Renew GitHub sign-in" })).toBeEnabled();

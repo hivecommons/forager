@@ -37,9 +37,9 @@ test "$code" = claude-fixture && echo '{"event":"done","ok":true}'
     let mut pages = Vec::new();
     let open = |url: &str| {
         pages.push(url.to_string());
-        Ok(())
+        true
     };
-    let code = || std::future::ready(Some("claude-fixture".to_string()));
+    let code = |_| std::future::ready(Some("claude-fixture".to_string()));
     let ended = sign_in_claude_with(hivectl.to_str(), open, code).await;
 
     assert_eq!(ended, Ok(()));

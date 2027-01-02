@@ -696,14 +696,16 @@ closed.
 browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──▶ background service
    ui/ + ui/browser.ts               (guard, commands,              (forager-web --service)
                                       events)
-session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
-                                      and its four commands)
+session tab ──HTTP on 127.0.0.2──▶    (session, scoped path and cookie,
+                                      four commands)
 ```
 
-- `ui/browser.ts` sends commands by `POST` to `/api/invoke/<command>` and
-  subscribes to `/api/events` for state, events and command progress. The
-  tabs of a browser share that one stream (`ui/event-stream.ts`): one tab
-  reads it and tells the others. The server sends the last state first.
+- On the pages' origin, `ui/browser.ts` sends commands by `POST` to
+  `/api/invoke/<command>` and subscribes to `/api/events` for state, events
+  and command progress. The tabs of a browser share that one stream
+  (`ui/event-stream.ts`): one tab reads it and tells the others. The server
+  sends the last state first. Session tabs post to
+  `/session/<id>/api/invoke/<command>`.
 - `commands.rs` dispatches commands, including those that return an action
   to open, navigate or close a tab. Its tests check the commands called by
   the pages. The first-run checks live in `forager-core/src/setup/`, the
@@ -712,14 +714,16 @@ session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
 - `session.rs` shows a relay's live session in a tab. A session tab is served on
   an origin of its own, `127.0.0.2` — another origin to a browser, as two
   websites are — because what a session shows is written by an AI at work on
-  other people's repositories. The server hands a session tab an `HttpOnly`
-  cookie that names one relay's session, and from that origin a tab may call
-  only the four session commands, for that relay and no other, and nothing
-  else: not the pages' commands, not another relay's session, not the stream
-  of events. The pages' origin refuses every request the session origin
-  sends it, as it refuses any other website's, and the two origins cannot
-  read each other's cookies. The program decides which relay a tab shows; it
-  never rests on what the page says about itself.
+  other people's repositories. In exchange for a one-time ticket, the server
+  opens the tab under `/session/<id>/`, where `<id>` is opaque, and sets an
+  `HttpOnly`, `SameSite=Strict` cookie scoped to that path. The server looks up
+  the session by the URL ID and requires the cookie token for that session.
+  Within that scope the file handler serves `session.html` and top-level
+  JavaScript and CSS assets. Only the four session commands for that relay
+  are accepted.
+  A scoped request for `api/events` returns 404. The pages' origin refuses
+  requests from the session origin, and the two origins cannot read each
+  other's cookies.
 - `pages.rs` reads the files of `ui/`: from inside the program when it was
   built with the feature `embed-ui`, as the released one is, or from the
   folder `FORAGER_UI_DIR` names.

@@ -1,6 +1,8 @@
 import { contentSecurityPolicy, expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { keepsTheKeyboard } from "./dialog-keyboard";
 
 // Taking control of a session in its window, and giving it up again.
@@ -276,3 +278,130 @@ for (const colorScheme of ["light", "dark"] as const)
     await check();
     expect((await app(page)).calls).toEqual(["take_control"]);
   });
+
+test("two session tabs keep their own commands with shared browser cookies", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const tabs = [
+    { page, relay: "bees", scope: `/session/${"a".repeat(64)}`, keys: "", control: false },
+    {
+      page: await context.newPage(),
+      relay: "docs",
+      scope: `/session/${"b".repeat(64)}`,
+      keys: "",
+      control: false,
+    },
+  ];
+  // A scope no cookie is for: a tab of a session that is not its own.
+  const outside = `/session/${"c".repeat(64)}`;
+  // The actual browser stores both same-name cookies and sends the one for
+  // each request path — but WebKit gives a Playwright route handler no Cookie
+  // header, so a route cannot check that. The pages and their commands are
+  // therefore served by a real server of this test's own, which reads the
+  // Cookie header itself and answers a command only with the cookie of the
+  // session in its URL, as Forager's server does. The companion Rust test
+  // exercises the real router.
+  for (const tab of tabs) {
+    await context.addCookies([
+      {
+        name: "forager-session",
+        value: tab.relay,
+        domain: new URL(baseURL!).hostname,
+        path: `${tab.scope}/`,
+        httpOnly: true,
+        sameSite: "Strict",
+      },
+    ]);
+  }
+  const scopes = [...tabs.map(({ scope }) => scope), outside];
+  const server = createServer((request, response) => {
+    void (async () => {
+      try {
+        const path = new URL(request.url!, "http://localhost").pathname;
+        const scope = scopes.find((scope) => path.startsWith(`${scope}/`));
+        const relative = scope ? path.slice(scope.length) : path;
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk);
+        if (scope && relative.startsWith("/api/invoke/")) {
+          const tab = tabs.find((tab) => tab.scope === scope);
+          if (!tab || request.headers.cookie !== `forager-session=${tab.relay}`) {
+            response.writeHead(403, { "content-type": "application/json" });
+            response.end(JSON.stringify("Wrong session cookie"));
+            return;
+          }
+          switch (relative.split("/").at(-1)) {
+            case "session_view":
+              response.writeHead(200, { "content-type": "application/json" });
+              response.end(
+                JSON.stringify({
+                  relay: tab.relay,
+                  isolation: "docker",
+                  state: "live",
+                  snapshot: { columns: 20, rows: 1, cursor: null, lines: [tab.relay] },
+                  control: tab.control,
+                  ended: null,
+                }),
+              );
+              return;
+            case "take_control":
+              tab.control = true;
+              break;
+            case "session_keys":
+              tab.keys += JSON.parse(Buffer.concat(chunks).toString("utf8")).keys;
+              break;
+            case "let_go":
+              tab.control = false;
+              break;
+          }
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end("null");
+          return;
+        }
+        // The page and its files come from the service that serves the rest.
+        const served = await fetch(new URL(relative, baseURL), {
+          headers: {
+            accept: request.headers.accept ?? "*/*",
+            "accept-encoding": "identity",
+          },
+        });
+        const body = Buffer.from(await served.arrayBuffer());
+        response.writeHead(served.status, {
+          "content-type": served.headers.get("content-type") ?? "application/octet-stream",
+          "content-length": body.length,
+        });
+        response.end(body);
+      } catch (error) {
+        response.destroy(error instanceof Error ? error : new Error(String(error)));
+      }
+    })();
+  });
+  await new Promise<void>((resolve, reject) => server.listen(0, resolve).once("error", reject));
+  const address = `http://localhost:${(server.address() as AddressInfo).port}`;
+  try {
+    for (const tab of tabs) await tab.page.goto(`${address}${tab.scope}/session.html`);
+    for (const tab of tabs) {
+      await tab.page.bringToFront();
+      await tab.page.reload();
+      await expect(tab.page).toHaveTitle(`Forager — Session of ${tab.relay}`);
+      await takeControl(tab.page);
+      await tab.page.keyboard.type(tab.relay);
+      await expect.poll(() => tab.keys).toBe(tab.relay);
+    }
+    await page.bringToFront();
+    await back(page).click();
+    await expect(seen(page)).toHaveText("Watching. Keys you press here do nothing.");
+    expect(tabs[1].control).toBe(true);
+    // Without its own session's cookie a tab is refused every command.
+    const stranger = await context.newPage();
+    await stranger.goto(`${address}${outside}/session.html`);
+    await stranger.bringToFront();
+    await expect(stranger).toHaveTitle("Forager — Session");
+    await expect(stranger.locator("#forager-ended")).toHaveText("Wrong session cookie");
+    await expect(take(stranger)).toBeDisabled();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

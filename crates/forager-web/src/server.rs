@@ -8,8 +8,9 @@
 //!   that a session opened, to that session's tab and its own cookie.
 //! - `POST /launch/ticket` gives another start of this program a ticket, so
 //!   that it opens a tab on this Forager instead of starting a second one.
-//! - `POST /api/invoke/<command>` runs a command (`crate::commands`), or, on
-//!   the session origin, one of the session's own commands (`crate::session`).
+//! - `POST /api/invoke/<command>` runs a page command (`crate::commands`).
+//!   Session tabs call their own commands under `/session/<id>/api/invoke/`
+//!   with a cookie scoped to that session path (`crate::session`).
 //! - `GET /api/events` is a stream of server-sent events: `forager://state`
 //!   with each new state, `forager://disconnected` when the background
 //!   service does not answer, `forager://channel` with what a command sends a
@@ -117,16 +118,6 @@ impl App {
             Side::Session.host(self.port, self.session_port)
         )
     }
-
-    /// The watched session the cookie of a request on the session origin
-    /// names, as `crate::guard` has already seen it is one.
-    fn session_of(&self, headers: &HeaderMap) -> Option<Arc<session::Watched>> {
-        let cookie = headers
-            .get(header::COOKIE)
-            .and_then(|value| value.to_str().ok())?;
-        let token = guard::cookie_value(cookie, guard::SESSION_COOKIE)?;
-        self.sessions.by_token(token)
-    }
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -135,16 +126,31 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/launch/ticket", post(launch_ticket))
         .route("/api/invoke/{command}", post(invoke))
         .route("/api/events", get(events))
+        .route("/session/{id}/api/invoke/{command}", post(session_invoke))
+        .route("/session/{id}/skin.css", get(skin))
         .route("/skin.css", get(skin))
         .fallback(get(file))
         .layer(middleware::from_fn_with_state(app.clone(), guard_layer))
         .with_state(app)
 }
 
+/// Split a scoped session path into its opaque ID and the path within it.
+fn session_path(path: &str) -> Option<(&str, &str)> {
+    let path = path.strip_prefix("/session/")?;
+    let slash = path.find('/')?;
+    Some(path.split_at(slash))
+}
+
 /// Refuse every request `crate::guard` refuses, and give every answer the
 /// headers that keep it in Forager's own tabs.
 async fn guard_layer(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
-    let kind = Kind::of(request.uri().path());
+    let path = request.uri().path();
+    let scoped = session_path(path);
+    let kind = if scoped.is_some_and(|(_, relative)| relative.starts_with("/api/")) {
+        Kind::Api
+    } else {
+        Kind::of(path)
+    };
     let headers = request.headers();
     // A header that decides must be there once: with two, which one counts
     // would depend on who reads it.
@@ -163,19 +169,22 @@ async fn guard_layer(State(app): State<Arc<App>>, mut request: Request, next: Ne
     let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let host = text("host");
     let cookie = text("cookie");
-    // Which of the two origins the request is for. A session tab is known
-    // by its own cookie, and what that names is looked up here, so the
-    // check cannot rest on anything the page says about itself.
+    // Session requests must carry the cookie for the session in the URL.
     let Some(side) = guard::side(host, app.port, app.session_port) else {
         return refused(kind, Refusal::Host);
+    };
+    let watched = if side == Side::Session {
+        scoped.and_then(|(id, _)| {
+            let token = guard::cookie_value(cookie?, guard::SESSION_COOKIE)?;
+            app.sessions.authorized(id, token)
+        })
+    } else {
+        None
     };
     let known = match side {
         Side::Pages => guard::Known::Secret(&app.secret),
         Side::Session => {
-            let named = cookie
-                .and_then(|cookie| guard::cookie_value(cookie, guard::SESSION_COOKIE))
-                .filter(|token| app.sessions.by_token(token).is_some());
-            guard::Known::Session(named)
+            guard::Known::Session(watched.as_ref().map(|session| session.token.as_str()))
         }
     };
     let parts = guard::Request {
@@ -187,18 +196,15 @@ async fn guard_layer(State(app): State<Arc<App>>, mut request: Request, next: Ne
         secret_header: text(guard::SECRET_HEADER),
         request_header: text(guard::REQUEST_HEADER) == Some("1"),
     };
-    let mut response = match guard::check(
-        kind,
-        &parts,
-        side,
-        app.port,
-        app.session_port,
-        &known,
-    ) {
+    let mut response = match guard::check(kind, &parts, side, app.port, app.session_port, &known) {
         Ok(()) => {
             request.extensions_mut().insert(side);
+            if let Some(watched) = watched {
+                request.extensions_mut().insert(watched);
+            }
             next.run(request).await
         }
+        Err(Refusal::Secret) if side == Side::Session => session_ended(kind),
         Err(refusal) => refused(kind, refusal),
     };
     let h = response.headers_mut();
@@ -246,6 +252,17 @@ fn refused(kind: Kind, refusal: Refusal) -> Response {
     (status, Json(json!(refusal.text()))).into_response()
 }
 
+const SESSION_ENDED: &str = "This session tab has expired. Start Forager from the app menu, \
+    then choose Open session on the relay's card.";
+
+fn session_ended(kind: Kind) -> Response {
+    if kind == Kind::Page {
+        (StatusCode::FORBIDDEN, page(SESSION_ENDED)).into_response()
+    } else {
+        (StatusCode::FORBIDDEN, Json(json!(SESSION_ENDED))).into_response()
+    }
+}
+
 /// A page with nothing but `text`, for a tab that cannot be answered.
 fn page(text: &str) -> axum::response::Html<String> {
     axum::response::Html(format!(
@@ -267,7 +284,11 @@ async fn open(
     let used = "This address has been used, or is too old. \
                 Start Forager again from the app menu to open it.";
     let Some(leads) = app.tickets.redeem(&ticket) else {
-        return (StatusCode::FORBIDDEN, page(used)).into_response();
+        return if side == Side::Session {
+            session_ended(Kind::Page)
+        } else {
+            (StatusCode::FORBIDDEN, page(used)).into_response()
+        };
     };
     // A ticket is redeemed on the origin it was issued for: the pages'
     // secret is not set on the session origin, nor a session's token on the
@@ -283,10 +304,11 @@ async fn open(
         }
         (Leads::Session(relay), Side::Session) => {
             let watched = app.sessions.watch_for(&relay);
-            let token = app.sessions.token_for(&watched);
+            let scope = format!("/session/{}/", watched.id);
             let cookie = format!(
-                "{}={token}; HttpOnly; SameSite=Strict; Path=/",
-                guard::SESSION_COOKIE
+                "{}={}; HttpOnly; SameSite=Strict; Path={scope}",
+                guard::SESSION_COOKIE,
+                watched.token
             );
             // A redirect to the session page would be a cross-site request
             // to a browser — it was opened from the origin of the pages —
@@ -298,7 +320,7 @@ async fn open(
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
                 .header(header::SET_COOKIE, cookie)
-                .body(Body::from(leading_page("/session.html")))
+                .body(Body::from(leading_page(&format!("{scope}session.html"))))
                 .unwrap()
         }
         _ => (StatusCode::FORBIDDEN, page(used)).into_response(),
@@ -387,36 +409,37 @@ const MAY_NOT: &str = "This tab may not do that.";
 async fn invoke(
     State(app): State<Arc<App>>,
     Extension(side): Extension<Side>,
-    headers: HeaderMap,
     Path(command): Path<String>,
     args: Option<Json<Value>>,
 ) -> Response {
+    if side != Side::Pages || session::OWN_COMMANDS.contains(&command.as_str()) {
+        return refused_command();
+    }
     let args = args.map(|Json(args)| args).unwrap_or(Value::Null);
-    let answer = |result: Result<Value, String>| match result {
+    command_answer(&command, commands::run(&command, args, &app).await)
+}
+
+async fn session_invoke(
+    watched: Option<Extension<Arc<session::Watched>>>,
+    Path((_id, command)): Path<(String, String)>,
+    args: Option<Json<Value>>,
+) -> Response {
+    let Some(Extension(watched)) = watched else {
+        return refused_command();
+    };
+    if !session::OWN_COMMANDS.contains(&command.as_str()) {
+        return refused_command();
+    }
+    let args = args.map(|Json(args)| args).unwrap_or(Value::Null);
+    command_answer(&command, session::run(&command, args, &watched).await)
+}
+
+fn command_answer(command: &str, result: Result<Value, String>) -> Response {
+    match result {
         Ok(value) => Json(value).into_response(),
         Err(error) => {
-            log_failed_command(&command, &error);
+            log_failed_command(command, &error);
             (StatusCode::UNPROCESSABLE_ENTITY, Json(json!(error))).into_response()
-        }
-    };
-    let own = session::OWN_COMMANDS.contains(&command.as_str());
-    match side {
-        Side::Pages => {
-            if own {
-                return refused_command();
-            }
-            answer(commands::run(&command, args, &app).await)
-        }
-        Side::Session => {
-            if !own {
-                return refused_command();
-            }
-            // Which session the tab may reach rests on its cookie, never on
-            // the arguments: a page cannot name another relay.
-            let Some(watched) = app.session_of(&headers) else {
-                return refused(Kind::Api, Refusal::Secret);
-            };
-            answer(session::run(&command, args, &watched).await)
         }
     }
 }
@@ -482,6 +505,14 @@ fn event_stream(
 /// stop a relay, say — and does not answer a new connection (#976). Only
 /// before the first state, or after the service went, is the service asked.
 async fn skin(State(app): State<Arc<App>>, request: Request) -> Response {
+    if request.uri().path() != "/skin.css"
+        && request
+            .extensions()
+            .get::<Arc<session::Watched>>()
+            .is_none()
+    {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let last = app.last_state.lock().unwrap().clone();
     let state = match last.and_then(|state| serde_json::from_value(state).ok()) {
         Some(state) => Some(state),
@@ -491,12 +522,28 @@ async fn skin(State(app): State<Arc<App>>, request: Request) -> Response {
     if stylesheet.is_empty() {
         return file(State(app), request).await;
     }
-    ([(header::CONTENT_TYPE, content_type("skin.css"))], stylesheet).into_response()
+    (
+        [(header::CONTENT_TYPE, content_type("skin.css"))],
+        stylesheet,
+    )
+        .into_response()
 }
 
 /// A file of the built frontend; `/` is `index.html`.
 async fn file(State(app): State<Arc<App>>, request: Request) -> Response {
-    let path = request.uri().path();
+    let mut path = request.uri().path();
+    if request.extensions().get::<Side>() == Some(&Side::Session) {
+        let Some((_, relative)) = session_path(path) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let asset = &relative[1..];
+        if asset.contains('/')
+            || !(asset == "session.html" || asset.ends_with(".js") || asset.ends_with(".css"))
+        {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        path = relative;
+    }
     let Some(relative) = file_path(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };

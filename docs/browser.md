@@ -175,12 +175,15 @@ origins, as two websites are, and that is the point: a session shows what an
 AI at work on other people's repositories writes, so its tab is kept apart
 from everything else.
 
-- The tab is known by its own `HttpOnly` cookie, which the server gives only
-  in exchange for a one-time ticket, and which names that one relay's
-  session. The page never says which relay it shows; it cannot.
-- From there, a tab may call only the four commands of a session — look,
-  take control, type, go back to watching — and only for the relay its
-  cookie names. Every other command, and the stream of events, is refused.
+- Each relay's session has its own path and an `HttpOnly` cookie scoped to
+  that path. The server sets the cookie in exchange for a one-time ticket.
+  Opening another relay's session or reloading a tab keeps each tab on
+  its original relay.
+- The server checks that the path and cookie match before answering the
+  four session commands: look, take control, type and go back to watching.
+  Every other command and the stream of events are unavailable to session tabs.
+- After Forager quits, start it from the app menu and choose **Open session**
+  on the relay's card to open a fresh tab.
 - The pages on `127.0.0.1` refuse every request a session tab sends them, as
   they refuse any other website's, so nothing that may come to run in a
   session tab can reach the rest of Forager. The two origins cannot read
@@ -308,8 +311,8 @@ computer. Other programs, and other users, can be on it too. So the server:
   bounds what a script that came to run in a page can do — load nothing and
   reach nothing but Forager's own pages, GitHub and Claude — and keeps
   another site from showing a Forager page inside itself;
-- limits a session tab to watching and controlling the one session its own
-  `HttpOnly` cookie names, on the origin of `127.0.0.2` — a different origin
+- limits a session tab to watching and controlling the one session whose
+  path and `HttpOnly` cookie match, on the origin of `127.0.0.2` — a different origin
   to a browser, whose cookie the pages' origin cannot read and whose requests
   the pages' origin refuses. The program itself decides which relay a tab
   shows; it cannot rest on anything the page says about itself. This, too,

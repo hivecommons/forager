@@ -80,17 +80,14 @@ fn a_token_names_one_relay_s_session_and_no_other() {
     let tabs = Tabs::default();
     let bees = tabs.watch_for("Bees");
     let docs = tabs.watch_for("docs");
-    let token = tabs.token_for(&bees);
-    // The same tab again is known by the same token.
-    assert_eq!(tabs.token_for(&bees), token);
-    let open = tabs.by_token(&token).expect("the token names a session");
-    assert!(std::ptr::eq(Arc::as_ptr(&open), Arc::as_ptr(&bees)));
-    assert_eq!(open.relay, "Bees");
-    // Another relay's session is not named by it.
-    assert!(!std::ptr::eq(Arc::as_ptr(&open), Arc::as_ptr(&docs)));
-    assert!(tabs.by_token("not-a-token").is_none());
-    // Each relay's tab has a token of its own.
-    assert_ne!(tabs.token_for(&docs), token);
+    assert_eq!(tabs.watch_for("Bees").id, bees.id);
+    let open = tabs
+        .authorized(&bees.id, &bees.token)
+        .expect("the cookie matches the path");
+    assert!(Arc::ptr_eq(&open, &bees));
+    assert!(tabs.authorized(&docs.id, &bees.token).is_none());
+    assert!(tabs.authorized(&bees.id, &docs.token).is_none());
+    assert!(tabs.authorized("old-id", &bees.token).is_none());
 }
 
 #[tokio::test]
@@ -127,6 +124,8 @@ async fn in_control() -> Arc<Watched> {
     };
     let line = Control::start(start, RENEW).await.expect("control");
     Arc::new(Watched {
+        id: String::new(),
+        token: String::new(),
         relay: "bees".into(),
         watch: Default::default(),
         control: tokio::sync::Mutex::new(Held::Yes(line, Instant::now())),
@@ -212,11 +211,15 @@ async fn a_tab_that_calls_nothing_ends_its_session_s_commands() {
     }
 }
 
-/// A stand-in for `docker`: what the relay "bees" runs in its container runs
-/// here, with the stand-in for tmux beside it. Another container, or another
-/// use of docker, is refused. Each use is a line in `docker-ran`.
+/// A stand-in for Docker that runs the bees and docs containers' commands
+/// locally. Each use is a line in `docker-ran`.
 const DOCKER: &str = r#"echo ran >> "$FOLDER/docker-ran"
-[ "$1 $2 $3" = "exec -i hive-contributor-bees" ] || exit 125
+[ "$1 $2" = "exec -i" ] || exit 125
+case "$3" in
+  hive-contributor-bees) ;;
+  hive-contributor-docs) export SESSION_RELAY=docs ;;
+  *) exit 125 ;;
+esac
 [ -f "$FOLDER/down" ] && exit 1
 if [ -f "$FOLDER/tool" ]; then export AGENT_BACKEND="$(cat "$FOLDER/tool")"; fi
 shift 3
@@ -225,12 +228,13 @@ exec "$@""#;
 /// A stand-in for tmux in that container. It shows the file `screen`, and has
 /// no session without it. In control mode it keeps what it is asked in
 /// `asked`, until the file `detach` is there.
-const TMUX: &str = r#"[ -f "$FOLDER/screen" ] || exit 1
-if [ "$1" != -C ]; then exec cat "$FOLDER/screen"; fi
+const TMUX: &str = r#"suffix=${SESSION_RELAY:+-$SESSION_RELAY}
+[ -f "$FOLDER/screen$suffix" ] || exit 1
+if [ "$1" != -C ]; then exec cat "$FOLDER/screen$suffix"; fi
 echo '%session-changed $0 contributor'
 while read -r line; do
   [ -f "$FOLDER/detach" ] && exit 0
-  printf '%s\n' "$line" >> "$FOLDER/asked"
+  printf '%s\n' "$line" >> "$FOLDER/asked$suffix"
   echo '%end 1 1 1'
 done"#;
 
@@ -416,6 +420,125 @@ async fn a_tab_opens_only_for_a_relay_that_runs() {
     scene.state.lock().unwrap().hive = None;
     let error = open(None, &app).await.unwrap_err();
     assert_eq!(error, "No hive is chosen.");
+}
+
+#[tokio::test]
+async fn two_tabs_in_one_cookie_jar_keep_their_own_session_after_reload() {
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode, header};
+    use tower::ServiceExt;
+
+    let scene = Scene::with(state(
+        relay("working", "docker"),
+        vec![row("docs", relay("working", "docker"))],
+    ));
+    scene.put("screen", SCREEN);
+    scene.put(
+        "screen-docs",
+        &SCREEN.replace("working on it", "writing docs"),
+    );
+    let ui = tempfile::tempdir().unwrap();
+    fs::write(ui.path().join("session.html"), "Session").unwrap();
+    let app = App::new(
+        47001,
+        47002,
+        crate::secret::random_hex(),
+        ui.path().to_path_buf(),
+    );
+    let router = crate::server::router(app.clone());
+    let send = async |method: &str, path: &str, cookie: &str, args: Value| {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("host", "127.0.0.2:47002")
+                    .header(
+                        "sec-fetch-site",
+                        if path.contains("/open?") {
+                            "cross-site"
+                        } else {
+                            "same-origin"
+                        },
+                    )
+                    .header(header::COOKIE, cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header(crate::guard::REQUEST_HEADER, "1")
+                    .body(Body::from(args.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, 1 << 20).await.unwrap();
+        (parts, String::from_utf8(body.to_vec()).unwrap())
+    };
+
+    // Both tabs use the same cookie jar. A later Set-Cookie with the same
+    // name and path replaces an earlier one, as in a browser.
+    let mut cookies = HashMap::new();
+    let mut pages = Vec::new();
+    for relay in ["Bees", "docs"] {
+        let address = app.session_tab_address(relay);
+        let (parts, body) = send("GET", &address, "", Value::Null).await;
+        assert_eq!(parts.status, StatusCode::OK);
+        let set = parts.headers[header::SET_COOKIE].to_str().unwrap();
+        let (cookie, _) = set.split_once(';').unwrap();
+        let (_, path) = set.rsplit_once("; Path=").unwrap();
+        cookies.insert(path.to_string(), cookie.to_string());
+        let (_, target) = body.split_once("content=\"0;url=").unwrap();
+        pages.push(target.split_once('"').unwrap().0.to_string());
+    }
+    assert_ne!(pages[0], pages[1]);
+    let cookie_for = |path: &str| {
+        cookies
+            .iter()
+            .find(|(scope, _)| path.starts_with(scope.as_str()))
+            .unwrap()
+            .1
+            .as_str()
+    };
+    let command = async |page: &str, name: &str, args: Value| {
+        let (scope, _) = page.rsplit_once('/').unwrap();
+        let path = format!("{scope}/api/invoke/{name}");
+        let (parts, body) = send("POST", &path, cookie_for(&path), args).await;
+        assert_eq!(parts.status, StatusCode::OK, "{body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+
+    for ((page, relay), line) in pages
+        .iter()
+        .zip(["Bees", "docs"])
+        .zip(["working on it", "writing docs"])
+    {
+        for _ in 0..2 {
+            let (parts, _) = send("GET", page, cookie_for(page), Value::Null).await;
+            assert_eq!(parts.status, StatusCode::OK);
+            let view = command(page, "session_view", json!({})).await;
+            assert_eq!(view["relay"], relay);
+            assert_eq!(view["snapshot"]["lines"][0], line);
+        }
+        command(page, "take_control", json!({})).await;
+        let keys = if relay == "Bees" { "b" } else { "d" };
+        command(page, "session_keys", json!({ "keys": keys })).await;
+    }
+    assert_eq!(scene.lines("asked"), ["send-keys -t contributor: -H 62"]);
+    assert_eq!(scene.lines("asked-docs"), ["send-keys -t contributor: -H 64"]);
+    command(&pages[0], "let_go", json!({})).await;
+    assert_eq!(
+        command(&pages[0], "session_view", json!({})).await["control"],
+        false
+    );
+    assert_eq!(
+        command(&pages[1], "session_view", json!({})).await["control"],
+        true
+    );
+    command(&pages[1], "let_go", json!({})).await;
+
+    // A cookie sent to the wrong path cannot authorize that relay.
+    let (parts, _) = send("GET", &pages[1], cookie_for(&pages[0]), Value::Null).await;
+    assert_eq!(parts.status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

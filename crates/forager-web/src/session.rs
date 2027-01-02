@@ -3,10 +3,10 @@
 //! What a session shows is written by an AI at work on other people's
 //! repositories, so these tabs are kept apart from Forager's other pages:
 //! they are served on an origin of their own, `127.0.0.2`, and a tab there
-//! may call the commands in [`OWN_COMMANDS`] and no other. Which relay a tab
-//! shows is decided here, by the cookie the server gave it when it was
-//! opened, never by the page: a session tab cannot reach another relay's
-//! session, nor any command of the pages, whatever may come to run in it.
+//! may call the commands in [`OWN_COMMANDS`] and no other. The server looks
+//! up the relay's session by the opaque ID in the request path and requires
+//! the token in the HttpOnly cookie scoped to that session's path. A session
+//! tab cannot reach another relay's session or call the pages' commands.
 //! Nothing of a session is logged or saved: only whether its command could be
 //! read at all, never what it shows.
 //!
@@ -71,14 +71,13 @@ fn running<'a>(state: &'a ForagerState, name: &str) -> Option<&'a RelayView> {
     relay.filter(|relay| relay.status != RelayStatus::Stopped)
 }
 
-/// The open session tabs: what each relay's session shows, and the cookie
-/// token each relay's tab is known by.
+/// The open session tabs, indexed by relay and by their opaque URL ID.
 #[derive(Default)]
 pub struct Tabs {
     /// One watched session per relay.
     watched: Mutex<HashMap<String, Arc<Watched>>>,
-    /// The cookie token of each relay's session tab.
-    tokens: Mutex<HashMap<String, Arc<Watched>>>,
+    /// The ID in the path of each relay's session tab.
+    paths: Mutex<HashMap<String, Arc<Watched>>>,
 }
 
 impl Tabs {
@@ -88,40 +87,33 @@ impl Tabs {
         watched
             .entry(key(relay))
             .or_insert_with(|| {
-                Arc::new(Watched {
+                let session = Arc::new(Watched {
                     relay: relay.to_string(),
+                    id: crate::secret::random_hex(),
+                    token: crate::secret::random_hex(),
                     watch: Default::default(),
                     control: Default::default(),
                     seen: std::sync::Mutex::new(Instant::now()),
                     minded: Default::default(),
                     warned: Default::default(),
-                })
+                });
+                self.paths
+                    .lock()
+                    .unwrap()
+                    .insert(session.id.clone(), session.clone());
+                session
             })
             .clone()
     }
 
-    /// The token of the tab that shows `watched`'s session, minting one if
-    /// no tab has it yet. One token per relay: a second tab on the same
-    /// session is known by the same token, and the tokens cannot out number
-    /// the relays.
-    pub fn token_for(&self, watched: &Arc<Watched>) -> String {
-        let mut tokens = self.tokens.lock().unwrap();
-        if let Some((token, _)) = tokens
-            .iter()
-            .find(|(_, open)| Arc::ptr_eq(open, watched))
-        {
-            return token.clone();
-        }
-        let token = crate::secret::random_hex();
-        tokens.insert(token.clone(), watched.clone());
-        token
-    }
-
-    /// The watched session the cookie token `token` names, when it is one of
-    /// this Forager's. What a session tab may reach rests on this lookup,
-    /// not on anything the page says.
-    pub fn by_token(&self, token: &str) -> Option<Arc<Watched>> {
-        self.tokens.lock().unwrap().get(token).cloned()
+    /// The watched session at this path, provided its cookie matches.
+    pub fn authorized(&self, id: &str, token: &str) -> Option<Arc<Watched>> {
+        self.paths
+            .lock()
+            .unwrap()
+            .get(id)
+            .filter(|session| crate::secret::same(token, &session.token))
+            .cloned()
     }
 }
 
@@ -129,6 +121,8 @@ impl Tabs {
 /// can be read. One snapshot at a time.
 pub struct Watched {
     relay: String,
+    pub(crate) id: String,
+    pub(crate) token: String,
     watch: tokio::sync::Mutex<Option<Watch>>,
     control: tokio::sync::Mutex<Held>,
     /// When the tab last called a command.
@@ -294,7 +288,8 @@ pub async fn open(relay: Option<String>, app: &Arc<App>) -> Result<Value, String
 }
 
 /// Run the command `name` of a session tab on the session `watched` shows.
-/// Which relay that is rests on the tab's cookie, not on the arguments.
+/// Which relay that is rests on the session path and its matching cookie, not
+/// on the arguments.
 pub async fn run(name: &str, args: Value, watched: &Arc<Watched>) -> Result<Value, String> {
     watched.seen();
     match name {

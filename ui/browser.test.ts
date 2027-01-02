@@ -195,6 +195,38 @@ class FakeEventSource {
   }
 }
 
+test("browser: an old session tab tells you to reopen it from the relay card", async () => {
+  const page = fakePage();
+  const scope = `/session/${"a".repeat(64)}`;
+  const stub = (name: string, value: unknown) =>
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  const globals = ["location", "document", "window", "fetch"] as const;
+  const previous = globals.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  try {
+    stub("location", { pathname: `${scope}/session.html` });
+    stub("document", page.doc);
+    stub("fetch", async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const advice = /start forager .* then choose open session on the relay's card/i;
+    await assert.rejects(browserInvoke("session_view"), (error) => advice.test(String(error)));
+    assert.match(String(page.notice()!.textContent), advice);
+
+    const expired =
+      "This session tab has expired. Start Forager from the app menu, then choose Open session on the relay's card.";
+    const sent = serve(403, expired);
+    await assert.rejects(browserInvoke("session_view"), (error) => error === expired);
+    assert.equal(sent[0].url, `${scope}/api/invoke/session_view`);
+    assert.equal(page.notice()!.textContent, expired);
+  } finally {
+    globals.forEach((name, index) => {
+      const descriptor = previous[index];
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+});
+
 // This test ends Forager on purpose, after which this module answers nothing
 // any more, so it runs before the tests that listen for less final events.
 test("browser: when Forager has quit the tab says only that, and hears no more", async () => {

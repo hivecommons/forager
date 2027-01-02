@@ -494,7 +494,11 @@ you added runs too, the button is on each relay's own page. Each running relay
 you added also has it on the **Your relays** screen. Until you take control,
 keys you press there do nothing, and the relay works on as if nobody looked. The
 window says when the relay stops, and shows its session again when it runs
-again. Nothing of the session is saved or logged: only whether its command
+again. You can keep session tabs for several relays open at once. Each tab
+stays with its relay when you reload it. After Forager quits, start it from
+the app menu and choose **Open session** on the relay's card to open a new tab.
+
+Nothing of the session is saved or logged: only whether its command
 could be read at all, never what it shows.
 
 Cline and OpenHands work without a screen, so there is no session to show. The

@@ -17,7 +17,9 @@
 //! - it carries the credential of the origin it names, in the cookie the
 //!   browser got with a one-time ticket (`crate::secret`): the secret of the
 //!   Forager that runs now for the pages, or the token of one open session
-//!   for a session tab. A secret of an earlier start is refused like none.
+//!   for a session tab. A session token must match the session ID in the
+//!   request path, and the browser's session cookie is scoped to
+//!   `/session/<id>/`. A secret of an earlier start is refused like none.
 //!
 //! A call of a command (a `POST`) must also carry [`REQUEST_HEADER`], which no other
 //! website can add without the browser first asking this server, which never
@@ -26,11 +28,10 @@
 //!
 //! The session tabs are on `127.0.0.2`, an origin of their own, because what
 //! a session shows is written by an AI at work on other people's
-//! repositories: from there — and only there, as the cookie of that origin is
-//! not the pages' — a tab's requests are limited to watching and controlling
-//! the one session its token names (`crate::session`), whatever may come to
-//! run in it. The two origins cannot read each other's cookies, and the pages
-//! refuse every request a session origin sends them.
+//! repositories. A tab there can only watch or control the session
+//! identified by its path and authorized by its cookie (`crate::session`).
+//! The two origins cannot read each other's cookies, and the pages refuse
+//! requests from the session origin.
 
 use crate::secret::same;
 use std::net::Ipv4Addr;
@@ -41,7 +42,9 @@ pub const REQUEST_HEADER: &str = "x-forager-request";
 /// The cookie that holds the secret in the browser.
 pub const COOKIE: &str = "forager";
 
-/// The cookie that names the one session a session tab may watch.
+/// The cookie that holds a session tab's token. It is scoped to the
+/// session's `/session/<id>/` path, and the token must match the session that
+/// path names.
 pub const SESSION_COOKIE: &str = "forager-session";
 
 /// The header the program itself uses to reach a Forager that already runs.

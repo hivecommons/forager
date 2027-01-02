@@ -11,6 +11,9 @@ export interface RelaysPageState extends RelaysState {
   relay_roles?: Record<string, string>;
   /// The AI tool of a relay, where hivectl's own record does not say it.
   relay_tools?: Record<string, string>;
+  /// Whether the contributor has agreed to what Forager will do; the service
+  /// refuses a start until then.
+  setup?: { consent: "Ok" | { Missing: { fix: string } } };
 }
 
 /// The AI tool of the relay `name`, when hivectl says so. Two tools can have one

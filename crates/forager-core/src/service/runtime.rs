@@ -1,5 +1,6 @@
 //! Background service runtime.
 
+mod changes;
 mod observation;
 
 use super::{
@@ -16,11 +17,9 @@ use crate::{
     hive::{HiveError, hivectl::HivectlClient},
     protocol::{AuthToken, Command, Event},
     settings::{copy_of, hivectl_path, settings_path, shown_name},
-    reason::Reason,
-    state::{ForagerState, KnownBadRelease, Mode, StartingRelay},
+    state::{ForagerState, KnownBadRelease, StartingRelay},
 };
 use anyhow::Result;
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -74,21 +73,6 @@ fn stops_all(cmd: &ServiceCommand) -> bool {
     )
 }
 
-/// The mode and reason code of the joined hive's own relay, under `None`,
-/// and of each named relay, under its name.
-type Logged = BTreeMap<Option<String>, (Mode, &'static str)>;
-
-fn lending(state: &ForagerState) -> Logged {
-    let code = |reason: &Option<Reason>| reason.as_ref().map_or("none", Reason::code);
-    // The list's first row repeats the single fields when the hive's own
-    // relay runs.
-    let own_rows = usize::from(state.hive.is_some() && state.relay.is_some());
-    let named = state.relays.iter().skip(own_rows);
-    std::iter::once((None, (state.mode, code(&state.reason))))
-        .chain(named.map(|row| (Some(row.name.clone()), (row.mode, code(&row.reason)))))
-        .collect()
-}
-
 /// How long a command waits for the service's startup work: shorter than the
 /// 5 s a window waits for an ordinary reply.
 const STARTUP_WAIT: Duration = Duration::from_secs(3);
@@ -107,7 +91,7 @@ pub struct Shared {
     /// Observer events, in the order the commands were handled.
     events: broadcast::Sender<Event>,
     /// What the log last said each relay was doing, and why.
-    logged: std::sync::Mutex<Logged>,
+    logged: std::sync::Mutex<changes::Logged>,
     /// What stops the service: Ctrl-C's signal, or a newer Forager window
     /// taking the socket over.
     shutdown_tx: broadcast::Sender<()>,
@@ -646,6 +630,14 @@ impl Shared {
                     done,
                 }));
             }
+            // The state named the relay the start is for the moment the start
+            // was asked for; windows hear of it now, before hivectl is asked,
+            // so that a Stop in another window knows a start is under way
+            // also in the start's first seconds.
+            let begun = sm.take_events();
+            if !begun.is_empty() {
+                let _ = self.publish(&sm, begun);
+            }
             (plan, sm.joined_hive_name())
         };
         let started = match plan {
@@ -678,7 +670,7 @@ impl Shared {
                 if let Some(text) = refusal {
                     let _not_while_polling = self.polling.lock().await;
                     let mut sm = self.state_machine.lock().await;
-                    let events = sm.abort_start("NOT_A_RELAY", text);
+                    let events = sm.abort_start("NOT_A_RELAY", text).await;
                     self.set_running_start(None);
                     return self.publish(&sm, events);
                 }
@@ -941,7 +933,7 @@ impl Shared {
                     reply.get_or_insert(error);
                 }
                 Event::State(state) => {
-                    self.log_changes(&state);
+                    changes::log_changes(&self.logged, &state);
                     if self.events.receiver_count() != 0 {
                         let _ = self.events.send(Event::State(state.clone()));
                     }
@@ -957,24 +949,6 @@ impl Shared {
         }
         reply
             .unwrap_or_else(|| Event::Reply(snapshot.unwrap_or_else(|| sm.current_state().clone())))
-    }
-
-    /// Log each relay whose mode or reason code is not what the log last
-    /// said, so it shows when and why lending changed.
-    fn log_changes(&self, state: &ForagerState) {
-        let now = lending(state);
-        let mut logged = self.logged.lock().unwrap_or_else(|e| e.into_inner());
-        for (relay, (mode, reason)) in &now {
-            if logged.get(relay) == Some(&(*mode, *reason)) {
-                continue;
-            }
-            let of = match relay {
-                Some(name) => format!(" of {name}"),
-                None => String::new(),
-            };
-            info!("lending{of}: mode {mode:?}, reason {reason}");
-        }
-        *logged = now;
     }
 
     /// Check on the supervised relay and publish what changed.
@@ -1586,7 +1560,7 @@ pub async fn end_service() -> Result<()> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::state::{CheckResult, SetupPrerequisites};
+    use crate::state::{CheckResult, Mode, SetupPrerequisites};
     use tempfile::tempdir;
     use tokio::time::{Duration, timeout};
 

@@ -190,9 +190,10 @@ async fn downloading_start(
     answers.send(Some(DOWNLOADING)).unwrap();
     tokio::select! {
         ended = &mut start => panic!("the start ended during the download: {}", ended.unwrap()),
-        state = wait_until(service, |state| state["starting"] != Value::Null) => {
+        // The state says the start is under way from the moment it was asked
+        // for; the download is what this waits for.
+        state = wait_until(service, |state| state["starting"]["downloading"] == json!(true)) => {
             assert_eq!(state["starting"]["relay"], "bees");
-            assert_eq!(state["starting"]["downloading"], true);
         }
     }
     start

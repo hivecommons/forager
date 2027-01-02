@@ -386,8 +386,9 @@ hive screen.
 
 The **Your relays** screen shows one card for each relay of the hive, the
 hive's own first, running or not: its AI tool and, when there is one, its
-model and effort, its agent role, its state and its task with the time it
-has run. The same cards are on [the Status page](#the-status-page). While a
+model and effort, its agent role, its state, why it does nothing when its
+state has words for it, and its task with the time it has run. The same
+cards are on [the Status page](#the-status-page). While a
 relay does not run, its card has **Start** and **Settings**; while it runs,
 **Pause**, **Stop**, **Open session** and **Settings** — **Open session** is
 there as long as the relay runs, also while it is paused or finishes its
@@ -396,8 +397,16 @@ container, as an update it makes by itself does — its card says **Starting…*
 and offers **Stop**, **Open session** and **Settings** only: there is no
 container to pause. While a relay has a task or repairs one of your pull requests,
 which its card names, **Stop** asks whether to
-**Finish the current task, then stop** or **Hand the task back and stop now**. An error
-of one relay is on that relay's card only. **Remove** is on a card of a
+**Finish the current task, then stop** or **Hand the task back and stop now**;
+it stops that relay only, and the question names it. While a relay is still
+starting, its card says **Starting…** and offers only **Start**, which waits,
+and **Settings**: **Pause** and **Stop** are for a relay that runs. While a
+relay starts, a card of its own stands above the cards, with **Cancel**; it
+says what is downloaded once the start takes long.
+An error
+of one relay is on that relay's card only, and it goes when what it says is
+no longer true: an error about stopping a relay goes when that relay has
+stopped, one about starting it when it runs. **Remove** is on a card of a
 relay you added, and only while neither it nor a copy of it runs; the
 hive's own relay has none, because removing it would mean leaving the hive.
 
@@ -421,7 +430,11 @@ one name, `litellm`, for OpenRouter, LiteLLM, llm-d and vLLM: a relay with that
 name that Forager has no record of is taken for one of OpenRouter. To use
 another of them, remove the relay and add it in Forager.
 
-Each relay you add has its own **AI tool**, chosen when you add it. hivectl
+Each relay you add has its own **AI tool**, chosen when you add it. The card,
+**Start** and **Settings** speak of the same tool: the one the relay will
+really run. Where hivectl has another tool saved for the hive, the card of
+the hive's own relay says so before **Start** is pressed, because hivectl
+refuses to run the relay with a tool you did not agree to. hivectl
 adds one only for a tool that is installed on this computer. For OpenRouter,
 LiteLLM, llm-d and vLLM it looks for `claude`, which runs them. Adding such a relay fails where that is
 not installed. For GitHub Copilot it looks for the program
@@ -712,7 +725,8 @@ single-relay view above.
 
 - A card at the top says how many relays work, such as "1 of 2 relays is
   working", and which relay that is, while any relay runs or starts, also when
-  it is paused or waits for a task. **Stop all** stops every relay, and
+  it is paused or waits for a task. **Stop all** stops every relay, a start
+  under way included, and
   **Keep contributing** takes back a stop that waits. While no relay runs, the
   card says "No relay is running" and "Start a relay below to work for" the
   hive, and has no **Stop all**. Below the card, the
@@ -722,12 +736,17 @@ single-relay view above.
   [Your relays](#running-more-than-one-relay): the hive's own first, with its
   AI tool, model and effort, role, state and task, and its buttons — **Start**
   and **Settings** while it does not run, **Pause**, **Stop**, **Open
-  session** and **Settings** while it runs. An error of one relay is on that
-  relay's card only. Before you have agreed to what Forager will do, a card's
-  **Start** on this page opens the consent statement instead, as
-  **Review consent** does, and nothing starts until you agree; on
-  **Your relays** it reports the service's refusal until you agree.
-- The name of a relay that runs, or that stopped by itself, leads to its own
+  session** and **Settings** while it runs. The hive's own card says why its
+  relay does nothing in the same words and the same place as an added relay's
+  card, also where the banner above the cards is hidden; where an added
+  relay's card leads to **Preferences** for a refused key, so does the
+  hive's own, unless the banner offers that already. An error of one relay is
+  on that relay's card only. Before you have agreed to what Forager will do,
+  a card's **Start** opens the consent statement instead, as
+  **Review consent** does, and nothing starts until you agree — on this page
+  and on **Your relays** alike.
+- The name of a relay that runs, whose start is under way, or that stopped by
+  itself, leads to its own
   page, on its card and under **Status** in the sidebar. The name of one that
   is only saved is plain text: it has no page of its own yet. Its state,
   task, **Details** and controls are there for that relay alone,
@@ -735,7 +754,7 @@ single-relay view above.
   as well, where it applies to every relay that can change whether it takes new
   tasks. **Usage** and **Recent work**
   are not: they are only on the page of all of them. **Stop this relay** leaves the others
-  running. **Keep contributing** on a relay's page keeps only that relay; on
+  running, also while another relay starts. **Keep contributing** on a relay's page keeps only that relay; on
   the page of all of them it keeps all of them. If Forager was going to quit, it then
   stays open, and the other relays still stop after their tasks.
 - A relay that you added and that stopped by itself, or in a terminal, stays
@@ -767,7 +786,9 @@ A link opens in your browser.
   nothing to change. It says why, and counts as finished.
 
 The **Status** page has the last three tasks under **Recent work**, and a line
-for the last 24 hours.
+for the last 24 hours. The words that name a day, such as "Today" and
+"Yesterday", stay right also in a tab left open over midnight, without the
+page asking the hive again.
 
 The hive keeps this list, not Forager, so it also has what was done while the
 window was closed and by relays you run outside Forager. Forager finds it by

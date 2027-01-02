@@ -15,6 +15,12 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build(deps)"
+    ignore:
+      # @types/node must track the Node.js major that CI runs (node-version
+      # in ci.yml and screenshot.yml, currently 22), or `npm run typecheck`
+      # accepts APIs the runtime lacks. Move both together by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # Actions in CI are SHA-pinned; without this entry the pins go stale
   # silently (hivecommons/hive#26745).

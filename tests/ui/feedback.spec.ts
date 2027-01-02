@@ -482,7 +482,7 @@ test("a report can be finished without a browser", async ({ page }) => {
   // What the loop above left in the page's keeping would show its review
   // again on a page that opens anew: this last part starts from nothing.
   await page.evaluate(() => sessionStorage.removeItem("page"));
-  await open(page, { opened: false });
+  await open(page, { account: { state: "signed_out" }, opened: false });
   await toReview(page);
   await role(page, "Finish in the browser").click();
   await expect(page.locator("#review-status")).toHaveText(
@@ -493,7 +493,7 @@ test("a report can be finished without a browser", async ({ page }) => {
 // The linked issue page opens in a tab of its own, so the review that links
 // it — and the report it holds — stays in reach beside it.
 test("the linked issue page opens in a new tab", async ({ page }) => {
-  await open(page, { opened: false });
+  await open(page, { account: { state: "signed_out" }, opened: false });
   await toReview(page);
   await role(page, "Finish in the browser").click();
   const link = page.getByRole("link", { name: "Open the issue page" });

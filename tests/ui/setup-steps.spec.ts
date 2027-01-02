@@ -342,6 +342,34 @@ test("the GitHub code is linked to its page when no browser opened", async ({ pa
   await expect(page.getByRole("status")).toHaveText("GitHub sign-in cancelled.");
 });
 
+// The linked GitHub page opens in a tab of its own, as the Claude and issue
+// pages do: the code the person has to type stays in reach beside it, also on
+// the computer whose opener found no browser — the link is there for exactly
+// those.
+test("the linked GitHub page opens in a new tab, and the code stays", async ({ page }) => {
+  await open(page, signedOut);
+  const github = row(page, "3. GitHub sign-in");
+  await button(page, "Sign in to GitHub").click();
+  await send(page, { event: "github_started", attempt_id: 9 });
+  await send(page, { event: "device_code", code: "ABCD-1234" });
+  await send(page, { event: "device_opened", opened: false });
+  const link = github.getByRole("link", { name: "Open the page" });
+  await expect(link).toHaveAttribute("href", "https://github.com/login/device");
+  // The GitHub page itself is not fetched: only where the link opened is
+  // checked.
+  await page.context().route(
+    (url) => url.href === "https://github.com/login/device",
+    (route) => route.fulfill({ contentType: "text/html", body: "" }),
+  );
+  const newTab = page.waitForEvent("popup");
+  await link.click();
+  const tab = await newTab;
+  await expect(tab).toHaveURL(/github\.com\/login\/device/);
+  expect(page.context().pages()).toHaveLength(2);
+  await expect(page).toHaveURL(/first-run/);
+  await expect(github.getByText("ABCD-1234")).toBeVisible();
+});
+
 // An opener's answer can arrive after the sign-in it belongs to is over: an
 // opener that keeps the browser running itself is waited for in the
 // background, up to its deadline. What the page no longer waits for must not

@@ -306,7 +306,11 @@ for (const scheme of SCHEMES) {
     test("asks for the Claude code in a dialog that is easy to read and use", async ({ page }) => {
       await open(page, scheme, claudeSignedOut);
       await page.getByRole("button", { name: "Sign in to Claude Code" }).click();
-      await send(page, { event: "need_code", prompt_id: 3 });
+      await send(page, {
+        event: "need_code",
+        prompt_id: 3,
+        url: "https://claude.ai/oauth/authorize?state=fixture",
+      });
 
       const dialog = page.getByRole("dialog", { name: "Finish Claude Code sign-in" });
       const input = dialog.getByLabel("Paste the sign-in code from Claude in your browser.");
@@ -314,6 +318,9 @@ for (const scheme of SCHEMES) {
       await looksRight(page, scheme);
 
       await page.keyboard.type("code-from-claude");
+      await page.keyboard.press("Tab");
+      // The link to the sign-in page comes before the buttons.
+      await expect(dialog.getByRole("link", { name: "Open the sign-in page" })).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(dialog.getByRole("button", { name: "Submit code" })).toBeFocused();
       await page.keyboard.press("Tab");

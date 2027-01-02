@@ -21,56 +21,60 @@ const CLAUDE_PAGE = "https://claude.ai/oauth/authorize?state=fixture";
 const SIGNED_OUT = { Missing: { fix: "Sign in to Claude Code." } };
 
 async function open(page: Page): Promise<void> {
-  await page.addInitScript((claude) => {
-    const script: Script = {
-      calls: [],
-      claude,
-      answer: () => {},
-      askForCode: () => {},
-      fail: () => {},
-    };
-    const checks = () => ({
-      container_runtime: "Ok",
-      hivectl: "Ok",
-      github_signin: "Ok",
-      claude_signin: script.claude,
-      github_browser_signin: true,
-      claude_browser_signin: true,
-      hivectl_download: false,
-    });
-    Object.assign(window, {
-      script,
-      foragerTest: {
-        core: {
-          Channel: class {
-            constructor(onmessage: (message: unknown) => void) {
-              script.askForCode = () =>
-                onmessage({ event: "need_code", prompt_id: 3, url: CLAUDE_PAGE });
-            }
+  await page.addInitScript(
+    (claude, claudePage) => {
+      const script: Script = {
+        calls: [],
+        claude,
+        answer: () => {},
+        askForCode: () => {},
+        fail: () => {},
+      };
+      const checks = () => ({
+        container_runtime: "Ok",
+        hivectl: "Ok",
+        github_signin: "Ok",
+        claude_signin: script.claude,
+        github_browser_signin: true,
+        claude_browser_signin: true,
+        hivectl_download: false,
+      });
+      Object.assign(window, {
+        script,
+        foragerTest: {
+          core: {
+            Channel: class {
+              constructor(onmessage: (message: unknown) => void) {
+                script.askForCode = () =>
+                  onmessage({ event: "need_code", prompt_id: 3, url: claudePage });
+              }
+            },
+            async invoke(command: string) {
+              script.calls.push(command);
+              switch (command) {
+                case "get_state":
+                  return { mode: "Idle", reason: null, hive: null, relay: null, tool: "claude" };
+                case "run_setup_checks_cmd":
+                  // The first ones, on opening the page, answer at once.
+                  if (script.calls.filter((call) => call === command).length > 1)
+                    await new Promise<void>((resolve) => (script.answer = resolve));
+                  return checks();
+                case "sign_in_claude_code":
+                  return new Promise((_, reject) => (script.fail = reject));
+                case "submit_claude_code":
+                  return script.fail("Claude Code sign-in was canceled.");
+                default:
+                  throw new Error(`The test has no answer for ${command}`);
+              }
+            },
           },
-          async invoke(command: string) {
-            script.calls.push(command);
-            switch (command) {
-              case "get_state":
-                return { mode: "Idle", reason: null, hive: null, relay: null, tool: "claude" };
-              case "run_setup_checks_cmd":
-                // The first ones, on opening the page, answer at once.
-                if (script.calls.filter((call) => call === command).length > 1)
-                  await new Promise<void>((resolve) => (script.answer = resolve));
-                return checks();
-              case "sign_in_claude_code":
-                return new Promise((_, reject) => (script.fail = reject));
-              case "submit_claude_code":
-                return script.fail("Claude Code sign-in was canceled.");
-              default:
-                throw new Error(`The test has no answer for ${command}`);
-            }
-          },
+          event: { listen: async () => () => {} },
         },
-        event: { listen: async () => () => {} },
-      },
-    });
-  }, SIGNED_OUT);
+      });
+    },
+    SIGNED_OUT,
+    CLAUDE_PAGE,
+  );
   await page.goto("/first-run");
   await page.getByRole("button", { name: "Sign in to Claude Code" }).click();
   await script(page, (app) => app.askForCode());

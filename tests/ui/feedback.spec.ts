@@ -58,7 +58,7 @@ const open = async (page: Page, given: Partial<Answers> = {}) => {
     return route.abort();
   });
   await page.addInitScript(
-    ({ answers, REPORT }) => {
+    ({ answers, REPORT, issuePage }) => {
       const calls: [string, unknown][] = [];
       const copied: string[] = [];
       const scripted = { calls, copied, answers, answer: (_: object) => {} };
@@ -101,7 +101,7 @@ const open = async (page: Page, given: Partial<Answers> = {}) => {
             return {
               opened: answers.opened,
               whole: answers.whole,
-              address: answers.opened ? null : ISSUE_PAGE,
+              address: answers.opened ? null : issuePage,
             };
           case "open_help":
             return null;
@@ -131,7 +131,7 @@ const open = async (page: Page, given: Partial<Answers> = {}) => {
         },
       });
     },
-    { answers: { ...answers, ...given }, REPORT },
+    { answers: { ...answers, ...given }, REPORT, issuePage: ISSUE_PAGE },
   );
   await page.goto("/feedback");
   await expect(page.locator("#sidebar-state")).not.toHaveText("Connecting…");

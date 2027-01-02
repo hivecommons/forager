@@ -7,9 +7,9 @@ use crate::secret::{
     Running, random_hex, read_running, remove_running, running_file, write_running,
 };
 use crate::server::{self, App};
-use forager_core::service::{ensure_service_running, get_service_state, socket};
+use forager_core::service::{ensure_service_running, get_service_state, replace_other_build, socket};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 /// How long the browser opener may take to say whether it opened something:
@@ -24,18 +24,47 @@ pub const PORT: u16 = 47837;
 /// Start Forager, or open a tab on the one that runs. A link that names a
 /// hive (`crate::link`) decides the page the tab opens at.
 pub async fn start(ui: Pages, browser: bool, hive: Option<String>) -> anyhow::Result<()> {
+    // Watched from here on, before anything is started: a terminal that
+    // closes while Forager starts must not end it either (`crate::signals`).
+    let mut watched = crate::signals::watch();
     let file = running_file(&socket::default_dir());
+    let own = forager_core::version::build_id();
     if let Some(running) = read_running(&file) {
-        match ask_for_tab(&running, hive.as_deref()).await {
-            Ok(address) => {
-                info!("Forager already runs; opening a tab on it");
-                show(&address, browser);
-                return Ok(());
+        if is_other_build(&running, own) {
+            // Another build's web server is replaced, as
+            // docs/architecture.md says of the service: it ends, its
+            // service hands its task back below, and the page this start
+            // opens offers to start the same relays again.
+            if let Err(e) = end_other_build(&running, &file).await {
+                warn!("Cannot replace the web server of another build: {e}");
+                match ask_for_tab(&running, hive.as_deref()).await {
+                    Ok(address) => {
+                        info!("Opening a tab on the Forager that runs instead");
+                        show(&address, browser);
+                        return Ok(());
+                    }
+                    Err(e) => info!("It does not answer either ({e}); starting"),
+                }
             }
-            Err(e) => info!("The Forager that ran last does not answer ({e}); starting"),
+        } else {
+            match ask_for_tab(&running, hive.as_deref()).await {
+                Ok(address) => {
+                    info!("Forager already runs; opening a tab on it");
+                    show(&address, browser);
+                    return Ok(());
+                }
+                Err(e) => info!("The Forager that ran last does not answer ({e}); starting"),
+            }
         }
     }
 
+    // A service another build left running would go on without this build's
+    // fixes and commands, so it hands its task back and lets go of the
+    // socket, and this start runs its own in its place. A start does this
+    // once, so two builds do not replace each other's service in turn.
+    if let Err(e) = replace_other_build().await {
+        warn!("Cannot replace the service of another build: {e}");
+    }
     ensure_service_running().await?;
     let state = get_service_state().await;
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, PORT)).await {
@@ -64,6 +93,7 @@ pub async fn start(ui: Pages, browser: bool, hive: Option<String>) -> anyhow::Re
             port,
             secret: app.secret.clone(),
             pid: std::process::id(),
+            build: own.map(str::to_string),
         },
     )?;
     info!("Forager listens on http://127.0.0.1:{port}/");
@@ -73,26 +103,19 @@ pub async fn start(ui: Pages, browser: bool, hive: Option<String>) -> anyhow::Re
     show(&app.tab_address(&next), browser);
 
     // Both origins end together: whichever of the quit, the signals or the
-    // watcher's end comes first lets each server finish its answers.
+    // watcher's end comes first lets each server finish its answers. A
+    // terminal that closes is not an end (`crate::signals`): the service and
+    // the pages go on, as they do when Forager is started from the app menu.
     let (stop, mut stopped_pages) = tokio::sync::watch::channel(());
     let mut stopped_sessions = stopped_pages.clone();
     let ending = app.clone();
     let shutdown = tokio::spawn(async move {
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-        let term = async {
-            match sigterm.as_mut() {
-                Some(s) => {
-                    s.recv().await;
-                }
-                None => std::future::pending().await,
-            }
+        let quit = async {
+            let _ = watcher.await;
+            "Forager was quit"
         };
-        tokio::select! {
-            _ = watcher => info!("Forager was quit"),
-            _ = tokio::signal::ctrl_c() => info!("Shutdown signal received"),
-            _ = term => info!("Shutdown signal received"),
-        }
+        let said = watched.wait_for_end(quit, crate::signals::detach_from_terminal).await;
+        info!("{said}");
         // Let the tabs hear the last event before their streams end.
         tokio::time::sleep(Duration::from_millis(200)).await;
         ending.end();
@@ -115,15 +138,85 @@ pub async fn start(ui: Pages, browser: bool, hive: Option<String>) -> anyhow::Re
     Ok(())
 }
 
+/// Whether the Forager `running` describes is from another build than this
+/// one: a start of another build replaces it, as it replaces its service.
+/// Without a build of its own, this one cannot tell, so it takes the Forager
+/// that runs for its own.
+fn is_other_build(running: &Running, own: Option<&str>) -> bool {
+    own.is_some_and(|own| running.build.as_deref() != Some(own))
+}
+
+/// How long a start waits for the Forager of another build to answer the
+/// ask that makes sure it is the one the running file names: it can be busy
+/// ending a relay, which its own answer waits for, so this covers what the
+/// service's Hello covers.
+const OTHER_ASK_WAIT: Duration = Duration::from_secs(65);
+
+/// How long a start waits for the web server of another build to end after
+/// its signal: it lets its tabs' streams end, which is quick.
+const OTHER_END_WAIT: Duration = Duration::from_secs(10);
+
+/// How often a start looks whether the Forager of another build has ended.
+const OTHER_END_LOOK: Duration = Duration::from_millis(100);
+
+/// End the web server of another build, so this start takes its place: it
+/// ends the way SIGTERM ends every Forager, without touching its service —
+/// the service is retired by [`replace_other_build`] once this one cannot
+/// be restarted by the web server's watcher anymore, so no relay is left
+/// unsupervised and the next page offers to start the same relays again.
+///
+/// Only the Forager the running file names is signalled: the ask first makes
+/// sure it answers with this secret, so the process the file names is the
+/// one that wrote it, not a later one under the same process id. Nothing is
+/// signalled when it does not answer: then there is nothing to replace, and
+/// the caller starts anyway.
+async fn end_other_build(running: &Running, file: &std::path::Path) -> anyhow::Result<()> {
+    if running.pid == std::process::id() {
+        anyhow::bail!("the running file names this very process");
+    }
+    if let Err(e) = ask_for_tab_within(running, None, OTHER_ASK_WAIT).await {
+        // Nothing answers as the Forager the file names, so nothing is
+        // signalled: whatever runs under its process id is not it.
+        info!("The Forager of another build does not answer ({e}); nothing to end");
+        return Ok(());
+    }
+    info!("Ending the web server of another build of Forager");
+    if unsafe { libc::kill(running.pid as libc::pid_t, libc::SIGTERM) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let until = Instant::now() + OTHER_END_WAIT;
+    loop {
+        let gone = read_running(file).is_none_or(|now| now.pid != running.pid);
+        if gone || Instant::now() >= until {
+            if !gone {
+                anyhow::bail!("it did not end");
+            }
+            return Ok(());
+        }
+        tokio::time::sleep(OTHER_END_LOOK).await;
+    }
+}
+
 /// Ask the Forager that `running` describes for the address of a new tab,
 /// at the hive a link names when there is one. Only that Forager's own tab
 /// address is taken for an answer: the port is public once the Forager that
 /// wrote `running` is gone, and whatever else may be listening on it must
 /// not have the browser opened where it chose.
 async fn ask_for_tab(running: &Running, hive: Option<&str>) -> anyhow::Result<String> {
+    ask_for_tab_within(running, hive, Duration::from_secs(5)).await
+}
+
+/// [`ask_for_tab`] with the wait for the answer given: a start that opens a
+/// tab waits briefly, one that ends another build waits as long as the
+/// service's Hello can take.
+async fn ask_for_tab_within(
+    running: &Running,
+    hive: Option<&str>,
+    limit: Duration,
+) -> anyhow::Result<String> {
     let client = reqwest::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(5))
+        .timeout(limit)
         .build()?;
     let url = format!(
         "http://{}/launch/ticket",

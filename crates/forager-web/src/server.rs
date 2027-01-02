@@ -353,12 +353,25 @@ async fn launch_ticket(State(app): State<Arc<App>>, ask: Option<Json<LaunchAsk>>
             }
             next
         }
-        _ => crate::link::landing(
-            hive.as_deref(),
-            &forager_core::service::get_service_state().await,
-        ),
+        _ => crate::link::landing(hive.as_deref(), &known_state(&app)),
     };
     Json(json!({ "address": app.tab_address(&next) })).into_response()
+}
+
+/// The service's state as this Forager knows it, for a start that asks for
+/// a tab: the last one the watcher heard (`crate::watch`), not a fresh ask
+/// of the service. A fresh ask waits for the service's answer, which a
+/// relay being stopped holds back, so a start that came while one stops
+/// would give up waiting and start a second web server. The watcher's copy
+/// is what the open pages show; the state decides only which page a tab
+/// opens at, and a service that has not answered yet decides nothing.
+fn known_state(app: &App) -> Result<forager_core::state::ForagerState, String> {
+    app.last_state
+        .lock()
+        .unwrap()
+        .clone()
+        .map(|state| serde_json::from_value(state).map_err(|e| e.to_string()))
+        .unwrap_or_else(|| Err("the background service has not answered yet".into()))
 }
 
 /// Whether `next` is a page of this server, never another site: a path from

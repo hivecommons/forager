@@ -556,3 +556,59 @@ async fn a_session_tab_reaches_only_its_own_relay_and_only_from_its_origin() {
         assert!(text.contains("no longer running"), "{text}");
     }
 }
+
+/// A start that asks for a tab while the service is busy — one ending a
+/// relay does not answer its state — is answered anyway, and from the state
+/// the watcher heard: a fresh ask of the service was held back until a
+/// second start stopped waiting and started a second web server (#977).
+#[tokio::test]
+async fn a_tab_is_answered_while_the_service_is_busy() {
+    let _turn = crate::watch::TEST_TURN.lock().unwrap();
+    let f = fixture();
+    // A scripted service that takes the Hello and never answers, as one
+    // does that is busy ending a relay: the connection stays open.
+    let runtime = tempfile::tempdir().unwrap();
+    let dir = runtime.path().join("forager");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("token"), "a scripted service's token").unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.join("socket")).unwrap();
+    tokio::spawn(async move {
+        use tokio::io::AsyncBufReadExt;
+        let (stream, _) = listener.accept().await.unwrap();
+        let (rd, _wr) = stream.into_split();
+        let mut lines = tokio::io::BufReader::new(rd).lines();
+        let _hello = lines.next_line().await.unwrap().unwrap();
+        std::future::pending::<()>().await;
+    });
+    let _runtime_dir = crate::test_env::EnvVar::set("XDG_RUNTIME_DIR", runtime.path());
+
+    // What the watcher heard before the service got busy: a contributor
+    // who has not agreed to the consent statement yet.
+    let state = forager_core::service::state_machine::ServiceStateMachine::initial_state();
+    f.app.publish("forager://state", json!(state));
+
+    let ask = HttpRequest::post("/launch/ticket")
+        .header("host", HOST)
+        .header(guard::SECRET_HEADER, f.app.secret.clone())
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    // Two seconds: less than the five the service's answer was waited for.
+    let (status, _, text) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), f.send(ask))
+            .await
+            .expect("the busy service held the tab back");
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let address = serde_json::from_str::<Value>(&text).unwrap()["address"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ticket = address
+        .strip_prefix(&format!("http://{HOST}/open?ticket="))
+        .unwrap();
+    // The page is the one the state the watcher heard picks.
+    assert_eq!(
+        f.app.tickets.redeem(ticket),
+        Some(crate::secret::Leads::Page("/first-run.html".into()))
+    );
+}

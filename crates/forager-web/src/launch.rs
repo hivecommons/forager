@@ -174,10 +174,10 @@ fn show(address: &str, browser: bool) {
     println!("Start Forager again for a new address.");
 }
 
-/// Open `url` in the person's browser, as the window's opener did: the
-/// sign-ins and the Feedback page open pages on the web with it. Says
-/// whether it could; the cause is logged, not passed on, so a report's text
-/// or a sign-in's fixed error wording never carries it.
+/// Open `url` in the person's browser: the sign-ins and the Feedback page
+/// open pages on the web with it. Says whether it could; the cause is
+/// logged, not passed on, so a report's text or a sign-in's fixed error
+/// wording never carries it.
 pub fn open_browser(url: &str) -> bool {
     let opened = std::process::Command::new("xdg-open")
         .arg(url)

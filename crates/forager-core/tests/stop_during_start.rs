@@ -328,10 +328,13 @@ async fn downloading(
     start
 }
 
-/// Wait until the state says that a start takes long.
+/// Wait until the state says that a start takes long: hivectl has answered
+/// once that the relay is still being started, so its image is downloaded.
+/// The state says a start is under way from the moment it was asked for, so
+/// that alone no longer means the download has begun.
 async fn wait_until_shown(service: &ForagerService) {
     for _ in 0..2000 {
-        if !state(service).await["starting"].is_null() {
+        if state(service).await["starting"]["downloading"] == json!(true) {
             return;
         }
         sleep(Duration::from_millis(5)).await;
@@ -430,6 +433,32 @@ async fn a_stop_of_every_relay_ends_a_start_that_has_just_begun() {
         assert_eq!(start.await.unwrap(), CANCELLED);
         assert_eq!(hive.running(), Vec::<String>::new(), "{all}");
     }
+}
+
+/// The first seconds of a start, while hivectl has not answered yet — for
+/// about ten seconds, the time its `--wait` gives the relay: the state names
+/// the relay the start is for, so a window that stops another relay names
+/// its own, as its dialog does, and leaves the start alone. Stop all still
+/// ends such a start, as the test above says.
+#[tokio::test]
+async fn the_first_seconds_of_a_start_name_the_relay_and_keep_it_from_a_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let hive = Hivectl::new();
+    let service = service(&hive, dir.path(), json!({})).await;
+    assert_eq!(send(&service, command("Start", "bees")).await, "");
+    let start = starting(&hive, &service, "docs").await;
+    // hivectl has not answered "start docs" yet, so no slow start has been
+    // shown; the state says the start is under way all the same.
+    let now = state(&service).await;
+    assert_eq!(now["starting"]["relay"], "docs");
+    assert_eq!(now["starting"]["downloading"], json!(false));
+    // Stopping the hive's own relay by its name, as the stop dialog does once
+    // the state counts the starting relay, stops only that relay.
+    assert_eq!(send(&service, stop(Some("bees"))).await, "");
+    assert!(!hive.one("bees").runs, "the hive's own relay runs");
+    hive.answer("start docs");
+    assert_eq!(start.await.unwrap(), "");
+    assert_eq!(hive.running(), ["docs"]);
 }
 
 #[tokio::test]

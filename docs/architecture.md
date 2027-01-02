@@ -264,10 +264,11 @@ The first start on a computer downloads the relay's container image, about
 `hivectl relay start` with `--wait 10s`, and asks again while hivectl
 answers that "its supervisor is still starting it": hivectl then waits for
 the same relay (`wait_for_start` in `service/relay.rs`). The environment and
-the API keys it hands on are read once, before the first question. After each such
-answer the snapshot's `starting` says which relay it is, whether its image
-is being downloaded (the last line of hivectl's launch log is
-`Pulling <image>`) and since when. While it is, `starting.pull` has how many
+the API keys it hands on are read once, before the first question. The
+snapshot's `starting` says which relay it is and since when from the moment
+the start is asked for; after each such answer it also says whether its
+image is being downloaded (the last line of hivectl's launch log is
+`Pulling <image>`). While it is, `starting.pull` has how many
 bytes of the image are there and how many there are in all, from `image_pull`
 in `hivectl relay status`. A hivectl that does not say (before 6.415.0), or
 does not know yet, leaves it `null`.
@@ -276,7 +277,9 @@ does not know yet, leaves it `null`.
   download after two hours. The relay is then stopped.
 
 From its first moment, not only when it takes long, a start is known to the
-service (`running_start` in `runtime.rs`):
+service (`running_start` in `runtime.rs`) and, in `starting`, to the windows,
+so that Stop on another relay's card names that relay alone and leaves the
+start alone:
 
 - A `Quit`, for that relay or for all, an `Exit` and the end of the service
   cancel the start: they are answered once its relay is stopped, and the

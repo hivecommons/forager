@@ -1514,6 +1514,7 @@ impl ServiceStateMachine {
             // Its model and effort go with it: the hive's own, or else the
             // defaults. Without a model the relay is given neither.
             let model = self.settings.model_for(&profile);
+            self.show_start(&profile).await;
             return StartPlan::Relay {
                 client: self.with_limits(client, &profile),
                 profile,
@@ -1667,6 +1668,7 @@ impl ServiceStateMachine {
         } else {
             self.settings.relay_model_for(saved, &tool).cloned()
         };
+        self.show_start(name).await;
         StartPlan::Relay {
             client: self.with_limits(client, name),
             profile: name.to_string(),
@@ -1722,8 +1724,25 @@ impl ServiceStateMachine {
         }
     }
 
-    /// Show that the relay start under way takes longer than usual. Returns
-    /// the events to publish.
+    /// Say in the state that the relay `profile` is being started, from the
+    /// moment the start was asked for and not only once it takes longer than
+    /// usual: a window that stops another relay meanwhile names its own and
+    /// leaves this start alone, and the relay's card says "Starting…" also
+    /// before hivectl first answers. [`Self::show_slow_start`] fills in the
+    /// download once hivectl says one is under way.
+    async fn show_start(&mut self, profile: &str) {
+        self.state.starting = Some(StartingRelay {
+            relay: profile.to_string(),
+            downloading: false,
+            since: unix_now(),
+            pull: None,
+        });
+        self.broadcast_state().await;
+    }
+
+    /// Show what hivectl says about the relay start under way, which takes
+    /// longer than usual: whether its container image is being downloaded,
+    /// and how much of it. Returns the events to publish.
     pub(super) async fn show_slow_start(&mut self, starting: StartingRelay) -> Vec<Event> {
         self.outbox.clear();
         if self.starting.is_some() && self.state.starting.as_ref() != Some(&starting) {
@@ -1844,7 +1863,9 @@ impl ServiceStateMachine {
         // Which relay the start was for, as `begin_start` or
         // `begin_start_named` recorded it.
         let is_own = self.starting.take().is_none_or(|kind| kind == StartKind::Own);
-        let was_slow = self.state.starting.take().is_some();
+        // The state said the start was under way — it does from the moment
+        // the start was asked for — so a refusal that ends it is shown too.
+        let was_shown = self.state.starting.take().is_some();
         self.named_starting = None;
         if is_own && !matches!(started, Ok(Ok(_))) {
             self.own_did_not_start();
@@ -1881,7 +1902,7 @@ impl ServiceStateMachine {
                         None => reason.text().to_string(),
                     };
                     self.outbox.push(Event::Error { code: reason.code().to_string(), text });
-                    if was_slow {
+                    if was_shown {
                         self.broadcast_state().await;
                     }
                 }
@@ -1891,7 +1912,7 @@ impl ServiceStateMachine {
                     code: "RELAY_START_FAILED".to_string(),
                     text: e.to_string(),
                 });
-                if was_slow {
+                if was_shown {
                     self.broadcast_state().await;
                 }
             }
@@ -4664,13 +4685,18 @@ impl ServiceStateMachine {
     }
 
     /// Give up the relay start [`Self::begin_start_named`] handed out,
-    /// before it ran: no relay was launched, and `text` says why.
-    pub fn abort_start(&mut self, code: &str, text: String) -> Vec<Event> {
+    /// before it ran: no relay was launched, and `text` says why. The state
+    /// said the start was under way from the moment it was asked for, so
+    /// windows hear that it is not any more.
+    pub async fn abort_start(&mut self, code: &str, text: String) -> Vec<Event> {
         self.outbox.clear();
         self.named_starting = None;
         self.save_named_running();
         if self.starting.take() == Some(StartKind::Own) {
             self.own_did_not_start();
+        }
+        if self.state.starting.take().is_some() {
+            self.broadcast_state().await;
         }
         warn!("relay start refused: {code}");
         self.outbox.push(Event::Error {
@@ -5028,6 +5054,14 @@ impl ServiceStateMachine {
         self.show_http();
         let event = Event::State(self.state.clone());
         self.broadcast_event(&event).await;
+    }
+
+    /// Take the events a begun start has queued for windows, such as the
+    /// state that says the start is under way: the part of a start that runs
+    /// outside the state lock has to publish them itself, or they would be
+    /// lost when the start's outcome is recorded.
+    pub(super) fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.outbox)
     }
 
     /// Rebuild the state's list of relays from what is supervised: the

@@ -552,9 +552,10 @@ plain text when the hive sends no address for the task
 | `attention`    | not drawn yet | `--danger` on `--danger-surface`       | Needs attention   | the fix          |
 | `disconnected` | not drawn yet | `--text-muted` on `--disabled-surface` | Not connected     | Restart service  |
 
-While a relay start takes long, a `working` banner with a turning ring
+While a relay starts, a `working` banner with a turning ring
 (`.busy-ring`) in place of the play triangle stands on the Status, Choose a
-hive and Your relays pages (`ui/slow-start.ts`): "Downloading what the relay
+hive and Your relays pages (`ui/slow-start.ts`), from the moment the start
+was asked for: "Downloading what the relay
 needs" or "Starting the relay", what is downloaded, the time so far, and
 Cancel. The title names a relay that is not the hive's own. A bar (`.pull`) with
 the size and the percentage stands above the time when `starting.pull` says how

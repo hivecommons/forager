@@ -507,8 +507,10 @@ async fn what_is_refused_names_a_copy_as_the_pages_do() {
         },
     );
     send(&service, copies("docs", 2)).await.unwrap();
+    // The state says a start is under way from the moment it was asked for;
+    // what is refused below is the download, so that is what is waited for.
     let starts = timeout(Duration::from_secs(10), async {
-        while state(&service).await["starting"]["relay"] != "docs.2" {
+        while state(&service).await["starting"]["downloading"] != json!(true) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     });

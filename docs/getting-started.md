@@ -395,8 +395,9 @@ which its card names, **Stop** asks whether to
 **Finish the current task, then stop** or **Hand the task back and stop now**;
 it stops that relay only, and the question names it. While a relay is still
 starting, its card says **Starting…** and offers only **Start**, which waits,
-and **Settings**: **Pause** and **Stop** are for a relay that runs. A start
-that takes longer has a card of its own above the cards, with **Cancel**.
+and **Settings**: **Pause** and **Stop** are for a relay that runs. While a
+relay starts, a card of its own stands above the cards, with **Cancel**; it
+says what is downloaded once the start takes long.
 An error
 of one relay is on that relay's card only, and it goes when what it says is
 no longer true: an error about stopping a relay goes when that relay has

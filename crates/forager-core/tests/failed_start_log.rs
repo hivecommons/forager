@@ -68,6 +68,6 @@ async fn a_failed_join_and_a_refused_start_each_leave_one_warning() {
     sm.finish_start(Ok(Err(Reason::hive_too_old()))).await;
     assert_eq!(lines(), ["WARN relay start refused: HIVE_TOO_OLD"]);
 
-    sm.abort_start("NOT_A_RELAY", "not a relay".into());
+    sm.abort_start("NOT_A_RELAY", "not a relay".into()).await;
     assert_eq!(lines(), ["WARN relay start refused: NOT_A_RELAY"]);
 }

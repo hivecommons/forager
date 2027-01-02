@@ -344,6 +344,19 @@ going back to an earlier release.
 - A service that does not end stays in use, as long as it speaks the client's
   protocol version. The reason is in the log.
 
+The browser program's start replaces what another build left running, the
+service as above and the web server beside it. The web server it finds is
+named in `browser.json` (`crates/forager-web/src/secret.rs`) with the build
+that wrote it; one of another build is asked for a tab first — only the
+Forager that wrote the file can answer with its secret, so the process the
+file names is the one that wrote it, not a later one under the same process
+id — and then ended with SIGTERM, which every build takes as its end without
+touching its service. Ending the web server first keeps it from starting the
+service again; the service is retired as above once it cannot, so the task is
+handed back and the next page offers to start the same relays again. Nothing
+is signalled when nothing answers as the file names: then there is nothing to
+replace, and the start goes ahead.
+
 ## Reason codes and their stability guarantee
 
 Everything the client shows about *why* Forager is idle or blocked travels
@@ -717,7 +730,18 @@ session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
   0600, trusted only while the process it names runs. Another start reads
   them, asks the running server for a one-time ticket on `/launch/ticket`,
   opens a tab with it — only at that server's own `127.0.0.1` address — and
-  ends.
+  ends. The ticket is answered from the state the watcher last heard, not
+  from a fresh ask of the service, which a relay being stopped holds back:
+  a start that came then would stop waiting and start a second web server.
+  What another build left running is replaced, as "A service of another
+  build" describes.
+- Both processes end on Ctrl-C and SIGTERM, which hand the task back. A
+  terminal that closes sends SIGHUP, which neither takes as its end
+  (`signals.rs`): the service and the pages go on without the terminal, as
+  they do when Forager is started from the app menu, so no relay runs
+  without Forager watching it. The server of the pages takes over the
+  terminal's files with `/dev/null`, so nothing that still writes them
+  fails on a terminal that no longer answers.
 
 Every request passes `guard.rs` first, and every connection passes `peer.rs`.
 [Forager in the browser](browser.md#how-it-is-kept-safe) lists the rules.

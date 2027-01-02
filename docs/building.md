@@ -58,7 +58,8 @@ it, so update both when a job is added or removed.
 The `release-version-check` job ("Release version check self-test") runs the
 self-test of `scripts/check-release-version.sh`, which the
 [release workflow](releasing.md) uses to check that a tag matches the version
-in `Cargo.toml` and `package.json`. The
+in `Cargo.toml` and `package.json`, and that no other tag already carries the
+tag's number. The
 job checks only
 the script, not the versions in the checkout, so it fails when a change to
 the script breaks it. Run the same self-test with:
@@ -210,3 +211,21 @@ access to the RustSec advisory database:
 cargo install --locked --version 0.23.0 cargo-audit
 cargo audit
 ```
+
+### Known audit warnings
+
+Some warnings cannot be fixed by updating the lockfile yet. Each one is listed
+here with what keeps it in the lockfile and what to check, so it is a decision
+someone made and not a warning everyone has learned to ignore. When the audit
+shows the cause is gone, update the lockfile and remove the entry.
+
+- **unsafe-libyaml 0.2.11** (RUSTSEC-2024-0449: unmaintained, the upstream
+  repository was archived in March 2024). It is reached only through
+  `serde_yaml_ng`, which `crates/forager-core` uses to read `hivectl`'s
+  GitHub hosts config (`crates/forager-core/src/hive/hivectl/auth.rs`).
+  There is no fixed version to update to; the advisory's suggested
+  alternative is a safe-Rust YAML parser such as `saphyr`
+  (`serde-saphyr` for serde users), which would drop `unsafe-libyaml`
+  from the lockfile when `serde_yaml_ng` is replaced. A vulnerability
+  published against it would fail the audit, and swapping the parser
+  would then be the fix.

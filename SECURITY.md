@@ -21,7 +21,10 @@ processes, so in particular:
   to `hivectl` on standard input and the sign-in state hivectl keeps under
   `~/.config/hive`.
 - Spawning and controlling processes on the host — `hivectl`, `gh`,
-  `claude`, `podman` and `docker` — including anything reachable (see [permissions](docs/permissions.md)).
+  `claude`, `podman` and `docker` — which run unsandboxed as the
+  contributor's own user, so anything those programs can reach on the
+  computer and in the containers they run is in scope too (see
+  [permissions](docs/permissions.md)).
 - Downloading, verifying and installing hivectl
   (`crates/forager-core/src/hive/hivectl/download.rs`).
 - The authenticated Unix socket between the web server and the
@@ -33,10 +36,11 @@ privately and let us decide.
 
 ## Supported versions
 
-No full release has been published yet. The newest tagged release is the
-pre-release [`v2027.1.0-rc`](https://github.com/hivecommons/forager/releases/tag/v2027.1.0-rc),
-published on 2027-01-01. From this build on, every published build has a
-number of its own, numbered by year, month and count
+The newest tagged release is
+[`v2027.1.1`](https://github.com/hivecommons/forager/releases/tag/v2027.1.1),
+published on 2027-01-02, the first full release; before it every published
+build was a pre-release, `v2027.1.0-rc` the newest of them. Every published
+build has a number of its own, numbered by year, month and count
 ([#920](https://github.com/hivecommons/forager/issues/920)).
 
 Only the newest tagged release is supported. Security fixes land on `main`

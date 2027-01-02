@@ -98,6 +98,15 @@ pub fn run() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     rt.block_on(async {
+        // Watched from here on, before the service takes the socket: a
+        // terminal that closes while the service starts must not end it
+        // either. Ctrl-C and SIGTERM end it — SIGTERM is how a session
+        // manager ends it at logout, and both hand the relay back — but the
+        // terminal this program was started from closing does not: the
+        // service and the pages go on, as they do when Forager is started
+        // from the app menu, so no relay runs without Forager watching it
+        // (`crate::signals`).
+        let mut watched = crate::signals::watch();
         let service = match ForagerService::new().await {
             Ok(service) => service,
             Err(e) if e.is::<AlreadyRunning>() => {
@@ -114,18 +123,12 @@ pub fn run() -> anyhow::Result<()> {
             }
         }));
 
-        // SIGTERM is how a session manager ends the service at logout: it
-        // takes the same path as Ctrl-C, so the relay is handed back.
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-        tokio::select! {
-            signal = tokio::signal::ctrl_c() => {
-                signal?;
-                info!("Shutdown signal received");
-            }
-            _ = sigterm.recv() => info!("Shutdown signal received"),
-            _ = service.stopped() => info!("Forager was quit, or a newer one is taking over; stopping"),
-        }
+        let quit = async {
+            service.stopped().await;
+            "Forager was quit, or a newer one is taking over; stopping"
+        };
+        let said = watched.wait_for_end(quit, || ()).await;
+        info!("{said}");
         service.shutdown_gracefully().await?;
         Ok::<(), anyhow::Error>(())
     })?;

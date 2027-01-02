@@ -134,8 +134,14 @@ and ends. It starts nothing and opens no tab.
   consent statement. That holds for every start, also while Forager runs and
   after a quit.
 - Starting Forager again while it runs opens a new tab on the Forager that
-  already runs. It doesn't start a second one.
-- Closing a tab stops nothing.
+  already runs. It doesn't start a second one, also while the background
+  service is busy ending a relay. Starting a build other than the one that
+  runs ends the older one, which hands its task back, and starts in its
+  place; the page it opens offers to start the same relays again.
+- Closing a tab stops nothing, and neither does closing the terminal
+  Forager was started from: the service and the pages go on, as when
+  Forager is started from the app menu. Ctrl-C in that terminal still ends
+  Forager and stops its relays.
 - Every open tab shows a change of state without a reload. The tabs share
   one connection for that: one tab listens to Forager and tells the others,
   and when it closes another takes over. A browser keeps only six

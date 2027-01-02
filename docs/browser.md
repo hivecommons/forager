@@ -142,7 +142,21 @@ and ends. It starts nothing and opens no tab.
   Forager was started from: the service and the pages go on, as when
   Forager is started from the app menu. Ctrl-C in that terminal still ends
   Forager and stops its relays.
-- Every open tab shows a change of state without a reload.
+- Every open tab shows a change of state without a reload. The tabs share
+  one connection for that: one tab listens to Forager and tells the others,
+  and when it closes another takes over. A browser keeps only six
+  connections open to Forager, so a connection in every tab would leave the
+  seventh tab blank and every button waiting. Twenty tabs and more work.
+  A browser that cannot share this way, one without Web Locks or
+  `BroadcastChannel`, opens a connection in each tab, as before.
+- A tab left open from a Forager that ended without Quit, at a logout for
+  instance, keeps saying that Forager is not running once Forager starts
+  again: reload it. It no longer listens for the other tabs, so a tab opened
+  on the Forager that runs shows its state and its changes as usual.
+- A page opened while the background service is busy, for instance while a
+  relay stops, appears at once in the skin you chose. A page opened while the
+  service does not answer at all has Forager's own look, and puts on your
+  skin as soon as the service answers again.
 - A tab left open after Forager has quit says only that, over the whole page:
   nothing on it can be used. One left open after a crash says so at the top of
   the page, and offers to restart the service.

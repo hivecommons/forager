@@ -1,6 +1,3 @@
-// Forager in a browser tab: what `ui/tauri.ts` calls when the page is not in
-// Forager's window but served by `forager-web` (`crates/forager-web`).
-//
 // A command is a POST to `/api/invoke/<command>`; events and the messages of
 // channels come from one stream of server-sent events, `/api/events`. The
 // browser sends the cookie with Forager's secret itself: no page can read it.
@@ -9,8 +6,7 @@
 const CHANNEL_EVENT = "forager://channel";
 const EXITED_EVENT = "forager://exited";
 
-/// Commands that in the window open a window, open the browser or move the
-/// main window. Their answer says what this tab does instead.
+/// Commands that return an action for the tab to take.
 const ACTIONS = new Set([
   "open_on_github",
   "open_hive_list",
@@ -122,14 +118,14 @@ function hasChannel(args?: Record<string, unknown>): boolean {
   );
 }
 
-/// Do in this tab what the window did for `command`.
+/// Carry out a navigation action from the server.
 export function act(
   answer: Action,
   win: Pick<Window, "open" | "close" | "location"> = window,
 ): void {
   if (answer.action === "open") {
-    // Forager's own pages are opened in a tab of their own name, as the
-    // window had one Help window; a page on the web gets no way back here.
+    // Forager's own pages reuse their named tabs. An external page gets no
+    // way back here.
     if (answer.url.startsWith("/")) win.open(answer.url, answer.name ?? "_blank");
     else win.open(answer.url, "_blank", "noopener,noreferrer");
   } else if (answer.action === "navigate") {
@@ -140,7 +136,7 @@ export function act(
 }
 
 /// Run the command `command` on the Forager that serves this tab. A refusal
-/// is the error's text, as the window gives it.
+/// is returned as the error's text.
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (hasChannel(args)) await connect();
   let response: Response;

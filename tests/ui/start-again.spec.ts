@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -70,7 +70,7 @@ const open = async (page: Page, state: object) => {
       sendState,
       dropConnection: () => handlers.get("forager://disconnected")?.({ payload: null }),
       answerStart: (answer: object | string) => settle(answer),
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             calls.push([command, args]);

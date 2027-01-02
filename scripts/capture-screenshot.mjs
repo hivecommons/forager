@@ -1,21 +1,5 @@
-// Captures the Simple View screenshot that the metainfo links.
-//
-// Software centers show it on the app's page. The metainfo links the image
-// from a release tag, so the committed file
-// flatpak/screenshots/simple-view.png must be inside the tagged tree (see
-// docs/releasing.md).
-//
-// The Simple View shows live state from Forager's background service, which
-// a build machine does not have. The capture therefore loads the built page
-// in headless WebKit — the engine the app window runs in — with the same
-// scripted "Working" state as tests/ui/simple-view.spec.ts: a task running
-// on a hive, so the picture shows the page doing its job without a hive, a
-// relay or a sign-in.
-//
-// Build the UI first (`npm run build`); the page is served from dist/:
-//   node scripts/capture-screenshot.mjs
-// CI runs the same command in .github/workflows/screenshot.yml and keeps the
-// PNG as an artifact.
+// Captures the Status page in a browser with a scripted running task.
+// Build the UI first with `npm run build`.
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, resolve, sep } from "node:path";
@@ -24,11 +8,9 @@ import { webkit } from "@playwright/test";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = resolve(root, "dist");
-const output = resolve(root, "flatpak/screenshots/simple-view.png");
+const output = resolve(root, "target/screenshots/simple-view.png");
 
-// The window the app opens (src-tauri/tauri.conf.json): 800×600 logical
-// pixels, captured at device scale 2 as on a hi-dpi screen, so the picture
-// stays crisp where a software store shows it larger.
+// Capture the page at 800×600 logical pixels with a device scale of 2.
 const VIEWPORT = { width: 800, height: 600 };
 const DEVICE_SCALE_FACTOR = 2;
 
@@ -101,6 +83,14 @@ const serveDist = () =>
         // leading slash is stripped so the path is joined under dist/, and
         // the result is checked to stay inside it.
         const url = new URL(request.url ?? "/", "http://localhost");
+        if (url.pathname === "/api/events") {
+          response.writeHead(200, { "content-type": "text/event-stream" });
+          response.write(`event: forager://state
+data: ${JSON.stringify(state)}
+
+`);
+          return;
+        }
         const asked = resolve(dist, decodeURIComponent(url.pathname).replace(/^\/+/, ""));
         file = asked.startsWith(dist + sep) && statSync(asked).isFile() ? asked : null;
       } catch {
@@ -129,49 +119,31 @@ try {
     deviceScaleFactor: DEVICE_SCALE_FACTOR,
     colorScheme: COLOUR_SCHEME,
   });
-  // The scripted service of the test suite: get_state answers with the
-  // state above, joined_hives and finished_tasks with the examples, and the
-  // subscriptions the page opens on load register.
-  await page.addInitScript(
-    ({ state, joined, finished }) => {
-      const MINUTE = 60_000;
-      const repository = "example-org/example-repo";
-      const tasks = finished.map(({ minutes_ago, number, opened }) => ({
-        ended_at: new Date(Date.now() - minutes_ago * MINUTE).toISOString(),
-        repository,
-        number,
-        result: "finished",
-        rework: false,
-        pushed: null,
-        opened_pull_request: true,
-        pull_requests: [{ repository, number: opened }],
-        why: null,
-        seconds: 1380,
-        model: null,
-        effort: null,
-      }));
-      Object.assign(window, {
-        __TAURI__: {
-          core: {
-            async invoke(command) {
-              if (command === "get_state") return state;
-              if (command === "joined_hives") return joined;
-              if (command === "finished_tasks") {
-                return { state: "tasks", hive: "example-hive", tasks, more: false };
-              }
-              throw new Error(`The capture does not answer ${command}`);
-            },
-          },
-          event: {
-            async listen() {
-              return () => {};
-            },
-          },
-        },
-      });
-    },
-    { state, joined, finished },
-  );
+  const tasks = finished.map(({ minutes_ago, number, opened }) => ({
+    ended_at: new Date(Date.now() - minutes_ago * 60_000).toISOString(),
+    repository: "example-org/example-repo",
+    number,
+    result: "finished",
+    rework: false,
+    pushed: null,
+    opened_pull_request: true,
+    pull_requests: [{ repository: "example-org/example-repo", number: opened }],
+    why: null,
+    seconds: 1380,
+    model: null,
+    effort: null,
+  }));
+  const answers = {
+    get_state: state,
+    joined_hives: joined,
+    finished_tasks: { state: "tasks", hive: "example-hive", tasks, more: false },
+  };
+  await page.route("**/api/invoke/*", (route) => {
+    const command = new URL(route.request().url()).pathname.split("/").at(-1);
+    return Object.hasOwn(answers, command)
+      ? route.fulfill({ json: answers[command] })
+      : route.fulfill({ status: 404, json: `The capture does not answer ${command}` });
+  });
   await page.goto(`http://127.0.0.1:${port}/simple-view.html`);
 
   // The state must have arrived and been rendered before anything is shot:

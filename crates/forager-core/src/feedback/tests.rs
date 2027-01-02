@@ -42,7 +42,7 @@ fn log(lines: &[&str]) -> String {
 
 fn facts(log: &str) -> Facts {
     Facts {
-        system: vec!["Forager 1.2.3 (Flatpak)".into(), "Fedora Linux 45".into()],
+        system: vec!["Forager 1.2.3 (browser)".into(), "Fedora Linux 45".into()],
         relays: Some(vec![
             RelayFact {
                 name: "sunflower".into(),
@@ -106,7 +106,7 @@ fn the_diagnostics_have_the_facts_and_the_log() {
     );
     assert!(
         report.ends_with(
-            "\n## Diagnostics\n- Forager 1.2.3 (Flatpak)\n- Fedora Linux 45\n\
+            "\n## Diagnostics\n- Forager 1.2.3 (browser)\n- Fedora Linux 45\n\
              - the relay of hive 1: Idle (NO_WORK)\n- relay 1: Working\n\n\
              The last 1 lines of Forager's log (times in UTC).\n```text\n\
              2026-12-24 10:00:00 INFO  Forager started\n```\n\nSent from Forager\n"

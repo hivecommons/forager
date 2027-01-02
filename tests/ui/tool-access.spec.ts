@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -134,7 +134,7 @@ const open = async (
           now = { ...now, ...more };
           for (const handler of heard) handler({ payload: now });
         },
-        __TAURI__: {
+        foragerTest: {
           core: {
             Channel: class {},
             invoke: async (command: string, args: Record<string, string> = {}) =>

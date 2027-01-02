@@ -1,12 +1,9 @@
-import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { contentSecurityPolicy, expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { keepsTheKeyboard } from "./dialog-keyboard";
 
 // Taking control of a session in its window, and giving it up again.
-
-const { csp } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).app.security;
 
 interface App {
   // What the page asked for, but for its looks at the session.
@@ -29,7 +26,7 @@ const open = async (page: Page) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      headers: { ...response.headers(), "content-security-policy": csp },
+      headers: { ...response.headers(), "content-security-policy": contentSecurityPolicy },
     });
   });
   await page.addInitScript(() => {
@@ -48,7 +45,7 @@ const open = async (page: Page) => {
     const lines = ["Which file?", "> ", ...Array(48).fill("")];
     Object.assign(window, {
       app,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: { keys: string }) {
             if (command === "session_view")

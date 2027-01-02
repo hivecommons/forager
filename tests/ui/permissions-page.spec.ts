@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 // The look of the Permissions window, ui/permissions.html, in ui/app.css: one
 // card per permission and an action bar with Close, in both colour schemes.
 
-// The window as open_permissions in src-tauri/src/commands.rs opens it, and
+// The Permissions page at a standard viewport and
 // the smallest size of the main window.
 const WINDOW = { width: 700, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
@@ -30,7 +30,7 @@ const open = async (page: Page) => {
     const calls: string[] = [];
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string) {
             calls.push(command);

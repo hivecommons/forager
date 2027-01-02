@@ -21,7 +21,7 @@ import {
 } from "./hive-choice.js";
 import type { FoundHive, JoinedHive } from "./hive-choice.js";
 import { linkedHive, linkedProfile } from "./linked-hive.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 import { onToolPick, showToolTiles, TILES } from "./tool-tiles.js";
 import { effortInName, toolInfo } from "./ai-tool.js";
 import { startsWith } from "./default-model.js";

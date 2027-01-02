@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -56,7 +56,7 @@ async function open(page: Page, path: string, service: Service): Promise<void> {
     Object.assign(window, {
       calls,
       answer() {},
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args: { hive: string | null; limits: object }) {
             calls.push([command, args]);

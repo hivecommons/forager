@@ -1,7 +1,7 @@
 //! First-run prerequisite and sign-in checks: the same checks, the same
 //! sentences and the same help for every frontend, so the first-run page
 //! reads the same in a browser tab as it does in the window. Both
-//! `src-tauri` and `crates/forager-web` answer their pages from here, as
+//! `crates/forager-web` answers setup requests from here, as
 //! they do for sessions and feedback; only the sign-in orchestration around
 //! the checks is still each frontend's own (hivecommons/forager#826).
 

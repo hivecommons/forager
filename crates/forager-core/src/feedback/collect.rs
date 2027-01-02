@@ -53,20 +53,12 @@ pub async fn collect(
         computer.split('.').next().unwrap_or("").into(),
     ];
 
-    let install = if crate::host::in_flatpak() {
-        "Flatpak"
-    } else {
-        "not a Flatpak"
-    };
-    // Inside the Flatpak /etc/os-release is the runtime's.
-    let release = ["/run/host/os-release", "/etc/os-release"]
-        .iter()
-        .find_map(|file| std::fs::read_to_string(file).ok());
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
     let system = vec![
-        forager(install, crate::version::build_commit()),
+        forager("browser", crate::version::build_commit()),
         format!("hivectl {}", hivectl_version(hivectl.as_deref())),
         containers(docker.as_deref(), podman.as_deref()),
-        distribution(&release.unwrap_or_default()),
+        distribution(&release),
         format!(
             "Desktop: {}, {}",
             variable("XDG_CURRENT_DESKTOP")

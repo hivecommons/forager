@@ -27,7 +27,7 @@ import { effortInName, showModelChoice, toolOf } from "./ai-tool.js";
 import { knownNames } from "./relay-copies.js";
 import { keepPrefill, suggestedName } from "./relay-prefill.js";
 import { relaysWith } from "./relays-model.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 import { defaultRefusedText, FIRST_EFFORT, startsWith } from "./default-model.js";
 import type { ModelEffort } from "./default-model.js";
 import { fillList, limitsSavedText } from "./limits.js";

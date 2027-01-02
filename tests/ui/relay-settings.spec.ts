@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -52,14 +52,16 @@ const open = async (
     ({ first, tools, refusal, away }) => {
       // Kept while a Save leads to another page.
       const calls: [string, unknown][] = JSON.parse(sessionStorage.getItem("calls") ?? "[]");
-      let hear = (_: { payload: unknown }) => {};
+      const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
       const models: Record<string, object> = {
         docs: { model: "claude-sonnet-5-5", effort: "low" },
       };
       Object.assign(window, {
         calls,
-        push: (payload: unknown) => hear({ payload }),
-        __TAURI__: {
+        push(payload: unknown) {
+          for (const handler of handlers.get("forager://state") ?? []) handler({ payload });
+        },
+        foragerTest: {
           core: {
             async invoke(command: string, args?: { name: string; model: string; effort: string }) {
               switch (command) {
@@ -106,8 +108,8 @@ const open = async (
             },
           },
           event: {
-            async listen(event: string, handler: typeof hear) {
-              if (event === "forager://state") hear = handler;
+            async listen(event: string, handler: (event: { payload: unknown }) => void) {
+              handlers.set(event, [...(handlers.get(event) ?? []), handler]);
               return () => {};
             },
           },
@@ -358,7 +360,9 @@ test("the sum counts the copies that run now, also when some end meanwhile", asy
   await expect(box(page, "Copies")).toHaveValue("9");
 });
 
-type Tauri = { __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } } };
+type ScriptedApp = {
+  foragerTest: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
+};
 
 test("the free memory is read again when copies started or ended", async ({ page }) => {
   await open(page, "/relay-settings#docs");
@@ -366,7 +370,7 @@ test("the free memory is read again when copies started or ended", async ({ page
   const sum = page.locator("#copies-sum");
   await expect(sum).toContainText("24 GB");
   await page.evaluate((next) => {
-    const { core } = (window as unknown as Tauri).__TAURI__;
+    const { core } = (window as unknown as ScriptedApp).foragerTest;
     const answer = core.invoke;
     core.invoke = async (command, args) =>
       command === "computer"
@@ -380,7 +384,7 @@ test("the free memory is read again when copies started or ended", async ({ page
 test("what is typed while a Save is on its way stays", async ({ page }) => {
   await open(page, "/relay-settings#docs");
   await page.evaluate(() => {
-    const { core } = (window as unknown as Tauri).__TAURI__;
+    const { core } = (window as unknown as ScriptedApp).foragerTest;
     const answer = core.invoke;
     core.invoke = async (command, args) => {
       if (command === "edit_relay")

@@ -1,6 +1,6 @@
 // Permissions screen logic
 
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 
 interface Permission {
   name: string;
@@ -16,11 +16,10 @@ const PERMISSIONS: Permission[] = [
     reason:
       "Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker installed and shows a setup error until one is. Forager itself never manages containers: starting, stopping and monitoring them belongs to hivectl and the hive relay.",
     details: [
-      "During setup, runs podman info, docker info and podman version to see whether containers can run — inside the Flatpak, on the host through the Flatpak portal. When there is no Podman or Docker, a shell there also reads /etc/os-release or /usr/lib/os-release and looks whether /run/ostree-booted is there, so that the setup step can show the install command for your system. The setup checks send none of it anywhere",
+      "During setup, runs podman info, docker info and podman version to see whether containers can run. When there is no Podman or Docker, a shell there also reads /etc/os-release or /usr/lib/os-release and looks whether /run/ostree-booted is there, so that the setup step can show the install command for your system. The setup checks send none of it anywhere",
       "Checks the isolation runtime each relay reports is one of podman, docker or krun, and stops a relay that reports none (a relay outside a container must not run)",
       'Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see "hivectl execution")',
-      "While a session window is open, runs one docker exec or podman exec in that relay's container, inside the Flatpak through its portal. It reads the screen of the relay's tmux session about once a second to show it, and ends with the window. When you choose Take control there, a second one attaches to the session and types your keys, until you go back to watching, close the window or press no key for ten minutes. Nothing of the session or your keys is saved or logged: only whether the session's command could be read at all, never what it shows",
-      "The Flatpak manifests request read-only access to the runtime sockets at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them — they remain from the socket-detection design in docs/spikes/flatpak-host-access.md, which the version probe replaced",
+      "While a session tab is open, runs one docker exec or podman exec in that relay's container. It reads the screen of the relay's tmux session about once a second to show it, and ends with the tab. When you choose Take control there, a second one attaches to the session and types your keys, until you go back to watching, close the tab or press no key for ten minutes. Nothing of the session or your keys is saved or logged: only whether the session's command could be read at all, never what it shows",
     ],
   },
   {
@@ -34,7 +33,6 @@ const PERMISSIONS: Permission[] = [
       "Relay start, stop, pause, resume, status, drain",
       "hivectl version and capability queries",
       "When hivectl or Claude Code is missing or not signed in, the setup checks have a shell on the host look for hivectl and claude on your PATH and in ~/.local/bin, to say whether to install the program or to log out and back in",
-      "Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)",
       "When hivectl is not installed and hive's latest release has a signed one, the setup checks offer to download it. Only when you choose that, Forager verifies the file and has a shell on the host write it to ~/.local/bin/hivectl; it never replaces a hivectl that is there",
     ],
   },
@@ -42,14 +40,13 @@ const PERMISSIONS: Permission[] = [
     name: "hive configuration directory (~/.config/hive)",
     type: "filesystem",
     reason:
-      "hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The sandbox grant is read-only, so Forager never writes to this directory: joining a hive and changing profiles is hivectl's work on the host (see \"hivectl execution\"), and Forager's own settings and consent records live in its settings file, not here. Forager reads the directory for one thing, the stored GitHub sign-in; profiles and relay state are read by spawning hivectl, not through this grant.",
+      "hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads the stored GitHub sign-in directly and uses hivectl to read profiles and relay state.",
     details: [
-      "The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access, no writes",
-      "Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works; inside the Flatpak, a ~/.config/hive created after Forager started is not visible in the sandbox, so the file is read by cat on the host through the Flatpak portal instead",
+      "Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works",
       'The token in gh/hosts.yml is the GitHub CLI\'s plaintext format, not encrypted; verifying a stored sign-in and sending a report from the Feedback page send it to https://api.github.com over HTTPS (see "Host network access"), and Forager never writes it anywhere',
       "Profiles and relay state are read by spawning hivectl on the host (hives list, relay status), never by reading this directory",
-      "New profiles, created when you join a hive, are written by hivectl on the host through the Flatpak portal, not through this grant",
-      "Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json — inside the Flatpak, ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here",
+      "New profiles, created when you join a hive, are written by hivectl",
+      "Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json), not here",
     ],
   },
   {
@@ -79,7 +76,7 @@ const PERMISSIONS: Permission[] = [
     name: "Local Unix socket ($XDG_RUNTIME_DIR/forager/)",
     type: "ipc",
     reason:
-      "The Forager window communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when the window closes) while the window stays lightweight.",
+      "The local web server communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when tabs close) on this computer.",
     details: [
       "Socket directory created with 0700 permissions (user-only)",
       "Auth token file created with 0600 permissions",
@@ -107,38 +104,22 @@ const PERMISSIONS: Permission[] = [
     name: "Desktop notifications",
     type: "ipc",
     reason:
-      "Forager shows a notification when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn. Uses the platform notification portal (Freedesktop/DBus).",
+      "Forager shows a notification when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn. It sends notifications through the desktop session bus.",
     details: [
       "GitHub login expired",
       "Claude Code login expired",
       "Paused task handed back",
       "Running version withdrawn because of a known problem",
-      "Forager needs attention, when the desktop has no tray to show it",
+      "A relay starts to need attention, even with every tab closed",
       "Talks to org.freedesktop.Notifications on the session bus",
     ],
   },
   {
-    name: "Tray icon (status notifier)",
+    name: "Autostart (XDG autostart)",
     type: "ipc",
     reason:
-      "Forager shows whether it is working, paused, idle or needs attention as an icon in the desktop's tray, where the desktop has one. It asks the session bus whether a tray host (org.kde.StatusNotifierWatcher) is running; without one, the window title and a notification show the state instead.",
-    details: [
-      "Talks to org.kde.StatusNotifierWatcher on the session bus",
-      "Each state has its own icon shape and colour",
-      "The tray menu says what Forager is doing and can reopen the window",
-    ],
-  },
-  {
-    name: "Autostart (XDG autostart or Flatpak Background portal)",
-    type: "ipc",
-    reason:
-      "Forager can start its background service at login. Inside the Flatpak sandbox it can neither write the session's autostart directory (its own config directory is private to the app) nor name a binary path the host could run, so it asks the Background portal instead: the portal runs on the host, writes the autostart entry there itself, and builds its Exec from the command Forager hands it, so the entry works outside the sandbox. Outside the Flatpak (a build run directly from the repository), Forager writes the standard XDG autostart entry itself. There is no in-app control for start-at-login yet: the Preferences page does not have one.",
-    details: [
-      "Talks to org.freedesktop.portal.Background on the session bus, to ask for the login entry",
-      "Inside the Flatpak the portal writes the autostart entry on the host; Forager writes none itself, and keeps the granted choice in its own settings",
-      "Outside the Flatpak, Forager writes ~/.config/autostart/forager.desktop itself, running the same --service command",
-      "No in-app control for start-at-login exists yet",
-    ],
+      "Forager can start its background service at login through an XDG autostart entry. There is no in-app control for start-at-login yet: the Preferences page does not have one.",
+    details: ["No in-app control for start-at-login exists yet"],
   },
   {
     name: "Password store",
@@ -147,7 +128,6 @@ const PERMISSIONS: Permission[] = [
       "Some AI tools have no sign-in of their own and need an API key. Forager keeps such a key in the desktop's password store.",
     details: [
       "Runs secret-tool, which gets the key on standard input, never on a command line",
-      "Forager cannot read other programs' passwords inside the Flatpak",
       "A file beside Forager's settings says which tools have a key, never the key",
       "A running relay has its key in its container, where podman inspect or docker inspect shows it to anyone who can run them as you",
       "Forager itself sends the OpenRouter key to openrouter.ai, to read what is left of its spending limit",
@@ -162,7 +142,7 @@ const PERMISSIONS: Permission[] = [
     details: [
       "Opens system browser to github.com/device",
       "Polls GitHub for token completion",
-      "Token piped directly to hivectl on stdin (never in window memory)",
+      "Token piped directly to hivectl on stdin (never in tab memory)",
       "Scopes: repo, read:org, workflow (same as hivectl)",
       "Opens the task a relay works on at github.com, only when you choose its link on the Status page",
     ],

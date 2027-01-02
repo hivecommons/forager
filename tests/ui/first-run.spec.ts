@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // serve redirects the .html URL and drops its query string.
@@ -57,7 +57,7 @@ const open = async (
           });
         }
       },
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string) {
             commands.push(command);
@@ -84,7 +84,7 @@ const open = async (
                   claude_browser_signin: true,
                 };
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },
@@ -208,7 +208,7 @@ const openWithoutHivectl = async (page: Page, offered: boolean, refusal: string 
     ({ offered, refusal, fix }) => {
       let installed = false;
       Object.assign(window, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               switch (command) {
@@ -229,7 +229,7 @@ const openWithoutHivectl = async (page: Page, offered: boolean, refusal: string 
                   installed = true;
                   return null;
                 default:
-                  throw new Error(`Unexpected Tauri command: ${command}`);
+                  throw new Error(`Unexpected Forager command: ${command}`);
               }
             },
           },

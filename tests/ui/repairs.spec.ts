@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -42,7 +42,7 @@ const open = async (page: Page, first: object) => {
         handlers.get("forager://state")?.({ payload: next });
       },
       drop: () => handlers.get("forager://disconnected")?.({ payload: null }),
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             if (command === "joined_hives") return [{ name: "bees", active: true }];

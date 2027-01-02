@@ -220,7 +220,7 @@ pub async fn wait_until_free(config: &SocketConfig, limit: Duration) -> bool {
 /// What the kernel reports about the process on the other end of
 /// `stream`: its process id and the user it runs as. Neither can be
 /// claimed by another process. The process id is 0 when the peer runs in
-/// another pid namespace, as between two Flatpak sandboxes, and the read
+/// another PID namespace, and the read
 /// fails when the socket shows nothing.
 pub(crate) fn peer_credentials(stream: &UnixStream) -> Option<(i32, u32)> {
     use std::os::unix::io::AsRawFd;

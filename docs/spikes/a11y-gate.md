@@ -69,7 +69,7 @@ without its stop dialog open), Activity, Your relays, Relay settings,
 Preferences, the four help articles (each as the app window's Help page and
 as the Help window's own page of it), Feedback, the Session window, and the
 page a browser tab gets when Forager is not running — with the scripted-app
-pattern (`__TAURI__` stub plus `page.goto`) that the contrast specs use.
+pattern (scripted command client plus `page.goto`) that the contrast specs use.
 Per page, in both colour schemes:
 
 - the full axe scan, with colour contrast measured apart from it exactly as
@@ -116,11 +116,7 @@ the dialog focus trap — is already gated in CI (see above).
 
 **Test Plan**:
 1. Use Fedora Workstation 41 (Orca default) with Orca running.
-2. Build and serve the pages: `npm run build && npx serve dist -l 5173`. The
-   app's own windows show these same pages and are WebKitGTK as well, so
-   walking the app instead of the served copy is as good; the addresses
-   below are the served copy's, which the app's built-in server for browser
-   tabs does not use — it serves the pages as files, at a one-time address.
+2. Build the pages with `npm run build` and serve them with `npx serve dist -l 5173`.
 3. Open the pages one by one in a WebKitGTK browser (e.g. GNOME Web /
    Epiphany) at `http://localhost:5173/first-run`, `/consent`,
    `/permissions`, `/choose-hive`, `/simple-view`, `/activity`, `/relays`,

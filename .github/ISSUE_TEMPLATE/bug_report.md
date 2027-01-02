@@ -34,15 +34,10 @@ labels: bug
 ## Environment
 
 - Forager version:
-  <!-- How to find it: with a Flatpak install, run
-       `flatpak info io.github.hivecommons.Forager` and report the Version
-       line. With the unbundled binary built from a checkout, report the
-       `version` under [workspace.package] in Cargo.toml plus the commit you
-       built from (`git rev-parse HEAD` in the checkout). With a test build,
-       paste what `forager-test info` prints. -->
+  <!-- Run `forager-web --version` or check Preferences. For a build from
+       a checkout, include `git rev-parse HEAD`. -->
 - Linux distribution and version:
 - Desktop environment / display server:
 - Log file for the day of the bug, attached (see
   [diagnostics](https://github.com/hivecommons/forager/blob/main/docs/troubleshooting.md#diagnostics)), from
-  `~/.local/state/forager` (Flatpak:
-  `~/.var/app/io.github.hivecommons.Forager/.local/state/forager`):
+  `~/.local/state/forager`:

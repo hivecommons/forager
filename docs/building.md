@@ -7,22 +7,10 @@ With Podman or Docker installed, run this from the checkout:
 ```
 
 The script builds the image defined in `ci/Containerfile` and uses it to
-compile the TypeScript frontend and the Tauri app. The first run downloads
-the image and dependencies; you do not need Rust, Node.js, or WebKitGTK
-development headers on the host. The unbundled Linux binary is written to
-`target/release/forager`. Running it requires a Linux desktop with WebKitGTK
-4.1 installed.
-
-The script prefers Podman when available. Set `CONTAINER_ENGINE=docker` to
-select Docker explicitly. Add `--test` to build and run the Rust workspace
-and frontend test suites, as CI does on every pull request. The Rust
-workspace tests live in `crates/forager-core/tests/`; the frontend
-tests are the `*.test.ts` files in `ui/`, run by `npm test` after a build.
-Last, `scripts/launch-test.sh` starts the built app on a virtual display and
-checks that it stays up and starts its background service.
-
-On Linux, `cargo test --locked -p forager-core` runs the core and service
-tests without building Tauri or requiring WebKitGTK.
+compile the TypeScript frontend and Forager. It prefers Podman when available.
+Set `CONTAINER_ENGINE=docker` to select Docker explicitly. Add `--test` to run
+the Rust workspace and frontend tests. The standalone program goes in
+`target/web-release/`.
 
 Before the build, `--test` and `--coverage` run `scripts/check-file-size.sh`, which
 counts the non-test lines of the tracked `.rs` and `.ts` files. The build fails if any
@@ -39,8 +27,7 @@ summary page under Artifacts.
 
 ## The program for the browser
 
-`./scripts/build-linux.sh --web` builds [Forager in the
-browser](browser.md) as one program file, without the Tauri app. The feature
+`./scripts/build-linux.sh` builds [Forager](browser.md) as one program file. The feature
 `embed-ui` of `forager-web` puts the built pages into the program. The script
 writes `forager-web-<arch>` and its `.sha256` file to `target/web-release/`,
 under the names `scripts/install.sh` fetches, and fails when the program
@@ -60,47 +47,18 @@ request, and starts the file in plain Debian, Ubuntu and Fedora images too.
 
 ## Script checks on pull requests
 
-Four more jobs in `.github/workflows/ci.yml` run on every pull request
-without a container build. Three of them are plain Bash scripts and the
-fourth needs Node.js, so you can run them all from the checkout before
+Three more jobs in `.github/workflows/ci.yml` run on every pull request
+without a container build. Two of them are plain Bash scripts and the
+third needs Node.js, so you can run them all from the checkout before
 you push.
 
 This section is the reference for these checks; CONTRIBUTING.md summarizes
 it, so update both when a job is added or removed.
 
-The `flatpak-permissions-check` job ("Flatpak permissions documentation
-check") runs `scripts/check-flatpak-permissions.sh`. It compares every grant
-in the `finish-args` of the Flatpak manifest,
-`flatpak/io.github.hivecommons.Forager.yml`, with
-[`docs/permissions.md`](permissions.md):
-
-- A D-Bus name (`--talk-name`, `--system-talk-name`, `--own-name`,
-  `--system-own-name`) or a read-only path (`--filesystem=PATH:ro`) must
-  appear in `docs/permissions.md` as a whole word.
-- A path that is not read-only must appear with its suffix, such as
-  `PATH:rw` or `PATH:create`. A `--filesystem` grant with no suffix is
-  read-write and always fails: give it a suffix.
-- A section that documents a read-only path must not have a "Write:" detail
-  line.
-- The display, network and GPU grants need no entry; any other kind of
-  grant fails.
-- The commandline that `src-tauri/src/autostart.rs` hands the Background
-  portal must be the manifest's `command:` followed by `--service`.
-
-So a pull request that adds or changes a `finish-arg`, changes
-`src-tauri/src/autostart.rs` or edits `docs/permissions.md` can fail this
-job. To see the same message locally:
-
-```sh
-./scripts/check-flatpak-permissions.sh --self-test   # checks the checker
-./scripts/check-flatpak-permissions.sh               # checks this checkout
-```
-
 The `release-version-check` job ("Release version check self-test") runs the
 self-test of `scripts/check-release-version.sh`, which the
 [release workflow](releasing.md) uses to check that a tag matches the version
-in `Cargo.toml`, `package.json` and the metainfo file, and that the
-metainfo's screenshot link names a tag whose tree contains the image. The
+in `Cargo.toml` and `package.json`. The
 job checks only
 the script, not the versions in the checkout, so it fails when a change to
 the script breaks it. Run the same self-test with:
@@ -252,36 +210,3 @@ access to the RustSec advisory database:
 cargo install --locked --version 0.23.0 cargo-audit
 cargo audit
 ```
-
-### Known audit warnings
-
-Some warnings cannot be fixed by updating the lockfile yet. Each one is listed
-here with what keeps it in the lockfile and what to check, so it is a decision
-someone made and not a warning everyone has learned to ignore. When the check
-below shows the cause is gone, update the lockfile and remove the entry.
-
-- **zvariant 5, zvariant_derive 5 and zbus_names 4** (RUSTSEC-2026-0370,
-  RUSTSEC-2026-0372, RUSTSEC-2026-0371: unmaintained, merged into zbus 6;
-  #943). They come in only through zbus 5, which `tauri-plugin-opener`,
-  `tauri-plugin-notification` and `tauri-plugin-single-instance` require.
-  Forager's own D-Bus code already uses zbus 6. On 2026-12-31 the newest
-  releases of all three plugins still required zbus 5: stable opener 2.7.3,
-  notification 2.8.1 and single-instance 2.5.5, and also their
-  3.0.0-alpha.3 releases. No advisory has a fixed version, so the only way to
-  drop these crates is a plugin release built on zbus 6. When the plugins
-  are updated, run `cargo tree -i zvariant@5`; once it reports that no
-  package matches, these crates are gone. A vulnerability published against
-  these crates would fail the audit, and with the 5.x line unmaintained
-  there might be no patched version to move to. Replacing the plugin would
-  then be the fix.
-
-- **unsafe-libyaml 0.2.11** (RUSTSEC-2024-0449: unmaintained, the upstream
-  repository was archived in March 2024). It is reached only through
-  `serde_yaml_ng`, which `crates/forager-core` uses to read `hivectl`'s
-  GitHub hosts config (`crates/forager-core/src/hive/hivectl/auth.rs`).
-  There is no fixed version to update to; the advisory's suggested
-  alternative is a safe-Rust YAML parser such as `saphyr`
-  (`serde-saphyr` for serde users), which would drop `unsafe-libyaml`
-  from the lockfile when `serde_yaml_ng` is replaced. A vulnerability
-  published against it would fail the audit, and swapping the parser
-  would then be the fix.

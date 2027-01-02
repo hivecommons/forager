@@ -24,7 +24,7 @@ import type { RelaySettings, SettingsState } from "./relay-settings-model.js";
 import { allRows, relayNames } from "./several-relays.js";
 import { keepSaved } from "./saved-news.js";
 import { KIND_ICON, sidebarKind, sidebarLabel, sidebarName } from "./simple-view-model.js";
-import { invoke, listen } from "./tauri.js";
+import { invoke, listen } from "./commands.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);

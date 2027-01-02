@@ -6,7 +6,7 @@
 import { TOOL_ICONS } from "./tool-icons.ts";
 import { toolInfo } from "./ai-tool.ts";
 import { capital } from "./relay-status.ts";
-import { invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 import type { CardAction, RelayCard } from "./relay-cards-model.ts";
 
 export type { CardAction } from "./relay-cards-model.ts";

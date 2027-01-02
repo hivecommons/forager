@@ -17,7 +17,7 @@ import { claudeStep, continueNote, LINKS, linkText, setupSteps } from "./setup-s
 import type { Help, SetupHelp, Step } from "./setup-steps.js";
 import { linkedHive } from "./linked-hive.js";
 import { errorText } from "./service-error.ts";
-import { channel, invoke, listen } from "./tauri.js";
+import { channel, invoke, listen } from "./commands.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;

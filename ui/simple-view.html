@@ -359,7 +359,7 @@
         </div>
       </dialog>
 
-      <!-- Opened by "Quit Forager" in the sidebar of every page and in the tray menu, which lead to
+      <!-- Opened by "Quit Forager" in the sidebar of every page, which lead to
            #quit. The choices follow the state: see renderQuit. -->
       <dialog
         class="card ask-dialog"
@@ -370,9 +370,10 @@
         <div class="card-stack">
           <h2 class="card-title" id="quit-heading">Quit Forager?</h2>
           <p id="quit-what">
-            Forager stops every relay and then closes completely: this window, the status icon and
-            the background service. Nothing runs until you open Forager again. To keep contributing
-            in the background, only close the window instead.
+            Forager stops every relay and then ends completely: the background service and the
+            program behind this tab. A tab left open then says that Forager has quit. Nothing runs
+            until you open Forager again. To keep contributing in the background, only close this
+            tab instead.
           </p>
           <p id="quit-task-note" hidden>
             A task is running. Choose whether Forager finishes it first or hands it back to the hive

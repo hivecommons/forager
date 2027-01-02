@@ -241,7 +241,7 @@ export function relayStopped(state: RelayState): boolean {
 /// stopped, or null in any other state. The service keeps the NoWork reason
 /// after a quit, and after another hive is chosen, and a stopped relay is
 /// not waiting for work. The same words as `surface` in forager-core's
-/// `status` module, which puts them on the status icon.
+/// desktop notifications for the same conditions.
 export function stoppedText(state: RelayState): string | null {
   const noWork = state.reason !== null && Object.keys(state.reason)[0] === "NoWork";
   return state.mode === "Idle" && noWork && relayStopped(state)

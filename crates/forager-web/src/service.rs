@@ -1,7 +1,6 @@
-//! The background service, run by this program with `--service`, as the
-//! window runs it in `src-tauri/src/service/mod.rs`.
+//! The background service, run by this program with `--service`.
 //!
-//! The service is `forager-core`'s and needs no window. Its notices and relay
+//! The service is `forager-core`'s. Its notices and relay
 //! attention changes become desktop notifications here, through the desktop's
 //! notification service on the session bus, so they come whether a tab is open
 //! or not.
@@ -17,7 +16,6 @@ use tracing::{info, warn};
 
 /// The title of the notification for the service's notice `reason`, or None
 /// when the notice is not one the contributor is told about on the desktop.
-/// The same notices as the window's.
 pub fn notification_title(reason: &str) -> Option<&'static str> {
     if notify::is_login_notice(reason) {
         Some("Forager needs you to sign in")

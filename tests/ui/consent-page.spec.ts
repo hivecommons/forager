@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -7,7 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 // statement in one card, the box to tick under it, and an action bar with
 // Back and Continue, in both colour schemes. It comes once, after Welcome.
 
-// The main window as src-tauri/tauri.conf.json opens it, and its smallest size.
+// The main window as the standard test viewport opens it, and its smallest size.
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
 
@@ -66,7 +66,7 @@ const open = async (
       const calls: [string, unknown][] = [];
       Object.assign(window, {
         calls,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: unknown) {
               calls.push([command, args]);

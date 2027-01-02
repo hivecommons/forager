@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // The model and effort on the AI tool card of the Status page: what the
@@ -34,7 +34,7 @@ async function open(
         quota: null,
       };
       Object.assign(window, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               if (command === "get_state") return state;

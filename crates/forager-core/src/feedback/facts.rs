@@ -79,7 +79,7 @@ fn end_of(file: &Path) -> std::io::Result<String> {
 pub(super) fn log_entries(log: &str) -> Vec<Entry> {
     static START: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.?\d*Z\s+(ERROR|WARN|INFO|DEBUG|TRACE) (?:forager|tauri)[\w:]*: (.*)$",
+            r"^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.?\d*Z\s+(ERROR|WARN|INFO|DEBUG|TRACE) forager[\w:]*: (.*)$",
         )
         .expect("a pattern")
     });

@@ -1255,7 +1255,7 @@ fn start_failure(error: &HiveError, role: Option<&str>, tool: &str) -> Reason {
 
 /// Relay-path warnings nothing else surfaces. Both processes run under the
 /// subscriber `main` installs (the shared rolling log file, see `logging`
-/// in the Tauri app), so a warn! lands there; the eprintln! this replaced
+/// in the web server), so a warn! lands there; the eprintln! this replaced
 /// wrote to a stderr the service's spawn nulls anyway.
 fn log_warning(message: &str) {
     tracing::warn!("{message}");

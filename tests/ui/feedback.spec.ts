@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -109,7 +109,7 @@ const open = async (page: Page, given: Partial<Answers> = {}) => {
       });
       Object.assign(window, {
         scripted,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: Record<string, unknown> = {}) {
               calls.push([command, JSON.parse(JSON.stringify(args))]);

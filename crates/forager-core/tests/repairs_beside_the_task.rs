@@ -11,7 +11,6 @@ use forager_core::protocol::{AuthToken, Command, Event};
 use forager_core::service::ServiceCommand;
 use forager_core::service::relay::adopt_running;
 use forager_core::service::state_machine::ServiceStateMachine;
-use forager_core::status::{StatusKind, surface};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -243,14 +242,12 @@ async fn a_relay_that_only_repairs_is_at_work() {
     let state = shown(&sm);
     let doing = (&state["mode"], &state["task"], &state["reason"]);
     assert_eq!(doing, (&json!("Working"), &Value::Null, &Value::Null));
-    assert_eq!(surface(sm.current_state()).summary, "Forager: 1 of 2 relays working");
 
-    // No new tasks: it still repairs, and the tray says so.
+    // No new tasks: it still repairs.
     send(&mut sm, json!({"type": "NoNewTasks"})).await;
     hive.says("bees", "idle", json!("drained"), &[row("parallel_fix", 14)]);
     sm.poll_relay().await;
     assert_eq!(shown(&sm)["mode"], "Draining");
-    assert_eq!(surface(sm.current_state()).kind, StatusKind::Working);
     // For a sign-in that ended the contributor has to do something.
     send(&mut sm, json!({"type": "AllowNewTasks"})).await;
     hive.says("bees", "held", json!("login_expired"), &[row("parallel_fix", 14)]);

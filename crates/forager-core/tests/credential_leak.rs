@@ -6,7 +6,7 @@ use forager_core::hive::{Hive, HiveError};
 use forager_core::reason::Reason;
 use forager_core::service::state_machine::ServiceStateMachine;
 use forager_core::state::{ForagerState, Mode};
-use forager_core::status::{fallback_notice, surface, StatusKind};
+use forager_core::status::AttentionNotices;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tracing::field::{Field, Visit};
@@ -104,10 +104,9 @@ fn rendered(error: &HiveError) -> Vec<(&'static str, String)> {
         reason: Some(reason.clone()),
         ..ServiceStateMachine::initial_state()
     };
-    let notice = fallback_notice(Some(StatusKind::Working), &state)
+    let notice = AttentionNotices::default().update(&state).into_iter().next()
         .map(|n| format!("{} {}", n.title, n.body))
         .unwrap_or_default();
-    let status = surface(&state);
     vec![
         ("display", error.to_string()),
         ("debug", format!("{error:?}")),
@@ -115,9 +114,7 @@ fn rendered(error: &HiveError) -> Vec<(&'static str, String)> {
         ("reason action", reason.action().unwrap_or_default().to_string()),
         ("state json", serde_json::to_string(&state).unwrap()),
         ("state debug", format!("{state:?}")),
-        ("window title", status.title),
-        ("tray summary", status.summary),
-        ("fallback notice", notice),
+        ("desktop notice", notice),
     ]
 }
 

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 type Choice = { model: string; effort: string };
@@ -43,7 +43,7 @@ async function open(page: Page, service: Service): Promise<void> {
         relay = next;
         for (const handler of handlers) handler({ payload: state() });
       },
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args: { model: string; effort: string }) {
             switch (command) {

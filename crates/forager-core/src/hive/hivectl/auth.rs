@@ -154,8 +154,6 @@ fn sign_in_sources() -> (Option<PathBuf>, Command) {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from),
     );
-    // `env -u` drops the tokens on the host too: inside Flatpak the host
-    // command gets the session's environment, not Forager's.
     (config_dir, Command::from(gh_user_command()))
 }
 
@@ -167,39 +165,6 @@ fn contributor_config_dir(
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
         .or_else(|| home.map(|home| home.join(".config").join("hive")))
-}
-
-/// The command that prints the stored sign-in file `path` on the host, when
-/// the file has to be read there. Inside the Flatpak sandbox a `~/.config/hive`
-/// that the host created after Forager started is not visible, so the file is
-/// read with `cat` on the host. Outside Flatpak there is no such command.
-fn hosts_file_command(path: &Path, in_flatpak: bool) -> Option<std::process::Command> {
-    if !in_flatpak {
-        return None;
-    }
-    let mut cat = crate::host::command_for(std::ffi::OsStr::new("cat"), true);
-    cat.arg(path);
-    Some(cat)
-}
-
-/// The bytes of the stored sign-in file `path`: printed by `host_cat` when
-/// there is one, read directly otherwise. A host command that exits with an
-/// error means the file is not there (`NotFound`). One that cannot be started,
-/// or does not finish in 10 seconds, means the file could not be read.
-async fn read_hosts_file(
-    path: &Path,
-    host_cat: Option<std::process::Command>,
-) -> std::io::Result<Vec<u8>> {
-    let Some(cat) = host_cat else {
-        return tokio::fs::read(path).await;
-    };
-    let mut cat = Command::from(cat);
-    match timeout(Duration::from_secs(10), cat.kill_on_drop(true).output()).await {
-        Ok(Ok(output)) if output.status.success() => Ok(output.stdout),
-        Ok(Ok(_)) => Err(ErrorKind::NotFound.into()),
-        Ok(Err(error)) => Err(std::io::Error::other(error)),
-        Err(_) => Err(ErrorKind::TimedOut.into()),
-    }
 }
 
 async fn github_status_with(
@@ -221,8 +186,7 @@ pub(in crate::hive) async fn github_login_with(
 ) -> GitHubLogin {
     if let Some(dir) = config_dir {
         let hosts = dir.join("gh").join("hosts.yml");
-        let host_cat = hosts_file_command(&hosts, crate::host::in_flatpak());
-        match read_hosts_file(&hosts, host_cat).await {
+        match tokio::fs::read(&hosts).await {
             Ok(data) => {
                 return match verify_stored_github_sign_in(&data, user_url).await {
                     Some(login) => GitHubLogin::SignedIn(login),
@@ -296,8 +260,7 @@ pub(crate) async fn credential_in(
         return (Some(Credential::Gh), None);
     };
     let hosts = dir.join("gh").join("hosts.yml");
-    let host_cat = hosts_file_command(&hosts, crate::host::in_flatpak());
-    let data = match read_hosts_file(&hosts, host_cat).await {
+    let data = match tokio::fs::read(&hosts).await {
         Ok(data) => data,
         Err(error) if error.kind() == ErrorKind::NotFound => return (Some(Credential::Gh), None),
         Err(_) => return (None, None),
@@ -890,57 +853,4 @@ mod tests {
         assert_eq!(claude_failure(Some(" \n".into())), CLAUDE_ERROR);
     }
 
-    #[test]
-    fn inside_flatpak_the_stored_sign_in_is_read_on_the_host() {
-        let path = Path::new("/srv/hive/gh/hosts.yml");
-
-        let command = hosts_file_command(path, true)
-            .expect("inside Flatpak the stored sign-in must be read by a host command");
-        assert_eq!(command.get_program(), "flatpak-spawn");
-        let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
-        let expected = ["--host", "--watch-bus", "cat", "/srv/hive/gh/hosts.yml"];
-        assert_eq!(args, expected);
-
-        assert!(hosts_file_command(path, false).is_none());
-    }
-
-    #[tokio::test]
-    async fn a_stored_sign_in_only_the_host_can_see_is_still_read() {
-        fn text(read: std::io::Result<Vec<u8>>) -> Result<String, ErrorKind> {
-            match read {
-                Ok(data) => Ok(String::from_utf8(data).unwrap()),
-                Err(error) => Err(error.kind()),
-            }
-        }
-        fn host(script: &str) -> Option<std::process::Command> {
-            let mut command = std::process::Command::new("sh");
-            command.args(["-c", script]);
-            Some(command)
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let hosts = dir.path().join("gh").join("hosts.yml");
-        let stored = "github.com: {user: octocat}";
-
-        // The sandbox cannot see the file, the host command can.
-        let found = read_hosts_file(&hosts, host("printf 'github.com: {user: octocat}'")).await;
-        assert_eq!(text(found), Ok(stored.to_string()));
-
-        // The host command says the file is not there.
-        let missing = read_hosts_file(&hosts, host("exit 1")).await;
-        assert_eq!(text(missing), Err(ErrorKind::NotFound));
-
-        // The host command could not be started: not the same as "not there".
-        let no_program = std::process::Command::new(dir.path().join("no-such-program"));
-        let unreadable = read_hosts_file(&hosts, Some(no_program)).await;
-        assert_eq!(text(unreadable), Err(ErrorKind::Other));
-
-        // Outside Flatpak there is no host command and the file is read directly.
-        assert!(hosts_file_command(&hosts, false).is_none());
-        let absent = read_hosts_file(&hosts, None).await;
-        assert_eq!(text(absent), Err(ErrorKind::NotFound));
-        std::fs::create_dir(dir.path().join("gh")).unwrap();
-        std::fs::write(&hosts, stored).unwrap();
-        let direct = read_hosts_file(&hosts, None).await;
-        assert_eq!(text(direct), Ok(stored.to_string()));
-    }
 }

@@ -4,7 +4,7 @@ This page is for people who want to try the newest Forager and say what does
 not work. You need no programming tools and no rights on the project.
 
 **Forager is not ready for general use yet.** It has only test releases, and
-it is not on Flathub. Expect things to break and to change from one release to
+you can expect things to break and to change from one release to
 the next. Forager runs in your browser, served by one program on your
 computer; the steps below install the newest test release of that program.
 If you installed Forager with Homebrew earlier, remove it with
@@ -15,10 +15,7 @@ the cask; remove the installed copy with
 `brew uninstall --cask --force hivecommons/hive/forager` or, if that also
 fails, delete `$(brew --prefix)/Caskroom/forager` by hand.
 
-If you tried Forager as a Flatpak earlier, quit it and remove it first
-(`flatpak kill io.github.hivecommons.Forager`, then
-`flatpak uninstall io.github.hivecommons.Forager`), so that two Foragers never
-run the same relay.
+If you used an older installation, see [Moving an older installation](browser.md#moving-an-older-installation) first.
 
 Forager lends your AI tool to a hive: a project that takes help from
 contributors' AI tools. An AI agent works on small tasks in a container on
@@ -37,10 +34,6 @@ do, and asks for your agreement, before anything runs.
 - **Podman** (recommended) or **Docker**, working for your own user.
 - `curl`. Most distributions have it installed or in their package manager.
 - A **GitHub account**: Forager signs you in with it when it first starts.
-  The **GitHub CLI**, `gh`
-  ([how to install it](https://github.com/cli/cli#installation)), is needed
-  only by the Flatpak steps at the bottom of this page: GitHub gives test
-  builds only to people who are signed in.
 - An AI tool: **Claude Code**, installed on your computer, or a Google account
   that can use **agy** (Antigravity). agy itself needs no installation. Or
   **Codex**, installed on your computer and signed in with a ChatGPT account.
@@ -158,8 +151,6 @@ For questions, use the [Discord](https://hivecommons.dev/discord).
 
 ## When something goes wrong
 
-- **"gh is not signed in"**, from `forager-test` (the Flatpak tester): run
-  `gh auth login`.
 - **"Forager is running"** from the install command: choose **Quit Forager**
   in its page, then run the command again.
 - **The install command says the signature or checksum does not match**:
@@ -180,39 +171,3 @@ curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/v2027.1.0-rc/sc
 
 This leaves hivectl in `~/.local/bin`, the hives you joined in
 `~/.config/hive`, and the container image.
-
-## A build of the newest code (Flatpak)
-
-Between releases, `forager-test` installs the Flatpak that CI builds from
-`main`, in a separate program with its own background service. It needs
-**Flatpak** and `gh`, an x86_64 computer, and the GNOME runtime from Flathub
-(`flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo`;
-Forager itself is not on Flathub). Quit and remove one of the two Foragers
-before you use the other.
-
-```sh
-mkdir -p ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/main/scripts/forager-test -o ~/.local/bin/forager-test
-chmod +x ~/.local/bin/forager-test
-forager-test update
-```
-
-| Command | What it does |
-|---|---|
-| `forager-test update` | Installs the newest build, if there is one, and starts Forager |
-| `forager-test status` | Says which build you have, which is the newest, and what it adds |
-| `forager-test run` | Starts Forager |
-| `forager-test stop` | Stops Forager's window and background service |
-| `forager-test info` | Prints what to paste into a bug report |
-| `forager-test logs` | Prints the end of today's log |
-
-When a relay is still running, `forager-test` does not stop Forager, so that no
-task is lost. Quit Forager in its window first, then run the command again. If
-that does not work, add `--force`: Forager stops, and a relay that is running
-goes on and uses your quota. All of these builds have the same version number,
-so paste what `forager-test info` prints into a report. To remove it:
-
-```sh
-flatpak uninstall --user --delete-data io.github.hivecommons.Forager
-rm -rf ~/.local/bin/forager-test ~/.local/state/forager-test ~/.cache/forager-test
-```

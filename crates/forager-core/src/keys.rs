@@ -2,11 +2,8 @@
 //! in the desktop's password store. Forager's settings, its state and its logs
 //! only ever have the name of the variable it is for.
 //!
-//! The store is reached with libsecret's `secret-tool`, which the Flatpak's
-//! runtime carries. Inside the Flatpak libsecret keeps the keys in the app's
-//! own folder, encrypted with a key it asks the desktop's Secret portal for,
-//! so Forager needs no permission for it and cannot see other programs'
-//! passwords. Outside the Flatpak it uses the desktop's Secret Service.
+//! The store is reached with libsecret's `secret-tool`, which uses the
+//! desktop's Secret Service.
 
 use crate::hive::openrouter::{self, KeyCredit};
 use serde::{Deserialize, Serialize};

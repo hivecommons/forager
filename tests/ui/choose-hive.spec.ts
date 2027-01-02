@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./scripted-service.ts";
 import { typeModel } from "./type-model";
 
 test.beforeEach(async ({ page }) => {
@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     };
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args: { hive: string; role?: string | null }) {
             switch (command) {
@@ -69,7 +69,7 @@ test.beforeEach(async ({ page }) => {
                 // Refused, so the page stays open for the test to read.
                 throw "refused by the test";
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },
@@ -159,12 +159,12 @@ test("a role that cannot be saved stops the start and says why", async ({ page }
   expect(await calls(page)).not.toContain("start");
 });
 
-// The app's window size (src-tauri/tauri.conf.json) and a hub with more hives
+// The app's window size (the standard test viewport) and a hub with more hives
 // than fit in it, as the default hub has. `chosen` is the hive the service
 // already has when the page opens, as it does after the consent page.
 const openLongHub = async (page: Page, chosen: string | null) => {
   await page.setViewportSize({ width: 800, height: 600 });
-  // Runs after the script in beforeEach, which made `__TAURI__`.
+  // Runs after the script in beforeEach, which made `foragerTest`.
   await page.addInitScript((chosen) => {
     const hub = "https://hub.example";
     const hives = [
@@ -184,7 +184,8 @@ const openLongHub = async (page: Page, chosen: string | null) => {
       "Xi",
     ];
     type Invoke = (command: string, args: unknown) => Promise<unknown>;
-    const core = (window as unknown as { __TAURI__: { core: { invoke: Invoke } } }).__TAURI__.core;
+    const core = (window as unknown as { foragerTest: { core: { invoke: Invoke } } }).foragerTest
+      .core;
     const invoke = core.invoke;
     core.invoke = async (command, args) => {
       if (command === "list_hub_hives")

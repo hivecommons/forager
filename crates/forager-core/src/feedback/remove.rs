@@ -455,7 +455,7 @@ impl Removal {
         // Debian's names for its system and its testing releases, not
         // repositories.
         let debian = ["GNU/Linux", "bookworm/sid", "trixie/sid", "forky/sid"];
-        if debian.contains(&path) || ["crates", "src-tauri", "src"].contains(&first) {
+        if debian.contains(&path) || ["crates", "src"].contains(&first) {
             return None;
         }
         if first.contains('.') || name.contains('/') {

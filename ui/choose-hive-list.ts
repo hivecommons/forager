@@ -17,7 +17,7 @@ import {
   STALE,
 } from "./hive-choice.js";
 import type { HubHive } from "./hive-choice.js";
-import { channel, invoke } from "./tauri.js";
+import { channel, invoke } from "./commands.js";
 import {
   byId,
   checkRules,

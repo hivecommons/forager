@@ -1,9 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 // The setup steps of the Welcome page, as someone sees them who starts with
-// nothing on the computer. `help` is what src-tauri/src/setup/mod.rs sends.
+// nothing on the computer. `help` is what the setup checks sends.
 
 const missing = (fix: string) => ({ Missing: { fix } });
 const RECHECK = "Then press Recheck setup.";
@@ -117,7 +117,7 @@ async function open(
       });
       Object.assign(window, {
         script,
-        __TAURI__: {
+        foragerTest: {
           core: {
             Channel: class {
               constructor(onmessage: (message: unknown) => void) {

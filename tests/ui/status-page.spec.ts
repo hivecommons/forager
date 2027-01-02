@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { contentSecurityPolicy, expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -27,7 +27,7 @@ const LOOK = {
   },
 };
 
-// The main window as tauri.conf.json opens it, and its smallest size.
+// Standard and compact browser viewports.
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
 
@@ -83,7 +83,7 @@ const open = async (page: Page, state: object | null, url = "/simple-view") => {
       send(event: string, payload: unknown) {
         for (const handler of handlers.get(event) ?? []) handler({ payload });
       },
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             // The page asks once what hivectl has saved for the hive.
@@ -259,12 +259,12 @@ test("a lost connection clears the cards, and the next state brings them back", 
 });
 
 test("the look works under the app's content security policy", async ({ page }) => {
-  // The policy of src-tauri/tauri.conf.json, for a page served over HTTP.
+  // The policy of the standard test viewport, for a page served over HTTP.
   await page.route("**/simple-view", async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      headers: { ...response.headers(), "content-security-policy": "default-src 'self'" },
+      headers: { ...response.headers(), "content-security-policy": contentSecurityPolicy },
     });
   });
   const refused: string[] = [];

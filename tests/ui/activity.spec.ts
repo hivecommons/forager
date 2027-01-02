@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { contentSecurityPolicy, expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {
@@ -129,12 +129,12 @@ test("Activity follows the hive that is chosen", async ({ page }) => {
 });
 
 test("Activity works under the app's content security policy", async ({ page }) => {
-  // The policy of src-tauri/tauri.conf.json, for a page served over HTTP.
+  // The page's content security policy.
   await page.route("**/activity", async (route) => {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      headers: { ...response.headers(), "content-security-policy": "default-src 'self'" },
+      headers: { ...response.headers(), "content-security-policy": contentSecurityPolicy },
     });
   });
   const refused: string[] = [];

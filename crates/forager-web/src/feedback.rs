@@ -1,7 +1,4 @@
-//! The commands of the Feedback page, as the window's
-//! `src-tauri/src/feedback.rs` answers them. What is being written is kept
-//! here, in memory only, so that it is still there after another page was
-//! open.
+//! Feedback commands. Drafts are held in memory while the server runs.
 
 use crate::logging;
 use forager_core::feedback::{
@@ -16,8 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::sync::{LazyLock, Mutex};
 
-/// What the page wrote down, and what came of the report it sent, as the
-/// window's `Kept`: in memory only, until this server ends.
+/// What the page wrote down, and what came of the report it sent, in memory only, until this server ends.
 #[derive(Default)]
 pub struct Kept {
     /// What the page wrote down; only the page reads it.
@@ -101,7 +97,7 @@ pub async fn look_for_feedback() -> Outcome {
 }
 
 /// Open GitHub's page for a new issue with the report in it, in the person's
-/// browser, as the window's opener did. `false` when the text is too long for
+/// browser. `false` when the text is too long for
 /// that, so that it has to be pasted.
 pub fn finish_in_browser(title: String, text: String) -> Result<bool, String> {
     let (address, whole) = github::new_issue_page(&title, &text);

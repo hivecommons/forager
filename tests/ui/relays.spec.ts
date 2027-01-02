@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./scripted-service.ts";
 import AxeBuilder from "@axe-core/playwright";
 import { keepsTheKeyboard } from "./dialog-keyboard";
 import { typeModel } from "./type-model";
@@ -28,7 +28,7 @@ async function open(page: Page, saved: string[], chosen = true): Promise<void> {
       };
       Object.assign(window, {
         calls,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: Record<string, string> = {}) {
               const changes = [
@@ -85,7 +85,7 @@ async function open(page: Page, saved: string[], chosen = true): Promise<void> {
                   running = running.filter((row) => row.name !== args.relay);
                   return state();
                 default:
-                  throw new Error(`Unexpected Tauri command: ${command}`);
+                  throw new Error(`Unexpected Forager command: ${command}`);
               }
             },
           },
@@ -225,7 +225,7 @@ test("has no accessibility violations in the dark scheme", async ({ page }) => {
 // Has the scripted service answer `command` only once `release` is called.
 const hold = (page: Page, command: string) =>
   page.evaluate((command) => {
-    const { core } = window.__TAURI__;
+    const { core } = window.foragerTest;
     const invoke = core.invoke;
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));

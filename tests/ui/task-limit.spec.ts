@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -95,7 +95,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW, refus
       };
       Object.assign(window, {
         saves,
-        __TAURI__: {
+        foragerTest: {
           core: {
             Channel: class {},
             invoke: async (command: string, args: Record<string, unknown> = {}) =>

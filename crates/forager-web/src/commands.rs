@@ -1,12 +1,5 @@
-//! The commands a page calls, as the window process answers them in
-//! `src-tauri/src/commands.rs`.
-//!
-//! A page names a command and gives its arguments as the window's pages do,
-//! with camelCase names. Most commands pass on to the background service or
-//! to `forager-core`, as in the window. The ones that in the window open
-//! another window, open the browser or move the main window answer with what
-//! the page does instead (an [`Action`]), which `ui/tauri.ts` carries out in
-//! the browser: there is no window to move from here.
+//! Commands sent by Forager's browser pages. Most call the background
+//! service or forager-core. Navigation commands return an action for the tab.
 
 use forager_core::{
     feedback::{github::Message, Draft},
@@ -37,8 +30,7 @@ const HELP_PAGES: [&str; 4] = [
 /// Every command the browser version answers, on one of its two origins:
 /// these on the origin of the pages, and the four commands of a session tab
 /// (`crate::session::OWN_COMMANDS`) on the session origin, which answers
-/// nothing else. `commands_tests.rs` checks the list against the window's in
-/// `src-tauri/src/main.rs`.
+/// nothing else. A test checks the commands called by the pages.
 pub const COMMANDS: &[&str] = &[
     "get_state",
     "restart_service",
@@ -110,12 +102,10 @@ pub const COMMANDS: &[&str] = &[
     "finish_in_browser",
 ];
 
-/// The command of Tauri itself that Preferences calls for the version. The
-/// window registers no command for it, so it is not in [`COMMANDS`].
+/// The command Preferences calls to display the version.
 const VERSION: &str = "plugin:app|version";
 
-/// What the page does with a command's answer, in place of what the window
-/// process did itself. Sent as `{"action": …}`.
+/// Navigation sent to the tab as `{"action": …}`.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
@@ -123,7 +113,7 @@ pub enum Action {
     Open { url: String, name: Option<String> },
     /// Show Forager's page `url` in this tab instead.
     Navigate { url: String },
-    /// Close this tab, as the window closed itself.
+    /// Close this tab.
     Close,
 }
 
@@ -144,15 +134,11 @@ pub async fn run(
     match name {
         "get_state" => state(get_service_state().await),
         "restart_service" => {
-            // Through `crate::watch`, as the window's restart: the count of
-            // consecutive starts begins again, and nothing starts once
-            // Forager is quitting.
             crate::watch::restart_service().await?;
             Ok(Value::Null)
         }
         "run_setup_checks_cmd" => {
-            // One run of the checks at a time, and no run beside a sign-in,
-            // as the window's `checking` lock kept them.
+            // Serialize setup checks with sign-in.
             let _checking = crate::signin::CHECKING.lock().await;
             let view = crate::setup::run_setup_checks_with(hivectl_path().as_deref()).await;
             crate::watch::ensure_service().await?;
@@ -182,7 +168,7 @@ pub async fn run(
             .map(|_| Value::Null)
             .map_err(|e| e.to_string()),
         "start_contributing" => {
-            // The setup checks run first, as the window's Start does: a hive
+            // The setup checks run first, because a hive
             // is not asked for work before the computer can do it.
             let relay = a.opt("relay")?;
             let resume = a.opt::<bool>("resume")?.unwrap_or(false);
@@ -245,9 +231,7 @@ pub async fn run(
         }
         "dismiss_not_started_again" => service(Command::DismissNotStartedAgain).await,
         "quit_forager" => quit_forager(a.get("finishFirst")?, a.get("anyway")?).await,
-        // Starting at login belongs to the installed program: its window saves
-        // the choice through the service, the only writer of the settings
-        // file. A page in the browser sends none.
+        // The XDG autostart entry is managed outside the browser.
         "update_settings" => {
             service(Command::UpdateSettings {
                 quota_reserve_percent: a.opt("quotaReservePercent")?,
@@ -542,7 +526,7 @@ impl Args {
             .ok_or_else(|| format!("The argument {name} is missing."))
     }
 
-    /// The id of the channel the page gave as `name`, which `ui/tauri.ts`
+    /// The id of the channel the page gave as `name`, which `ui/browser.ts`
     /// sends as `{"__channel": id}`.
     fn channel(&self, name: &str) -> Result<String, String> {
         #[derive(Deserialize)]
@@ -608,7 +592,7 @@ fn end_by_signal() -> EndFuture {
 static END_SERVICE: std::sync::RwLock<fn() -> EndFuture> =
     std::sync::RwLock::new(end_by_signal as fn() -> EndFuture);
 
-/// Quit Forager, as the window does: the service stops every relay and ends,
+/// Quit Forager: the service stops every relay and ends,
 /// and this server ends once it has (`crate::server` sees it go). A refusal
 /// leaves everything running, unless the contributor quits `anyway`: then a
 /// service that cannot take the command is ended by a signal, which ends it
@@ -659,7 +643,7 @@ fn after_welcome(state: &Result<ForagerState, String>, hive: Option<&str>) -> St
 }
 
 /// The address on GitHub of the issue or pull request `number` of
-/// `repository`, as the window's `issue_address`: anything but `owner/name`
+/// `repository`, anything but `owner/name`
 /// and digits is refused, so a page can never use this to open another site.
 pub fn issue_address(repository: &str, number: &str) -> Result<String, String> {
     let owner_has_dot = repository
@@ -675,8 +659,7 @@ pub fn issue_address(repository: &str, number: &str) -> Result<String, String> {
     Ok(format!("https://github.com/{repository}/issues/{number}"))
 }
 
-/// Where a help page is: `help/<page>.html`, with `#<section>` after it, as
-/// the window's `help_path`.
+/// Where a help page is: `help/<page>.html`, with `#<section>` after it.
 pub fn help_path(page: &str, section: Option<&str>) -> Result<String, String> {
     if !HELP_PAGES.contains(&page) {
         return Err(format!("There is no help page named {page:?}."));

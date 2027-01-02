@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // What a press on the Status page asks for while several relays run, and what
@@ -53,7 +53,7 @@ const open = async (
       const calls: [string, unknown][] = [];
       Object.assign(window, {
         calls,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: unknown) {
               if (command === "joined_hives") return [{ name: "bees", active: true }];

@@ -12,7 +12,7 @@ pub struct Computer {
     pub cpus: Option<usize>,
 }
 
-/// Read it from the system. A Flatpak sees the numbers of the computer too.
+/// Read it from the system.
 pub fn read() -> Computer {
     let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     Computer {

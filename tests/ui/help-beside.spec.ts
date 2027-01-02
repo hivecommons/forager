@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -40,7 +40,7 @@ const open = async (page: Page, url: string, broken = false) => {
       };
       const app = Object.assign(window, { broken, asked: [] as unknown[] });
       Object.assign(window, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: unknown) {
               if (command === "open_help") {

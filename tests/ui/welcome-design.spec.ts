@@ -1,10 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 // The look of the Welcome page (ui/first-run.html): the check list and the
 // action bar of ui/app.css, in both colour schemes, in the window as
-// src-tauri/tauri.conf.json opens it and at its smallest size.
+// the standard test viewport opens it and at its smallest size.
 
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
@@ -36,7 +36,7 @@ const claudeSignedOut = {
   ...passed,
   claude_signin: missing("Sign in to Claude Code in your browser."),
 };
-// Every check fails, and each fix is a long one that src-tauri/src/setup/mod.rs sends.
+// Every check fails, and each fix is a long one that the setup checks sends.
 const allFailing = {
   container_runtime: missing(
     "Podman cannot run containers for your user: it has no subordinate user and group IDs. Add them to /etc/subuid and /etc/subgid (see https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md), run podman system migrate, then recheck.",
@@ -77,7 +77,7 @@ async function open(
       const script: Script = { calls: [], checks, send: () => {}, finish: () => {} };
       Object.assign(window, {
         script,
-        __TAURI__: {
+        foragerTest: {
           core: {
             Channel: class {
               constructor(onmessage: (message: unknown) => void) {

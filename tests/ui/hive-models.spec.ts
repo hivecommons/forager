@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./scripted-service.ts";
 
 type Asked = { hive: string; model: string; effort: string };
 
@@ -41,7 +41,7 @@ async function open(page: Page, chosen: string | null): Promise<void> {
     const asked: { hive: string; model: string; effort: string }[] = [];
     Object.assign(window, {
       asked,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args: { hive: string; model: string; effort: string }) {
             switch (command) {
@@ -69,7 +69,7 @@ async function open(page: Page, chosen: string | null): Promise<void> {
                 if (args.model === "") return noModel[args.hive];
                 return { ...answer, can_start: true, why: null };
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },

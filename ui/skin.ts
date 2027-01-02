@@ -3,7 +3,7 @@
 // loads. This keeps an open page up to date when another skin is chosen, or
 // another hive whose skin is worn.
 
-import { inBrowser, listen } from "./tauri.ts";
+import { listen } from "./commands.ts";
 
 export interface SkinState {
   // The skin chosen for every hive. None is that of the hive Forager works for.
@@ -41,7 +41,6 @@ function putOn(): void {
 
 /// Follow the state from now on.
 export function followSkin(): void {
-  if (!inBrowser()) return;
   void listen<SkinState>("forager://state", (state) => {
     const now = wornSkin(state);
     if (worn !== null && worn !== now) putOn();

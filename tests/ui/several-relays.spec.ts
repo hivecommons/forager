@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -68,7 +68,7 @@ const open = async (
           handlers.get("forager://state")?.({ payload: next });
         },
         drop: () => handlers.get("forager://disconnected")?.({ payload: null }),
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: unknown) {
               if (command === "joined_hives")
@@ -284,7 +284,7 @@ test("a saved relay brings up the overview even when hivectl capitalizes the hiv
   expect(second.x + second.width).toBeCloseTo(grid.x + grid.width, 0);
 
   await page.evaluate(() => {
-    const core = window.__TAURI__.core;
+    const core = window.foragerTest.core;
     const invoke = core.invoke;
     core.invoke = (command, args) =>
       command === "start_contributing" ? new Promise(() => {}) : invoke(command, args);
@@ -355,7 +355,7 @@ test("Start on a card leads to the consent first, and starts nothing (#947)", as
 
   // Keep what the page with the card sends where it outlives the page.
   await page.evaluate(() => {
-    const core = (window as unknown as { __TAURI__: { core: { invoke: Function } } }).__TAURI__
+    const core = (window as unknown as { foragerTest: { core: { invoke: Function } } }).foragerTest
       .core;
     const invoke = core.invoke;
     core.invoke = (command: string, args?: unknown) => {

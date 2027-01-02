@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // Opens "Choose a hive" on a scripted service: the hive Alpha is chosen and a
@@ -56,7 +56,7 @@ async function open(page: Page): Promise<void> {
       waiting: () => waiting.length,
       answer: () => settle("answer"),
       refuse: () => settle("refuse"),
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(
             command: string,

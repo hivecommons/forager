@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 // The scripted app for the specs of finished tasks: tasks as the app gives them,
 // a page that gets them, and what to look at.
 
-// The main window as tauri.conf.json opens it, and its smallest size.
+// Standard and compact browser viewports.
 export const WINDOW = { width: 800, height: 600 };
 export const SMALLEST = { width: 600, height: 500 };
 
@@ -103,7 +103,7 @@ export const open = async (page: Page, url: string, answer: unknown, state: unkn
         },
       };
       Object.assign(window, scripted, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: unknown) {
               const test = window as unknown as TestWindow;

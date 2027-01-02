@@ -40,7 +40,7 @@ for (const page of WITH_HELP) {
     const file = new URL(`help/${helpPage}.html`, dist);
     assert.ok(existsSync(file), `help/${helpPage}.html is missing from dist`);
     if (section !== undefined) {
-      // The characters the Help window accepts in a section.
+      // The characters the Help tab accepts in a section.
       assert.match(section, /^[a-z0-9_-]+$/, `${page} asks for the section "${section}"`);
       assert.ok(
         readFileSync(file, "utf8").includes(` id="${section}"`),
@@ -63,9 +63,9 @@ test("the sidebar's Help entry leads to the Help page, which is built", () => {
   assert.ok(existsSync(new URL(asked[0], dist)), `${asked[0]} is missing from dist`);
 });
 
-test("the Help window opens the help pages the build makes, and no other", () => {
-  const rust = readFileSync(new URL("../src-tauri/src/commands.rs", ui), "utf8");
-  const list = rust.match(/^const HELP_PAGES: \[&str; \d+\] = \[(.*)\];$/m)?.[1] ?? "";
+test("the Help tab opens the help pages the build makes, and no other", () => {
+  const rust = readFileSync(new URL("../crates/forager-web/src/commands.rs", ui), "utf8");
+  const list = rust.match(/^const HELP_PAGES: \[&str; \d+\] = \[([\s\S]*?)\];$/m)?.[1] ?? "";
   const accepted = [...list.matchAll(/"([^"]*)"/g)].map((match) => match[1]);
   assert.deepEqual(accepted, built);
 });

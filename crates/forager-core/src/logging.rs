@@ -1,19 +1,6 @@
-//! The tracing sink every Forager process writes to, whatever frontend it
-//! belongs to: the window process and the `--service` background process of
-//! `src-tauri`, and the server and service processes of `forager-web`, are
-//! started with the same environment, so all resolve the same directory
-//! under the XDG state dir and their events land side by side — and a
-//! service's logs go somewhere at all, for its stderr is null when its
-//! frontend spawned it. Nothing leaves the machine but the lines a
-//! contributor sends with a report from the Feedback page. When the
-//! directory cannot be written — a read-only home, say — logs fall back to
-//! stderr, which is where they went before this module existed. A panic is
-//! logged too: the hook [`init`](init) chains writes one ERROR line before
-//! the process is lost, in every process.
-//!
-//! What is each frontend's own is the filter it asks for: the window quiets
-//! Tauri's own logs, the browser version follows `RUST_LOG`. Each passes
-//! its [`EnvFilter`] to [`init`].
+//! The server and background service write to the same XDG state directory.
+//! The Feedback page can attach recent lines to a report. When the directory
+//! cannot be written the logs go to stderr.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -108,10 +95,7 @@ fn appender_in(dir: &Path) -> Option<RollingFileAppender> {
 
 /// `<XDG state dir>/forager`, or `None` where the platform names no state
 /// dir. On Linux this is `$XDG_STATE_HOME/forager`, `~/.local/state/forager`
-/// by default; a Flatpak runs both processes in the sandbox, where the
-/// state dir is the app's own. Every frontend's processes write the same
-/// directory, so a contributor who sends a report from either tells the
-/// same story.
+/// by default.
 pub fn log_dir() -> Option<PathBuf> {
     dirs::state_dir().map(|dir| dir.join("forager"))
 }
@@ -195,7 +179,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         let mut appender = appender_in(&dir).expect("a writable directory gets an appender");
-        writeln!(appender, "the tray did not answer").unwrap();
+        writeln!(appender, "the service did not answer").unwrap();
         drop(appender);
 
         let mut files: Vec<_> = std::fs::read_dir(&dir)
@@ -208,7 +192,7 @@ mod tests {
             .collect();
         assert_eq!(files.len(), 1, "one file for one day");
         let logged = std::fs::read_to_string(&files[0]).unwrap();
-        assert!(logged.contains("the tray did not answer"));
+        assert!(logged.contains("the service did not answer"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

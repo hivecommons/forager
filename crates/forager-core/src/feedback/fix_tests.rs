@@ -35,7 +35,7 @@ fn log(lines: &[&str]) -> String {
 
 fn facts(log: &str) -> Facts {
     Facts {
-        system: vec!["Forager 1.2.3 (Flatpak)".into(), "Fedora Linux 45".into()],
+        system: vec!["Forager 1.2.3 (browser)".into(), "Fedora Linux 45".into()],
         relays: Some(vec![
             RelayFact {
                 name: "sunflower".into(),

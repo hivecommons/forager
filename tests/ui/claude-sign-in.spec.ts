@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import { keepsTheKeyboard } from "./dialog-keyboard";
 
@@ -36,7 +36,7 @@ async function open(page: Page): Promise<void> {
     });
     Object.assign(window, {
       script,
-      __TAURI__: {
+      foragerTest: {
         core: {
           Channel: class {
             constructor(onmessage: (message: unknown) => void) {

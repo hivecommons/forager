@@ -1,113 +1,20 @@
 # Forager architecture
 
-Forager is two processes on one machine: a **window process** (the Tauri
-desktop app) and a **background service** that owns Forager's state and
-supervises the relay. They are the same executable — the window process
-starts the service by running itself again with `--service` — and they talk
-over a versioned, token-authenticated, newline-delimited JSON protocol on a
-Unix socket.
+Forager runs as a local web server and a background service, both from the
+same executable. The web server serves pages to the browser and talks to
+the service over an authenticated Unix socket. The service owns relay
+supervision, consent, settings and desktop notifications. Closing browser tabs
+leaves both processes running.
 
-This document describes that split: the two processes and their lifecycles,
-the socket and its token handshake, the command/event protocol and its
-versioning rules, the reason codes and their stability guarantee, and the
-service state machine. It is the in-repo reference for anything that crosses
-the process boundary.
-
-```
-┌──────────────────────────┐             ┌─────────────────────────────┐
-│ window process           │             │ background service          │
-│ (Tauri, src-tauri)       │  commands   │ (same exe, --service)       │
-│                          │────────────▶│                             │
-│  ui/ frontend            │             │  ForagerService             │
-│    listens for           │   events    │    ServiceStateMachine      │
-│    forager://state       │◀────────────│    relay supervision        │
-│                          │             │    relay poll (every 15 s)  │
-│  tray, notifications     │             │    update check (daily,     │
-└──────────────────────────┘             │      hourly after a fail)   │
-                                         │         │                   │
-                                         │         ▼                   │
-                                         │  hivectl (Hive interface)   │
-                                         │    relay in a container     │
-                                         └─────────────────────────────┘
-```
-
-Both arrows are the same Unix socket: newline-delimited JSON lines,
-commands window → service, events service → window.
-
-## The two processes
-
-**The window process** is the Tauri app (`src-tauri`). It renders the
-frontend in `ui/`, owns the tray icon and desktop notifications, runs the
-first-run setup and sign-in flows, and publishes host checks (container
-runtime present, GitHub and Claude Code sign-ins) to the service. It holds
-no Forager state of its own: it renders what the service sends.
-
-**The background service** owns everything that must outlive the window:
-the joined hive, the supervised relay, consent records, the quota reserve
-and the current `ForagerState` snapshot. It is the only process that owns
-joined-hive state and relay supervision, and it reaches hive through the
-`Hive` interface in `crates/forager-core/src/hive/`, which drives
-`hivectl` for local operations and hive's public HTTP endpoints for remote
-ones (see AGENTS.md). The window process also calls `hivectl` and hive
-directly for setup-time work: capability probes, saving the GitHub
-sign-in token, listing hives and checking admission rules. Closing the
-window does not stop the service. "Stop contributing" in the window sends a
-`Quit` command over the socket, which drains and stops the relay and returns
-the service to idle; the service process, socket and token stay up. "Quit
-Forager", in the window and the tray menu, sends an `Exit`, which ends both
-processes (see "Service exit" and "How Forager quits" below). The service
-also ends when it is signalled (Ctrl-C) or a newer window takes over.
-
-A session window shows what the AI of one relay shows. The window process
-reads that itself, with one `docker exec` or `podman exec` that takes a
-snapshot of the tmux session each time it is asked, and does not attach to it:
-the relay counts every attached terminal as a person who is there. Taking
-control starts a second one that does attach, in tmux's control mode, and takes
-the keys as numbers. Both end with their input, so none is left behind. The text
-is untrusted, so these windows have no Tauri permission and may call only the
-commands `src-tauri/src/session.rs` names for them. A new command for another
-window needs nothing there.
-
-Both processes are `src-tauri`'s binary. `src-tauri/src/main.rs` checks for
-`--service` before building the Tauri app: the service mode skips the
-single-instance plugin (the window process that spawned it already holds
-the name) and never opens a window.
-
-## Process lifecycles
-
-**Window start.** The window process builds its windows, then calls
-`replace_other_build()` once (`crates/forager-core/src/service/runtime.rs`;
-see "A service of another build" below) and then `ensure_service_running()`
-(same file):
-
-1. Say Hello to the service socket (`client::say_hello`) and act on the
-   outcome. `Running`: a compatible service is already up and nothing is
-   spawned. `NotRunning`: go on to step 2. `Older`: the service refuses
-   this window's protocol version, so `replace_older_service` waits for it
-   to release the socket (a service from this build retires itself) and
-   otherwise sends it SIGINT, then go on to step 2. `Unusable`: fail with
-   the reason (for example a service newer than this window, which is
-   never replaced).
-2. Otherwise spawn `std::env::current_exe()` with `--service`, with stdin,
-   stdout and stderr on `/dev/null` (the service logs to the shared
-   rolling file, not the pipes).
-3. Poll the socket for up to 5 s (50 tries, 100 ms apart) and fail if the
-   service never appears.
-
-The window then runs `watch_state()`
-(`src-tauri/src/service/mod.rs`), which keeps a client connection open for
-as long as the window runs and reconnects once a second when the
-connection is lost.
-
-**Service start.** In `--service` mode, `run_service()`
-(`src-tauri/src/service/mod.rs`) builds a Tokio runtime and calls
+**Service start.** In `--service` mode, `service::run()`
+(`crates/forager-web/src/service.rs`) builds a Tokio runtime and calls
 `ForagerService::new()`, which binds the socket (below) and starts two
 periodic jobs: a relay status poll every 15 s and an update check every
 24 h, tried again after 1 h when a check fails. It also adopts a relay
 left running by a previous service once at startup
 (`adopt_orphaned_relay`): it asks hivectl for each joined profile's
 `relay status` and supervises the relay found running for the hive the
-window shows — the one the restore picked, else the active profile, else
+client shows — the one the restore picked, else the active profile, else
 the first listed — (or stops it if it fails the first-observation checks
 or belongs to another hive; an agy relay without a quota reading is kept,
 drained, since it may still wait for its sign-in); a relay running for any further profile is
@@ -126,7 +33,7 @@ first, because it can leave the chosen one for another. Adoption needs hivectl's
 relay control verbs; an older hivectl that lacks them leaves the relay
 alone, neither adopted nor stopped. A relay found after the service was
 asked to stop is stopped too, not supervised: the quit a graceful
-shutdown sends is refused by the adoption's window, and the process it
+shutdown sends is refused by the adoption's client, and the process it
 leaves behind would run the relay unsupervised. When hivectl gives no answer
 about a relay the lost service had started, that relay is asked for again at
 each status poll until it does (`adopt_unanswered_relays`), its name stays
@@ -147,7 +54,7 @@ waits as well, and is told that no relay of that name is running when none
 was found and no `Start` of it came first. The commands that wait, and
 a `Start`, run in the order they came. If the work takes longer, the command
 is refused with `START_IN_PROGRESS` and "Forager is still starting up. Try
-again in a moment." If its window goes away meanwhile, the command is
+again in a moment." If its client goes away meanwhile, the command is
 dropped. Any other `Exit` and the end of the service do not wait.
 
 Reading hivectl
@@ -156,7 +63,7 @@ supervises a relay that already runs. If another service already owns the
 socket, the newcomer exits 0
 without touching the running service's socket or token. The service runs
 until it receives Ctrl-C (`tokio::signal::ctrl_c`), a shutdown
-broadcast, or `service.stopped()` (an `Exit`, or a newer window took over,
+broadcast, or `service.stopped()` (an `Exit`, or a newer client took over,
 see the handshake), then stops accepting clients and removes its socket and
 token files.
 
@@ -167,15 +74,15 @@ token files.
    `finish_first`, a relay with a task or a repair is drained instead, the
    state carries `after_task: "Quit"`, and the poll stops the relay once it
    does neither.
-   This needs no window: the service ends by itself.
+   This needs no client: the service ends by itself.
 2. A relay that cannot be stopped keeps the service, which is the only thing
    watching it. An immediate `Exit` is answered with `RELAY_STOP_FAILED`; one
    that waited moves to `NeedsAttention` and tries the stop again at every
    poll. `Exit` with `anyway` leaves such a relay behind; the next service
    stops it.
 3. With no relay left, the service refuses every later start (`QUITTING`),
-   answers the command, and sends `Exiting` to every window.
-4. When each window has it, or after 2 s, the service removes its socket and
+   answers the command, and sends `Exiting` to every client.
+4. When each client has it, or after 2 s, the service removes its socket and
    token and its process ends.
 
 **Singleton.** Only one service may own the socket. `ServiceSocket::new()`
@@ -204,21 +111,21 @@ a temporary file and renamed over the real one, so a reader never sees a
 half-written token. The 0700 directory and 0600 token file mean only the
 contributor's own uid can read the token or connect; the token check
 additionally stops any other local process from driving the service even
-if it can reach the socket. A window authenticates by reading `token` and
+if it can reach the socket. A client authenticates by reading `token` and
 presenting it in its `Hello`.
 
 ## The wire protocol
 
 `crates/forager-core/src/protocol.rs` defines the protocol: one JSON
-object per line, UTF-8, newline-terminated. Commands flow window →
-service, events service → window. Both are tagged enums serialised with a
+object per line, UTF-8, newline-terminated. Commands flow client →
+service, events service → client. Both are tagged enums serialised with a
 PascalCase `type` field, for example
 `{"type":"Pause"}` or `{"type":"State",{...}}`.
 
 ### Handshake
 
 The first message on every connection must be a `Hello` carrying the
-window's protocol version and the token read from the token file. The
+client's protocol version and the token read from the token file. The
 service checks, in order:
 
 1. **Parse** — an unparseable first line gets `Error` code
@@ -226,9 +133,9 @@ service checks, in order:
    Both close the connection.
 2. **Version** — an incompatible version gets a `VersionMismatch` event
    naming the service's supported range, and the connection closes. If the
-   window is newer than the service and its token is valid, the service
+   client is newer than the service and its token is valid, the service
    first hands its running task back and answers only after that is done
-   (up to the window's 60 s Hello timeout), then retires: it stops
+   (up to the client's 60 s Hello timeout), then retires: it stops
    accepting clients and removes its socket and token. The token is
    checked before this takeover, so an unauthenticated peer cannot retire
    the service.
@@ -241,14 +148,14 @@ connection open: further commands are answered on it and observer events are
 streamed on it. A second `Hello` on an authenticated connection gets
 `unexpected_hello`.
 
-### Commands (window → service)
+### Commands (client → service)
 
 | Command | Meaning |
 | --- | --- |
 | `Hello` | Handshake: version and token. |
 | `Start` | Start contributing to the joined hive (starts the relay, or adopts one already running for the profile). |
 | `ResumeLending` | Start the relays again that ran until a logout, a crash or a restart, one after another. The reply is the error of the first that did not start, if any. |
-| `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the window offers no pause, because a paused task never finishes. |
+| `Pause` / `Resume` | Pause the current task's agent / resume it; while a stop waits for its task the client offers no pause, because a paused task never finishes. |
 | `NoNewTasks` / `AllowNewTasks` | Drain (finish current task, take nothing new) and its release. |
 | `Quit` | Stop the relay and return to idle (the service keeps running); `finish_first` drains before stopping. |
 | `Dismiss` | Take a named relay that ended by itself off the list of those that need the contributor. hivectl keeps it saved. |
@@ -259,8 +166,8 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `AcceptHttp` | Accept that the connection to a hive at an `http://` or `ws://` address is not encrypted. Until then `JoinHive`, `Start` and `AddRelay` refuse that hive. It is saved for the hive and that address. |
 | `AddRelay` / `RemoveRelay` | Save a second, named relay for the joined hive (hivectl `hives add --relay`), with its own role, model, effort and AI tool (`tool`, one of the tools Forager can lend; without one, the tool Forager lends; an unknown tool is refused with `UNKNOWN_TOOL`) / remove one, stopping it first if Forager runs it. hivectl requires a model for a relay and keeps it with the relay; an add without one takes the model and effort of the hive's own relay, and is refused with `MODEL_REQUIRED` when there are none. A name that is a joined hive's profile is refused on the add, and a start or a removal naming one is refused too: hivectl resolves the hive profiles before relay names, so it would command that hive instead of the relay. |
 | `EditRelay` | Save the role, model, effort and limits of one relay, the joined hive's own or a named one, for its next start. hivectl saves the model and effort of a named one (`hives relay edit`). A name that is another joined hive's profile is refused, as for a removal. `copies` changes how many of it run, at once. |
-| `SetReserve` | Set the quota reserve percentage. An older window's way of changing the settings, still sent by the browser build (`forager-web`); a newer one sends `UpdateSettings`. |
-| `UpdateSettings` | Change the settings the service saves: the quota reserve percentage, whether Forager starts at login, and the skin Forager wears in the browser — a built-in skin's name, `normal` for Forager's own look, or `of-the-hive` for the hive's own, which is saved as no choice; an unknown one is refused with `UNKNOWN_SKIN`. Each may be left out. The service is the only writer of the settings file — it caches the file at its start and writes the whole of it back on every change — so a window asks over the socket instead of writing the file itself: a read-modify-write from the window would lose one of the two writes. The desktop's own record of the start-at-login choice (the XDG autostart entry, or the Background portal's inside the Flatpak) stays with the window, applied after the service confirms the save. |
+| `SetReserve` | Set the quota reserve percentage. Used by the quota reserve control. |
+| `UpdateSettings` | Change the settings the service saves: the quota reserve percentage, whether Forager starts at login, and the skin Forager wears in the browser — a built-in skin's name, `normal` for Forager's own look, or `of-the-hive` for the hive's own, which is saved as no choice; an unknown one is refused with `UNKNOWN_SKIN`. Each may be left out. The service is the only writer of the settings file — it caches the file at its start and writes the whole of it back on every change — so a client asks over the socket instead of writing the file itself: a read-modify-write from the client would lose one of the two writes. Start at login uses an XDG autostart entry. |
 | `SetTaskLimit` | Set after how many new tasks a relay of an AI tool ends, 0 for no limit. Only for a tool whose usage hive cannot read. |
 | `SetToolKey` | Keep an API key for an AI tool in the desktop's password store, as the variable `name`, one of the ones hivectl hands to a relay's container; any other is refused, since the variable goes to a program on the host. Tools that share the Claude Code backend name it differently: `ANTHROPIC_API_KEY` for OpenRouter and LiteLLM, `ANTHROPIC_AUTH_TOKEN` for llm-d and vLLM. `address` is the one of the server the key was entered for, empty for none. Relays started afterwards are given it. It is refused when another server's address was saved after the key was entered. |
 | `RemoveToolKey` | Forget the API key kept for an AI tool, as the variable `name` it was saved under. |
@@ -272,45 +179,45 @@ streamed on it. A second `Hello` on an authenticated connection gets
 | `SetTool` | Choose the AI tool of the joined hive, or the default without a `hive`; an empty tool has the hive follow the default. Refused with `TOOL_WHILE_RUNNING` while any relay runs, when that would change the joined hive's tool. |
 | `SetLimits` | Set the memory and CPU limits of the joined hive's relays from their next start, or the defaults without a `hive`; a limit left out is not set. |
 | `GiveConsent` | Record the agreement to the consent statement with this number, once for every hive and AI tool. A number that is not the service's own is refused with `CONSENT_CHANGED`. |
-| `UpdateSetup` | Report the window's latest host and sign-in checks. |
-| `StartSignIn` | Start a sign-in flow, `which` one: GitHub or an AI tool. Accepted but currently a no-op that returns the current state; sign-in flows run in the window process. |
+| `UpdateSetup` | Report the client's latest host and sign-in checks. |
+| `StartSignIn` | Start a sign-in flow, `which` one: GitHub or an AI tool. Accepted but currently a no-op that returns the current state; sign-in flows run in the client process. |
 
 The relay commands — `Start`, `Pause`, `Resume`, `NoNewTasks`,
 `AllowNewTasks`, `Quit` and `SetRole` — carry an optional `relay` field
-naming the relay they act on. Without it (an older window sends none) they
+naming the relay they act on. Without it (an older client sends none) they
 act on the joined hive's own relay; with one they act on that named relay
 alone. `ForagerState` carries a `relays` list — the hive's own relay first,
 then one row per named relay, each with its own mode, task, reason, quota
 and role — while the single `relay`, `task`, `reason` and `quota` fields
-keep describing the hive's own relay for windows written before the list.
+keep describing the hive's own relay for clients written before the list.
 Its `relay_roles` map holds the role saved for each relay, by name, so the
-window can show the role of a relay that is not running. Which named relays
-are saved is not in the state: the window reads that from hivectl's `hives
+client can show the role of a relay that is not running. Which named relays
+are saved is not in the state: the client reads that from hivectl's `hives
 list` (the `joined_hives` command) and offers to start the ones the service
 does not supervise.
 
 An unparseable line on an authenticated connection gets `Error` code
 `parse_error` and does not close the connection.
 
-### Events (service → window)
+### Events (service → client)
 
 | Event | Audience | Meaning |
 | --- | --- | --- |
 | `Reply` | Only the requester | Terminal success for `Hello` or a command: the state after it. |
 | `Error` | Only the requester | Terminal failure: a stable `code` plus human-readable `text`. |
-| `State` | Every connected window | Unsolicited state update. |
-| `Notice` | Every connected window | Human-readable one-off notice (login expired, task handed back, running version withdrawn). |
-| `Exiting` | Every connected window | The service is ending because of an `Exit`. The last event on the connection. |
+| `State` | Every connected client | Unsolicited state update. |
+| `Notice` | Every connected client | Human-readable one-off notice (login expired, task handed back, running version withdrawn). |
+| `Exiting` | Every connected client | The service is ending because of an `Exit`. The last event on the connection. |
 | `VersionMismatch` | The connecting client | The service's supported protocol range, on handshake failure. |
 
 Observer events can precede a command's terminal reply on the same socket:
-the window's client (`crates/forager-core/src/service/client.rs`) reads
+the client's client (`crates/forager-core/src/service/client.rs`) reads
 until it meets the `Reply` or `Error` for its command and updates its
 cached state from any `State` seen along the way. `Reply` and `Error` are
-sent only to the requester; every connected window also sees the `State`
+sent only to the requester; every connected client also sees the `State`
 events a command produced, in command order.
 
-The window keeps the code of an `Error` beside its words at the boundary
+The client keeps the code of an `Error` beside its words at the boundary
 the pages see (`ui/service-error.ts`), so a page that has to tell two
 refusals apart matches the code, not the words: a start the contributor
 cancelled (`START_CANCELLED`), a join waiting for the hive to approve the
@@ -332,7 +239,7 @@ agreement.
 
 ### Reply timeouts
 
-The window waits 5 s for an ordinary reply, but longer for commands that
+The client waits 5 s for an ordinary reply, but longer for commands that
 run hivectl: 120 s for `JoinHive` (network registration), 300 s for `Start`
 (container launch, first status read, and up to 20 s for the relay's first
 quota reading — 20 one-second looks, each a hivectl call, with a pause
@@ -342,11 +249,11 @@ download of the relay's container image, see [below](#a-relay-start-that-takes-l
 task's agent within its ten-second limit), and 120 s for `AddRelay`,
 `EditRelay`, `RemoveRelay` and `SetSavedHiveTool` (hivectl's own 60 s limit, plus stopping a running relay
 first when removing). `JoinHive` and `Start` run off the service's state
-lock (below), so other windows keep getting answers meanwhile. `AddRelay`,
-`EditRelay`, `RemoveRelay` and `SetSavedHiveTool` do not: they run under it, so polls and other windows'
+lock (below), so other clients keep getting answers meanwhile. `AddRelay`,
+`EditRelay`, `RemoveRelay` and `SetSavedHiveTool` do not: they run under it, so polls and other clients'
 commands wait until hivectl answers.
 
-The window waits 70 s for `SetToolKey`, `RemoveToolKey` and `SetToolAddress`: the
+The client waits 70 s for `SetToolKey`, `RemoveToolKey` and `SetToolAddress`: the
 desktop may ask the contributor to unlock the password store, and the service
 gives them a minute for it. These run off the state lock too.
 
@@ -376,7 +283,7 @@ service (`running_start` in `runtime.rs`):
   `Start` is answered with `START_CANCELLED`. A `Quit` of the relay it is a copy
   of does so too.
 - Every command gets a number when it is asked for. For the first command of a
-  connection that is when the window connects, which `send_command_after` does
+  connection that is when the client connects, which `send_command_after` does
   before the setup checks of a `Start`. What stops every relay gives up each
   `Start`, copy and `ResumeLending` with a lower number that did not have its turn.
 - A relay that already runs takes "no new tasks" and a `Quit` meanwhile, and
@@ -394,16 +301,16 @@ service (`running_start` in `runtime.rs`):
 - `MIN_PROTOCOL_VERSION` (currently 2) is the oldest version the service
   accepts.
 - A handshake is compatible when both sides are at least the minimum and
-  the window's version is not newer than the service's
-  (`versions_compatible`). A window older than the service is fine; a
-  window newer than the service is not, because the window may send
+  the client's version is not newer than the service's
+  (`versions_compatible`). A client older than the service is fine; a
+  client newer than the service is not, because the client may send
   commands the service cannot parse.
 - On mismatch the service sends one `VersionMismatch` event carrying its
-  `min_version` and `max_version`, then closes. The window surfaces this
+  `min_version` and `max_version`, then closes. The client surfaces this
   as "The Forager service speaks protocol versions X to Y, not Z" on
-  paths other than startup. At startup, a newer window meeting an older
+  paths other than startup. At startup, a newer client meeting an older
   service (still running from before an upgrade) replaces it instead; a
-  window meeting a service whose `min_version` is above its own version
+  client meeting a service whose `min_version` is above its own version
   refuses to start and never replaces that newer service.
 
 Adding a command or event, or a field to `ForagerState`, is a compatible
@@ -415,31 +322,31 @@ the meaning or shape of an existing message is not, and bumps
 
 An update does not end a background service that runs, and the version number
 above does not show that it is old: it is raised only for breaking changes.
-So the window that starts compares builds too. `build_id()`
+So the client that starts compares builds too. `build_id()`
 (`crates/forager-core/src/version.rs`) is a hash of the running program file.
 Nobody has to raise it. When the `build` in the service's answer is missing
 or another one, `replace_other_build()` replaces the service, whichever of
-the two is newer: the window the contributor started decides, also after
+the two is newer: the client the contributor started decides, also after
 going back to an earlier release.
 
 - It says Hello with a version one above the service's. Every build since
   #290 takes that as the takeover described under "Handshake": it gives its task back to
   the hive, stops its relays and lets go of the socket. No signal is needed,
-  so this works between two Flatpak runs, where the process id of the service
+  so this also works when the process id of the service
   is not known.
 - A service from before `named_running` does not save which relays ran, so the
-  window saves them, from the state the service answered with: the hive's own
+  client saves them, from the state the service answered with: the hive's own
   relay in `lending_for`, the others in `named_running`. The new service then
   shows `LENDING_PAUSED_AFTER_RESTART` for exactly those.
-- Only the start of the window does this. A window that loses its service
-  later takes any service it can talk to, so two windows of different builds
+- Only the start of the client does this. A client that loses its service
+  later takes any service it can talk to, so two clients of different builds
   do not replace each other's service in turn.
-- A service that does not end stays in use, as long as it speaks the window's
+- A service that does not end stays in use, as long as it speaks the client's
   protocol version. The reason is in the log.
 
 ## Reason codes and their stability guarantee
 
-Everything the window shows about *why* Forager is idle or blocked travels
+Everything the client shows about *why* Forager is idle or blocked travels
 as a `Reason` (`crates/forager-core/src/reason.rs`) inside the state
 snapshot. A reason is a stable code, plain-language text and an optional
 suggested action:
@@ -478,7 +385,7 @@ suggested action:
 | `UPDATE_AVAILABLE` | A newer Forager version is available. |
 
 The codes are the stable part: they are serialised over the protocol, so
-the window (and anything else that speaks it) may match on them. The text
+the client (and anything else that speaks it) may match on them. The text
 and action strings are presentation and may change in any release. New
 codes may be added; existing codes are not renamed or repurposed.
 
@@ -492,7 +399,7 @@ protocol version, the mode, the joined hive, the relay and task views, one
 row per named relay, the current reason, the quota view, what Forager does
 once the running task is done (`after_task`, set while a `Quit` with
 `finish_first` waits; `Draining` alone does not tell it from "no new
-tasks"), a relay start that takes long (`starting`), an available update, the setup checklist and the hive's capabilities. The window renders
+tasks"), a relay start that takes long (`starting`), an available update, the setup checklist and the hive's capabilities. The client renders
 only this snapshot.
 
 The **mode** is one of:
@@ -515,15 +422,15 @@ contributor chose last (`chosen_hive` in the settings), or, when hivectl has
 no such profile, the active profile (the hive the relay asks for work
 first) as the joined hive, with its
 consent and the role saved for its relay read from the persisted
-settings, so the window shows the role Start will ask the hive for. When
+settings, so the client shows the role Start will ask the hive for. When
 the last service ended while the hive's own relay was lending (`lending_for`
 in the settings, set by its start and cleared when the contributor stops it or
 quits), or while a named relay was (below), the service enters
 `NeedsAttention` with `LENDING_PAUSED_AFTER_RESTART` rather than silently
 auto-starting work: the
-tray asks for attention and one `ResumeLending` starts those relays again. Otherwise it is `Idle`
+Status page shows that it needs attention and one `ResumeLending` starts those relays again. Otherwise it is `Idle`
 without a relay, and the page says that Forager is not contributing. A logout
-or a newer window stops the relay with `StopForShutdown`, which keeps
+or a newer client stops the relay with `StopForShutdown`, which keeps
 `lending_for`. Cancelling the slow start of the hive's own relay is a stop
 the contributor chose, so it clears `lending_for` as well. A drain an adopted
 relay reports is kept as the contributor's "no new tasks" when the quota
@@ -565,7 +472,7 @@ the report of the Feedback page.
 
 **A named relay that ends by itself stays in the snapshot.** `finish_named_poll`
 and the hand-back of a paused task move its row from `relays` to `ended`, with the
-reason, so the window and the tray can say so. A start of that relay, its removal,
+reason, so the Status page can say so. A start of that relay, its removal,
 `Dismiss` and another hive take it out. It is not saved: a service started later
 does not know it. A copy is told at its relay instead, in `copies_short`, and a
 relay that took its new tasks ended as it should.
@@ -595,12 +502,12 @@ After a crash, a copy that no longer runs beside its relay is
 told in `copies_short`, and one that still runs above the chosen number finishes
 its task and stops.
 
-**Long-running commands do not block other windows.** Joining a hive and
+**Long-running commands do not block other clients.** Joining a hive and
 starting a relay run hivectl — a network registration or a container
-launch — which outlasts a window's ordinary 5 s reply wait. The service
+launch — which outlasts a client's ordinary 5 s reply wait. The service
 runs them outside the state lock (`Shared` in `runtime.rs`), serialised
 per kind by the `joining`, `starting` and `polling` mutexes, and records
-the outcome in the state machine when hivectl is done. A window that
+the outcome in the state machine when hivectl is done. A client that
 disconnects mid-command does not lose the work: a start request that is
 cancelled still records the relay it launched.
 
@@ -623,7 +530,7 @@ the service to `NeedsAttention` with `RELAY_STATUS_UNREADABLE`.
 **What a relay does beside its task.** A relay repairs the contributor's own
 pull requests in sessions of their own, beside its task or without one, and looks
 at the open ones for comments. The running ones of the `tasks` in `hivectl relay
-status` other than the `primary` go to the window as `relay.beside`. The relay
+status` other than the `primary` go to the client as `relay.beside`. The relay
 counts as working then, so a stop that waits for its task waits for them too, and
 no other hive can be chosen. A drain does not refuse new repairs, which is what
 "No new tasks" and a pause promise. A stop that waits (`Relay::finish`) does: it
@@ -650,13 +557,13 @@ all, and a hive switch is refused while any of them is working or paused,
 or has a task or a repair in flight.
 The quota reserve stays one setting for all of them: the relays share one
 AI account, so each is held at the same threshold. The snapshot carries the
-saved one as `quota_reserve_percent`, with or without a relay, so the window
+saved one as `quota_reserve_percent`, with or without a relay, so the client
 can show it before a start. `SetReserve` saves it before it applies it: one
 that cannot be saved changes nothing.
 
 **A tool without a usage reading.** For an AI tool that is
 `Usage::NotReadable` in `tools.rs` there is no reserve. A missing reading does
-not hold or stop its relay, and the window shows no usage. `Start` sets
+not hold or stop its relay, and the client shows no usage. `Start` sets
 `HIVE_CONTRIBUTOR_QUOTA_GUARD=off`, so the relay works without a reading, but
 not for a relay with a monthly spending cap in hivectl: hive's check is what
 holds that cap, and such a relay works without a reading anyway. It also sets
@@ -686,7 +593,7 @@ relay, and the snapshot carries it as `relay_role`. Start passes it to
 the relay it launches. The running relay's own role is on its relay view
 (`relay.role`): a relay keeps the role it started with, so the two differ
 after a change until the next start. Both fields are left out of the
-snapshot when there is no role, so a window from before roles reads the same
+snapshot when there is no role, so a client from before roles reads the same
 state it always did. A start the hive refuses for the role ends in
 `ROLE_REFUSED` (`role_refusal` in `hive/hivectl.rs` recognises the hive's
 sentences in what hivectl printed). The role is keyed by relay name, so
@@ -720,12 +627,12 @@ hive without its own; `SetDefaultModel` saves the default tool's. An empty value
 in `relay_models` is not chosen: the hive's own relay then takes the default
 (`Settings::model_for`), and effort `high` when there is none. The effort in
 the name of an agy model wins over both. A tool the effort does not reach
-(`tools::takes_effort`) is given none, and the window shows no effort for it. Its
+(`tools::takes_effort`) is given none, and the client shows no effort for it. Its
 relay tells the hive `default`, not known, so the hive's rules are asked for
 without one too. The snapshot carries the two as
-`default_model` and `hive_model`, for the window to show which value is the
+`default_model` and `hive_model`, for the client to show which value is the
 hive's own. A named relay does not follow the defaults: hivectl keeps the model
-it was added with, or was last given with `EditRelay`. Whether the hive accepts the default is for the window to
+it was added with, or was last given with `EditRelay`. Whether the hive accepts the default is for the client to
 ask before a start, as for any other choice.
 
 **Limits.** How much memory and how many CPUs the container of a relay may use
@@ -738,7 +645,7 @@ applies. The hive's named relays get the same limits, except for what a relay ha
 of its own in `relay_limits`, which `EditRelay` saves. `started_limits` in the
 snapshot has what each relay was started with, and nothing for one that ran
 already when Forager took it over. The snapshot carries
-`default_limits` and the joined hive's `hive_limits`. The window reads what this
+`default_limits` and the joined hive's `hive_limits`. The client reads what this
 computer has with the `computer` command, to offer only limits it can give.
 
 **Timers.** The relay poll runs every 15 s; the update check
@@ -749,7 +656,7 @@ answer and 1 h after a check that failed (`next_update_check` in
 `update_check_failing` from the third failed check in a row, clearing it on
 the first check that gets an answer. That check also records
 `update_check_last_ok`, when the last answer came, kept in the settings
-file so a restart does not forget it; the window's failing line says
+file so a restart does not forget it; the client's failing line says
 "Cannot check for Forager updates since \<date\>", falling back to the line
 without a date when no check ever got an answer. The failure count is kept
 in memory, so a restart starts it again. The check also reads the
@@ -759,80 +666,31 @@ clearing it when the version is not listed, the list is missing or its
 `schema` is unknown; a check that fails leaves it as it is.
 Forager never updates itself.
 
-## How state reaches the window
-
-`watch_state()` (`src-tauri/src/service/mod.rs`) is the window's single
-bridge. It connects as a client, emits the current state to the frontend
-as the `forager://state` Tauri event, shows it on the tray, and then
-forwards every `State` event the service streams. If the connection is
-lost or cannot be made, it emits `forager://disconnected`, shows the
-disconnected tray, and retries once a second — so a restarted service is
-picked up automatically, and the window keeps rendering whatever the new
-service reports.
-
-**How Forager quits.** "Quit Forager", in the sidebar of every page and in the
-tray menu, only opens the Status page at `#quit`. That page asks, and shows a
-refusal. The answer runs `quit_forager` in `commands.rs`:
-
-1. It sends `Exit` and waits for the service's answer. While a task is
-   finished first the window process stays as it was, or ends if its window
-   is closed and there is no tray; the service ends by itself either way.
-2. When the service answers that it is ending, or `watch_state()` gets its
-   `Exiting`, `leave()` marks the window process as leaving, hides its
-   windows, waits up to 5 s for the service's socket to be free, and exits,
-   which removes the tray icon. A process that is leaving starts no service:
-   every start goes through `ensure_service_running()` in
-   `src-tauri/src/service/mod.rs`, which refuses then.
-3. When the service refuses or cannot be reached, nothing ends and the dialog
-   says why. "Quit anyway" sends `Exit` with `anyway`; a service that does not
-   take that either is ended with the signal a logout sends, and the window
-   process leaves in any case.
-
-`Notice` events become desktop notifications (login expired, task handed
-back, running version withdrawn); everything else the window shows comes
-from the state snapshot.
-
 ## Forager in the browser
 
-Forager is becoming browser-first (#798). `crates/forager-web` is a third
-way into the same background service: the program `forager-web` serves the
-pages of `ui/` on `127.0.0.1` and answers the commands they call, so they
-run in the person's own browser. Its `--service` mode is the background
-service, `forager-core`'s `ForagerService`, run as the window runs it. It
-turns the service's `Notice` events and relay attention state changes into
-desktop notifications through `org.freedesktop.Notifications` on the session
-bus, not through Tauri.
+`forager-web` serves the pages in `ui/` over loopback. Its `--service`
+mode runs `forager-core`'s `ForagerService`. Service notices and relay
+attention state changes become desktop notifications through
+`org.freedesktop.Notifications` on the session bus, including with all tabs
+closed.
 
 ```
 browser tab ──HTTP on 127.0.0.1──▶ forager-web ──Unix socket──▶ background service
-   ui/ + ui/browser.ts               (guard, commands,              (forager-web --service,
-                                      events)                         or the window's)
+   ui/ + ui/browser.ts               (guard, commands,              (forager-web --service)
+                                      events)
 session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
                                       and its four commands)
 ```
 
-- `ui/tauri.ts` uses the window's API when the page is in the window, and
-  `ui/browser.ts` when it isn't: a command is a `POST` to
-  `/api/invoke/<command>`, with the arguments the window takes. Events and
-  the messages of channels come over one stream of server-sent events,
-  `/api/events`. The server sends the last state first.
-- `crates/forager-web/src/commands.rs` answers each command as
-  `src-tauri/src/commands.rs` does: every command a page of the window can
-  call is answered, on one of the two origins. A command that opens a
-  window, opens the browser or moves the main window answers instead with
-  what the tab does (open a tab, move this one, close it); the ones that
-  open the person's browser outside Forager — a sign-in, a report on GitHub
-  — open it from here. A test checks the commands against
-  the window's list in `src-tauri/src/main.rs`, and against what the pages
-  call. The setup checks of the first-run page are `forager-core`'s
-  (`crates/forager-core/src/setup/`), which the window answers its pages
-  from too; the sign-ins around them are `signin.rs`, the browser
-  version's own; the Feedback page's are `feedback.rs`. Both processes
-  write the log under the XDG state dir, in `forager-core`'s
-  `logging.rs`, where the Feedback page's diagnostics read it from.
-- `session.rs` shows a relay's live session in a tab, as
-  `src-tauri/src/session.rs` does in a window: the same reading of the
-  screen, the same control of it, the same rules. A session tab is served on
+- `ui/browser.ts` sends commands by `POST` to `/api/invoke/<command>` and
+  subscribes to `/api/events` for state, events and command progress. The
+  server sends the last state first.
+- `commands.rs` dispatches commands, including those that return an action
+  to open, navigate or close a tab. Its tests check the commands called by
+  the pages. The first-run checks live in `forager-core/src/setup/`, the
+  sign-in flows in `signin.rs` and the Feedback commands in `feedback.rs`.
+  Both processes write logs under the XDG state directory.
+- `session.rs` shows a relay's live session in a tab. A session tab is served on
   an origin of its own, `127.0.0.2` — another origin to a browser, as two
   websites are — because what a session shows is written by an AI at work on
   other people's repositories. The server hands a session tab an `HttpOnly`
@@ -846,7 +704,7 @@ session tab ──HTTP on 127.0.0.2──▶    (session, its own cookie
 - `pages.rs` reads the files of `ui/`: from inside the program when it was
   built with the feature `embed-ui`, as the released one is, or from the
   folder `FORAGER_UI_DIR` names.
-- `watch.rs` follows the service as `watch_state()` does. It passes each
+- `watch.rs` follows the service. It passes each
   state to every tab, sends `forager://disconnected` while the service
   doesn't answer, and starts the service again a few times. When the service
   sends `Exiting`, it sends `forager://exited` to every tab, and the program
@@ -871,7 +729,7 @@ Every request passes `guard.rs` first, and every connection passes `peer.rs`.
 | `crates/forager-core/src/reason.rs` | The stable reason codes. |
 | `crates/forager-core/src/state.rs` | `ForagerState`, modes, views, setup checks. |
 | `crates/forager-core/src/service/socket.rs` | Socket directory, token file, lock, listener, handshake. |
-| `crates/forager-core/src/service/client.rs` | The window's client: connect, hello, per-command timeouts. |
+| `crates/forager-core/src/service/client.rs` | The web server's client: connect, hello, per-command timeouts. |
 | `crates/forager-core/src/service/runtime.rs` | `ForagerService`, `Shared`, `ensure_service_running`, timers. |
 | `crates/forager-core/src/service/state_machine.rs` | Command handling and state transitions. |
 | `crates/forager-core/src/service/relay.rs` | Relay start and supervision, hand-back timing. |
@@ -882,10 +740,6 @@ Every request passes `guard.rs` first, and every connection passes `peer.rs`.
 | `crates/forager-core/src/setup/` | First-run prerequisite and sign-in checks, and the help that goes with them. |
 | `crates/forager-core/src/logging.rs` | The rolling log file under the XDG state dir every process writes. |
 | `crates/forager-core/src/hive/` | The `Hive` interface over hivectl and hive's HTTP API. |
-| `src-tauri/src/main.rs` | Entry point; `--service` mode split. |
-| `src-tauri/src/service/mod.rs` | Window side: `watch_state`, `run_service`. |
-| `src-tauri/src/tray.rs` | Tray as a state surface. |
-| `src-tauri/src/session.rs` | The windows that show a session, and the only command they may call. |
 | `crates/forager-web/` | Forager in the browser: the local web server, its checks, and `--service` with notifications. |
 | `ui/` | Frontend; listens for `forager://state`. `ui/browser.ts` makes its calls in a browser tab. |
 

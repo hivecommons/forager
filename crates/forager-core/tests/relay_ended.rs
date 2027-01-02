@@ -7,7 +7,6 @@ use forager_core::join::CONSENT_STATEMENT_NUMBER;
 use forager_core::protocol::{AuthToken, Command};
 use forager_core::service::ServiceCommand;
 use forager_core::service::state_machine::ServiceStateMachine;
-use forager_core::status::{StatusKind, surface};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -75,9 +74,6 @@ async fn a_relay_that_ended_by_itself_says_why() {
     assert_eq!(state["ended"][0]["name"], "docs");
     assert_eq!(state["ended"][0]["mode"], "NeedsAttention");
     assert!(state["ended"][0]["reason"]["RelayStopped"].is_object(), "{state}");
-    let shown = surface(&sm.current_state());
-    assert_eq!(shown.kind, StatusKind::NeedsAttention);
-    assert_eq!(shown.title, "Forager — docs needs attention");
 }
 
 #[tokio::test]

@@ -26,9 +26,6 @@ test("the troubleshooting page says how to leave a withdrawn release", () => {
     "FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/vY",
     "forager-web",
     "keeps your settings",
-    "sha256sum --check Forager-x86_64.flatpak.sha256",
-    "flatpak uninstall --user io.github.hivecommons.Forager",
-    "flatpak install --user ./Forager-x86_64.flatpak",
   ]) {
     assert.ok(section.includes(step), `the section does not say "${step}"`);
   }

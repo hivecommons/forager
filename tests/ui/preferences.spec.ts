@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { contentSecurityPolicy, expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -10,7 +10,7 @@ const SCHEMES = ["light", "dark"] as const;
 // The page colour app.css sets in each scheme.
 const PAGE_COLOUR = { light: "rgb(247, 248, 250)", dark: "rgb(8, 11, 15)" };
 
-// The main window as tauri.conf.json opens it, and its smallest size.
+// Standard and compact browser viewports.
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
 
@@ -102,7 +102,7 @@ const open = async (
         send(event: string, payload: unknown) {
           for (const handler of handlers.get(event) ?? []) handler({ payload });
         },
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: Record<string, string> = {}) {
               calls.push([command, args]);
@@ -154,10 +154,10 @@ const row = (page: Page, text: string) =>
   page.locator(".row").filter({ has: page.getByText(text, { exact: true }) });
 
 test("each row shows the saved value", async ({ page }) => {
-  // Under the content security policy of src-tauri/tauri.conf.json.
+  // Under the server's content security policy.
   await page.route("**/preferences", async (route) => {
     const response = await route.fetch();
-    const policy = { "content-security-policy": "default-src 'self'" };
+    const policy = { "content-security-policy": contentSecurityPolicy };
     await route.fulfill({ response, headers: { ...response.headers(), ...policy } });
   });
   const refused: string[] = [];
@@ -183,6 +183,7 @@ test("each row shows the saved value", async ({ page }) => {
     "Contributing",
     "For all hives together",
     "Setup and privacy",
+    "Appearance",
     "About",
   ]);
   expect(refused).toEqual([]);
@@ -400,7 +401,7 @@ test("the page says when the background service does not answer", async ({ page 
   await expect(foot).toHaveText(/^\s*Not connected\s*$/);
   await expect(reserve(page)).toBeDisabled();
   // Without a version there is no About section.
-  await expect(page.locator(".section-title:visible")).toHaveCount(4);
+  await expect(page.locator(".section-title:visible")).toHaveCount(5);
 
   await send(page, "forager://state", working);
   await expect(page.getByRole("alert")).toHaveText("");

@@ -6,9 +6,7 @@ your computer. The agent takes small tasks from the hive and opens pull
 requests under your GitHub name.
 
 Forager's pages run in your browser, served by one program on your Linux
-computer. The desktop window is the other front-end over the same background
-service, and it is being retired (#798, #805). For how the browser version
-works, see [Forager in the browser](docs/browser.md).
+computer. For details, see [Forager in the browser](docs/browser.md).
 
 You see what the agent is working on, and you can pause or stop it at any time.
 You also choose how much of your AI quota to keep for yourself.
@@ -50,10 +48,7 @@ bash install.sh
 Run the command again to update; it also refuses a release the
 maintainers have withdrawn. Before an update, or before removing Forager,
 choose **Quit Forager** in its page: the command stops while the program it
-installed still runs, so that no old background service stays behind. A
-Forager from a Flatpak or a test build is a separate program with its own
-background service, which this command neither stops nor replaces;
-[Testing Forager](docs/testing.md) says how to quit and remove it. To remove
+installed still runs, so that no old background service stays behind. See [Moving an older installation](docs/browser.md#moving-an-older-installation) before switching to the browser. To remove
 the program, with or without your settings:
 
 ```sh

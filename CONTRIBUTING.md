@@ -1,11 +1,9 @@
 # Contributing to Forager
 
 Thanks for helping improve Forager. Its pages run in your browser, served by
-one program on your Linux computer; the desktop window is the other
-front-end over the same background service, and it is being retired
-(#798, #805). Shared Rust code lives in `crates/forager-core`, the window
-in `src-tauri` and the local web server in `crates/forager-web`; the
-frontend in `ui` is TypeScript.
+one program on your Linux computer. Shared Rust code lives in
+`crates/forager-core`, the local web server in `crates/forager-web`, and
+the TypeScript frontend in `ui`.
 
 ## Getting started
 
@@ -51,8 +49,7 @@ Test runs keep their logs in `target/test-logs/` and finish with
 a token or key fails the build. Run `./scripts/credential-scan.sh --self-test`
 to check the scanner itself.
 
-Four script checks also run on every pull request: one compares the Flatpak
-manifest's permissions with `docs/permissions.md`, one self-tests the release
+Three script checks also run on every pull request: one self-tests the release
 scripts, one runs `shellcheck` and the self-test of `scripts/install.sh`
 (`./scripts/install.sh --self-test`), and one checks Prettier formatting
 and type-checks the frontend tests (`npm run typecheck` and

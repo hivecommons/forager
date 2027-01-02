@@ -12,7 +12,7 @@ import {
   taskRunning,
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
-import { invoke, listen } from "./tauri.ts";
+import { invoke, listen } from "./commands.ts";
 
 const byId = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);

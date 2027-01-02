@@ -137,7 +137,7 @@ signature_holds() {
 }
 
 # The icon is carried in this script, so it needs no download and nothing
-# unchecked is fetched. It is the same drawing as src-tauri/icons/icon.svg. A
+# unchecked is fetched. It is the same drawing as ui/icon.svg. A
 # failure here never fails the install: the entry then shows a generic icon.
 write_icon() {
   {

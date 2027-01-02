@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { keepsTheKeyboard } from "./dialog-keyboard";
@@ -51,7 +51,7 @@ const open = async (page: Page, state: object | null, url = "/simple-view") => {
       calls,
       send: (event: string, payload: unknown) => handlers.get(event)?.({ payload }),
       answerQuit: (state: unknown, error?: string) => answer?.(state, error),
-      __TAURI__: {
+      foragerTest: {
         core: {
           invoke(command: string, args?: unknown) {
             // "Recent work" reads by itself, which is no answer to a press.
@@ -102,7 +102,7 @@ const refused = "The relay could not be stopped; it may still take work (RELAY_S
 const problem =
   'Forager has not quit: The relay could not be stopped; it may still take work. If you quit anyway, a relay may keep running without Forager and use your AI quota. "hivectl relay stop example-hive" in a terminal stops it.';
 
-test("the page tells quitting, stopping and closing the window apart", async ({ page }) => {
+test("the page tells quitting, stopping and closing the tab apart", async ({ page }) => {
   await open(page, stopped);
   await expect(label(page)).toHaveText("Idle");
   // With no relay to stop there is still an app to quit.
@@ -113,9 +113,9 @@ test("the page tells quitting, stopping and closing the window apart", async ({ 
   await quitLink(page).focus();
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toContainText(
-    "this window, the status icon and the background service",
+    "the background service and the program behind this tab",
   );
-  await expect(dialog(page)).toContainText("in the background, only close the window instead");
+  await expect(dialog(page)).toContainText("in the background, only close this tab instead");
   await expect(choices(page)).toHaveText(["Quit", "Cancel"]);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
@@ -227,7 +227,7 @@ test("Forager can be quit while its background service is not there", async ({ p
   await expect(choices(page)).toHaveText(["Quit anyway", "Cancel"]);
 });
 
-test("the tray menu opens the question, each time it is chosen", async ({ page }) => {
+test("the quit link opens the question, each time it is chosen", async ({ page }) => {
   await open(page, working, "/simple-view#quit");
   await expect(choices(page)).toHaveText([finish, handBack, "Cancel"]);
   await dialog(page).getByRole("button", { name: "Cancel" }).click();

@@ -1,26 +1,17 @@
 # Forager agent instructions
 
 Forager's pages run in your browser, served by one program on your Linux
-computer; the desktop window is the other front-end over the same background
-service, and it is being retired (#798, #805). Shared Rust code lives in
-`crates/forager-core`, the Tauri app in `src-tauri`, the local web server
-in `crates/forager-web`, and the TypeScript frontend in `ui`.
-
-`crates/forager-web` is the browser-first way into the same background
-service (#798). Every command the window registers in `src-tauri` must also
-be answered in `crates/forager-web/src/commands.rs`; a test in
-`crates/forager-web/src/commands_tests.rs` fails when one is missing. To
-build and run it, see [docs/browser.md](docs/browser.md).
-
-Forager is split into a window process and a background service that talk
-over a Unix socket; see [docs/architecture.md](docs/architecture.md) for
-the two processes, the protocol between them, the reason codes and the
-service state machine before changing anything that crosses that boundary.
+computer. Shared Rust code lives in `crates/forager-core`, the local web
+server in `crates/forager-web`, and the TypeScript frontend in `ui`.
+The server talks to the background service over a Unix socket. See
+[docs/architecture.md](docs/architecture.md) before changing that boundary.
+A test in `crates/forager-web/src/commands_tests.rs` checks that the server
+answers the commands called by the pages.
 
 ## Build and test
 
 - From the repository root, run `./scripts/build-linux.sh` to build the
-  frontend and Tauri app. The unbundled binary is `target/release/forager`.
+  frontend and Forager. Find the program in `target/web-release/`.
 - Run `./scripts/build-linux.sh --test` to build and run the Rust workspace
   and frontend test suites. Linux CI runs this command on pull requests with
   `CONTAINER_ENGINE=docker`.
@@ -37,7 +28,7 @@ service state machine before changing anything that crosses that boundary.
   check; see
   [Mutation testing](docs/building.md#mutation-testing-advisory).
 - Install Podman or Docker on the build host. The script prefers Podman when
-  available. Running the app requires a Linux desktop with WebKitGTK 4.1.
+  available.
 
 ## Conventions
 

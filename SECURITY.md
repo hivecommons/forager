@@ -21,11 +21,10 @@ processes, so in particular:
   to `hivectl` on standard input and the sign-in state hivectl keeps under
   `~/.config/hive`.
 - Spawning and controlling processes on the host — `hivectl`, `gh`,
-  `claude`, `podman` and `docker` — including anything reachable through
-  the Flatpak portal (see [permissions](docs/permissions.md)).
+  `claude`, `podman` and `docker` — including anything reachable (see [permissions](docs/permissions.md)).
 - Downloading, verifying and installing hivectl
   (`crates/forager-core/src/hive/hivectl/download.rs`).
-- The authenticated Unix socket between the window process and the
+- The authenticated Unix socket between the web server and the
   background service (`crates/forager-core/src/protocol.rs` and
   `crates/forager-core/src/service/socket.rs`).
 
@@ -46,5 +45,4 @@ install the fix by hand from the releases page — with the next release cut
 after the fix; no older tag gets its own fix. Keep this section current in
 the same pull request that publishes a new tag, as
 [docs/releasing.md](docs/releasing.md) keeps
-[`known-bad-releases.json`](known-bad-releases.json) and the metainfo
-`<releases>` list.
+[`known-bad-releases.json`](known-bad-releases.json).

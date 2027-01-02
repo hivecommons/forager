@@ -35,7 +35,7 @@ pub struct HivectlClient {
 }
 
 /// How long one hivectl call may run before it is killed. Calls run on a
-/// blocking worker (`with_hivectl` in the Tauri app), so a hung hivectl must
+/// blocking worker in the local server, so a hung hivectl must
 /// not hold it forever.
 const HIVECTL_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -197,8 +197,8 @@ struct RunOutput {
 }
 
 /// Whether a failed call means hivectl is missing on the host. The spawned
-/// program is the shell that looks for hivectl ([`crate::host::command`]), or
-/// `flatpak-spawn` inside Flatpak. Both always start, so a missing host
+/// program is the shell that looks for hivectl ([`crate::host::command`]),
+/// so a missing host
 /// program shows as a failed exit with this message on stderr rather than as
 /// a spawn error. `may_be` is whether the exit can mean that.
 fn host_program_missing(may_be: bool, stderr: &str) -> bool {
@@ -233,7 +233,7 @@ fn run_hivectl_with_env(
     secrets: &[(String, Secret)],
     limit: Duration,
 ) -> Result<RunOutput, RunError> {
-    let mut command = crate::host::command_with_secrets(program, env, secrets).map_err(RunError::Spawn)?;
+    let mut command = crate::host::command_with_secrets(program, env, secrets);
     keep_start_place_and_shell_out(&mut command, env, secrets);
     let mut child = command
         .args(args)
@@ -335,11 +335,8 @@ fn keep_start_place_and_shell_out(
             command.env_remove(name);
         }
     }
-    // Inside Flatpak the program starts on the host, in its own folder.
-    if !crate::host::in_flatpak() {
-        let home = std::env::var_os("HOME").filter(|home| std::path::Path::new(home).is_dir());
-        command.current_dir(home.unwrap_or_else(|| "/".into()));
-    }
+    let home = std::env::var_os("HOME").filter(|home| std::path::Path::new(home).is_dir());
+    command.current_dir(home.unwrap_or_else(|| "/".into()));
 }
 
 /// What a host program printed when it ran and exited 0 within
@@ -376,7 +373,7 @@ pub(crate) fn check_relay_env_value(field: &str, value: &str) -> Result<(), Hive
 
 /// Whether Podman is the only runtime on the host that can run a
 /// container, asked the way the setup check asks (`container_runtime_with`
-/// in the Tauri app's `setup` module): Docker's daemon does not answer,
+/// in the setup module): Docker's daemon does not answer,
 /// and Podman can map the IDs an image needs. `run` gives what a host
 /// command printed when it ran and exited 0.
 fn only_podman_runs_containers(run: impl Fn(&str, &[&str]) -> Option<Vec<u8>>) -> bool {
@@ -549,7 +546,7 @@ impl HivectlClient {
         }
 
         if !output.status.success() {
-            let may_be = crate::host::in_flatpak() || output.status.code() == Some(127);
+            let may_be = output.status.code() == Some(127);
             if host_program_missing(may_be, &output.stderr) {
                 return Err(HiveError::HivectlNotFound(format!(
                     "{}: {}",
@@ -2244,16 +2241,6 @@ case "$*" in *--only*) echo 'Error: unknown flag: --only' >&2; exit 1;; esac; ec
         assert!(!std::path::Path::new(&format!("{path}.added")).exists());
     }
 
-    /// Inside Flatpak the role has to go to `flatpak-spawn` as an `--env=`
-    /// argument; the sandbox's own environment does not reach hivectl.
-    #[test]
-    fn inside_flatpak_the_role_goes_to_flatpak_spawn() {
-        let env = [(AGENT_ROLE_ENV, "reviewer")];
-        let command = crate::host::command_with_env_for(std::ffi::OsStr::new("hivectl"), &env, true);
-        let args: Vec<&str> = command.get_args().map(|a| a.to_str().unwrap()).collect();
-        let start = ["--host", "--watch-bus", "--env=HIVE_AGENT_ROLE=reviewer", "sh"];
-        assert_eq!(args[..4], start);
-    }
 
     /// The sentences hive's role admission writes, as the relay prints
     /// them into the launch log hivectl shows when a start fails.
@@ -2576,9 +2563,7 @@ case "$*" in *--only*) echo 'Error: unknown flag: --only' >&2; exit 1;; esac; ec
             "a guard switched off in the shell is not handed on for a measured tool"
         );
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap();
-        if !crate::host::in_flatpak() {
-            assert_eq!(command.get_current_dir(), Some(home.as_path()));
-        }
+        assert_eq!(command.get_current_dir(), Some(home.as_path()));
     }
 
     #[test]

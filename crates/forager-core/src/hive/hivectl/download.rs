@@ -42,9 +42,7 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_BINARY_BYTES: usize = 256 * 1024 * 1024;
 const MAX_PROOF_BYTES: usize = 1024 * 1024;
 
-/// Writes standard input to `~/.local/bin/hivectl` on the host. The Flatpak
-/// has no access to that folder, so a shell on the host does it, as `cat`
-/// reads the stored sign-in there. `$1` is the SHA-256 of the verified bytes:
+/// Writes standard input to `~/.local/bin/hivectl`. `$1` is the SHA-256 of the verified bytes:
 /// a copy cut short is never moved into place. A hivectl that is already
 /// there is never replaced.
 const INSTALL_SCRIPT: &str = r#"set -eu

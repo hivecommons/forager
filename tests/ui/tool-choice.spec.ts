@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expectTool, expectToolEnabled, onTiles, pickTool } from "./ai-tool-field";
@@ -109,7 +109,7 @@ const open = async (page: Page, url: string, state: object, size = WINDOW) => {
       Object.assign(window, {
         calls,
         handlers,
-        __TAURI__: {
+        foragerTest: {
           core: {
             Channel: class {},
             async invoke(command: string, args: Record<string, string> = {}) {
@@ -410,7 +410,7 @@ const push = (page: Page, state: object) =>
 // Has the scripted service answer `command` only when `answer` says how.
 const hold = (page: Page, command: string) =>
   page.evaluate((command) => {
-    const { core } = window.__TAURI__;
+    const { core } = window.foragerTest;
     const invoke = core.invoke;
     const held = new Promise((resolve) =>
       Object.assign(window, { [`answer_${command}`]: resolve }),

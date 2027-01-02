@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 
 // A scripted service and app. The hub lists a hive under the name
 // "hivecommons-hive". hivectl already has a profile for that hive's address
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
       hive: null,
     };
     Object.assign(window, {
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string) {
             switch (command) {
@@ -50,7 +50,7 @@ test.beforeEach(async ({ page }) => {
               case "check_hive_rules":
                 return { can_start: true, why: null, accepted_models: [], min_effort: null };
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },

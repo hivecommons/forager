@@ -107,7 +107,7 @@ hive chosen, a card says so in place of the form. The page loads `app.css`,
 ### Session
 
 What one relay's AI shows on its screen, in a window of its own for each relay
-(`open_session` in `src-tauri/src/session.rs`): 1200 x 720 at first, at least
+(`open_session` in the local server): 1200 x 720 at first, at least
 600 x 400, no sidebar. **Open session** on Status and on a running relay's row
 of Your relays opens it; while a relay the contributor added runs too, the one
 on Status is on each relay's own page. No prototype. From the top:
@@ -264,7 +264,6 @@ prototype (axe in both schemes, no sideways overflow at 800 x 600 and
 | 7    | Help                                        | new `ui/help.html` and `ui/help.ts`; `scripts/build-help.mjs`; the sidebar of every converted page                      | Done (#404, for #395). See "Later" for what is missing.                                                                                                                                                                                                  |
 | 8    | Clean up                                    | remove `ui/styles.css`, the old stylesheets, `ui/index.html`'s link to them, the prototypes                             | Nothing, now that steps 1 to 7 are done. The dark-scheme and light-scheme blocks in `ui/styles.css` (#316, #322) go with the file.   |
 | 9    | "Waiting for work" in place of "Idle"       | `crates/forager-core/src/status.rs`, `ui/simple-view-model.ts`, `ui/relay-status.ts`, and the tests that quote the word | Nothing. The rename is still to do: `mode_label` in forager-core's `status` module, `MODE_LABEL` in `ui/simple-view-model.ts` and `MODE_LABEL` in `ui/relay-status.ts` all still say "Idle" (#388 edited these files but was a different change). |
-| 10   | The page a new window opens on              | `src-tauri/tauri.conf.json`, `src-tauri/src/main.rs`, `src-tauri/src/tray.rs`                                           | Nothing, now that steps 1 and 2 are done.                                                                                                                                                                                                                |
 
 Notes on the steps:
 
@@ -291,8 +290,7 @@ Notes on the steps:
 - Step 3 depends on no other step and can go at any time.
 - **Step 10 needed steps 1 and 2**, because it sends a new window to the
   converted Status page or the converted Welcome page. Today the main
-  window always opens on `first-run.html`: `tauri.conf.json` names that
-  page, and `main.rs` and `tray.rs` build the window from that entry.
+  browser opens the appropriate page for the current setup state.
 - `tests/ui/dark-contrast.spec.ts` and `tests/ui/light-contrast.spec.ts`
   open the Welcome, Permissions, Choose a hive and Status pages. Steps 3
   and 4 must keep those tests passing.
@@ -343,7 +341,6 @@ it exists, the page leaves the control out.
 | Control                      | Today                                                                                                                                                                                                                                                                                                                                         |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Start Forager when I sign in | Half exists. The setting (`start_at_login`), the command that saves it (`update_settings` passes it to the service, the only writer of the settings file) and the code that adds and removes the login entry exist. New: the control on the page.                                                                                                                          |
-| Show the status icon         | New. There is no setting. The icon shows whenever the desktop has a tray; its menu has a line that repeats the state, then "Open Forager", "Restart service" and "Hide status icon" (which closes the window process), and no Pause.                                                                                                          |
 | Keep for myself              | Exists, on "Choose a hive". The setting (`quota_reserve_percent`, 20 at first) and the command (`update_settings`).                                                                                                                                                                                                                           |
 | Model                        | Exists, on "Choose a hive". The setting (`relay_models`, which keeps a model and an effort for each hive), the command (`set_relay_model`, for the chosen hive) and the list of models the hive accepts (`offered_models`). Start gives the saved choice to the relay. New: the row, which has to say that the choice is for the chosen hive. |
 | Effort                       | Exists, saved together with Model.                                                                                                                                                                                                                                                                                                            |

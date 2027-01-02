@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // A relay beside the hive's own that ended by itself stays in the list of all
@@ -52,7 +52,7 @@ const open = async (page: Page, url = "/simple-view", first: object = state) => 
     let current = first as { ended: unknown[] };
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             if (command === "joined_hives")

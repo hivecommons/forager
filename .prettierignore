@@ -6,8 +6,6 @@
 # packaging and CI configuration follow .editorconfig.
 /.github/
 /crates/
-/flatpak/
-/src-tauri/
 
 # Generated or vendored content.
 package-lock.json

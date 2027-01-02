@@ -1,6 +1,5 @@
 // What the Simple View shows for a state snapshot. Kept free of the DOM for
-// tests. The words for each mode match forager-core's `status` module, which
-// sets the window title and the tray icon from the same state.
+// tests.
 
 import { toolInfo, toolOf } from "./ai-tool.ts";
 import { afterTaskText, besideWords, capital, newTasks, noNewTasksText } from "./relay-status.ts";
@@ -48,7 +47,7 @@ const MODE_LABEL: Record<Mode, string> = {
 
 /// The drawing for each kind, as the `d` of an SVG path: `banner` in a 20 x 20
 /// box beside the words, `sidebar` in a 12 x 12 box at the foot of the
-/// sidebar. Shape as well as colour tells the kinds apart, as on the tray icon.
+/// sidebar. Shape as well as colour tells the kinds apart.
 export const KIND_ICON: Record<StatusKind, { banner: string; sidebar: string }> = {
   // a play triangle; a dot
   working: { banner: "M7 5l7 5-7 5z", sidebar: "M6 1.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z" },
@@ -222,7 +221,7 @@ export interface GitHubTask {
 
 /// Where `task` is on GitHub, which leads on from the address when the number
 /// is a pull request's. Null when the hive sent anything but `owner/name` and a
-/// number. `issue_address` in src-tauri/src/commands.rs has the same rule.
+/// number. `issue_address` in the local web server has the same rule.
 export function taskOnGitHub(
   task: Pick<TaskView, "repository" | "issue_or_pr">,
 ): GitHubTask | null {
@@ -424,13 +423,9 @@ export function taskRunning(state: SimpleState): boolean {
   return [state, ...(state.relays ?? [])].some(works);
 }
 
-/// What the quit dialog explains it ends, for where it is read: Forager's own
-/// window (a window and a status icon to close), or a browser tab (a tab, no
-/// icon, and the program behind it that ends with Forager).
-export function quitWhat(inTab: boolean): string {
-  return inTab
-    ? "Forager stops every relay and then ends completely: the background service and the program behind this tab. A tab left open then says that Forager has quit. Nothing runs until you open Forager again. To keep contributing in the background, only close this tab instead."
-    : "Forager stops every relay and then closes completely: this window, the status icon and the background service. Nothing runs until you open Forager again. To keep contributing in the background, only close the window instead.";
+/// What the quit dialog explains it ends.
+export function quitWhat(): string {
+  return "Forager stops every relay and then ends completely: the background service and the program behind this tab. A tab left open then says that Forager has quit. Nothing runs until you open Forager again. To keep contributing in the background, only close this tab instead.";
 }
 
 /// What the quit dialog says when Forager cannot quit as asked, for `problem`.

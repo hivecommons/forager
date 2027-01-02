@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { keepsTheKeyboard } from "./dialog-keyboard";
@@ -54,7 +54,7 @@ test.beforeEach(async ({ page }) => {
       refuseQuit(text: string) {
         refusal = text;
       },
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: { finishFirst?: boolean }) {
             // "Recent work" reads by itself, which is no answer to a press.
@@ -66,7 +66,7 @@ test.beforeEach(async ({ page }) => {
               case "get_state":
                 return state;
               case "quit":
-                // Tauri rejects with the command's error string.
+                // The command returns an error string.
                 if (refusal !== null) throw refusal;
                 state =
                   args?.finishFirst && state.task
@@ -80,7 +80,7 @@ test.beforeEach(async ({ page }) => {
                       };
                 return state;
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },

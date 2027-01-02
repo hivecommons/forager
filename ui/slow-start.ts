@@ -6,7 +6,7 @@
 import { knownNames, shownName } from "./relay-copies.ts";
 import type { SlowStart } from "./relay-status.ts";
 import { formatElapsed, ownRelayStarts } from "./simple-view-model.ts";
-import { invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 
 const DOWNLOADING =
   "Each task runs in a container, and its files are being downloaded. The first time that is about 2 GB, which can take many minutes. Later starts only download what changed.";

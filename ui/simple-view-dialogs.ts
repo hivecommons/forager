@@ -6,7 +6,7 @@ import { quitBlocked, works } from "./relay-status.ts";
 import { relayAddress } from "./all-relays.ts";
 import { knownNames } from "./relay-copies.ts";
 import { relayNames, stopQuestion } from "./several-relays.ts";
-import { inBrowser, invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 import { byId, several, page } from "./simple-view-cards.ts";
 import { allRowsNow } from "./simple-view-relays.ts";
 import { receive, send } from "./simple-view.ts";
@@ -81,7 +81,7 @@ function openQuit(): void {
   if (!dialog.open) dialog.showModal();
 }
 
-// "Quit Forager" on the other pages and in the tray menu opens this page at
+// "Quit Forager" on the other pages opens this page at
 // #quit. The hash goes at once, so that the next time is a change again.
 export function openQuitAtHash(): void {
   if (window.location.hash !== "#quit") return;
@@ -116,9 +116,7 @@ async function quitForager(finishFirst: boolean, anyway: boolean): Promise<void>
 
 // The controls of both dialogs, and what opens them.
 export function wireDialogs(): void {
-  // In a browser tab the dialog speaks of the tab: there is no window or
-  // status icon there.
-  byId("quit-what").textContent = quitWhat(inBrowser());
+  byId("quit-what").textContent = quitWhat();
   // Stop asks first. The dialog is modal: the browser keeps the keyboard
   // inside it, Escape cancels it, and closing it returns to the button.
   const stopDialog = byId<HTMLDialogElement>("stop-dialog");

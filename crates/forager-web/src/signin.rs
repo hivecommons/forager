@@ -1,16 +1,5 @@
-//! The sign-ins of the first-run page, as the window's
-//! `src-tauri/src/commands.rs` runs them: one at a time, the GitHub sign-in
-//! cancellable while it waits for the person, and the page asked for the
-//! code Claude Code's sign-in shows on its own page.
-//!
-//! What a sign-in tells the page goes to the channel the page gave with its
-//! command, as the window's progress channel did. The browser is opened by
-//! this program, as the window's opener did.
-//!
-//! A browser does not tell the server when the page that began a sign-in is
-//! closed or reloaded, as the window's `page_left` did. So the wait for
-//! Claude Code's code ends by itself after [`CODE_WAIT`], and the GitHub
-//! sign-in ends with the device code GitHub gave, whose life GitHub bounds.
+//! Sign-in flows for the first-run page. Progress goes to the channel named
+//! by the caller. A sign-in that needs a code expires if no answer comes.
 
 use crate::setup::{self, GITHUB_FALLBACK, CLAUDE_FALLBACK};
 use forager_core::hive::Hive;

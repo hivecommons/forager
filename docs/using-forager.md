@@ -86,20 +86,11 @@ walks through that screen, the consent statement and joining a hive.
   **Preferences**. OpenRouter and your own server also need hivectl 6.438.2 or
   newer.
 
-Inside the Flatpak, Forager spawns hivectl, `gh`, `claude` and the
-container runtime on the host through the Flatpak portal, so all of the
-above must be installed on the host itself.
-
 ## Finding your Forager version
 
 The **Preferences** page shows the version Forager is running, under
-**About**. The tray shows none, and the unbundled desktop binary has no
-`--version` flag. To find the version without opening the window:
+**About**. You can also run `forager-web --version` in a terminal.
 
-- **Flatpak install**: `flatpak info io.github.hivecommons.Forager` prints
-  the version of the installed app.
-- **Browser version**: `forager-web --version` prints the version, the same
-  one **Preferences** shows, and ends.
 - **Built from source**: the `version` under `[workspace.package]` in
   `Cargo.toml` is the checkout's version. Unreleased checkouts share a
   version, so also note the commit you built from, `git rev-parse HEAD`
@@ -166,10 +157,7 @@ to 100, without quotation marks; a number from 101 to 255 is read as 100,
 with a warning in the log, and a larger one makes the whole file unreadable,
 as described below) in Forager's settings file,
 `$XDG_CONFIG_HOME/forager/settings.json` — `~/.config/forager/settings.json`
-on a normal install. Under the Flatpak install the sandbox keeps its own
-config, so the file is
-`~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json`,
-and editing `~/.config/forager/settings.json` on the host does nothing.
+by default.
 
 The file must stay a complete settings file: `start_at_login` is required,
 so a file holding only `quota_reserve_percent` does not load. Instead, add
@@ -191,11 +179,10 @@ before you edit it. To get everything back, choose "Quit Forager", put the copy
 back as `settings.json`, and start Forager again.
 
 The file is read only when the background service starts. That service is
-a separate `forager --service` process which keeps running after the
-Forager window closes, and which writes the whole file back when settings
+a separate `forager-web --service` process which keeps running after the
+last tab closes, and which writes the whole file back when settings
 change, overwriting a hand edit — so stop the background service itself
-before editing (choose "Quit Forager"; closing the window or hiding the
-status icon leaves it running), then start Forager again; the new reserve
+before editing (choose "Quit Forager"; closing the tab leaves it running), then start Forager again; the new reserve
 applies the next time work starts, and the page shows it.
 
 ## When Forager refuses to start work
@@ -211,7 +198,7 @@ refuses to start, or stops, a relay when:
   from a terminal. A relay that took all the new tasks it was started for ends
   by itself too, which is no refusal but the `TASKS_TAKEN` reason.
 
-The window shows the reason in each case, also for a relay you added, until you
+The page shows the reason in each case, also for a relay you added, until you
 start it again or choose **Dismiss** on its card. A relay you
 added that took all its new tasks is listed as not running again: it ended as
 it should. The
@@ -264,13 +251,13 @@ ask the owner of the hive:
 start", type the role into **Agent role** and press Start. Leave the box
 empty for general work, which is the default. Forager remembers the role for
 that hive's relay and passes it to hivectl as `HIVE_AGENT_ROLE` each time it
-starts the relay. The window and the tray show the role the relay asked for.
+starts the relay. The Status page shows the role the relay asked for.
 
 A relay that is already running keeps the role it started with, because
 hivectl does not change a relay that is up. A role you save while it runs is
 used the next time the relay starts. A relay Forager adopts after its
 service restarts (see below) also keeps the role it started with; hivectl
-does not report that role, so the window shows the role saved for the hive,
+does not report that role, so the page shows the role saved for the hive,
 which is the one the next start asks for. The relay stops when you choose
 "Stop contributing" or "Quit Forager", when you choose another hive while no
 task is running, or when you log out. If Forager's background service ends
@@ -279,7 +266,7 @@ keeps the relay going; when the service starts again it adopts that relay
 and supervises it again, and so it does with the relays you added (see
 below) if Forager had started them.
 The ordinary exits stop the relay first: Ctrl-C, logging out, or a newer
-Forager window taking over. Each hands the task back and stops it. Adopting
+Forager process taking over. Each hands the task back and stops it. Adopting
 needs hivectl's relay control verbs; with an older hivectl that lacks
 them, a relay left running is neither adopted nor stopped. A relay that did
 not stop when you chose "Quit anyway" is not adopted either: the next start
@@ -354,7 +341,7 @@ and
 
 ## Seeing what Forager is doing
 
-Once you start, the window shows the Status page: the hive, repository,
+Once you start, the page shows the Status page: the hive, repository,
 issue or pull request with a link to it, how long the task has run, Pause
 and "No new tasks". Working, paused, idle and needs attention each have
 their own words, colour and mark, and a screen reader hears each change.
@@ -364,11 +351,11 @@ help; the role, the isolation and the quota in words are under "Details".
 At the foot of the sidebar, above what Forager is doing, are the time and the
 date, in your computer's time zone and way of writing them. The pages without
 the sidebar have them too: in the top line of the session tab, beside "Take
-control", and beside the tools of the windows such as Welcome. Drag the edge
+control", and beside the tools of the pages such as Welcome. Drag the edge
 between the sidebar and the page to make the sidebar wider, for example to
 read long relay names. With the edge focused, Left and Right move it in
 16-pixel steps, Home jumps to the 160-pixel minimum, and End jumps to half
-the window width. Double-click the edge or press Enter to restore the
+the viewport width. Double-click the edge or press Enter to restore the
 188-pixel default. Escape cancels a drag. The browser remembers the width
 across pages. Below 720 pixels, the sidebar shows icons and the time, and
 the resize control is hidden.
@@ -381,17 +368,17 @@ hive keeps.
 task or a repair of your own pull request running you choose between finishing
 that and handing it back to
 the hive now; either way Forager then stops the relay and takes no more
-tasks. The window stays open and the background service keeps running
+tasks. The page stays open and the background service keeps running
 without a relay. "Start contributing", in the place of Pause, begins again.
 
-"Quit Forager", in the sidebar and in the tray icon's menu, ends Forager
+"Quit Forager", in the sidebar, ends Forager
 completely. It offers the same choice for a running task, stops every
-relay, and then closes the window, the tray icon and the background service.
+relay, and then ends the web server and the background service.
 If a relay cannot be stopped Forager does not quit; it says so and offers to
-quit anyway. Closing the window is neither: the background service and the
+quit anyway. Closing the page is neither: the background service and the
 relay keep working without it.
 
-While Forager finishes the task first, the page and the tray icon's menu say
+While Forager finishes the task first, the page says
 that it stops or quits afterwards, and "Keep contributing" on the page takes
 that back. Pause is unavailable while it waits, because a paused task never
 finishes. "No new tasks" is different: it keeps the relay, which waits until
@@ -404,44 +391,26 @@ keep, after the same setup checks as Start on the "Choose a hive" screen.
 Without a hive it is a link, "Choose a hive". "No new tasks" and "Stop
 contributing" are unavailable until a relay runs again.
 
-Where the desktop has a tray (a StatusNotifierItem host, as on KDE, or GNOME
-with an AppIndicator extension), Forager shows the same states as a tray
-icon, and closing the window leaves the icon running; its menu reopens the
-window, hides the icon or quits Forager. With several relays the menu and the
-window title say how many work, such as "2 of 3 relays working", or name the first
-that needs something, such as "docs-scan needs attention". If the background service connection
-is lost, the tray and the window title say "Not connected": the window process starts the
-service again on its own, up to five times with a growing pause between
-tries, and the tray menu and the disconnected window both offer a "Restart
-service" action, so recovery no longer means quitting and relaunching
-Forager. Launching Forager again opens the running one's window rather than
-adding a second icon. Without a tray, the window title carries the state
-(`Forager — Paused`) and a desktop notification says when Forager comes to
-need attention. When the maintainers withdraw the version you are running,
-the tray line and the window title say so too, naming the version to
-install instead, and a desktop notification says it once, when the daily
-check first hears of the withdrawal, and again if the version to install
-changes — so you learn of it with the window closed.
-Set `FORAGER_NO_TRAY=1` to try the no-tray behaviour on a
-desktop that has one; only `1` hides the icon. `0` and an empty value
-leave it on silently; any other value is logged and ignored. Forager
-checks for a tray once, when the window process starts.
+If the background service connection is lost, the Status page says
+"Not connected". Forager tries to start the service again up to five times,
+and the page offers **Restart service**. Starting Forager again opens a tab
+on the running server.
+
+When a relay starts to need attention, Forager sends a desktop notification,
+even with all tabs closed. The Status page explains what the relay needs.
+If a release is withdrawn, a desktop notification and the Status page also
+name the version to install instead.
 
 ## Logs
 
-Both Forager processes — the window and the `--service` background process —
-write diagnostic logs as daily-rotated `forager.log.<date>` files under the XDG
-state dir. For a binary run from a checkout that is `~/.local/state/forager`;
-the Flatpak runs both processes in its sandbox, where the state dir is the
-app's own,
-`~/.var/app/io.github.hivecommons.Forager/.local/state/forager`. About a
-week of daily files is kept; older ones are removed. Nothing leaves the
+Both Forager processes write daily-rotated `forager.log.<date>` files under
+`~/.local/state/forager` by default. About a week of daily files is kept; older ones are removed. Nothing leaves the
 machine, except the last 200 lines when you send them with a report from the
 **Feedback** page, which shows them first.
 
 The background service runs with its stderr discarded, so these files are the
 only readable record of service-side failures — service startup errors, socket
-accept errors, the lost-connection warnings behind a tray or title that says
+accept errors, the lost-connection warnings behind a page that says
 "Not connected", and update-check failures. A failure that keeps recurring —
 an accept error the service keeps retrying, say — is logged once for the first
 of a run and once a minute after, not once a retry, so the last 200 lines keep

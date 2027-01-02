@@ -213,8 +213,7 @@ async fn guard_layer(State(app): State<Arc<App>>, mut request: Request, next: Ne
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
-    // The window's policy (`tauri.conf.json`) without the `ipc:` hosts, which
-    // do not exist in a browser, plus `frame-ancestors` (Tauri has no frames).
+    // Restrict page resources and forbid embedding the page in a frame.
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(CONTENT_SECURITY_POLICY),

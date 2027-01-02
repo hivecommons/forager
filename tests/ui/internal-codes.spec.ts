@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // A scripted app. A command in `refusals` fails with the text given for it: a
@@ -15,7 +15,7 @@ const open = async (
   await page.addInitScript(
     ({ answers, refusals, unanswered }) => {
       Object.assign(window, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               if (unanswered.includes(command)) return new Promise(() => {});

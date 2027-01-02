@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -45,7 +45,7 @@ const open = async (page: Page, url: string, state: object) => {
         for (const handler of handlers) handler({ payload: next });
       },
       answerStart: () => {},
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             calls.push([command, args]);
@@ -308,8 +308,8 @@ for (const [name, url] of [
   }) => {
     await open(page, url, named);
     await page.evaluate(() => {
-      const { core } = (window as unknown as { __TAURI__: { core: Record<string, unknown> } })
-        .__TAURI__;
+      const { core } = (window as unknown as { foragerTest: { core: Record<string, unknown> } })
+        .foragerTest;
       const invoke = core.invoke as (command: string, args?: unknown) => unknown;
       core.invoke = (command: string, args?: unknown) =>
         command === "quit"

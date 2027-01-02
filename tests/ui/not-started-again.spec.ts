@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // After a restart one relay runs, and the Status page offers to start the
@@ -38,7 +38,7 @@ const open = async (page: Page, first: object, answers: Record<string, object> =
       Object.assign(window, {
         calls,
         show: (next: object) => hear({ payload: next }),
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: unknown) {
               if (command === "joined_hives") return [{ name: "bees", active: true }];

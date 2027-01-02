@@ -4,7 +4,7 @@
 
 import { KIND, clockTime, kindOf, sentence, taskDetail, taskName } from "./activity-model.ts";
 import type { Activity, FinishedTask, Link, Message } from "./activity-model.ts";
-import { invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 
 /// Ask for the finished tasks of the last `days()` days. Only the answer to
 /// the newest question goes to `show`: an older one is for another period or

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 
 // The Status page while the server of the AI tool refuses the API key.
 
@@ -24,7 +24,7 @@ const state = {
 test("a refused API key is named, and its button leads to the key", async ({ page }) => {
   await page.setViewportSize({ width: 600, height: 500 });
   await page.addInitScript((state) => {
-    (window as any).__TAURI__ = {
+    (window as any).foragerTest = {
       core: { invoke: async (command: string) => (command === "get_state" ? state : null) },
       event: { listen: async () => () => {} },
     };

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -17,7 +17,7 @@ const open = async (
   await page.addInitScript(
     ({ answers, unanswered }) => {
       Object.assign(window, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               if (unanswered.includes(command)) return new Promise(() => {});

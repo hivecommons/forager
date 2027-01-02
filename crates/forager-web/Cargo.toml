@@ -36,7 +36,7 @@ hex = "0.4"
 libc = "0.2"
 # Asks a Forager that already runs for a tab, on this computer.
 reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "rustls-tls-native-roots", "system-proxy"] }
-# The desktop's notification service, which the window reached through Tauri.
+# The desktop's notification service.
 zbus = "6.10"
 
 [dev-dependencies]

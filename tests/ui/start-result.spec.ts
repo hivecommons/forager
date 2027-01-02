@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -135,7 +135,7 @@ async function open(page: Page, options: Options = {}): Promise<void> {
         setTimeout(send);
       },
       listHives: () => answerHub(),
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string) {
             switch (command) {

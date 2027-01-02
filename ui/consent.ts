@@ -3,7 +3,7 @@
 
 import type { CheckResult } from "./hive-choice.js";
 import { carryingHive, linkedHive } from "./linked-hive.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 
 interface ConsentStatement {
   points: string[];

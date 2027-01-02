@@ -23,7 +23,7 @@ import {
   savingHiveTool,
 } from "./choose-hive-saved-tool.js";
 import { showToolTiles } from "./tool-tiles.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 import {
   byId,
   joinedHives,

@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:-}
-if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --flatpak && $mode != --web ) ]]; then
-  echo "Usage: $0 [--test|--coverage|--flatpak|--web]" >&2
+if [[ $# -gt 1 || ( $# -eq 1 && $mode != --test && $mode != --coverage && $mode != --web ) ]]; then
+  echo "Usage: $0 [--test|--coverage|--web]" >&2
   exit 2
 fi
 
@@ -66,6 +66,7 @@ if [[ $mode == --coverage ]]; then
   build_args+=(--build-arg INSTALL_COVERAGE=true)
 fi
 image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfile" "$root/ci")
+# shellcheck disable=SC2016
 "$engine" run --rm "${run_args[@]}" --user "$build_user" \
   --cap-drop=ALL --security-opt=no-new-privileges \
   --env HOME=/tmp --env CARGO_HOME=/tmp/cargo --env FORAGER_GITHUB_CLIENT_ID \
@@ -74,7 +75,7 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
   npm ci --no-audit --no-fund
   npm run build
   mode=${1:-}
-  if [[ $mode == --web ]]; then
+  if [[ -z $mode || $mode == --web ]]; then
     # Forager in the browser as one program file, named as scripts/install.sh
     # fetches it, with its checksum.
     cargo build --locked --release -p forager-web --features embed-ui
@@ -93,39 +94,18 @@ image=$("$engine" build --quiet "${build_args[@]}" --file "$root/ci/Containerfil
     (cd "$out" && sha256sum "$file" > "$file.sha256")
     exit 0
   fi
-  cargo build --locked --release -p forager --features custom-protocol
   if [[ $mode == --test || $mode == --coverage ]]; then
     # Keep every test log so the credential scan can read it afterwards.
     logs=target/test-logs
     rm -rf "$logs" && mkdir -p "$logs"
     if [[ $mode == --coverage ]]; then
-      cargo llvm-cov --locked --release --workspace --features forager/custom-protocol \
+      cargo llvm-cov --locked --release --workspace \
         --remap-path-prefix --lcov --output-path target/lcov.info 2>&1 | tee "$logs/cargo-test.log"
     else
-      cargo test --locked --release --workspace --features forager/custom-protocol 2>&1 | tee "$logs/cargo-test.log"
+      cargo test --locked --release --workspace 2>&1 | tee "$logs/cargo-test.log"
     fi
     npm test 2>&1 | tee "$logs/npm-test.log"
-    FORAGER_TEST_LOGS=$logs ./scripts/launch-test.sh 2>&1 | tee "$logs/launch-test.log"
     ./scripts/credential-scan.sh --self-test
     ./scripts/credential-scan.sh "$logs"
   fi
 ' -- "$@"
-
-if [[ $mode == --flatpak ]]; then
-    flatpak_args=()
-    if [[ $engine == docker && $build_user != 0:0 ]]; then
-      # Docker, unlike Podman's keep-id, adds no /etc/passwd entry for the
-      # build UID, and dbus-daemon refuses to start without one.
-      passwd_file=$(mktemp)
-      trap 'rm -f "$passwd_file"' EXIT
-      "$engine" run --rm --entrypoint cat "$image" /etc/passwd > "$passwd_file"
-      echo "builder:x:${build_user%%:*}:${build_user##*:}:Forager build:/tmp:/bin/bash" >> "$passwd_file"
-      flatpak_args+=(--volume "$passwd_file:/etc/passwd:ro")
-    fi
-    # Flatpak-builder uses bubblewrap to create nested sandboxes. Only the
-    # packaging invocation needs this access (on CI, a disposable runner).
-    "$engine" run --rm "${run_args[@]}" "${flatpak_args[@]}" --user "$build_user" \
-      --privileged --env HOME=/tmp \
-      --volume "$root:/workspace:Z" --workdir /workspace "$image" \
-      dbus-run-session -- ./scripts/package-flatpak.sh
-fi

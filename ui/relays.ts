@@ -34,7 +34,7 @@ import {
   toolInfo,
   toolOf,
 } from "./ai-tool.js";
-import { invoke, listen } from "./tauri.js";
+import { invoke, listen } from "./commands.js";
 
 const byId = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);

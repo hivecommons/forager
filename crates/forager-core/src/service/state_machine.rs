@@ -2565,7 +2565,7 @@ impl ServiceStateMachine {
     /// leave the display alone — a wedged read is common and short — but once
     /// they have lasted long enough that the shown state cannot be trusted,
     /// the service asks for attention instead of leaving an unverified
-    /// "working" on the tray. The first successful poll clears the count and
+    /// working in the status page. The first successful poll clears the count and
     /// the normal display resumes. A pause, a "no new tasks" or a quit the
     /// contributor chose keeps its mode, so Resume and the "no new tasks"
     /// box still act on it; only the reason says the status is unreadable.
@@ -6285,16 +6285,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn after_a_quit_the_status_line_says_the_relay_is_stopped() {
+    async fn after_a_quit_the_state_reports_a_stopped_relay() {
         let fake = Arc::new(FakeHiveClient::new());
         let mut sm = consenting_machine(fake.clone()).await;
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         // A relay that runs and has nothing to do waits for work.
         assert_eq!(fake.get_relay_status().status, "ready");
-        assert_eq!(
-            crate::status::surface(&sm.state).summary,
-            "Forager: Idle: No work available from the hive"
-        );
+        assert_eq!(sm.state.relay.as_ref().unwrap().status, RelayStatus::Ready);
 
         sm.handle_command(ServiceCommand::Quit {
             finish_first: false,
@@ -6302,21 +6299,14 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(fake.get_relay_status().status, "stopped");
-        // The line on the status icon and its menu: a stopped relay is not
+        // The state distinguishes a stopped relay from one
         // waiting for work.
-        assert_eq!(
-            crate::status::surface(&sm.state).summary,
-            "Forager: Idle: Not contributing; the relay is stopped"
-        );
-        assert_eq!(crate::status::surface(&sm.state).title, "Forager — Idle");
+        assert_eq!(sm.state.relay.as_ref().unwrap().status, RelayStatus::Stopped);
 
-        // Start runs a relay again, and the line says so.
+        // Start runs a relay again.
         sm.handle_command(ServiceCommand::Start).await.unwrap();
         assert_eq!(fake.get_relay_status().status, "ready");
-        assert_eq!(
-            crate::status::surface(&sm.state).summary,
-            "Forager: Idle: No work available from the hive"
-        );
+        assert_eq!(sm.state.relay.as_ref().unwrap().status, RelayStatus::Ready);
     }
 
     #[tokio::test]
@@ -6552,10 +6542,7 @@ mod tests {
         assert_eq!(sm.state.mode, Mode::Paused);
         assert!(fake.is_relay_paused());
         assert_eq!(fake.get_relay_status().status, "paused");
-        assert_eq!(
-            crate::status::surface(&sm.state).kind,
-            crate::status::StatusKind::Paused
-        );
+        assert_eq!(sm.state.mode, Mode::Paused);
 
         sm.handle_command(ServiceCommand::Resume).await.unwrap();
         assert_eq!(sm.state.mode, Mode::Working);
@@ -9133,7 +9120,7 @@ mod tests {
     }
 
     /// "No new tasks" and a quit that finishes first both show Draining with
-    /// the same reason. The state, and the line on the tray icon, tell them
+    /// the same reason. The state tells them
     /// apart, also while the relay's status cannot be read.
     #[tokio::test]
     async fn a_quit_that_waits_for_its_task_differs_from_no_new_tasks() {
@@ -9143,19 +9130,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sm.state.after_task, None);
-        assert_eq!(
-            crate::status::surface(&sm.state).summary,
-            "Forager: Finishing the current task: hivecommons/forager #70"
-        );
 
         sm.handle_command(ServiceCommand::Quit { finish_first: true })
             .await
             .unwrap();
         assert_eq!(sm.state.after_task, Some(AfterTask::Stop));
-        assert_eq!(
-            crate::status::surface(&sm.state).summary,
-            "Forager: Finishing the current task: hivecommons/forager #70 (stopping when the task is done)"
-        );
 
         // Four polls that cannot read the status change the reason only.
         fake.set_fail("relay_status", HiveError::Other("no answer".into()));
@@ -9335,10 +9314,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(sm.state.after_task, Some(AfterTask::Quit));
-        assert_eq!(
-            crate::status::surface(&sm.state).summary,
-            "Forager: Finishing the current task: hivecommons/forager #70 (quitting when the task is done)"
-        );
         assert!(!sm.leaving());
 
         // The hive's own relay is done first; the named one still works.
@@ -9379,10 +9354,6 @@ mod tests {
             sm.poll_relay().await;
             assert!(!sm.leaving());
             assert_eq!(sm.state.mode, Mode::NeedsAttention);
-            assert_eq!(
-                crate::status::surface(&sm.state).summary,
-                "Forager: Needs attention (cannot quit: a relay did not stop)"
-            );
         }
 
         fake.clear_fail("relay_stop");

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 
 // After a restart the Status page says which relays "Start again" starts
 // again, and one press asks the service for all of them.
@@ -20,7 +20,7 @@ test("Start again asks for every relay that ran until the restart", async ({ pag
     const calls: unknown[] = [];
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             if (command === "start_contributing") calls.push(args ?? null);
@@ -66,7 +66,7 @@ test("Start again says that it starts after a named relay was started", async ({
     };
     let current: unknown = { ...paused, mode: "Idle", reason: null, relays: [], ended: [docs] };
     Object.assign(window, {
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: { resume?: boolean }) {
             if (command === "finished_tasks") throw new Error("Not running");

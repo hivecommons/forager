@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // The address and the API key of the contributor's own server in Preferences:
@@ -74,7 +74,7 @@ const open = async (page: Page, state: object, { slow = false, refuse = "" } = {
       Object.assign(window, {
         saves,
         answer: () => answer(),
-        __TAURI__: {
+        foragerTest: {
           core: { Channel: class {}, invoke },
           event: { listen: async () => () => {} },
         },

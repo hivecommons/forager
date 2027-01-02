@@ -13,8 +13,8 @@
           <div class="page-heading">
             <h1 class="page-title">Permissions</h1>
             <p class="page-subtitle">
-              Forager requests the following permissions beyond the standard app sandbox. Each is
-              required for a specific reason.
+              Forager uses the following resources on your computer. Each is required for a
+              specific reason.
             </p>
           </div>
           <div class="page-tools">
@@ -45,7 +45,7 @@
                 <ul>
                   <li>
                     Runs podman version / docker version during setup to verify a runtime is
-                    installed — inside the Flatpak, on the host through the Flatpak portal
+                    installed
                   </li>
                   <li>
                     Checks the isolation runtime each relay reports is one of podman, docker or
@@ -56,13 +56,7 @@
                     Never starts, stops, pauses or monitors containers itself — relay control goes
                     through hivectl (see "hivectl execution")
                   </li>
-                  <li>
-                    The Flatpak manifests request read-only access to the runtime sockets at
-                    $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them —
-                    they remain from the socket-detection design in
-                    docs/spikes/flatpak-host-access.md, which the version probe replaced
-                  </li>
-                </ul>
+                  </ul>
               </div>
             </details>
           </article>
@@ -83,11 +77,7 @@
                   <li>Profile creation, listing, and switching</li>
                   <li>Relay start, stop, pause, resume, status, drain</li>
                   <li>hivectl version and capability queries</li>
-                  <li>
-                    Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host
-                    through the Flatpak portal (org.freedesktop.Flatpak)
-                  </li>
-                </ul>
+                  </ul>
               </div>
             </details>
           </article>
@@ -99,27 +89,12 @@
               <span class="chip chip-filesystem">filesystem</span>
             </div>
             <p class="card-text card-text-large">
-              hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The
-              sandbox grant is read-only, so Forager never writes to this directory: joining a hive
-              and changing profiles is hivectl's work on the host (see "hivectl execution"), and
-              Forager's own settings and consent records live in its settings file, not here.
-              Forager reads the directory for one thing, the stored GitHub sign-in; profiles and
-              relay state are read by spawning hivectl, not through this grant.
+              hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads the stored GitHub sign-in directly and uses hivectl for the profiles and relay state.
             </p>
             <details class="disclosure">
               <summary>Details</summary>
               <div class="disclosure-body">
                 <ul>
-                  <li>
-                    The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access,
-                    no writes
-                  </li>
-                  <li>
-                    Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in
-                    still works; inside the Flatpak, a ~/.config/hive created after Forager started
-                    is not visible in the sandbox, so the file is read by cat on the host through
-                    the Flatpak portal instead
-                  </li>
                   <li>
                     The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted;
                     verifying a stored sign-in sends it to https://api.github.com/user over HTTPS
@@ -129,16 +104,7 @@
                     Profiles and relay state are read by spawning hivectl on the host (hives list,
                     relay status), never by reading this directory
                   </li>
-                  <li>
-                    New profiles, created when you join a hive, are written by hivectl on the host
-                    through the Flatpak portal, not through this grant
-                  </li>
-                  <li>
-                    Forager's own settings and consent records live in its settings file
-                    (&lt;config_dir&gt;/forager/settings.json — inside the Flatpak,
-                    ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here
-                  </li>
-                </ul>
+                  </ul>
               </div>
             </details>
           </article>
@@ -223,30 +189,8 @@
                   <li>Claude Code login expired</li>
                   <li>Paused task handed back</li>
                   <li>Running version withdrawn because of a known problem</li>
-                  <li>Forager needs attention, when the desktop has no tray to show it</li>
+                  <li>A relay starts to need attention, even with every tab closed</li>
                   <li>Talks to org.freedesktop.Notifications on the session bus</li>
-                </ul>
-              </div>
-            </details>
-          </article>
-          <article class="card" aria-labelledby="permission-7">
-            <div class="card-header">
-              <h2 class="card-title" id="permission-7">Tray icon (status notifier)</h2>
-              <span class="chip chip-ipc">ipc</span>
-            </div>
-            <p class="card-text card-text-large">
-              Forager shows whether it is working, paused, idle or needs attention as an icon in the
-              desktop's tray, where the desktop has one. It asks the session bus whether a tray host
-              (org.kde.StatusNotifierWatcher) is running; without one, the window title and a
-              notification show the state instead.
-            </p>
-            <details class="disclosure">
-              <summary>Details</summary>
-              <div class="disclosure-body">
-                <ul>
-                  <li>Talks to org.kde.StatusNotifierWatcher on the session bus</li>
-                  <li>Each state has its own icon shape and colour</li>
-                  <li>The tray menu says what Forager is doing and can reopen the window</li>
                 </ul>
               </div>
             </details>
@@ -254,36 +198,17 @@
           <article class="card" aria-labelledby="permission-8">
             <div class="card-header">
               <h2 class="card-title" id="permission-8">
-                Autostart (XDG autostart or Flatpak Background portal)
+                Autostart (XDG autostart)
               </h2>
               <span class="chip chip-ipc">ipc</span>
             </div>
             <p class="card-text card-text-large">
-              Forager can start its background service at login. Inside the Flatpak sandbox it can
-              neither write the session's autostart directory (its own config directory is private
-              to the app) nor name a binary path the host could run, so it asks the Background
-              portal instead: the portal runs on the host, writes the autostart entry there itself,
-              and builds its Exec from the command Forager hands it, so the entry works outside the
-              sandbox. Outside the Flatpak (a build run directly from the repository), Forager
-              writes the standard XDG autostart entry itself. There is no in-app control for
-              start-at-login yet — no Settings screen exists yet.
+              Forager can start its background service at login through an XDG autostart entry.
             </p>
             <details class="disclosure">
               <summary>Details</summary>
               <div class="disclosure-body">
                 <ul>
-                  <li>
-                    Talks to org.freedesktop.portal.Background on the session bus, to ask for the
-                    login entry
-                  </li>
-                  <li>
-                    Inside the Flatpak the portal writes the autostart entry on the host; Forager
-                    writes none itself, and keeps the granted choice in its own settings
-                  </li>
-                  <li>
-                    Outside the Flatpak, Forager writes ~/.config/autostart/forager.desktop itself,
-                    running the same --service command
-                  </li>
                   <li>No in-app control for start-at-login exists yet</li>
                 </ul>
               </div>
@@ -300,7 +225,7 @@
               Forager opens your browser to authorize GitHub or Claude Code. For GitHub it displays
               a device code and hands the access token to hivectl on standard input. For Claude Code
               it passes the code you paste to hivectl on standard input. GitHub access tokens stay
-              out of the webview and Forager saves no credentials.
+              out of the browser tab and Forager saves no credentials.
             </p>
             <details class="disclosure">
               <summary>Details</summary>
@@ -308,7 +233,7 @@
                 <ul>
                   <li>Opens system browser to github.com/device</li>
                   <li>Polls GitHub for token completion</li>
-                  <li>Token piped directly to hivectl on stdin (never in window memory)</li>
+                  <li>Token piped directly to hivectl on stdin (never in tab memory)</li>
                   <li>Scopes: repo, read:org, workflow (same as hivectl)</li>
                 </ul>
               </div>

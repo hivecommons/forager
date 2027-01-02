@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import { expectTool } from "./ai-tool-field";
 
@@ -68,7 +68,7 @@ const open = async (
       };
       Object.assign(window, {
         savedToolChanges: changes,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: { hive: string; tool: string | null }) {
               if (command === "set_saved_hive_tool") {

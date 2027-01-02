@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // What the pages for setting up say while something is asked, and after it
@@ -30,7 +30,7 @@ const open = async (page: Page, address: string, state: object = STATE) => {
     const script: Script = { answer: () => {}, refuseRole: false };
     Object.assign(window, {
       script,
-      __TAURI__: {
+      foragerTest: {
         core: {
           Channel: class {},
           async invoke(command: string, args: { role: string | null }) {

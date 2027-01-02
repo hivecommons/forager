@@ -7,7 +7,7 @@ import { consoleCommand, controlCommand, logsCommand, watchCommand } from "./ses
 import { LEAVE_KEY, LONGEST_PASTE, keyText, pasteText } from "./session-keys.js";
 import { readScreen } from "./session-screen.js";
 import type { Piece } from "./session-screen.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 
 interface Snapshot {
   columns: number;

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -34,7 +34,7 @@ const open = async (page: Page, state: object, clipboard: "works" | "fails" = "w
       });
       Object.assign(window, {
         send: (payload: unknown) => hear({ payload }),
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               if (command === "get_state") return state;

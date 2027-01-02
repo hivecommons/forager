@@ -1,6 +1,6 @@
 import { toolOf } from "./ai-tool.js";
 import { TILES } from "./tool-tiles.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 import {
   byId,
   checkRules,

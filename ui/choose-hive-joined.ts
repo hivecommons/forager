@@ -3,7 +3,7 @@
 
 import { joinFailureText, LOADING, refusedForHttp } from "./hive-choice.js";
 import type { JoinedHive } from "./hive-choice.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 import {
   byId,
   chip,

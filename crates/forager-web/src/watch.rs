@@ -1,7 +1,6 @@
-//! Pass the background service's state to every open tab as it changes, as
-//! the window's `watch_state` does. Reconnects when the service restarts,
-//! and starts it again, a few times, when it is gone. Returns once Forager
-//! has quit.
+//! Pass the background service's state to every open tab as it changes.
+//! Reconnects when the service restarts, and starts it again, a few times,
+//! when it is gone. Returns once Forager has quit.
 
 use crate::server::App;
 use forager_core::protocol::Event;
@@ -20,8 +19,7 @@ const MAX_RESPAWNS: u32 = 5;
 const HEALTHY_CONNECTION: Duration = Duration::from_secs(60);
 
 /// Consecutive starts of the service since the last connection that held,
-/// whether they were this loop's own or a contributor's restart ask, as the
-/// window counts them in `src-tauri/src/service/mod.rs`.
+/// whether they were this loop's own or a contributor's restart ask.
 static RESPAWNS: AtomicU32 = AtomicU32::new(0);
 
 /// Set once the contributor has quit Forager and this process is ending.

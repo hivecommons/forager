@@ -1,14 +1,6 @@
 # Forager Permissions
 
-Forager requests the following permissions beyond the standard app sandbox. Each is required for a specific reason.
-
-This list is checked against the Flatpak manifest
-(`flatpak/io.github.hivecommons.Forager.yml`) on every pull request: a D-Bus
-name or filesystem grant in the manifest's `finish-args` that this document
-does not name fails the build. The display, network and GPU grants need no
-entry. See [Script checks on pull requests](building.md#script-checks-on-pull-requests).
-
----
+Forager uses the following resources on your computer.
 
 ## Host container runtime access
 
@@ -17,11 +9,10 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 **Reason:** Hive relay tasks run inside containers on the host, so Forager needs Podman or Docker installed and shows a setup error until one is. Forager itself never manages containers: starting, stopping and monitoring them belongs to hivectl and the hive relay.
 
 **Details:**
-- During setup, runs podman info, docker info and podman version to see whether containers can run — inside the Flatpak, on the host through the Flatpak portal. When there is no Podman or Docker, a shell there also reads /etc/os-release or /usr/lib/os-release and looks whether /run/ostree-booted is there, so that the setup step can show the install command for your system. The setup checks send none of it anywhere
+- During setup, runs podman info, docker info and podman version to see whether containers can run. When there is no Podman or Docker, a shell there also reads /etc/os-release or /usr/lib/os-release and looks whether /run/ostree-booted is there, so that the setup step can show the install command for your system. The setup checks send none of it anywhere
 - Checks the isolation runtime each relay reports is one of podman, docker or krun, and stops a relay that reports none (a relay outside a container must not run)
 - Never starts, stops, pauses or monitors containers itself — relay control goes through hivectl (see "hivectl execution")
-- While a session window is open, runs one docker exec or podman exec in that relay's container, inside the Flatpak through its portal. It reads the screen of the relay's tmux session about once a second to show it, and ends with the window. When you choose Take control there, a second one attaches to the session and types your keys, until you go back to watching, close the window or press no key for ten minutes. Nothing of the session or your keys is saved or logged: only whether the session's command could be read at all, never what it shows
-- The Flatpak manifests request read-only access to the runtime sockets at $XDG_RUNTIME_DIR (xdg-run/podman, xdg-run/docker); no Forager code reads them — they remain from the socket-detection design in the spike (docs/spikes/flatpak-host-access.md), which the version probe replaced
+- While a session tab is open, runs one docker exec or podman exec in that relay's container. It reads the screen of the relay's tmux session about once a second to show it, and ends with the tab. When you choose Take control there, a second one attaches to the session and types your keys, until you go back to watching, close the tab or press no key for ten minutes. Nothing of the session or your keys is saved or logged: only whether the session's command could be read at all, never what it shows
 
 ---
 
@@ -36,7 +27,7 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 - Joining a hive at its own address: `hivectl hives add <hive> --hub <address>` registers with the hive there and saves the profile. The address is the one you typed, in the form hivectl keeps, and one without encryption waits for your acceptance before Forager runs the join (see "Host network access")
 - Named relays beside the hive's own: `hives add <hive> --relay <name> --backend <tool> --model <model> --effort <effort>` saves one (without `--model` and `--effort` for Bob, which chooses both itself, and with an empty `--effort` for a tool that keeps the effort of its own setup), after `backends check <tool>` has hivectl look for the tool's program and record that it is there, and `hives remove <name> --yes` removes it together with its instance directory and records. The removal is destructive and `--yes` skips hivectl's confirmation prompt, because Forager runs hivectl with no terminal to answer it
 - The AI tool saved on a hive's own profile: `hives set <hive> -o json --backend <tool> --model "" --effort ""` changes it, after the same `backends check <tool>`, and `hives set <hive> -o json --clear-ai-tool` removes it. Forager runs neither while the hive's own relay runs, and only when you confirm the change on the Hives page
-- An API key saved for an AI tool is given to `hivectl relay start` in that program's environment, inside the Flatpak through a pipe, never on a command line. hivectl hands it to the relay's container by name
+- An API key saved for an AI tool is given to `hivectl relay start` in that program's environment, never on a command line. hivectl hands it to the relay's container by name
 - Relay start, stop, pause, resume, status, drain
 - When you set an agent role for a relay, Forager adds `HIVE_AGENT_ROLE=<role>` to the environment of the one `hivectl relay start` call for that relay; without a role it adds nothing
 - When a relay is started with a model and effort, Forager adds `AGENT_BACKEND=claude`, `AGENT_MODEL=<model>` and `AGENT_REASONING_EFFORT=<effort>` to the environment of that one `hivectl relay start` call; without them it adds none of the three. For a tool that keeps the effort of its own setup, such as OpenRouter, `AGENT_REASONING_EFFORT` is empty, and the relay tells the hive that the effort is not known. Forager refuses, before it runs hivectl, a chosen model or effort that is empty or contains a space, a single or double quote, `$`, a backtick, a backslash, a comma or a control character. A profile that saves its own model or effort in hivectl keeps it: hivectl uses the saved value and not the one Forager adds. The same goes for a saved backend, so Forager reads `hivectl hives list` before the start and refuses to start a profile that saves another AI tool than the chosen one; for Claude Code, a list that cannot be read does not stop the start
@@ -56,7 +47,6 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 - hivectl version and capability queries
 - When hivectl or Claude Code is missing or not signed in, the setup checks have a shell on the host look for hivectl and claude on your PATH and in ~/.local/bin, to say whether to install the program or to log out and back in
 - When hivectl is not installed and hive's latest release has a signed one, the setup checks offer to download it. Only when you choose that, Forager verifies the file and has a shell on the host write it to ~/.local/bin/hivectl; it never replaces a hivectl that is there
-- Inside the Flatpak, spawns hivectl, gh, claude, podman and docker on the host through the Flatpak portal (org.freedesktop.Flatpak)
 
 ---
 
@@ -64,15 +54,14 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 
 **Type:** filesystem (read-only)
 
-**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. The sandbox grant is read-only, so Forager never writes to this directory: joining a hive and changing profiles is hivectl's work on the host (see "hivectl execution"), and Forager's own settings and consent records live in its settings file, not here. Forager reads the directory for one thing, the stored GitHub sign-in; profiles and relay state are read by spawning hivectl, not through this grant.
+**Reason:** hivectl stores shared profiles, credentials, and relay state in ~/.config/hive. Forager reads the stored GitHub sign-in directly and uses hivectl to read profiles and relay state.
 
 **Details:**
-- The Flatpak manifests grant --filesystem=~/.config/hive:ro — read-only access, no writes
-- Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works; inside the Flatpak, a ~/.config/hive created after Forager started is not visible in the sandbox, so the file is read by cat on the host through the Flatpak portal instead
+- Read: the GitHub sign-in file gh/hosts.yml, to check whether a stored sign-in still works
 - The token in gh/hosts.yml is the GitHub CLI's plaintext format, not encrypted; verifying a stored sign-in and sending a report from the Feedback page send it to https://api.github.com over HTTPS (see "Host network access"), and Forager never writes it anywhere
 - Profiles and relay state are read by spawning hivectl on the host (hives list, relay status), never by reading this directory
-- New profiles, created when you join a hive, are written by hivectl on the host through the Flatpak portal, not through this grant
-- Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json — inside the Flatpak, ~/.var/app/io.github.hivecommons.Forager/config/forager/settings.json), not here
+- New profiles, created when you join a hive, are written by hivectl
+- Forager's own settings and consent records live in its settings file (<config_dir>/forager/settings.json), not here
 
 ---
 
@@ -110,13 +99,12 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 
 **Type:** ipc
 
-**Reason:** The Forager window communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when the window closes) while the window stays lightweight.
+**Reason:** The local web server communicates with the background service over an authenticated Unix socket. This keeps your credentials and state in the service (which persists when tabs close) on this computer.
 
 **Details:**
 - Socket directory created with 0700 permissions (user-only)
 - Auth token file created with 0600 permissions
 - Lock file, so a second service leaves a running one's socket alone
-- Owns a session-bus name (dev.hivecommons.forager.SingleInstance), so starting Forager again opens the window of the Forager already running instead of a second one; the Flatpak is granted this name
 - Newline-delimited JSON protocol with versioned commands/events
 - No network exposure — local user only
 
@@ -143,7 +131,7 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 
 **Type:** ipc
 
-**Reason:** Forager shows a notification when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn. Uses the platform notification portal (Freedesktop/DBus).
+**Reason:** Forager shows a notification when a sign-in has ended, when a paused task is handed back to the hive and when the running version was withdrawn. It sends notifications through the desktop session bus.
 
 **Details:**
 - GitHub login expired
@@ -151,35 +139,18 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 - API key refused by the server of the AI tool
 - Paused task handed back
 - Running version withdrawn because of a known problem
-- Forager needs attention, when the desktop has no tray to show it
+- A relay starts to need attention, even with every tab closed
 - Talks to org.freedesktop.Notifications on the session bus
 
 ---
 
-## Tray icon (status notifier)
+## Autostart (XDG autostart)
 
 **Type:** ipc
 
-**Reason:** Forager shows whether it is working, paused, idle or needs attention as an icon in the desktop's tray, where the desktop has one. It asks the session bus whether a tray host (org.kde.StatusNotifierWatcher) is running; without one, the window title and a notification show the state instead.
+**Reason:** Forager can start its background service at login through an XDG autostart entry. There is no in-app control for start-at-login yet: the Preferences page does not have one.
 
 **Details:**
-- Talks to org.kde.StatusNotifierWatcher on the session bus
-- Writes the icon image under $XDG_RUNTIME_DIR/tray-icon, where the tray host reads it; the Flatpak shares that folder with the host (xdg-run/tray-icon:create)
-- Each state has its own icon shape and colour
-- The tray menu says what Forager is doing and can reopen the window
-
----
-
-## Autostart (XDG autostart or Flatpak Background portal)
-
-**Type:** ipc
-
-**Reason:** Forager can start its background service at login. Inside the Flatpak sandbox it can neither write the session's autostart directory (its own config directory is private to the app) nor name a binary path the host could run, so it asks the Background portal instead: the portal runs on the host, writes the autostart entry there itself, and builds its Exec from the command Forager hands it, so the entry works outside the sandbox. Outside the Flatpak (a build run directly from the repository), Forager writes the standard XDG autostart entry itself. There is no in-app control for start-at-login yet: the Preferences page does not have one.
-
-**Details:**
-- Talks to org.freedesktop.portal.Background on the session bus, to ask for the login entry
-- Inside the Flatpak the portal writes the autostart entry on the host; Forager writes none itself, and keeps the granted choice in its own settings
-- Outside the Flatpak, Forager writes ~/.config/autostart/forager.desktop itself, running the same --service command
 - No in-app control for start-at-login exists yet
 
 ---
@@ -191,9 +162,8 @@ entry. See [Script checks on pull requests](building.md#script-checks-on-pull-re
 **Reason:** Some AI tools have no sign-in of their own and need an API key. Forager keeps such a key in the desktop's password store.
 
 **Details:**
-- Runs libsecret's `secret-tool`, which the Flatpak's runtime carries. The key goes to it on stdin, never on a command line
-- Inside the Flatpak, libsecret keeps the keys in Forager's own folder, encrypted with a key from the desktop's Secret portal. Every Flatpak app may ask that portal, so no permission is requested, and Forager cannot read other programs' passwords
-- Outside the Flatpak, libsecret uses the desktop's Secret Service, such as KWallet or GNOME Keyring
+- Runs libsecret's `secret-tool`. The key goes to it on stdin, never on a command line
+- Libsecret uses the desktop's Secret Service, such as KWallet or GNOME Keyring
 - `tool-keys.json` beside Forager's settings says which tools have a key, never the key
 - The key saved for your own server is removed when its address becomes that of another server or is emptied, so no server is sent the key of another one. A key is not saved when the address became that of another server after you entered it
 - A running relay has its key in the environment of its container, so `podman inspect` or `docker inspect` shows it to anyone who can run them as you. Forager itself never shows a saved key again, writes it to no log, and does not put it in a feedback report

@@ -3,13 +3,6 @@ use crate::test_env::EnvVar;
 use forager_core::protocol::{CommandExt, Event, EventExt};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// The window's commands that the browser version does not answer yet, each
-/// with what is still to come for it (hivecommons/forager#798). Every entry
-/// here is one a page of the window can call; take it out once the browser
-/// version answers it. There are none left: every command a page of the
-/// window can call is answered in the browser, on one of its two origins.
-const NOT_YET: &[(&str, &str)] = &[];
-
 /// An app to run commands against. Nothing here reads its frontend
 /// directory.
 fn app() -> std::sync::Arc<crate::server::App> {
@@ -26,21 +19,6 @@ fn repository_file(path: &str) -> String {
     std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-/// The commands the window registers in `src-tauri/src/main.rs`.
-fn window_commands() -> Vec<String> {
-    let main = repository_file("src-tauri/src/main.rs");
-    let list = main
-        .split("generate_handler![")
-        .nth(1)
-        .and_then(|rest| rest.split(']').next())
-        .expect("main.rs registers its commands with generate_handler!");
-    list.split(',')
-        .filter_map(|entry| entry.trim().rsplit("::").next())
-        .filter(|name| !name.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 /// The commands the pages in `ui/` call by name.
 fn page_commands() -> std::collections::BTreeSet<String> {
     let call = regex_lite(r#"invoke"#);
@@ -49,7 +27,7 @@ fn page_commands() -> std::collections::BTreeSet<String> {
     for entry in std::fs::read_dir(ui).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if !name.ends_with(".ts") || name.ends_with(".test.ts") || name == "tauri.ts" {
+        if !name.ends_with(".ts") || name.ends_with(".test.ts") {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -96,39 +74,11 @@ fn regex_lite(word: &'static str) -> impl Fn(&str) -> Vec<String> {
 }
 
 #[test]
-fn every_command_of_the_window_is_answered_or_listed_as_not_yet() {
-    let window = window_commands();
-    assert!(window.len() > 50, "found only {window:?}");
-    for name in &window {
-        let answered = COMMANDS.contains(&name.as_str());
-        let not_yet = NOT_YET.iter().any(|(n, _)| n == name);
-        assert!(
-            answered != not_yet,
-            "{name}: the browser version must answer it or list it in NOT_YET, not both"
-        );
-    }
-    for name in COMMANDS.iter().chain(NOT_YET.iter().map(|(n, _)| n)) {
-        assert!(
-            window.iter().any(|w| w == name),
-            "{name} is not a command of the window"
-        );
-    }
-}
-
-#[test]
-fn every_command_a_page_calls_exists_in_the_window_and_the_browser() {
+fn every_command_a_page_calls_exists_on_the_server() {
     let pages = page_commands();
     assert!(pages.contains("get_state"), "found only {pages:?}");
-    let window = window_commands();
     for name in &pages {
-        assert!(
-            window.contains(name),
-            "a page calls {name}, which the window lacks"
-        );
-        assert!(
-            COMMANDS.contains(&name.as_str()) || NOT_YET.iter().any(|(n, _)| n == name),
-            "a page calls {name}, which the browser version neither answers nor lists"
-        );
+        assert!(COMMANDS.contains(&name.as_str()), "the server lacks {name}");
     }
 }
 
@@ -166,7 +116,7 @@ async fn a_claude_code_prompt_that_was_not_asked_for_is_expired() {
 }
 
 #[tokio::test]
-async fn window_commands_answer_with_what_the_tab_does() {
+async fn navigation_commands_answer_with_what_the_tab_does() {
     let app = app();
     let answer = run(
         "open_help",

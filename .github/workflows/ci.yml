@@ -128,21 +128,17 @@ jobs:
           if-no-files-found: error
 
   a11y:
-    name: Accessibility gate (WebKitGTK)
-    runs-on: ubuntu-24.04
+    name: Page and accessibility tests (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install system dependencies (WebKitGTK, Node)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            pkg-config
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -182,15 +178,3 @@ jobs:
           shellcheck scripts/install.sh
           ./scripts/install.sh --self-test
           ./scripts/install.sh --self-test-signature
-
-  flatpak-permissions-check:
-    name: Flatpak permissions documentation check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          ./scripts/check-flatpak-permissions.sh --self-test
-          ./scripts/check-flatpak-permissions.sh

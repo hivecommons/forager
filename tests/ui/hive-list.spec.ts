@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -68,7 +68,7 @@ const open = async (page: Page, chosen: string | null = null) => {
         describe(index: number, description: string, before: number) {
           channels[channels.length - 1 - before].onmessage({ index, description });
         },
-        __TAURI__: {
+        foragerTest: {
           core: {
             Channel: class {
               constructor(public onmessage: (message: unknown) => void) {}

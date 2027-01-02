@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { contentSecurityPolicy, expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 // The window that shows a relay's live session, and the buttons that open it.
-
-const { csp } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).app.security;
 
 const screenOf = (...lines: string[]) => ({
   columns: 200,
@@ -35,7 +32,7 @@ const open = async (page: Page, view: object | "fails", clipboard: "works" | "fa
     const response = await route.fetch();
     await route.fulfill({
       response,
-      headers: { ...response.headers(), "content-security-policy": csp },
+      headers: { ...response.headers(), "content-security-policy": contentSecurityPolicy },
     });
   });
   await page.addInitScript(
@@ -61,7 +58,7 @@ const open = async (page: Page, view: object | "fails", clipboard: "works" | "fa
       });
       Object.assign(window, {
         app,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               app.calls.push(command);
@@ -425,7 +422,7 @@ const openMain = async (page: Page, path: string, state: object, failure: string
       Object.assign(window, {
         opened,
         send: (payload: unknown) => hear({ payload }),
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args?: { relay?: string }) {
               if (command === "get_state") return state;

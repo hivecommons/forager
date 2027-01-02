@@ -4,8 +4,7 @@
 # the pull request that splits it. Do not raise an entry or add one.
 # Counts were refreshed once when enforcement began (#945).
 1049 crates/forager-core/src/hive/fake.rs
-1529 crates/forager-core/src/hive/hivectl.rs
+1526 crates/forager-core/src/hive/hivectl.rs
 1759 crates/forager-core/src/service/relay.rs
 1585 crates/forager-core/src/service/runtime.rs
 5253 crates/forager-core/src/service/state_machine.rs
-955 src-tauri/src/commands.rs

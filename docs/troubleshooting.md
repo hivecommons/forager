@@ -1,17 +1,8 @@
 # Troubleshooting
 
-Forager reports most problems as a **needs attention** state with a reason:
-the window shows the state and its reason, the tray icon and window title
-carry the state (`Forager — Needs attention`), and, on a desktop with no
-tray, a desktop notification says when Forager comes to need attention
-(with a tray, the icon changes and no notification fires). With several relays
-these name the first one that needs something. This page is
-the runbook for those reasons: what each one means, what to try first, and
-what to attach to a bug report when nothing here fixes it.
-
-The reason codes below are the ones the app surfaces today. The text
-in the window is quoted from the app; search for the text you see, or the
-code the bug report asks for.
+The Status page shows the current state and its reason. Forager sends a
+desktop notification when a relay starts to need attention, even with all
+tabs closed. Search for the message you see on the page or in the log.
 
 ## Reasons and recovery
 
@@ -48,7 +39,7 @@ Your AI tool's remaining quota reached the reserve, the share Forager keeps
 for your own use: 20% unless you changed it. New work is held until the
 quota resets.
 
-*What to do:* nothing — work resumes after your quota resets. The window
+*What to do:* nothing — work resumes after your quota resets. The page
 shows how much is left and where your reserve sits. To lend more, choose a
 lower share under **Keep for myself** on the Preferences page. Even with
 0%, new work is held once nothing is left.
@@ -195,12 +186,11 @@ are under **Contributing**, with the name of the tool.
 If the key cannot be saved, or a start says that the password store cannot be
 used, the row or the message says why:
 
-- **It did not answer:** the store is locked. Unlock it in the window your
+- **It did not answer:** the store is locked. Unlock it in the dialog your
   desktop shows, or in its password program (KWallet or GNOME Keyring). Then
   paste the key and choose **Save** again: a key that was not saved is not left
   in the box. After a refused start, choose **Start** again.
-- **`secret-tool` is not installed:** this is only for Forager outside the
-  Flatpak. Install your system's package for it, called libsecret,
+- **`secret-tool` is not installed:** install your system's package for it, called libsecret,
   libsecret-tools or similar.
 - **Any other message:** your desktop may have no password store running. Set up
   KWallet or GNOME Keyring, sign in to the desktop again, and save the key once
@@ -312,7 +302,7 @@ is old, update your hivectl install.
 ### `FEATURE_MISSING` — "This hivectl cannot …" / "Hive cannot …"
 
 The hive or hivectl lacks an optional feature Forager knows how to use.
-The window names the specific one; the common cases:
+The page names the specific one; the common cases:
 
 | Text shown | What it means | What to do |
 | --- | --- | --- |
@@ -334,9 +324,7 @@ they wait on is in [the hive change proposals](hive-changes/README.md).
 Relays run their tasks in a container, and no container runtime was found
 on your machine. (This also covers `hivectl` itself not being found.)
 
-*What to do:* install Podman or Docker and restart Forager. On a Flatpak
-install, the runtime is reached through the host; see
-[permissions](permissions.md) for what Forager requests for that.
+*What to do:* install Podman or Docker and restart Forager.
 
 ### `CONSENT_NEEDED` — "Consent required before starting work"
 
@@ -350,7 +338,7 @@ choose **Continue**.
 ### `SETUP_INCOMPLETE` — "Setup incomplete; see checklist"
 
 Something needed to start work is missing — an unfinished sign-in, a
-missing tool, or another failed precondition. The window shows the
+missing tool, or another failed precondition. The page shows the
 checklist with the missing item marked.
 
 *What to do:* complete the missing items in the setup checklist. This
@@ -372,7 +360,7 @@ operator's problem, not yours.
 ### `RELAY_STATUS_UNREADABLE` — "Cannot read the relay's status; the display may be stale"
 
 Forager polls the relay's status and could not read it four polls in a
-row — long enough that what the window shows can no longer be trusted,
+row — long enough that what the page shows can no longer be trusted,
 so it asks for attention instead of showing an unverified "working". A
 single failed poll is ignored and the first successful poll clears this
 and resumes the normal display. It also comes when `hivectl` did not list
@@ -402,13 +390,13 @@ the relay has stopped.
 
 *What to do:* choose **Stop contributing** on the Status page again, or **Stop**
 for a relay on the Your relays page. If it keeps failing, run
-`hivectl relay stop <name>` in a terminal, with the name the window shows; for
+`hivectl relay stop <name>` in a terminal, with the name the page shows; for
 a copy such as "docs 2" type `docs.2`. It says what `hivectl` itself sees. To
 keep the relay instead, choose **Pause** and then **Resume**.
 
 ### `RELAY_SUPERVISION_CRASHED` — "Checking the relay crashed; the display may be stale"
 
-Forager's own check on the relay crashed during a poll, so what the window
+Forager's own check on the relay crashed during a poll, so what the page
 shows can no longer be trusted. The relay itself may be fine.
 
 *What to do:* nothing at first — the display recovers once a check
@@ -448,7 +436,7 @@ Agent role box and Start again.
 
 A relay ran when Forager's background service last ended, and you had not
 stopped it: you logged out or restarted the computer, the service crashed,
-or a newer Forager window replaced it. Work does not start again by itself.
+or a newer Forager process replaced it. Work does not start again by itself.
 
 With several relays the message is "Your relays have not started again".
 
@@ -464,7 +452,7 @@ A newer Forager release exists. This is a notice, not a failure.
 *What to do:* choose **Quit Forager**, then download the newer release from
 Forager's releases page
 (`github.com/hivecommons/forager/releases`) and install it over this one,
-as the window's message says; the commands are under
+as the page's message says; the commands are under
 ["Forager … has a known problem"](#forager--has-a-known-problem). If you
 hit another reason on this page, update first — it may already be fixed.
 
@@ -485,7 +473,7 @@ under [Diagnostics](#diagnostics).
 ## Relay verb failures
 
 Besides the reason states above, relay operations can fail outright.
-Each shows an error notice: a line in the window with the words in the
+Each shows an error notice: a line in the page with the words in the
 table below. A failed stop also puts Forager in a needs-attention state, which
 stays until the relay stops ([`RELAY_STOP_FAILED`](#relay_stop_failed--the-relay-could-not-be-stopped-it-may-still-take-work)).
 A failed "No new tasks" does so without a reason code, and only until the next
@@ -499,7 +487,7 @@ may briefly show Working until the next poll reports the pause again. A
 failed add or remove of a named relay only shows the notice as well:
 nothing is saved, and nothing is forgotten:
 
-| The window says | The log says | Code | What it means and what to do |
+| The page says | The log says | Code | What it means and what to do |
 | --- | --- | --- | --- |
 | "Could not add \<name\>: …" | "could not add the relay \<name\>: …" | `ADD_RELAY_FAILED` | The relay could not be added. Nothing is saved; try again, and check that the hive is reachable and the AI tool is installed. |
 | "The relay could not be started" | "could not start the relay: …" | `RELAY_START_FAILED` | Start could not launch the relay; see [its section above](#relay_start_failed--the-relay-could-not-be-started). |
@@ -507,11 +495,11 @@ nothing is saved, and nothing is forgotten:
 | "The paused task could not be continued: …" | "Cannot continue the paused task: …" | `RELAY_RESUME_FAILED` | Resume could not resume the relay. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not take new work again: …" | "Cannot let the relay take work again: …" | `RELAY_RESUME_FAILED` | Turning "No new tasks" off, Resume, or "Keep contributing" could not let the relay take new work again. After "Keep contributing" the relay still stops when its task is done, and a repair it is working on. Try again; if it keeps failing, stop the relay and Start again. |
 | "The relay could not be drained and may still take work: …" | "Cannot drain the relay: …" | `RELAY_DRAIN_FAILED` | "No new tasks" could not drain the relay, which may still take work. Try again; check the hive is reachable. |
-| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the window shows; for a copy such as "docs 2", `docs.2`) says what hivectl itself sees. |
+| "The relay could not be stopped; it may still take work" | "could not stop the relay: it may still take work" | `RELAY_STOP_FAILED` | The relay could not be stopped and may still take work. Forager keeps supervising it. After "Finish the current task, then quit" it tries the stop again every 15 seconds; otherwise try "Stop contributing" or "Quit Forager" again, or if it persists the relay may need manual attention — `hivectl relay stop <name>` from a terminal (the name the page shows; for a copy such as "docs 2", `docs.2`) says what hivectl itself sees. |
 | "Could not remove \<name\>: …" | "could not remove the relay \<name\>: …" | `REMOVE_RELAY_FAILED` | The relay could not be removed. Nothing is forgotten: it stays saved with its role, model and effort. A relay Forager runs is stopped for the removal first, and a stop that fails refuses the removal before this code (see the stop row above). Try again, and check that the hive is reachable. |
 
-The "…" stands for what hivectl said. The window does not show the code:
-look a failure up by the words, in the window or in the log (see
+The "…" stands for what hivectl said. The page does not show the code:
+look a failure up by the words, in the page or in the log (see
 [diagnostics](#diagnostics)), and use the code to name it in a bug report.
 
 A **hand-back that fails entirely** is quieter by design: the pause is
@@ -524,27 +512,20 @@ log and file a bug.
 
 ## "Not connected"
 
-The window and tray say **Not connected** when the window process lost
-its connection to Forager's background service (the `--service` process).
-The service keeps running the relay; only the display is lost.
-
-*What to do:* usually nothing — the window retries the connection every
-second and recovers on its own when the service returns. If it stays
-disconnected, the window starts the service again on its own (up to five
-times, with a growing pause); you can also choose **Restart service** from
-the tray menu or the disconnected window. If that does not help, choose
-**Quit Forager** in the window or the tray menu, then **Quit anyway**, and
-start Forager again, or look for the service in `ps` (it runs as
-`forager --service`) and check the log for why it exited.
+The Status page says **Not connected** when the web server loses its
+connection to the background service. Forager tries to restart the service
+up to five times. You can also choose **Restart service** on the page.
+If the tab says Forager itself has stopped answering, open Forager again
+from the app menu. See [Diagnostics](#diagnostics) if the problem persists.
 
 ## Forager is still running after I closed it
 
-Closing the window leaves Forager's background service, and its relay,
+Closing the tab leaves Forager's background service, and its relay,
 running. "Stop contributing" stops the relay and leaves Forager open. To end
-all of it, choose **Quit Forager** in the window or in the tray menu.
+all of it, choose **Quit Forager** in the sidebar.
 
 If a task is finished first, Forager quits when that task is done; until then
-the window says so and **Keep contributing** takes it back. If Forager says
+the page says so and **Keep contributing** takes it back. If Forager says
 that it has not quit, a relay could not be stopped. **Quit anyway** then ends
 Forager and may leave that relay running and using your quota: stop it with
 `hivectl relay stop <name>` in a terminal; for a copy such as "docs 2" type
@@ -557,7 +538,7 @@ Forager asks for your consent again, and the reserve, the AI tool, models,
 limits, roles and the hive you chose are back to their defaults. When the
 background service starts and cannot load its settings file, it starts with
 the defaults and renames the file to `settings.json.unreadable`, in the same
-folder. The window does not say so; the log has a WARN line that starts
+folder. The page does not say so; the log has a WARN line that starts
 `Ignoring unreadable settings` and ends with where the file went. Saved API
 keys are not in that file and are kept.
 
@@ -596,12 +577,11 @@ contain are under
 
 ## "Forager … has a known problem"
 
-The maintainers withdrew the version you are running. The window says
+The maintainers withdrew the version you are running. The page says
 "Forager X has a known problem; install Y from Forager's releases page
-instead." The tray line and the window title carry the warning as well, in
-parentheses after the state, and a desktop notification raises it once when
+instead." A desktop notification raises the warning once when
 the daily check first hears of the withdrawal, and again if the version
-to install changes — so you learn of it even with the window closed.
+to install changes — so you learn of it even with the page closed.
 
 *What to do:* choose **Quit Forager** and wait until it has quit, so that
 nothing of the faulty version keeps running.
@@ -609,7 +589,7 @@ nothing of the faulty version keeps running.
 **Browser version (`forager-web`, installed with `scripts/install.sh`):**
 whether Y is older or newer than your version, run the install script with
 `FORAGER_RELEASE_URL` pinned to release `vY` (replacing `vY` with the version
-the window names, from `github.com/hivecommons/forager/releases`):
+the page names, from `github.com/hivecommons/forager/releases`):
 
 `curl -fsSL https://raw.githubusercontent.com/hivecommons/forager/vY/scripts/install.sh | FORAGER_RELEASE_URL=https://github.com/hivecommons/forager/releases/download/vY bash`
 
@@ -617,34 +597,12 @@ The script checks the checksum and signature, replaces `forager-web` in your
 home folder, and keeps your settings and logs. Start Forager again from the
 app menu or by running `forager-web`.
 
-**Flatpak:** run `flatpak info io.github.hivecommons.Forager`. It shows the
-version you have, and whether the installation is `user` or `system`.
-
-For a bundle from the releases page
-(`github.com/hivecommons/forager/releases`), whether Y is older or newer than
-your version, download the two files of release `vY` for the architecture
-`uname -m` reports. In the folder that holds them, check the bundle, remove
-the app, then install the bundle (x86_64 shown). Stop if the check fails. For
-a `system` installation, use `--system` in place of `--user`.
-
-`sha256sum --check Forager-x86_64.flatpak.sha256`
-
-`flatpak uninstall --user io.github.hivecommons.Forager`
-
-`flatpak install --user ./Forager-x86_64.flatpak`
-
-Uninstalling this way keeps your settings and logs. Do not add
-`--delete-data`, which removes them.
-
 ## Diagnostics
 
 Forager writes a daily-rotated log under your XDG state dir:
 `$XDG_STATE_HOME/forager` — `~/.local/state/forager` by default — as
-`forager.log.<date>` files, keeping about a week. In a Flatpak install
-both processes run in the sandbox and the state dir is the app's own:
-`~/.var/app/io.github.hivecommons.Forager/.local/state/forager`.
-When the directory cannot be written (a read-only home, say), logs fall
-back to stderr. Both the window process and the background service
+`forager.log.<date>` files, keeping about a week. When the directory cannot be written (a read-only home, say), logs fall
+back to stderr. Both the page process and the background service
 write there, side by side. A panic in either process is logged there
 too: one `ERROR forager::panic` line with the thread, where it happened
 and the message.
@@ -668,8 +626,8 @@ alone, because what a command carries is not safe to log, and the frequent
 `GetState` polls are left out. A command the service cannot carry out leaves
 `Command <Name> failed: …` at ERROR, with the same number, except for a stop
 the service makes by itself, which has none. A join whose task dies before it
-finishes leaves `Command JoinHive failed: …` at WARN. When the window cannot
-reach the service, the window writes `Command <Name> sent to the service
+finishes leaves `Command JoinHive failed: …` at WARN. When the page cannot
+reach the service, the page writes `Command <Name> sent to the service
 failed: …` at WARN, without a number.
 
 The **Feedback** page, in the sidebar, writes a report with the last 200 of
@@ -677,7 +635,7 @@ these lines and takes private things out of them first (see
 [Sending feedback](getting-started.md#sending-feedback)). To write one
 yourself, attach:
 
-- the **state and reason** the app was showing (the words in the window,
+- the **state and reason** the app was showing (the words in the page,
   and the reason code from the sections above — for example
   `RELAY_STATUS_UNREADABLE`);
 - the **`forager.log.<date>` files** from the day the problem happened —

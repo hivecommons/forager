@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // A link that opens Forager at a hive (#798, Part 2): the Hives page asks
@@ -46,7 +46,7 @@ const openHives = async (page: Page, answers: Record<string, unknown> = {}) => {
       Object.assign(window, {
         calls,
         answers: all,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: Record<string, unknown> = {}) {
               calls.push([command, args]);
@@ -297,10 +297,10 @@ test("waiting for the hive's answer is not shown as an error, and a refusal is",
   await page.evaluate(() => {
     const test = window as unknown as {
       answer: (value: unknown) => void;
-      __TAURI__: { core: { invoke: Function } };
+      foragerTest: { core: { invoke: Function } };
     };
-    const real = test.__TAURI__.core.invoke;
-    test.__TAURI__.core.invoke = (command: string, args: unknown) =>
+    const real = test.foragerTest.core.invoke;
+    test.foragerTest.core.invoke = (command: string, args: unknown) =>
       command === "check_hive_rules"
         ? new Promise((done) => (test.answer = done))
         : real(command, args);
@@ -557,7 +557,7 @@ const openConsent = async (
       const all: Record<string, unknown> = answers;
       Object.assign(window, {
         calls,
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: Record<string, unknown> = {}) {
               calls.push([command, args]);
@@ -604,7 +604,7 @@ const openWelcome = async (page: Page, address: string) => {
     const calls: Call[] = [];
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args: Record<string, unknown> = {}) {
             calls.push([command, args]);
@@ -699,7 +699,7 @@ test("Start pressed right after typing a model waits for the hive's answer and t
   await expect(card.locator("#linked-rules")).toHaveText("This hive accepts this setup.");
   // The hive is slow to answer from now on.
   await page.evaluate(() => {
-    const core = (window as unknown as { __TAURI__: { core: { invoke: Function } } }).__TAURI__
+    const core = (window as unknown as { foragerTest: { core: { invoke: Function } } }).foragerTest
       .core;
     const real = core.invoke;
     core.invoke = async (command: string, args: unknown) => {

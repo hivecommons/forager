@@ -33,7 +33,7 @@ test("a link to a heading of a document leads to one that is there", () => {
     }
   }
   const address = /github\.com\/hivecommons\/forager\/blob\/main\/([\w./-]+\.md)#([\w-]+)/g;
-  for (const from of [...filesOf("ui", ".ts"), ...filesOf("src-tauri/src", ".rs")]) {
+  for (const from of [...filesOf("ui", ".ts"), ...filesOf("crates/forager-web/src", ".rs")]) {
     for (const [, to, heading] of read(from).matchAll(address)) links.push({ from, to, heading });
   }
   assert.ok(links.length > 0);

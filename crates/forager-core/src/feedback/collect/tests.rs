@@ -102,13 +102,13 @@ fn the_report_names_the_commit_of_the_running_build() {
         modified,
         committed_at: Some(1_798_282_120),
     };
-    assert_eq!(forager("Flatpak", None), format!("Forager {version} (Flatpak)"));
+    assert_eq!(forager("browser", None), format!("Forager {version} (browser)"));
     assert_eq!(
-        forager("Flatpak", Some(build(false))),
-        format!("Forager {version} (Flatpak), commit e193e9d9")
+        forager("browser", Some(build(false))),
+        format!("Forager {version} (browser), commit e193e9d9")
     );
     assert_eq!(
-        forager("Flatpak", Some(build(true))),
-        format!("Forager {version} (Flatpak), commit e193e9d9 with local changes")
+        forager("browser", Some(build(true))),
+        format!("Forager {version} (browser), commit e193e9d9 with local changes")
     );
 }

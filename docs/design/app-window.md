@@ -35,7 +35,7 @@ the conversion and what has been decided are in
   `body`, headings and links directly.
 - No inline `style` attribute, no `<style>` element and no `url()` in CSS.
   The app's content security policy (`default-src 'self'` in
-  `src-tauri/tauri.conf.json`) refuses inline `style` attributes and any
+  the local server’s policy) refuses inline `style` attributes and any
   `url()` that is `data:` or on another site; a stylesheet with no `url()`
   at all cannot get that wrong. Icons are inline `<svg>` in the page. A
   value that changes while the app runs (the usage bar, a check's state) is
@@ -65,7 +65,7 @@ the conversion and what has been decided are in
 ### The app window
 
 The main window opens at 800 x 600 and can shrink to 600 x 500
-(`src-tauri/tauri.conf.json`).
+(the local server’s policy).
 
 `<body class="app">` is a two-column grid that fills the window and never
 scrolls itself:
@@ -119,7 +119,7 @@ the width: at 600px a sidebar with words would leave main 412px, and
 
 The Welcome page (first run, before there is anything to navigate to) and
 the Permissions window (its own window, 700 x 600, a size set by
-`open_permissions` in `src-tauri/src/commands.rs`) have no sidebar.
+`open_permissions` in `crates/forager-web/src/commands.rs`) have no sidebar.
 
 `<main class="window">` is a column that fills the window:
 

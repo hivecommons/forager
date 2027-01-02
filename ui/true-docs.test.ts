@@ -29,7 +29,7 @@ test("the guide says what a mistake in the settings file costs", () => {
   assert.match(guide, /When there is no file yet, this is the smallest one that loads:/);
 });
 
-test("the tester guide sends you to Troubleshooting with the sentence the window shows", () => {
+test("the tester guide sends you to Troubleshooting with the sentence the client shows", () => {
   const guide = doc("testing");
   assert.doesNotMatch(guide, /Forager shows a code/);
   assert.match(
@@ -38,7 +38,7 @@ test("the tester guide sends you to Troubleshooting with the sentence the window
   );
 });
 
-test("the architecture page has a row for every command the window can send", () => {
+test("the architecture page has a row for every command the client can send", () => {
   const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   const commands = read("crates/forager-core/src/protocol.rs").match(
     /^pub enum Command \{\n([\s\S]*?)^\}/m,
@@ -73,7 +73,7 @@ test("the architecture page has a row for every command the window can send", ()
   );
 
   const table = read("docs/architecture.md")
-    .split("### Commands (window → service)\n")[1]
+    .split("### Commands (client → service)\n")[1]
     ?.match(/^\|.*(?:\n\|.*)*/m)?.[0];
   assert.ok(table, "no table of commands in architecture.md");
   const rows = table.split("\n");

@@ -9,7 +9,7 @@ import type { Mode } from "./simple-view-model.js";
 import { works } from "./relay-status.js";
 import type { SlowStart } from "./relay-status.js";
 import { errorText } from "./service-error.ts";
-import { invoke, listen } from "./tauri.js";
+import { invoke, listen } from "./commands.js";
 
 interface AppState {
   mode: Mode;

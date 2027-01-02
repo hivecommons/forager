@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -45,7 +45,7 @@ async function open(page: Page, service: Service): Promise<void> {
           reserve = percent;
           for (const handler of handlers) handler({ payload: state() });
         },
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string, args: { quotaReservePercent: number }) {
               switch (command) {

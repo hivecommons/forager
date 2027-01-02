@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Cargo workspace at the repo root (crates/forager-core, src-tauri).
+  # Cargo workspace at the repo root (crates/forager-core, crates/forager-web).
   - package-ecosystem: cargo
     directory: /
     schedule:

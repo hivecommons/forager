@@ -35,7 +35,7 @@ import { recentWork } from "./recent-work.ts";
 import { notStartedCard } from "./not-started-again.ts";
 import { takeSaved } from "./saved-news.ts";
 import { slowStartCard } from "./slow-start.ts";
-import { invoke, listen } from "./tauri.ts";
+import { invoke, listen } from "./commands.ts";
 import {
   byId,
   several,

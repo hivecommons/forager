@@ -10,7 +10,7 @@ interface Size {
   height: number;
 }
 
-// The main window as tauri.conf.json opens it, its smallest size, and the
+// The standard and compact browser viewports, and the
 // Permissions window.
 const WINDOW: Size = { width: 800, height: 600 };
 const SMALLEST: Size = { width: 600, height: 500 };

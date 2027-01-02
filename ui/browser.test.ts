@@ -11,7 +11,7 @@ import {
   showQuit,
 } from "./browser.ts";
 import { ServiceError } from "./service-error.ts";
-import { invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 
 type Sent = { url: string; init: RequestInit };
 

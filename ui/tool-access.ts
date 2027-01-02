@@ -4,7 +4,7 @@
 
 import { keySaved, toolInfo, toolOf } from "./ai-tool.js";
 import type { AccessState } from "./ai-tool.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 
 const KEY_OF_ANOTHER_SERVER =
   "The saved API key was removed, because it was for another server. Enter the key for this one.";

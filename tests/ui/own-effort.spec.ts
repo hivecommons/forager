@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 
 // No page offers an effort for an AI tool that none reaches.
@@ -43,7 +43,7 @@ const open = async (page: Page, url: string, state: object) => {
     const calls: [string, unknown][] = [];
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           Channel: class {},
           async invoke(command: string, args: unknown) {

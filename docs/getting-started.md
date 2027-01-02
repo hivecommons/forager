@@ -665,8 +665,7 @@ What you can do here:
 - **Open session** shows the AI at work: see
   [Watching the AI at work](#watching-the-ai-at-work).
 - **Quit Forager**, in the sidebar, stops every relay and closes Forager.
-  Closing the window does not: the relay goes on without it. In a browser tab,
-  quitting ends the program behind every tab; a tab left open then says only
+  Quitting ends the program behind every tab; a tab left open then says only
   that Forager has quit, and closing a tab stops nothing.
 
 What else is on the page:

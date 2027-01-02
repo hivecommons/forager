@@ -9,7 +9,7 @@ import { openCardWork, relayCardList } from "./relay-cards.ts";
 import { limitsCard } from "./relay-settings-model.ts";
 import type { JoinedHive } from "./hive-choice.ts";
 import { allRows, canKeep, relayNames, viewOf } from "./several-relays.ts";
-import { invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 import { byId, page } from "./simple-view-cards.ts";
 import { consentMissing, firstStep } from "./simple-view-model.ts";
 import { afterTaskText, relayStopped } from "./relay-status.ts";

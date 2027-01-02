@@ -4,7 +4,7 @@
 // two values are read when the button is pressed, so a page may change them
 // while it is open.
 
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 
 // Says under the page's header that Help did not open. Leaving for the Help page
 // instead would lose what was typed or picked here.

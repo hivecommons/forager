@@ -20,14 +20,17 @@ test("limits: the texts say the unit, the hive and what a running relay does", (
   assert.match(limitsSavedText(null, true), /^Saved as the default\..* keeps its limits until/);
 });
 
-test("limits: a change on its way for one hive is not saved for another", async () => {
+test("limits: a change on its way for one hive is not saved for another", async (t) => {
   const asked: unknown[] = [];
   const answers: (() => void)[] = [];
-  const invoke = (_command: string, args: unknown) => {
-    asked.push(args);
-    return new Promise<void>((done) => answers.push(done));
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = (_url, init) => {
+    asked.push(JSON.parse(String(init?.body)));
+    return new Promise<Response>((done) => answers.push(() => done(Response.json(null))));
   };
-  Object.assign(globalThis, { window: { __TAURI__: { core: { invoke } } } });
 
   const saves = [
     saveLimits("alpha", {}, { memory_gb: 8 }),

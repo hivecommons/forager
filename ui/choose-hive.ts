@@ -20,7 +20,7 @@ import type { RelayState, RelaySummary } from "./relay-status.js";
 import { toolOf } from "./ai-tool.js";
 import { onToolPick } from "./tool-tiles.js";
 import type { ToolState } from "./ai-tool.js";
-import { invoke, listen } from "./tauri.js";
+import { invoke, listen } from "./commands.js";
 import { keepInPlace } from "./keep-in-place.js";
 import { wireAddress } from "./choose-hive-address.js";
 import { openLinkedHive } from "./choose-hive-linked.js";

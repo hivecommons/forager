@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -47,7 +47,7 @@ test.beforeEach(async ({ page }) => {
       dropConnection() {
         emit("forager://disconnected", null);
       },
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: { enabled?: boolean }) {
             // "Recent work" reads by itself, which is no answer to a press.
@@ -78,7 +78,7 @@ test.beforeEach(async ({ page }) => {
               case "restart_service":
                 return null;
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },
@@ -271,9 +271,9 @@ test("reports a failed service restart and offers it again", async ({ page }) =>
   await page.evaluate(() => {
     const { core } = (
       window as unknown as {
-        __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
+        foragerTest: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
       }
-    ).__TAURI__;
+    ).foragerTest;
     const invoke = core.invoke;
     core.invoke = async (command, args) => {
       if (command === "restart_service") throw new Error("Service failed to start within timeout");
@@ -343,9 +343,9 @@ test("No new tasks reflects the command response rather than the requested setti
   await page.evaluate(() => {
     const { core } = (
       window as unknown as {
-        __TAURI__: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
+        foragerTest: { core: { invoke(command: string, args?: unknown): Promise<unknown> } };
       }
-    ).__TAURI__;
+    ).foragerTest;
     const invoke = core.invoke;
     core.invoke = async (command, args) => {
       const state = (await invoke(command, args)) as Record<string, unknown>;

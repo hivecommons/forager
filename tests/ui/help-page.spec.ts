@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -10,7 +10,7 @@ const SCHEMES = ["light", "dark"] as const;
 // The page colour app.css sets in each scheme.
 const PAGE_COLOUR = { light: "rgb(247, 248, 250)", dark: "rgb(8, 11, 15)" };
 
-// The main window as tauri.conf.json opens it, and its smallest size.
+// Standard and compact browser viewports.
 const WINDOW = { width: 800, height: 600 };
 const SMALLEST = { width: 600, height: 500 };
 
@@ -33,7 +33,7 @@ const open = async (page: Page, url: string, state: object | null = idle) => {
     Object.assign(window, {
       calls,
       send: (event: string, payload: unknown) => handlers.get(event)?.({ payload }),
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             if (command === "joined_hives") return [];
@@ -136,7 +136,7 @@ test("a table's rows are lists that fit the smallest window", async ({ page }) =
   await page.setViewportSize(SMALLEST);
   const document = page.getByRole("article");
   const row = document.locator("dl").filter({ hasText: "RELAY_PAUSE_FAILED" });
-  const names = ["The window says", "The log says", "Code", "What it means and what to do"];
+  const names = ["The page says", "The log says", "Code", "What it means and what to do"];
   await expect(row.locator("dt")).toHaveText(names);
   await expect(row.locator("dd").nth(2)).toHaveText("RELAY_PAUSE_FAILED");
   // The code is on one line.

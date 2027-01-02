@@ -10,9 +10,7 @@
 //! Nothing of a session is logged or saved: only whether its command could be
 //! read at all, never what it shows.
 //!
-//! The reading and controlling of a session is `forager-core`'s, as the
-//! window's `src-tauri/src/session.rs` uses it; only the window itself is
-//! replaced, by a tab.
+//! Session I/O is handled by forager-core.
 
 use crate::commands::Action;
 use crate::server::App;

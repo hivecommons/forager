@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./scripted-service.ts";
 import { typeModel } from "./type-model";
 
 type Saved = { model: string; effort: string };
@@ -44,7 +44,7 @@ async function open(page: Page, service: Service): Promise<void> {
         if (choice && chosen !== null) saved[chosen] = choice;
         for (const handler of handlers) handler({ payload: state() });
       },
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args: { hive: string; model: string; effort: string }) {
             switch (command) {
@@ -90,7 +90,7 @@ async function open(page: Page, service: Service): Promise<void> {
                 calls.push("start");
                 throw "refused by the test";
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },

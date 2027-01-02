@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 import type { Page } from "@playwright/test";
 import { typeModel } from "./type-model";
 
@@ -36,11 +36,11 @@ const openSimpleView = async (
       let state = initial;
       const handlers = new Map<string, ((event: { payload: unknown }) => void)[]>();
       Object.assign(window, {
-        __TAURI__: {
+        foragerTest: {
           core: {
             async invoke(command: string) {
               if (command === "get_state") return state;
-              if (command !== failing) throw new Error(`Unexpected Tauri command: ${command}`);
+              if (command !== failing) throw new Error(`Unexpected Forager command: ${command}`);
               state = { ...state, ...failure.change };
               for (const handler of handlers.get("forager://state") ?? [])
                 handler({ payload: state });
@@ -76,7 +76,7 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
       hive: null,
     };
     Object.assign(window, {
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string) {
             switch (command) {
@@ -117,7 +117,7 @@ const startOnChooseHive = async (page: Page, failure: Failure) => {
                 state = { ...state, ...failure.change };
                 throw failure.error;
               default:
-                throw new Error(`Unexpected Tauri command: ${command}`);
+                throw new Error(`Unexpected Forager command: ${command}`);
             }
           },
         },

@@ -12,7 +12,7 @@ import {
 } from "./hive-choice.js";
 import type { FoundHive } from "./hive-choice.js";
 import { HTTP_REMEMBERED, httpWarning } from "./http-warning.js";
-import { invoke } from "./tauri.js";
+import { invoke } from "./commands.js";
 import { byId, isListed, join, page, renderSetup, say } from "./choose-hive.js";
 import type { ForagerState } from "./choose-hive.js";
 

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./scripted-service.ts";
 
 // "Stop all" can be pressed while a start pressed on the same page still checks
 // the setup: the app then has the stop first, and the start after it.
@@ -27,7 +27,7 @@ test("Stop all can be pressed while a start is on its way", async ({ page }) => 
     const calls: unknown[] = [];
     Object.assign(window, {
       calls,
-      __TAURI__: {
+      foragerTest: {
         core: {
           async invoke(command: string, args?: unknown) {
             if (command === "joined_hives")

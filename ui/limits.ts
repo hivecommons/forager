@@ -1,6 +1,6 @@
 // The memory and CPU limits of a relay's container: the defaults, on the
 // Preferences page, and a hive's own, on the Hives page.
-import { invoke } from "./tauri.ts";
+import { invoke } from "./commands.ts";
 
 /// What the service keeps. A limit that is missing was not chosen.
 export interface RelayLimits {

@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::process::ExitStatusExt;
 
 #[test]
 fn only_the_foragers_own_tab_address_is_an_answer() {

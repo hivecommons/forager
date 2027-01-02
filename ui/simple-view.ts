@@ -28,7 +28,7 @@ import {
   withToolName,
 } from "./simple-view-model.ts";
 import type { SimpleState } from "./simple-view-model.ts";
-import { failureText, startCancelled, startFailure, works } from "./relay-status.ts";
+import { failureText, relayStarting, startCancelled, startFailure, works } from "./relay-status.ts";
 import { relayNames, viewOf, whyRelay } from "./several-relays.ts";
 import { knownNames, shownName } from "./relay-copies.ts";
 import { recentWork } from "./recent-work.ts";
@@ -164,9 +164,13 @@ export function render(): void {
 
   const checkbox = byId<HTMLInputElement>("no-new-tasks");
   // Without a running relay there is nothing to finish and nothing to stop.
-  // While a stop waits for its task the switch cannot change anything.
+  // While a stop waits for its task the switch cannot change anything, and
+  // a relay hivectl is bringing back has no container to hold.
   checkbox.disabled =
-    page.state.mode === "Paused" || !relayRunning(page.state) || Boolean(page.state.after_task);
+    page.state.mode === "Paused" ||
+    !relayRunning(page.state) ||
+    Boolean(page.state.after_task) ||
+    relayStarting(page.state);
   checkbox.checked = page.state.mode === "Draining";
 
   // The way back from a stop that waits for its task.

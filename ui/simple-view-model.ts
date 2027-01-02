@@ -4,7 +4,7 @@
 import { toolInfo, toolOf } from "./ai-tool.ts";
 import { afterTaskText, besideWords, capital, newTasks, noNewTasksText } from "./relay-status.ts";
 import { knownNames, shownName } from "./relay-copies.ts";
-import { reasonText, relayStopped, stoppedText, works } from "./relay-status.ts";
+import { reasonText, relayStarting, relayStopped, stoppedText, works } from "./relay-status.ts";
 import type { BesideView, QuotaView, RelayState, RelaysState, SlowStart } from "./relay-status.ts";
 
 export type Mode = RelayState["mode"];
@@ -93,7 +93,7 @@ interface MaybeStarting {
   hive?: { hive_name: string } | null;
   starting?: SlowStart | null;
   task?: object | null;
-  relay?: { beside?: BesideView[] } | null;
+  relay?: { beside?: BesideView[]; status?: unknown } | null;
   relays?: { name: string; mode: Mode; task: object | null; relay?: MaybeStarting["relay"] }[];
   ended?: { name: string; mode: Mode; task: object | null }[];
 }
@@ -110,8 +110,10 @@ function severalKinds(state: MaybeStarting & { mode: Mode }, taskRunning: boolea
   // One that starts is in neither list yet, unless it ended before.
   const first = starts && !ownRelayStarts(state) && !named.some((row) => row.name === starts);
   return [
-    ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning),
-    ...named.map((row) => (row.name === starts ? "working" : statusKind(row.mode, works(row)))),
+    ownRelayStarts(state) || relayStarting(state) ? "working" : statusKind(state.mode, taskRunning),
+    ...named.map((row) =>
+      row.name === starts || relayStarting(row) ? "working" : statusKind(row.mode, works(row)),
+    ),
     ...(first ? (["working"] as const) : []),
   ];
 }
@@ -124,9 +126,11 @@ const startLabel = (starting: SlowStart): string =>
   starting.downloading ? "Downloading…" : "Starting…";
 
 /// The words in the banner of one relay: the mode's, or that it is the hive's
-/// own relay and is still being started.
+/// own relay and is still being started, or that `hivectl` is bringing it
+/// back.
 export function bannerLabel(state: MaybeStarting & { mode: Mode }): string {
-  return ownRelayStarts(state) ? startLabel(state.starting!) : modeLabel(state.mode);
+  if (ownRelayStarts(state)) return startLabel(state.starting!);
+  return relayStarting(state) ? "Starting…" : modeLabel(state.mode);
 }
 
 /// The kind those words go with.
@@ -134,7 +138,9 @@ export function bannerKind(
   state: MaybeStarting & { mode: Mode },
   taskRunning: boolean,
 ): StatusKind {
-  return ownRelayStarts(state) ? "working" : statusKind(state.mode, taskRunning);
+  return ownRelayStarts(state) || relayStarting(state)
+    ? "working"
+    : statusKind(state.mode, taskRunning);
 }
 
 /// The name at the foot of the sidebar: the relay that starts while no added
@@ -146,14 +152,16 @@ export function sidebarName(state: MaybeStarting & { mode: Mode }): string {
 }
 
 /// The words at the foot of the sidebar: the mode's, or that a relay is still
-/// being started. With more than one relay, how many work.
+/// being started, or that `hivectl` is bringing it back. With more than one
+/// relay, how many work.
 export function sidebarLabel(state: MaybeStarting & { mode: Mode }): string {
   const kinds = severalKinds(state, works(state));
   if (kinds.length > 0) {
     const working = kinds.filter((kind) => kind === "working");
     return `${working.length} of ${kinds.length} working`;
   }
-  return state.starting ? startLabel(state.starting) : modeLabel(state.mode);
+  if (state.starting) return startLabel(state.starting);
+  return relayStarting(state) ? "Starting…" : modeLabel(state.mode);
 }
 
 /// The kind those words go with. The mode is Idle during a start, and the
@@ -168,7 +176,7 @@ export function sidebarKind(
     kinds.includes(kind),
   );
   if (first) return first;
-  return state.starting ? "working" : statusKind(state.mode, taskRunning);
+  return state.starting || relayStarting(state) ? "working" : statusKind(state.mode, taskRunning);
 }
 
 export function windowTitle(mode: Mode, label = modeLabel(mode)): string {
@@ -333,6 +341,9 @@ export function whyLine(state: SimpleState, cards = false): string {
     });
   if (state.reason?.AgySignInNeeded) return reasonText({ AgySignInNeeded: { action: "" } });
   if (state.reason && !placeholder) return reasonText(state.reason);
+  // hivectl is bringing the relay back, as an update it makes by itself
+  // does: the page says that, not that the relay waits for work.
+  if (relayStarting(state)) return "The relay is starting again.";
   switch (state.mode) {
     case "Idle":
       // Nothing was started since the service came up, so nothing waits.
@@ -482,10 +493,11 @@ export function firstStep(state: SimpleState): { href: string; words: string } |
 
 /// Whether the Pause control resumes, and whether it can be used at all. The
 /// service refuses a pause while a stop waits for its task: a paused task
-/// never finishes.
+/// never finishes. And a relay `hivectl` is bringing back has no container
+/// to pause.
 export function pauseControl(state: SimpleState): { label: "Pause" | "Resume"; disabled: boolean } {
   return {
     label: state.mode === "Paused" ? "Resume" : "Pause",
-    disabled: !relayRunning(state) || Boolean(state.after_task),
+    disabled: !relayRunning(state) || Boolean(state.after_task) || relayStarting(state),
   };
 }

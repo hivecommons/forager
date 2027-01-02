@@ -389,7 +389,7 @@ suggested action:
 | `SETUP_INCOMPLETE` | Setup incomplete (hivectl, sign-in, etc.). |
 | `HIVE_UNREACHABLE` | The hive could not be reached or gave an unreadable answer. |
 | `RELAY_STATUS_UNREADABLE` | The relay's status could not be read for a while; the display may be stale. |
-| `RELAY_STOPPED` | The relay is no longer running although Forager did not stop it. |
+| `RELAY_STOPPED` | The relay stopped on its own or was stopped externally, or Forager stopped it after its supervisor failed to bring it back within ten minutes. |
 | `RELAY_STOP_FAILED` | Forager could not stop the relay, which may still take work. Shown until the relay stops, or is paused and resumed. |
 | `RELAY_SUPERVISION_CRASHED` | Forager's own check on the relay crashed; the display may be stale. |
 | `RELAY_START_FAILED` | Starting the relay failed; the action is what hivectl said. |

@@ -7,6 +7,7 @@ import {
   FEATURE_TEXT,
   reasonText,
   relayLine,
+  relayStarting,
   relayStatusLines,
   REASON_TEXT,
   roleLine,
@@ -122,6 +123,27 @@ test("a stopped relay is said to be stopped, not to be waiting for work", () => 
   assert.equal(
     relayStatusLines(handedBack)[0],
     "Paused too long; the task was handed back to the hive. Click Start to take a new task.",
+  );
+});
+
+test("a relay that hivectl brings back is said to be starting, not idle", () => {
+  // The state the service sends while the relay's supervisor starts a new
+  // container, as an update hivectl makes by itself does: the mode is Idle
+  // and nothing is known of a task or a quota reading.
+  const coming = state(
+    '{"mode":"Idle","reason":null,"relay":{"hive_name":"example-hive","status":"starting","isolation":"","version":"6.0.0"}}',
+  );
+  assert.equal(relayStarting(coming), true);
+  assert.equal(relayStatusLines(coming)[0], "The relay is starting again.");
+  // A relay that needs attention is not starting, even when hivectl cannot
+  // yet say what it does: a start that was given up and did not stop.
+  const attention = state(
+    '{"mode":"NeedsAttention","reason":{"RelayStopFailed":{"action":"Choose Stop to try again"}},"relay":{"hive_name":"example-hive","status":"starting","isolation":"","version":"6.0.0"}}',
+  );
+  assert.equal(relayStarting(attention), false);
+  assert.equal(
+    relayStatusLines(attention)[0],
+    "The relay could not be stopped; it may still take work. Choose Stop to try again.",
   );
 });
 

@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   announcement,
+  bannerKind,
+  bannerLabel,
   fields,
   formatElapsed,
   modeLabel,
@@ -10,6 +12,8 @@ import {
   quitProblem,
   quitWhat,
   quotaText,
+  sidebarKind,
+  sidebarLabel,
   statusKind,
   whyLine,
   windowTitle,
@@ -140,6 +144,31 @@ test("Pause resumes when paused and waits for a relay", () => {
     disabled: false,
   });
   assert.deepEqual(pauseControl({ ...working(), relay: null }), { label: "Pause", disabled: true });
+});
+
+test("a relay that hivectl brings back is said to be starting, not idle", () => {
+  // The state the service sends while the relay's supervisor starts a new
+  // container, as an update hivectl makes by itself does: the mode is Idle
+  // and nothing is known of a task or a quota reading.
+  const coming: SimpleState = {
+    ...working(),
+    mode: "Idle",
+    task: null,
+    quota: null,
+    relay: { ...working().relay!, status: "starting", isolation: "" },
+  };
+  assert.equal(bannerLabel(coming), "Starting…");
+  assert.equal(bannerKind(coming, false), "working");
+  assert.equal(whyLine(coming), "The relay is starting again.");
+  // Pause cannot reach a container that is not there.
+  assert.deepEqual(pauseControl(coming), { label: "Pause", disabled: true });
+  assert.equal(sidebarLabel(coming), "Starting…");
+  assert.equal(sidebarKind(coming, false), "working");
+  // Once it runs again, the page says what it does again.
+  const back = { ...coming, relay: { ...coming.relay!, status: "ready", isolation: "podman" } };
+  assert.equal(bannerLabel(back), "Idle");
+  assert.equal(whyLine(back), "Waiting for a task from the hive.");
+  assert.deepEqual(pauseControl(back), { label: "Pause", disabled: false });
 });
 
 test("status surfaces agree with the shared Rust and TypeScript fixture", () => {

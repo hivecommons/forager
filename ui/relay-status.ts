@@ -237,6 +237,20 @@ export function relayStopped(state: RelayState): boolean {
   return state.relay?.status === "stopped";
 }
 
+/// Whether the relay in `state` is being brought back: `hivectl` ended its
+/// container — as an update it makes by itself does — and the relay's
+/// supervisor starts a new one. The service reports such a relay as
+/// starting, with nothing known of a task or a quota reading, and Forager
+/// leaves it alone until it runs again or has not come back in time. A
+/// relay that needs attention is not starting, even when `hivectl` cannot
+/// yet say what it does.
+export function relayStarting(state: {
+  mode: RelayState["mode"];
+  relay?: { status?: unknown } | null;
+}): boolean {
+  return state.mode === "Idle" && state.relay?.status === "starting";
+}
+
 /// What the window says in place of the NoWork sentence while the relay is
 /// stopped, or null in any other state. The service keeps the NoWork reason
 /// after a quit, and after another hive is chosen, and a stopped relay is
@@ -392,6 +406,7 @@ export function relayStatusLines(state: RelaysState): string[] {
   if (after !== null) lines.push(after);
   else if (noNewTasks) lines.push(noNewTasksText(state));
   else if (stopped !== null) lines.push(`${stopped}. To contribute again, choose Start.`);
+  else if (relayStarting(state)) lines.push("The relay is starting again.");
   else if (state.reason) lines.push(reasonText(state.reason));
   else if (state.mode === "Working")
     lines.push(`${capital(besideText(state) ?? "working on a task")}.`);

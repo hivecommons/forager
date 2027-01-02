@@ -11,8 +11,16 @@ use crate::state::{
 use crate::tools::{self, SignIn, Usage};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
+
+mod time;
+mod waits;
+
+use time::now_unix;
+use waits::UNREADABLE_LIMIT;
+pub use time::{rfc3339_unix, unix_rfc3339};
+pub use waits::RESTART_LIMIT;
 
 /// What the window shows for one relay status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +142,14 @@ pub struct Relay {
     pause_ended: Option<Instant>,
     /// The last stop that a failed check asked for did not work.
     stop_failed: bool,
+    /// When hivectl first answered that the relay's supervisor is bringing
+    /// it back after ending its container, so it is not read as one that
+    /// ended. Reset once the relay runs again.
+    restart_began: Option<Instant>,
+    /// When hivectl first answered a status that says nothing about the
+    /// relay, because it could not read what the relay does. Reset once a
+    /// status is read again.
+    unread_since: Option<Instant>,
     /// hivectl advertised `relay.pause`, so the agent can be frozen.
     can_pause: bool,
     /// hivectl advertised `relay.intake`, so repairs can be refused.
@@ -189,6 +205,8 @@ impl Relay {
             contributor_paused: false,
             pause_ended: None,
             stop_failed: false,
+            restart_began: None,
+            unread_since: None,
             can_pause: capabilities.hivectl_relay_pause,
             can_refuse_repairs: capabilities.hivectl_relay_intake,
             refuses_repairs: false,
@@ -379,6 +397,11 @@ impl Relay {
                 log_warning(&format!(
                     "could not stop the relay after a failed start: {stop}"
                 ));
+                // The stop did not go through, so the relay the service keeps
+                // an eye on may still come up: a check that finds it stopped
+                // with its supervisor running retries the stop, rather than
+                // reading that as a relay that comes back.
+                relay.stop_failed = true;
                 if let Some(watch) = watch {
                     watch.keep_unstopped(&relay);
                 }
@@ -729,6 +752,11 @@ impl Relay {
         }
         self.contributor_paused = true;
         self.pause_ended = None;
+        // Pausing is how the contributor keeps a relay whose stop did not go
+        // through, so the stop is no longer owed: a later answer that the
+        // relay's supervisor brings it back is read as that, not as a stop to
+        // retry.
+        self.stop_failed = false;
         let status = match hive.relay_status(&self.profile) {
             Ok(status) => status,
             Err(e) => {
@@ -850,6 +878,10 @@ impl Relay {
         if !stopped {
             log_warning("could not stop the relay: it may still take work");
         }
+        // A stop that did not go through is remembered, so a later check
+        // that finds the relay stopped does not read that as a relay its
+        // supervisor brings back, but retries the stop.
+        self.stop_failed = !stopped;
         stopped
     }
 
@@ -871,11 +903,28 @@ impl Relay {
         // ends one that hivectl could not see for a moment.
         // One that took all its tasks was going to end.
         if status.status == "stopped" {
+            // hivectl ends a relay's container and starts a new one when it
+            // updates the relay by itself, while the relay's supervisor keeps
+            // running: such an answer is not an end, but a relay that comes
+            // back by itself. It is left alone and the page says that it is
+            // starting, until it comes back or this has lasted too long. A
+            // relay whose stop did not go through — a start that was given
+            // up, a quit that could not stop it — is stopped here all the
+            // same: this check is what retries the stop.
+            if !self.stop_failed && status.idle_reason.as_deref() == Some(STILL_STARTING) {
+                let began = *self.restart_began.get_or_insert_with(|| hive.now());
+                if hive.now().duration_since(began) < RESTART_LIMIT {
+                    return Poll::Running(waits::starting_again(self, &status));
+                }
+            }
             let reason = self
                 .reached_limit
                 .map_or_else(Reason::relay_stopped, |limit| Reason::tasks_taken(limit, true));
             return self.stop_for(hive, reason, status.quota.as_ref());
         }
+        // The relay runs, so a later answer that its supervisor brings it
+        // back starts its own wait.
+        self.restart_began = None;
         if self.version_unchecked {
             if let Ok(version) = hive.hive_version(&self.profile) {
                 self.version_unchecked = false;
@@ -912,6 +961,29 @@ impl Relay {
         if policy::isolation(&status).is_none() && !not_read {
             return self.stop_for(hive, Reason::runtime_missing(), status.quota.as_ref());
         }
+        if not_read {
+            // An answer that says nothing about the relay — hivectl could not
+            // read what it does — is handled like no answer at all: the relay
+            // goes on, and the next check decides. Asking it to take no new
+            // tasks would fail for the same reason the status could not be
+            // read, and a failure there stops a relay that is fine. The
+            // observation knows nothing, so the service counts this check as
+            // one that could not read and keeps what the page shows. Waited
+            // out this long, the relay is stopped instead: with nothing to
+            // read, its quota reserve cannot be held.
+            let since = *self.unread_since.get_or_insert_with(|| hive.now());
+            if hive.now().duration_since(since) < UNREADABLE_LIMIT {
+                return Poll::Running(self.observe(&status, QuotaVerdict::NotReadable));
+            }
+            return self.stop_for(
+                hive,
+                Reason::status_unreadable_for_too_long(),
+                status.quota.as_ref(),
+            );
+        }
+        // The relay answered, so a later answer that says nothing starts its
+        // own wait.
+        self.unread_since = None;
         // A pause the relay reports is one Resume must undo, even when
         // Forager did not record it: one made with hivectl directly, or a
         // failed pause whose request could not be withdrawn. One it no longer
@@ -1680,114 +1752,11 @@ fn expired_login(status: &RelayStatus) -> LoginType {
     }
 }
 
-fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-/// An RFC 3339 UTC timestamp, whole seconds in the `Z` zone, for seconds
-/// since the Unix epoch — the inverse of [`rfc3339_unix`].
-pub fn unix_rfc3339(unix: u64) -> String {
-    let days = (unix / 86_400) as i64;
-    let secs = unix % 86_400;
-    let (year, month, day) = civil_from_days(days);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        secs / 3600,
-        secs / 60 % 60,
-        secs % 60
-    )
-}
-
-/// The civil date for days since the Unix epoch (Howard Hinnant's
-/// algorithm).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if month <= 2 { year + 1 } else { year }, month, day)
-}
-
-/// Seconds since the Unix epoch for an RFC 3339 time such as
-/// `2026-12-16T10:00:00Z` or `2026-12-16T11:00:00.5+01:00`.
-pub fn rfc3339_unix(text: &str) -> Option<u64> {
-    let text = text.trim();
-    let (date, time) = text.split_once(['T', 't', ' '])?;
-    let mut date = date.split('-').map(|p| p.parse::<i64>().ok());
-    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
-    if date.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-
-    let (clock, offset) = if let Some(clock) = time.strip_suffix(['Z', 'z']) {
-        (clock, 0)
-    } else {
-        let at = time.rfind(['+', '-'])?;
-        let (clock, zone) = time.split_at(at);
-        let sign = if zone.starts_with('-') { -1 } else { 1 };
-        let (hours, minutes) = zone[1..].split_once(':')?;
-        (
-            clock,
-            sign * (hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60),
-        )
-    };
-    let clock = clock.split('.').next()?;
-    let mut clock = clock.split(':').map(|p| p.parse::<i64>().ok());
-    let (hour, minute, second) = (clock.next()??, clock.next()??, clock.next()??);
-    if clock.next().is_some() || hour > 23 || minute > 59 || second > 60 {
-        return None;
-    }
-
-    // Days from the civil date (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-
-    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second - offset).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hive::fake::FakeHiveClient;
     use crate::join::{AGY_TOOL, DEFAULT_TOOL};
-
-    #[test]
-    fn rfc3339_times_parse() {
-        assert_eq!(rfc3339_unix("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(rfc3339_unix("2026-12-16T10:00:00Z"), Some(1_797_415_200));
-        assert_eq!(
-            rfc3339_unix("2026-12-16T11:00:00.250+01:00"),
-            Some(1_797_415_200)
-        );
-        assert_eq!(
-            rfc3339_unix("2026-12-16T09:30:00-00:30"),
-            Some(1_797_415_200)
-        );
-        assert_eq!(rfc3339_unix("not a time"), None);
-        assert_eq!(rfc3339_unix("2026-13-01T00:00:00Z"), None);
-    }
-
-    #[test]
-    fn unix_times_format_as_rfc3339_and_back() {
-        for unix in [0, 1, 86_399, 86_400, 1_797_415_200, 4_102_444_799] {
-            let text = unix_rfc3339(unix);
-            assert_eq!(rfc3339_unix(&text), Some(unix), "{text}");
-        }
-        assert_eq!(unix_rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(unix_rfc3339(1_797_415_200), "2026-12-16T10:00:00Z");
-    }
 
     fn started(hive: &FakeHiveClient) -> Relay {
         let caps = hive.capabilities().unwrap();
@@ -2112,6 +2081,121 @@ mod tests {
 
         hive.set_fail("relay_stop", crate::hive::HiveError::Other("boom".into()));
         assert!(!relay.stop(&hive));
+    }
+
+    /// hivectl ends the relay's container and starts a new one, as an update
+    /// it makes by itself does, while the supervisor keeps running: a check
+    /// in between must not end the lending.
+    #[test]
+    fn a_relay_that_hivectl_brings_back_is_left_to_come_up() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        let mut restarting = hive.get_relay_status();
+        restarting.status = "stopped".into();
+        restarting.idle_reason = Some(STILL_STARTING.into());
+        hive.set_relay_status(restarting);
+
+        let seen = match relay.poll(&hive).unwrap() {
+            Poll::Running(seen) => seen,
+            Poll::Stopped { .. } => panic!("a relay that comes back was stopped"),
+        };
+        assert_eq!(seen.relay.status, state::RelayStatus::Starting);
+        assert_eq!(seen.task, None);
+
+        // It came back: the next check reads what it does again.
+        let mut back = hive.get_relay_status();
+        back.status = "working".into();
+        back.idle_reason = None;
+        hive.set_relay_status(back);
+        let seen = match relay.poll(&hive).unwrap() {
+            Poll::Running(seen) => seen,
+            Poll::Stopped { .. } => panic!("a relay that came back was stopped"),
+        };
+        assert_eq!(seen.relay.status, state::RelayStatus::Working);
+    }
+
+    /// A start that was given up but could not be stopped is stopped at the
+    /// next check, also while its supervisor still brings it up.
+    #[test]
+    fn a_given_up_start_that_would_not_stop_is_stopped_at_the_check() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        hive.set_fail("relay_stop", crate::hive::HiveError::Other("refused".into()));
+        assert!(!relay.stop(&hive));
+        let mut restarting = hive.get_relay_status();
+        restarting.status = "stopped".into();
+        restarting.idle_reason = Some(STILL_STARTING.into());
+        hive.set_relay_status(restarting);
+
+        assert!(matches!(relay.poll(&hive), Ok(Poll::Stopped { .. })));
+    }
+
+    /// A relay whose supervisor does not bring it back is stopped once the
+    /// wait for it is over, and the page says that it stopped.
+    #[test]
+    fn a_relay_that_does_not_come_back_is_stopped_after_the_wait() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        let mut restarting = hive.get_relay_status();
+        restarting.status = "stopped".into();
+        restarting.idle_reason = Some(STILL_STARTING.into());
+        hive.set_relay_status(restarting);
+        assert!(matches!(relay.poll(&hive).unwrap(), Poll::Running(..)));
+
+        hive.wait(RESTART_LIMIT);
+        let reason = match relay.poll(&hive).unwrap() {
+            Poll::Stopped { reason, relay_stopped: true } => reason,
+            other => panic!("the relay was not stopped: {other:?}"),
+        };
+        assert_eq!(reason, Reason::relay_stopped());
+    }
+
+    /// One answer that says nothing about the relay — hivectl could not read
+    /// what it does — stops nothing, also when the relay cannot be held: with
+    /// the real hivectl that request fails for the same reason the status
+    /// could not be read.
+    #[test]
+    fn an_unreadable_answer_does_not_stop_the_relay_when_the_hold_fails_too() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        let mut unknown = hive.get_relay_status();
+        unknown.status = "error".into();
+        unknown.idle_reason = Some("status_unavailable".into());
+        unknown.current_task = None;
+        unknown.quota = None;
+        hive.set_relay_status(unknown);
+        hive.set_fail("relay_drain", crate::hive::HiveError::Other("no answer".into()));
+
+        let seen = match relay.poll(&hive).unwrap() {
+            Poll::Running(seen) => seen,
+            Poll::Stopped { .. } => panic!("a relay that could not be read was stopped"),
+        };
+        assert!(seen.knows_nothing());
+        assert_eq!(hive.get_relay_status().status, "error");
+    }
+
+    /// A status that says nothing for long enough stops the relay: with
+    /// nothing to read, its quota reserve cannot be held, so it must not run
+    /// unwatched for ever.
+    #[test]
+    fn a_status_that_stays_unreadable_stops_the_relay_after_the_wait() {
+        let hive = FakeHiveClient::new();
+        let mut relay = started(&hive);
+        let mut unknown = hive.get_relay_status();
+        unknown.status = "error".into();
+        unknown.idle_reason = Some("status_unreadable".into());
+        unknown.current_task = None;
+        unknown.quota = None;
+        hive.set_relay_status(unknown);
+        hive.set_fail("relay_drain", crate::hive::HiveError::Other("no answer".into()));
+        assert!(matches!(relay.poll(&hive).unwrap(), Poll::Running(..)));
+
+        hive.wait(UNREADABLE_LIMIT);
+        let reason = match relay.poll(&hive).unwrap() {
+            Poll::Stopped { reason, relay_stopped: true } => reason,
+            other => panic!("the relay was not stopped: {other:?}"),
+        };
+        assert_eq!(reason, Reason::status_unreadable_for_too_long());
     }
 
     #[test]

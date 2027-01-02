@@ -364,7 +364,11 @@ row — long enough that what the page shows can no longer be trusted,
 so it asks for attention instead of showing an unverified "working". A
 single failed poll is ignored and the first successful poll clears this
 and resumes the normal display. It also comes when `hivectl` did not list
-your hives four times in a row after the service started.
+your hives four times in a row after the service started. The relay goes
+on running: the next check decides. When no status could be read for ten
+minutes, Forager stops the relay with this reason, so it does not run
+past your quota reserve with nothing watching it; the action then says
+to start it again once `hivectl` answers.
 
 *What to do:* check that `hivectl` and the hive are reachable (try
 `hivectl capabilities`, and check the hive's status); the display
@@ -374,8 +378,11 @@ capture the log (see [diagnostics](#diagnostics)) and file a bug.
 ### `RELAY_STOPPED` — "The relay stopped"
 
 Forager polled the relay and found it had ended by itself: its container
-exited, was killed, or was stopped from a terminal. Forager did not stop
-it, so no work is running.
+exited, was killed, or was stopped from a terminal. Or `hivectl` had ended
+its container — as an update `hivectl` was asked to make by itself does —
+and the relay's supervisor did not bring it back within ten minutes, so
+Forager stopped it rather than leave it down with nothing watching its
+quota. Either way no work is running.
 
 *What to do:* start the relay again on the
 [Status page](getting-started.md#the-status-page). If it stops again right

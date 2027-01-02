@@ -141,6 +141,8 @@ and ends. It starts nothing and opens no tab.
   and when it closes another takes over. A browser keeps only six
   connections open to Forager, so a connection in every tab would leave the
   seventh tab blank and every button waiting. Twenty tabs and more work.
+  A browser that cannot share this way, one without Web Locks or
+  `BroadcastChannel`, opens a connection in each tab, as before.
 - A page opened while the background service is busy, for instance while a
   relay stops, appears at once in the skin you chose. A page opened while the
   service does not answer at all has Forager's own look, and puts on your

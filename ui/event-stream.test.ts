@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openStream, type Hears, type Sharing } from "./event-stream.ts";
+import { openStream, type Hears, type Sharing, type Stream } from "./event-stream.ts";
 
 /// The streams opened to the server, faked: each can be told an event.
 class FakeSource {
@@ -57,6 +57,8 @@ function browser(): Sharing {
         onmessage: null,
         closed: false,
         postMessage(data: unknown) {
+          // As a browser: a message sent on a closed channel reaches no one.
+          if (this.closed) return;
           const copy = structuredClone(data);
           for (const other of ports)
             if (other !== port)
@@ -201,4 +203,34 @@ test("a browser that cannot share the stream gets one in each tab", async () => 
   FakeSource.opened[0].onopen?.(new Event("open"));
   FakeSource.opened[0].tell("forager://state", { mode: "Idle" });
   assert.deepEqual(one.heard, ["open", 'forager://state {"mode":"Idle"}']);
+});
+
+test("every tab hears that Forager has quit, also over the shared channel", async () => {
+  FakeSource.opened = [];
+  const sharing = browser();
+  // As `ui/browser.ts` hears `forager://exited`: the tab closes its stream
+  // at once, which closes the channel the tabs share.
+  const quits = () => {
+    const heard: string[] = [];
+    let stream: Stream | null = null;
+    const hears: Hears = {
+      open: () => heard.push("open"),
+      error: () => heard.push("error"),
+      event: (name, data) => {
+        heard.push(`${name} ${data}`);
+        if (name === "forager://exited") stream?.close();
+      },
+    };
+    stream = openStream(hears, sharing, FakeSource);
+    return { heard };
+  };
+  const tabs = [quits(), quits()];
+  await settle();
+  const [source] = FakeSource.opened;
+  source.onopen?.(new Event("open"));
+  source.tell("forager://exited", null);
+  await settle();
+  for (const { heard } of tabs) assert.deepEqual(heard, ["open", "forager://exited null"]);
+  // No tab takes the stream over: Forager has quit.
+  assert.equal(FakeSource.opened.length, 1);
 });

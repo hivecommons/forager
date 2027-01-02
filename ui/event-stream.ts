@@ -3,7 +3,7 @@
 // The server speaks HTTP/1, and a browser keeps at most six connections open
 // to one address, counted over all its tabs. A stream of server-sent events
 // holds one of them for as long as its tab lives, so with a stream in every
-// tab the sixth tab, and every command of the tabs already open, waited for
+// tab the seventh tab, and every command of the tabs already open, waited for
 // ever (#976). Here one tab, the one that holds the lock `LOCK`, reads the
 // stream and passes on what it hears to the other tabs of the same Forager
 // over a `BroadcastChannel`. When that tab closes, the browser gives the lock
@@ -140,11 +140,14 @@ export function openStream(
       post({ kind: "error" });
     },
     event(name, data) {
+      // The other tabs are told before this tab's own handler hears the
+      // event: that handler may close this stream (Forager has quit), and a
+      // message sent on a closed channel reaches no one.
+      post({ kind: "event", name, data });
       // The state a tab that starts now is given, as the server gives it.
       if (name === STATE) state = data;
       else if (name === "forager://disconnected" || name === "forager://exited") state = null;
       hears.event(name, data);
-      post({ kind: "event", name, data });
     },
   };
 
@@ -211,7 +214,11 @@ export function openStream(
       closed = true;
       reading?.close();
       reading = null;
-      (stopReading as (() => void) | null)?.();
+      // The lock is given up one turn later: the events this tab has told
+      // the others of are still on their way to them, and a tab handed the
+      // reading role at once would ignore them, hearing only the server.
+      const giveUp = stopReading as (() => void) | null;
+      if (giveUp) setTimeout(giveUp);
       channel.close();
     },
   };

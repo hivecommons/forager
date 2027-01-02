@@ -48,15 +48,15 @@ container runtime."
   there. You can copy the code, open the page again from the step, and cancel
   the sign-in while it waits. When Forager cannot open a browser itself — on
   a computer without a working `xdg-open`, WSL2 among them — the sign-in goes
-  on all the same: the step links the page, and the browser that shows
-  Forager's page is enough to finish it.
+  on all the same: the step links the page, which opens in a tab of its own,
+  and the browser that shows Forager's page is enough to finish it.
 - **4. Claude Code sign-in.** Needed to run the AI tasks. You need a Claude
   plan that includes Claude Code; the free plan does not. If Claude Code is not
   installed on your computer, the step shows the command that installs it.
   Then choose **Sign in to Claude Code**, sign in in your browser, and paste
   the code Claude shows you back into Forager. When no browser could be
-  opened, the ask for the code links Claude Code's sign-in page, so you can
-  open it in the browser that shows Forager's page. When you lend another tool, this step
+  opened, the ask for the code links Claude Code's sign-in page, which opens
+  in a tab of its own, so the box you paste the code into stays open. When you lend another tool, this step
   says how to sign in to that one: agy
   [after the first Start](#signing-in-to-agy), Cline by running `cline auth`
   and giving it an API key, Codex by running
@@ -789,7 +789,8 @@ title and text. You can change or remove any of it.
 If the report cannot be sent, your text stays. Try again, copy it, or finish
 in the browser. Finishing in the browser opens GitHub's issue page with the
 report filled in; when no browser could be opened, the review links that
-page, and the report is pasted there as it would have been. If GitHub's
+page, which opens in a tab of its own, and the report is pasted there as it
+would have been. If GitHub's
 answer never came, the report may have arrived:
 Forager looks for it before it offers to send it again. What you write is
 kept while you visit other pages, until you send it or Forager's window

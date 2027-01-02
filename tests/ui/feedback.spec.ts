@@ -490,6 +490,31 @@ test("a report can be finished without a browser", async ({ page }) => {
   );
 });
 
+// The linked issue page opens in a tab of its own, so the review that links
+// it — and the report it holds — stays in reach beside it.
+test("the linked issue page opens in a new tab", async ({ page }) => {
+  await open(page, { opened: false });
+  await toReview(page);
+  await role(page, "Finish in the browser").click();
+  const link = page.getByRole("link", { name: "Open the issue page" });
+  await expect(link).toHaveAttribute("href", ISSUE_PAGE);
+  // The issue page itself is not fetched: only where the link opened is
+  // checked.
+  await page.context().route(
+    (url) => url.href.startsWith(ISSUE_PAGE),
+    (route) => route.fulfill({ contentType: "text/html", body: "" }),
+  );
+  const newTab = page.waitForEvent("popup");
+  await link.click();
+  const tab = await newTab;
+  await expect(tab).toHaveURL(/forager\/issues\/new\?title=/);
+  expect(page.context().pages()).toHaveLength(2);
+  await expect(page).toHaveURL(/feedback/);
+  await expect(page.locator("#review-status")).toHaveText(
+    "The browser could not be opened. Send the report from the linked page.",
+  );
+});
+
 test("without a sign-in the report can be finished, and sent once there is one", async ({
   page,
 }) => {

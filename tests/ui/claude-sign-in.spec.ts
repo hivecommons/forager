@@ -129,6 +129,29 @@ test("a cancelled sign-in keeps its message while the checks run again", async (
   await expect(page.getByRole("button", { name: "Sign in to Claude Code" })).toBeFocused();
 });
 
+// The link to the sign-in page opens it in a tab of its own: the box the code
+// is pasted into lives in the tab that began the sign-in, and both stay in
+// reach, also on a computer whose opener found no browser.
+test("the sign-in page opens in a new tab, and the box for the code stays", async ({ page }) => {
+  await open(page);
+  // The sign-in page itself is not fetched: only where the link opened is
+  // checked.
+  await page.context().route(
+    (url) => url.href === CLAUDE_PAGE,
+    (route) => route.fulfill({ contentType: "text/html", body: "" }),
+  );
+  const newTab = page.waitForEvent("popup");
+  await dialog(page).getByRole("link", { name: "Open the sign-in page" }).click();
+  const tab = await newTab;
+  await expect(tab).toHaveURL(/claude\.ai\/oauth\/authorize\?state=fixture/);
+  expect(page.context().pages()).toHaveLength(2);
+  await expect(page).toHaveURL(/first-run/);
+  await expect(dialog(page)).toBeVisible();
+  await expect(
+    dialog(page).getByLabel("Paste the sign-in code from Claude in your browser."),
+  ).toBeVisible();
+});
+
 test("the code dialog keeps the keyboard inside it, and Escape cancels the sign-in", async ({
   page,
 }) => {

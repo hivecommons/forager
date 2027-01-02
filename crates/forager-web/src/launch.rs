@@ -12,6 +12,11 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
+/// How long the browser opener may take to say whether it opened something:
+/// one that keeps a browser running itself never ends, so after this it is
+/// taken to have worked.
+const OPEN_WAIT: Duration = Duration::from_secs(10);
+
 /// The port Forager listens on unless another program has it: a tab left
 /// open finds the next Forager there, and says that it must be opened again.
 pub const PORT: u16 = 47837;
@@ -253,36 +258,127 @@ pub fn is_own_tab_address(address: &str, port: u16) -> bool {
 }
 
 /// Open `address` in the browser, or say which address to open when there is
-/// no desktop to open it on.
+/// no desktop to open it on, or no browser could be opened. The opener's
+/// answer is waited for in the background, so the pages are served at once
+/// whatever the opener does; the address is said only when the answer comes
+/// back and no browser was opened.
 fn show(address: &str, browser: bool) {
     let desktop =
         std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
     if browser && desktop {
-        if open_browser(address) {
-            return;
-        }
+        let said = address.to_owned();
+        open_browser(address).when_known(move |opened| {
+            if !opened {
+                say_the_address(&said);
+            }
+        });
+        return;
     }
-    // For the person at the terminal, not the log: the address holds a ticket.
+    say_the_address(address);
+}
+
+/// For the person at the terminal, not the log: the address holds a ticket.
+fn say_the_address(address: &str) {
     println!("Forager runs. Open this address in your browser within a minute:\n\n  {address}\n");
     println!("Start Forager again for a new address.");
 }
 
-/// Open `url` in the person's browser: the sign-ins and the Feedback page
-/// open pages on the web with it. Says whether it could; the cause is
-/// logged, not passed on, so a report's text or a sign-in's fixed error
-/// wording never carries it.
-pub fn open_browser(url: &str) -> bool {
-    let opened = std::process::Command::new("xdg-open")
+/// Open `url` in the person's browser, as the window's opener did: the
+/// sign-ins and the Feedback page open pages on the web with it. Whether it
+/// worked is the [`Opening`] that comes back, learned in the background: a
+/// program that cannot be started, or that ends with a failure, opened
+/// nothing, and without asking for its answer the address would be shown
+/// nowhere. The cause is logged, not passed on, so a report's text or a
+/// sign-in's fixed error wording never carries it.
+pub fn open_browser(url: &str) -> Opening {
+    opened_by("xdg-open", url, OPEN_WAIT)
+}
+
+/// A browser opener at work. Whether it opened a browser is learned in the
+/// background — an opener that keeps the browser running itself never ends,
+/// so its answer cannot be waited for by anything that must go on now: the
+/// serving of the pages, or the ask for a sign-in's code.
+pub struct Opening {
+    heard: std::sync::mpsc::Receiver<bool>,
+}
+
+impl Opening {
+    /// The opener's answer, when it is known: whether a browser was opened.
+    /// This waits for the opener to end, so it can take [`OPEN_WAIT`]; only
+    /// what must have the answer before going on asks for it, off the async
+    /// workers (`tokio::task::spawn_blocking`), which answer other pages
+    /// meanwhile.
+    pub fn opened(&self) -> bool {
+        self.heard.recv().unwrap_or(true)
+    }
+
+    /// Tell `follow` the answer when it comes, without waiting for it here.
+    pub fn when_known(self, follow: impl FnOnce(bool) + Send + 'static) {
+        std::thread::spawn(move || follow(self.opened()));
+    }
+}
+
+#[cfg(test)]
+impl Opening {
+    /// An opening whose answer is already known, for tests.
+    pub(crate) fn known(opened: bool) -> Self {
+        let (answer, heard) = std::sync::mpsc::channel();
+        answer.send(opened).unwrap();
+        Self { heard }
+    }
+
+    /// An opening whose answer `say` gives later, for tests: nothing is
+    /// heard until it does.
+    pub(crate) fn later() -> (Self, std::sync::mpsc::Sender<bool>) {
+        let (answer, heard) = std::sync::mpsc::channel();
+        (Self { heard }, answer)
+    }
+}
+
+/// Ask `program` to open `url`, and learn in the background whether it
+/// worked: a program that cannot be started, or that ends with a failure,
+/// opened nothing. One that is still running after `wait` is taken to have
+/// opened a browser, as one does that keeps the browser running itself.
+fn opened_by(program: &str, url: &str, wait: Duration) -> Opening {
+    let opened = std::process::Command::new(program)
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
+    let (answer, heard) = std::sync::mpsc::channel();
     match opened {
-        Ok(_) => true,
+        Ok(mut child) => {
+            let program = program.to_owned();
+            std::thread::spawn(move || {
+                let _ = answer.send(answer_of(&mut child, &program, wait));
+            });
+        }
         Err(e) => {
             warn!("Cannot open the browser: {e}");
-            false
+            let _ = answer.send(false);
+        }
+    }
+    Opening { heard }
+}
+
+/// The opener's answer once it ends: a failure opened nothing, and one still
+/// running after `wait` is taken to have worked.
+fn answer_of(child: &mut std::process::Child, program: &str, wait: Duration) -> bool {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return true,
+            Ok(Some(status)) => {
+                warn!("Cannot open the browser: {program} ended with {status}");
+                return false;
+            }
+            Ok(None) if std::time::Instant::now() >= deadline => return true,
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => {
+                warn!("Cannot open the browser: {e}");
+                return false;
+            }
         }
     }
 }

@@ -96,15 +96,56 @@ pub async fn look_for_feedback() -> Outcome {
     KEPT.outbox.look_again(&GitHub::signed_in().await).await
 }
 
+/// What finishing a report in the browser came to, as the page reads it.
+#[derive(Serialize)]
+pub struct Finished {
+    /// Whether a browser tab was opened on the issue page.
+    opened: bool,
+    /// Whether the whole report is in the page's address. When it is not,
+    /// the report has to be pasted.
+    whole: bool,
+    /// The address of the issue page, given to the page to link when no
+    /// browser was opened. The report is in the address, so it is never
+    /// logged.
+    address: Option<String>,
+}
+
 /// Open GitHub's page for a new issue with the report in it, in the person's
-/// browser. `false` when the text is too long for
-/// that, so that it has to be pasted.
-pub fn finish_in_browser(title: String, text: String) -> Result<bool, String> {
+/// browser. A computer whose opener finds no browser is no bar: the page
+/// that began the report gets the address to link, and the report is
+/// finished there as it would have been. The opener's answer is waited for
+/// off the async workers, so the server answers other pages while it comes.
+pub async fn finish_in_browser(title: String, text: String) -> Finished {
+    finish_with(
+        |address| crate::launch::open_browser(address),
+        title,
+        text,
+    )
+    .await
+}
+
+async fn finish_with(
+    open: impl FnOnce(&str) -> crate::launch::Opening,
+    title: String,
+    text: String,
+) -> Finished {
     let (address, whole) = github::new_issue_page(&title, &text);
-    // The report is in the address, so the error is not logged with it.
-    crate::launch::open_browser(&address)
-        .then_some(whole)
-        .ok_or_else(|| "The browser could not be opened.".to_string())
+    let opened = opened_by(open(&address)).await;
+    Finished {
+        opened,
+        whole,
+        address: (!opened).then_some(address),
+    }
+}
+
+/// Whether the opener opened a browser, learned without holding up an async
+/// worker: an opener that keeps the browser running itself never ends, so
+/// its answer can take as long as the opener's deadline, and the server must
+/// go on answering other pages for as long as it takes.
+async fn opened_by(opening: crate::launch::Opening) -> bool {
+    tokio::task::spawn_blocking(move || opening.opened())
+        .await
+        .unwrap_or(true)
 }
 
 #[cfg(test)]

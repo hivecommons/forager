@@ -422,8 +422,8 @@ fn claude_failure(error: Option<String>) -> String {
 }
 
 pub async fn sign_in_claude<F>(
-    open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
-    request_code: impl FnOnce() -> F,
+    open_browser: impl FnOnce(&str),
+    request_code: impl FnOnce(String) -> F,
 ) -> Result<(), String>
 where
     F: Future<Output = Option<String>>,
@@ -433,8 +433,8 @@ where
 
 pub async fn sign_in_claude_with<F>(
     hivectl_path: Option<&str>,
-    open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
-    request_code: impl FnOnce() -> F,
+    open_browser: impl FnOnce(&str),
+    request_code: impl FnOnce(String) -> F,
 ) -> Result<(), String>
 where
     F: Future<Output = Option<String>>,
@@ -458,8 +458,8 @@ where
 
 async fn drive_claude_login<F>(
     mut command: Command,
-    open_browser: impl FnOnce(&str) -> Result<(), &'static str>,
-    request_code: impl FnOnce() -> F,
+    open_browser: impl FnOnce(&str),
+    request_code: impl FnOnce(String) -> F,
 ) -> Result<(), String>
 where
     F: Future<Output = Option<String>>,
@@ -474,6 +474,7 @@ where
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut open_browser = Some(open_browser);
     let mut request_code = Some(request_code);
+    let mut sign_in_page = None;
     let mut first = true;
     while let Some(line) = lines.next_line().await.map_err(|_| CLAUDE_ERROR)? {
         let event = serde_json::from_str::<ClaudeEvent>(&line).map_err(|_| CLAUDE_ERROR)?;
@@ -493,10 +494,17 @@ where
                 {
                     return Err(CLAUDE_ERROR.into());
                 }
-                open_browser.take().ok_or(CLAUDE_ERROR)?(url.as_str())?;
+                // The browser is asked for the page, but nothing waits for
+                // the opener's answer: the sign-in goes on without a browser,
+                // and the ask for the code that follows carries the address
+                // for the page to link, as the GitHub step already does, so a
+                // computer whose opener finds no browser is no bar.
+                open_browser.take().ok_or(CLAUDE_ERROR)?(url.as_str());
+                sign_in_page = Some(url.into_string());
             }
             ClaudeEventKind::NeedCode if open_browser.is_none() => {
-                let code = request_code.take().ok_or(CLAUDE_ERROR)?()
+                let page = sign_in_page.take().ok_or(CLAUDE_ERROR)?;
+                let code = request_code.take().ok_or(CLAUDE_ERROR)?(page)
                     .await
                     .ok_or("Claude Code sign-in was canceled.")?;
                 let code = code.trim();
@@ -551,12 +559,8 @@ mod tests {
     async fn a_failed_claude_sign_in_is_logged() {
         crate::captured_log::start();
 
-        let result = sign_in_claude_with(
-            Some("/nonexistent/hivectl"),
-            |_| Ok(()),
-            || ready(None),
-        )
-        .await;
+        let result =
+            sign_in_claude_with(Some("/nonexistent/hivectl"), |_| {}, |_| ready(None)).await;
 
         assert_eq!(result, Err(CLAUDE_ERROR.into()));
         assert_eq!(
@@ -783,11 +787,36 @@ mod tests {
         ]);
         drive_claude_login(
             command,
-            |url| {
-                assert_eq!(url, "https://claude.ai/oauth/authorize?state=fixture");
-                Ok(())
+            |url| assert_eq!(url, "https://claude.ai/oauth/authorize?state=fixture"),
+            |_| ready(Some("claude-fixture".into())),
+        )
+        .await
+        .unwrap();
+    }
+
+    /// A computer whose opener finds no browser is no bar to the sign-in: it
+    /// goes on, and the ask for the code carries the address of the page the
+    /// code is on, so the page that began the sign-in can link it.
+    #[tokio::test]
+    async fn claude_sign_in_goes_on_without_a_browser_and_names_its_page() {
+        let mut command = Command::new("sh");
+        command.args([
+            "-ec",
+            r#"
+              printf '%s\n' '{"schema":"hive.ai_login/v1","event":"open_url","url":"https://claude.ai/oauth/authorize?state=fixture"}'
+              printf '%s\n' '{"event":"need_code"}'
+              read -r code
+              test "$code" = "claude-fixture"
+              printf '%s\n' '{"event":"done","ok":true}'
+            "#,
+        ]);
+        drive_claude_login(
+            command,
+            |_| {},
+            |page| {
+                assert_eq!(page, "https://claude.ai/oauth/authorize?state=fixture");
+                ready(Some("claude-fixture".into()))
             },
-            || ready(Some("claude-fixture".into())),
         )
         .await
         .unwrap();
@@ -803,7 +832,7 @@ mod tests {
         let result = drive_claude_login(
             command,
             |_| panic!("unexpected browser launch"),
-            || ready(None),
+            |_| ready(None),
         )
         .await;
         assert_eq!(result, Err(CLAUDE_ERROR.into()));
@@ -841,7 +870,7 @@ mod tests {
         let result = drive_claude_login(
             command,
             |_| panic!("unexpected browser launch"),
-            || ready(None),
+            |_| ready(None),
         )
         .await;
         assert_eq!(

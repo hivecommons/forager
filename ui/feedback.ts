@@ -217,6 +217,9 @@ async function press(status: string, doing: string, work: () => Promise<string>)
   for (const each of buttons) each.setAttribute("aria-disabled", "true");
   for (const field of fields) field.readOnly = true;
   byId(status).textContent = doing;
+  // A link an earlier press left, to a page it could not open, is gone with
+  // what it answered.
+  byId<HTMLAnchorElement>("review-browser-page").hidden = true;
   let said = "";
   try {
     said = await work();
@@ -348,19 +351,38 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
+// What finishing a report in the browser came to, as the server answers it.
+// Without a browser the address of the issue page is part of the answer, for
+// the page to link.
+type FinishedInBrowser =
+  | { opened: true; whole: boolean; address: null }
+  | { opened: false; whole: boolean; address: string };
+
 function finishInBrowser(): void {
   void press("review-status", "Opening the browser…", async () => {
     // Copied before it is known to be needed: a browser lets a page do it only
     // right after a press.
     const copied = await copy(written.report?.text ?? "");
-    const whole = await invoke<boolean>("finish_in_browser", {
+    const outcome = await invoke<FinishedInBrowser>("finish_in_browser", {
       title: written.title,
       text: written.report?.text ?? "",
     });
-    if (whole) return "Opened. Send the report there.";
+    if (outcome.opened) {
+      if (outcome.whole) return "Opened. Send the report there.";
+      return copied
+        ? "Opened. The report is too long to be filled in, so it is copied: paste it there."
+        : "Opened. The report is too long to be filled in. It is selected: press Ctrl+C, then paste it there.";
+    }
+    // No browser was opened: the issue page is linked instead, and the report
+    // is finished there as it would have been.
+    const page = byId<HTMLAnchorElement>("review-browser-page");
+    page.href = outcome.address;
+    page.hidden = false;
+    if (outcome.whole)
+      return "The browser could not be opened. Send the report from the linked page.";
     return copied
-      ? "Opened. The report is too long to be filled in, so it is copied: paste it there."
-      : "Opened. The report is too long to be filled in. It is selected: press Ctrl+C, then paste it there.";
+      ? "The browser could not be opened. The report is copied: open the linked page and paste it there."
+      : "The browser could not be opened. The report is selected: press Ctrl+C, open the linked page and paste it there.";
   });
 }
 

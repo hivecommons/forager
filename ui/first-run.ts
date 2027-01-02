@@ -18,6 +18,7 @@ import type { Help, SetupHelp, Step } from "./setup-steps.js";
 import { linkedHive } from "./linked-hive.js";
 import { errorText } from "./service-error.ts";
 import { channel, invoke, listen } from "./commands.js";
+import type { Channel } from "./browser.js";
 
 interface SetupView extends Pick<SetupChecks, CheckName> {
   github_browser_signin: boolean;
@@ -30,7 +31,8 @@ type SignInEvent =
   | { event: "github_started"; attempt_id: number }
   | { event: "github_saving" }
   | { event: "device_code"; code: string }
-  | { event: "need_code"; prompt_id: number };
+  | { event: "device_opened"; opened: boolean }
+  | { event: "need_code"; prompt_id: number; url: string };
 
 let signingIn = false;
 // The part of the service's state that says which AI tool is lent, null until
@@ -289,25 +291,42 @@ const deviceCode = document.querySelector<HTMLElement>("#github-device-code")!;
 const copyCodeButton = document.querySelector<HTMLButtonElement>("#btn-copy-code")!;
 const claudeDialog = document.querySelector<HTMLDialogElement>("#claude-code-dialog")!;
 const claudeInput = document.querySelector<HTMLInputElement>("#claude-code-input")!;
+const claudePageLink = document.querySelector<HTMLAnchorElement>("#link-claude-page")!;
 const cancelGitHubButton = document.querySelector<HTMLButtonElement>("#btn-cancel-github")!;
+const linkGitHubDevice = document.querySelector<HTMLAnchorElement>("#link-github-device")!;
 let githubAttemptId: number | undefined;
 let claudePromptId: number | undefined;
 
+// The GitHub sign-in's code, and whether a browser was opened for it. The
+// code is shown the moment the server has it; whether a browser opened is
+// the opener's answer, which follows as its own event, so the instructions
+// say only what is known when they are drawn.
+let githubCode = "";
+let githubOpened: boolean | undefined;
+
 // The part of the GitHub row that shows during a sign-in. Without a code there
-// is only Cancel in it.
-function showGitHubSignIn(shown: boolean, code = ""): void {
+// is only Cancel in it. `githubOpened` says whether Forager opened a browser
+// itself, once the opener has answered; when it could not, the code and the
+// link to GitHub's page are all there is to go on, and the sign-in goes on
+// all the same.
+function showGitHubSignIn(shown: boolean): void {
   githubDevice.hidden = !shown;
-  githubInstructions.textContent = code
-    ? "Your browser has opened a GitHub page. Type this code there and approve the request:"
+  githubInstructions.textContent = githubCode
+    ? githubOpened === undefined
+      ? "Type this code on the GitHub page and approve the request:"
+      : githubOpened
+        ? "Your browser has opened a GitHub page. Type this code there and approve the request:"
+        : "Forager could not open your browser. Open the GitHub page and type this code there:"
     : "";
-  deviceCode.textContent = code;
-  for (const el of [deviceCode, copyCodeButton, document.querySelector("#link-github-device")!]) {
-    el.toggleAttribute("hidden", code === "");
+  deviceCode.textContent = githubCode;
+  for (const el of [deviceCode, copyCodeButton, linkGitHubDevice]) {
+    el.toggleAttribute("hidden", githubCode === "");
   }
+  linkGitHubDevice.textContent = githubOpened ? "Open the page again" : "Open the page";
   // What the contributor does now takes the place of the sentence, and the code
   // that of the button.
   if (shown) getCheckElement("github_signin").querySelector(".check-todo")?.remove();
-  if (code) {
+  if (githubCode) {
     document.querySelector<HTMLElement>("#btn-github-signin")!.hidden = true;
     if (focusIsLost()) copyCodeButton.focus();
   }
@@ -357,25 +376,43 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
   for (const button of buttons) button.disabled = true;
   renderTool();
   signInStatus.textContent = "Starting sign-in…";
+  // The sign-in's channel, closed when the sign-in ends: an opener's answer
+  // can arrive after that — an opener that keeps the browser running itself
+  // is waited for in the background — and what the page no longer waits for
+  // must not change it.
+  let progress: Channel<SignInEvent> | undefined;
 
   try {
-    const progress = channel<SignInEvent>((message) => {
+    progress = channel<SignInEvent>((message) => {
       if (message.event === "github_started") {
         githubAttemptId = message.attempt_id;
+        githubCode = "";
+        githubOpened = undefined;
         showGitHubSignIn(true);
       } else if (message.event === "github_saving") {
         githubAttemptId = undefined;
+        githubCode = "";
         showGitHubSignIn(false);
         signInStatus.textContent = "Saving GitHub sign-in…";
       } else if (message.event === "device_code") {
-        showGitHubSignIn(true, message.code);
+        githubCode = message.code;
+        githubOpened = undefined;
+        showGitHubSignIn(true);
         signInStatus.textContent = "";
         if (lastChecks !== null && lastChecks.github_signin !== "Ok") {
           const doing = "waiting for you to approve in the browser";
           note(continueNote(lastChecks, {}, toolOf(toolState), doing));
         }
+      } else if (message.event === "device_opened") {
+        // Only while the code it was asked for is shown: once the sign-in is
+        // saved or taken back, its opener's answer has nothing left to say.
+        if (githubCode !== "") {
+          githubOpened = message.opened;
+          showGitHubSignIn(true);
+        }
       } else {
         claudePromptId = message.prompt_id;
+        claudePageLink.href = message.url;
         claudeDialog.showModal();
       }
     });
@@ -402,7 +439,10 @@ async function handleSignIn(provider: "github" | "claude"): Promise<void> {
       if (lastChecks?.claude_signin === "Ok") signInStatus.textContent = "";
     }
   } finally {
+    progress?.close();
     githubAttemptId = undefined;
+    githubCode = "";
+    githubOpened = undefined;
     showGitHubSignIn(false);
     cancelGitHubButton.disabled = false;
     claudePromptId = undefined;

@@ -97,7 +97,9 @@ const open = async (page: Page, url: string, state: object, size = WINDOW, refus
         saves,
         foragerTest: {
           core: {
-            Channel: class {},
+            Channel: class {
+              close() {}
+            },
             invoke: async (command: string, args: Record<string, unknown> = {}) =>
               run(command, args),
           },

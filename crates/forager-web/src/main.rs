@@ -4,7 +4,8 @@
 //!   serves Forager's pages on `127.0.0.1`, and opens a tab. When a Forager
 //!   already runs, it opens a tab on that one instead and ends.
 //! - `forager-web --no-browser` says which address to open instead, for a
-//!   computer without a desktop.
+//!   computer without a desktop; a start whose opener opens no browser says
+//!   it too.
 //! - `forager-web --service` is the background service, which the first
 //!   form starts.
 //! - `forager-web --version` prints the version, the one Preferences shows,

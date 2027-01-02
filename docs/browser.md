@@ -122,9 +122,10 @@ that has them inside. To build the one program file instead, see
 
 Forager starts its background service, if it isn't running yet, and opens a
 tab in your default browser. If the computer has no desktop (no `DISPLAY` or
-`WAYLAND_DISPLAY`), or if you pass `--no-browser`, it prints the address to
-open instead. The address works once, for one minute. Start Forager again to
-get a new one.
+`WAYLAND_DISPLAY`), if you pass `--no-browser`, or if no browser could be
+opened — the opener ends with a failure when it finds none, as on WSL2 — it
+prints the address to open instead. The address works once, for one minute.
+Start Forager again to get a new one.
 
 `forager-web --version` prints the version, the same one **Preferences** shows,
 and ends. It starts nothing and opens no tab.
@@ -203,15 +204,22 @@ program's, not the page's:
   abilities, the stored sign-ins. **Install hivectl** downloads, verifies and
   installs it the same way.
 - A sign-in opens your browser itself, at GitHub's device-code page or
-  Claude Code's sign-in page, and the page shows the code to type there. The
-  GitHub sign-in can be cancelled while it waits for you. A browser does not
-  tell Forager when the page that began a sign-in is closed or reloaded, so
-  the ask for Claude Code's code ends by itself after five minutes, and the
-  GitHub sign-in ends with the device code GitHub gave, whose life GitHub
-  bounds.
+  Claude Code's sign-in page, and the page shows the code to type there. When
+  no browser can be opened — a computer without a working `xdg-open`, WSL2
+  among them — the sign-in goes on all the same: the browser that shows
+  Forager's page is enough, and the step links the page to open, GitHub's
+  device page beside its code and Claude Code's sign-in page beside the ask
+  for its code. The GitHub sign-in can be cancelled while it waits for you. A
+  browser does not tell Forager when the page that began a sign-in is closed
+  or reloaded, so the ask for Claude Code's code ends by itself after five
+  minutes, and the GitHub sign-in ends with the device code GitHub gave,
+  whose life GitHub bounds.
 - The Feedback page sends a report, and its diagnostics include the log,
   which both `forager-web` processes write under the XDG state dir
-  (`~/.local/state/forager` by default).
+  (`~/.local/state/forager` by default). Finishing a report in the browser
+  opens GitHub's issue page with the report filled in; when no browser can be
+  opened, the review links that page instead, and the report is pasted there
+  as it would have been.
 
 ## A link that opens Forager at a hive
 

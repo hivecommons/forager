@@ -2794,9 +2794,9 @@ impl ServiceStateMachine {
                 if let Err(e) = self.save_settings() {
                     warn!("Cannot keep when the update check last got an answer: {}", e);
                 }
-                if newer.is_some() {
-                    self.state.update_available = newer;
-                }
+                // The answer is all that is on offer: a release withdrawn
+                // since an earlier check found it newer stops being shown.
+                self.state.update_available = newer;
             }
             // A failed check says nothing about releases: one already shown
             // stays shown.
@@ -6746,6 +6746,26 @@ mod tests {
         assert!(!sm.state.update_check_failing);
         assert_eq!(sm.state.update_available.as_deref(), Some("0.3.0"));
         assert_eq!(events, vec![Event::State(sm.state.clone())]);
+    }
+
+    /// A release the maintainers withdrew after a check offered it: the next
+    /// check that gets an answer finds nothing newer — GitHub's latest is an
+    /// older release again — and the offer is taken back, so a running
+    /// Forager stops telling people to install it.
+    #[tokio::test]
+    async fn a_check_that_gets_an_answer_takes_back_an_offer_of_a_withdrawn_release() {
+        let mut sm = ready_machine();
+        sm.record_update_check(Ok(Some("0.2.0".into()))).await;
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.2.0"));
+
+        let events = sm.record_update_check(Ok(None)).await;
+        assert_eq!(sm.state.update_available, None);
+        assert_eq!(events, vec![Event::State(sm.state.clone())]);
+
+        // And an older release on offer is replaced by a newer one, as
+        // before.
+        sm.record_update_check(Ok(Some("0.3.0".into()))).await;
+        assert_eq!(sm.state.update_available.as_deref(), Some("0.3.0"));
     }
 
     #[tokio::test]

@@ -479,6 +479,9 @@ test("a report can be finished without a browser", async ({ page }) => {
     );
   }
 
+  // What the loop above left in the page's keeping would show its review
+  // again on a page that opens anew: this last part starts from nothing.
+  await page.evaluate(() => sessionStorage.removeItem("page"));
   await open(page, { opened: false });
   await toReview(page);
   await role(page, "Finish in the browser").click();
